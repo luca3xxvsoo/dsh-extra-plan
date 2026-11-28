@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-11-28 20:39:14（脚本自动更新时间戳行）
+> 上次同步：2026-11-28 23:45:32（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -103,18 +103,18 @@
 | lib/assembly-presentation.js | 267 | A/C/M 与 skill catalog 模型可见投影；从 scoped tools 读 schema/模式，SDK renderer 按 language 整体重建；F/PTC 的 tool:read 由 index.js 手写，L 段回宿主原文。 |
 | lib/client-carrier.js | 7 | settings 内部 Loader Group 的无副作用 Client carrier；不对应 bundle row/公开 export。 |
 | lib/client.js | 314 | 客户端模块加载共享样式/词条与 SettingsCard/ExtraPlanForm；设置表单仅经 detail.section 渲染于当前包详情行列表之后（自绘标题，不注册 bundle.config；若本包 bundle.config 槽出现条目则让位）；后端全局 settings API/Config 与 definition/adapter 由同一 owner 活动。 |
-| lib/extra-plan-gate-tool.js | 374 | 闸门专用工具 extra_plan_gate：route/purpose 的选项文案由插件按 gateWords 生成，模型不得构造或改写；clarify 只透传问题；三支都收敛为 outcome 四值（answered/skipped/cancelled/channel-error），execute 从不向外抛错；结果 content 固定为单个 text ContentBlock、正文是返回值整体 JSON |
-| lib/gate-decisions.js | 749 | 闸门状态推导（唯一推进源是 extra_plan_gate 事件）与角色分流判定纯函数集 |
+| lib/extra-plan-gate-tool.js | 387 | 闸门专用工具 extra_plan_gate：route/purpose 的选项文案由插件按 gateWords 生成，模型不得构造或改写；clarify 只透传问题；三支都收敛为 outcome 四值（answered/skipped/cancelled/channel-error），execute 从不向外抛错；结果 content 固定为单个 text ContentBlock、正文是返回值整体 JSON |
+| lib/gate-decisions.js | 744 | 闸门状态推导（唯一推进源是 extra_plan_gate 事件）与角色分流判定纯函数集 |
 | lib/gate-words.js | 108 | 闸门关键词共享契约（唯一值源是 YAML 的 config.gateWords）：字段规格 GATE_WORD_FIELDS/GATE_WORDS_GROUP_DEFINITION（6 键整组）+ 整组严格校验 validateGateWords（错误一律以 extra-plan: config.gateWords 开头）+ 运行时词表 createGateRuntime（显式入参严格校验，无默认词表）；纯模块：不含任何出厂词值、不读文件与环境变量，被 index.js（运行时）与 lib/preset-sync.js（启动自愈）共享（迁移叶 locator 已随跨版本搬迁链删除）；本函数只判定单次入参，持久值缺失/非法的回落补齐在 preset-sync |
 | lib/live-config.js | 293 | 配置热读：10 项运行时 getter（含 webFetch）；1 项装载期权威设置（toolPresentationMode）只读并派生到内存 definition，不暴露为 getter；构造期读盘一次，后续按增强 stamp（dev/ino/size/mtimeNs/ctimeNs，兼容 ino/size/mtimeMs/ctimeMs）重读；失败整组回退并告警，不读 DSH_HOME 旧目录 |
-| lib/log-retention.js | 120 | 诊断日志保留期裁剪：只处理 <host 根>/logs/dsh-extra-plan 下 .jsonl 普通文件并排除 usage-ledger；全部诊断 JSONL 统一按固定 UTC+8 北京时间昨日零点保留今天/昨天两个自然日；前缀边界算法两遍式（分界扫描+自分界起无解析复制）经临时文件原子替换，分界线=首个可解析且 cutoff<=ts<=now 的行，坏行/空行/未来行随前缀删除，分界后原样保留（含乱序过期行，随保留窗口自然收敛），零写=文件0行或分界为0，全前缀候选清空为空文件；不 import index.js。 |
+| lib/log-retention.js | 132 | 诊断日志保留期裁剪：只处理 <host 根>/logs/dsh-extra-plan 下 .jsonl 普通文件并排除 usage-ledger；全部诊断 JSONL 统一按固定 UTC+8 北京时间昨日零点保留今天/昨天两个自然日；前缀边界算法两遍式（分界扫描+自分界起无解析复制）经临时文件原子替换，分界线=首个可解析且 cutoff<=ts<=now 的行，坏行/空行/未来行随前缀删除，分界后原样保留（含乱序过期行，随保留窗口自然收敛），零写=文件0行或分界为0，全前缀候选清空为空文件；不 import index.js。 |
 | lib/model-routing.js | 648 | planner/非 planner 子代理模型路由：顶层纯判定函数 + createModelRouting per-apply 工厂（per-instance WeakMap、惰性 llm/agents getter；不 import index.js） |
 | lib/path-policy.js | 464 | 核心包双根路径策略入口：H/W 用途判定、变量与链接边界、只读能力与写入预检，供各工具复用 |
 | lib/plan-draft-tool.js | 294 | edit_plan_draft 工具工厂：只接受 save_plan 报错给出的 <savePlanDir>/draft 下 方案-/验收- 前缀 .md_mid（按归一化 target.path 判白名单，其它路径一律拒绝且不创建草稿）；对草稿做行级增删改后先写回再重跑与 save_plan 同源的合同/源/证据校验，通过即转正为成对正式 .md 并删草稿；唯一不写回的入口是命中未探查/待确认标记 |
 | lib/planner-budget.js | 136 | planner 工具计数、消息后缀/预算提示/耗尽文案；**预算提醒消息经宿主 createUserMessage 构造，source 用生产者自有 kind `plugin:dsh-extra-plan`（v4 行准入禁旧包裹 `plugin`，违者会话当场终止）**；默认预算由生成模块提供，FREE_TOOLS 定义在 lib/gate-decisions.js |
 | lib/preset-defaults.generated.js | 17 | 由 YAML 模板生成的十一键 `DEFAULT_SETTINGS` 与兼容别名 runtime fallback（回退）常量；generated（生成）/do not edit（勿手改） |
 | lib/preset-settings.js | 3 | 11 项设置描述与 YAML 定位；settings 行是权威值，声明行只投影 1 项装载期项（toolPresentationMode，靠 executor 行身份）；capture/投影读取、plugins 行整体重述。 |
-| lib/preset-sync.js | 797 | 读取并严格校验纯 definition；只按当前 settings 行补齐缺失/非法普通项与词表（非法词表回落资产默认）并派生当前 definition，顺序挂载官方 AgentPreset adapter；新写入仅经唯一全局行 configEditor.edit；mountPresetSync 以 settled 回调交付最终十一项/gateWords。 |
+| lib/preset-sync.js | 809 | 读取并严格校验纯 definition；只按当前 settings 行补齐缺失/非法普通项与词表（非法词表回落资产默认）并派生当前 definition，顺序挂载官方 AgentPreset adapter；新写入仅经唯一全局行 configEditor.edit；mountPresetSync 以 settled 回调交付最终十一项/gateWords。 |
 | lib/preset-yaml.js | 438 | 预设 YAML 纯职责模块：解析、当前行定位与歧义分类、权威设置捕获、canonical settings 行规划与规范文本定位。 |
 | lib/role-contract.js | 11 | 冻结角色 ID/order 数组，并由同一 ROLE_IDS 数组派生 planner/reviewer/prober preset ID；只提供身份与装配顺序，不承载权限、沙箱或生命周期策略。 |
 | lib/run-code-scanner.js | 360 | run_code 无宿主状态词法扫描器：字符串/注释遮蔽、括号配平、tools 调用点收集与动态访问判定。 |
@@ -136,7 +136,7 @@
 | lib/shell-mutation.js | 484 | 跨平台命令文本解码与 pwsh/bash 写形态判定；纯函数、不持有 apply 状态 |
 | lib/usage-ledger-background.js | 214 | 后台账本调度 controller：只快照可信 pathContext，按 owner 单飞与 hostDataRoot 串行创建固定 Worker，处理协议、协作取消和 exit 后终态；不复制扫描算法。 |
 | lib/usage-ledger-worker.js | 116 | 真实 Worker 入口：重建 pathContext 并复用同步 startupArchive 完成扫描、解析与发布，传递小型终态结果，响应共享取消位后关闭 port。 |
-| lib/usage-ledger.js | 1378 | 账本唯一实现：默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`；扫描聚合 + 覆盖式更新 + 启动入口（常量与身份键 → 扫描 %DSH_HOME%/sessions 下 v4 会话日志并按九字段身份聚合 → 按日志 mtime 与账本 ts 判定 changed、只对变化文件按递进窗口读首帧并判白名单才解析 → 读现有 archive 后覆盖式更新、单调性保护、说明行、单 archive temp→rename 原子发布 → startupArchive 启动入口）；固定15键（rootSessionId/agentPreset 可空）、四桶口径、严格白名单、一次 `O_EXCL` 简易互斥（拿不到即跳过、不接管不删他人锁），失败按需留痕，可处理异常返回结构化状态，正常由 settings Worker 调用；直调 API 仍同步，真实启动及内存风险需另行验证；共享目录中的其他日志不由本模块接管。 |
+| lib/usage-ledger.js | 1393 | 账本唯一实现：默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`；扫描聚合 + 覆盖式更新 + 启动入口（常量与身份键 → 扫描 %DSH_HOME%/sessions 下 v4 会话日志并按九字段身份聚合 → 按日志 mtime 与账本 ts 判定 changed、只对变化文件按递进窗口读首帧并判白名单才解析 → 读现有 archive 后覆盖式更新、单调性保护、说明行、单 archive temp→rename 原子发布 → startupArchive 启动入口）；固定15键（rootSessionId/agentPreset 可空）、四桶口径、严格白名单、一次 `O_EXCL` 简易互斥（拿不到即跳过、不接管不删他人锁），失败按需留痕，可处理异常返回结构化状态，正常由 settings Worker 调用；直调 API 仍同步，真实启动及内存风险需另行验证；共享目录中的其他日志不由本模块接管。 |
 | pe-test/_shared/host-deps.mjs | 409 | 解析宿主依赖候选并注册隔离加载钩子 |
 | pe-test/_shared/host-preload.mjs | 52 | 测试侧预加载：从显式安装根环境变量解析真实宿主根并导出，缺失或非法即抛错、不回退 profile。 |
 | pe-test/_shared/plan-text.mjs | 27 | 测试侧：plan/checklist 渲染文本共享实现，step-00 与 step-06 共用同一份拼装逻辑。 |
@@ -274,26 +274,27 @@
 | lib/client.js | DetailSettingsSection | L285-291 | 详情页设置段：仅包主体且槽内无同包条目时渲染设置卡片，其余情况返回空不占位也不报错 |  |
 | lib/client.js | safeInject | L293-295 | 槽位注入包装：捕获注入过程异常并退回未定义值，不中断其余客户端界面登记与后续渲染 |  |
 | lib/client.js | registerClientSurfaces | L297-304 | 在配置命名空间被服务期间登记详情设置段，返回注销函数供效果清理时调用，避免重复登记 |  |
-| lib/extra-plan-gate-tool.js | isCancelError | L37-43 | 取消判别：AbortError 名、取消类错误码或含 cancel/abort 的文案算取消；通道码仍落 channel-error。 |  |
-| lib/extra-plan-gate-tool.js | answersOf | L46-50 | 兼容宿主回传 { answers } 与直接回传数组两种 ask 成功形状，其余形状按空答复处理。 |  |
-| lib/extra-plan-gate-tool.js | recommendValueOf | L53-57 | 推荐值归一：undefined/null 视为不标记返回空串，字符串 trim 后返回，非字符串原样返回交给校验。 |  |
-| lib/extra-plan-gate-tool.js | askLabelOf | L60-62 | 选项展示标签：recommended 非空且与当前选项词全等时追加推荐后缀，其余原样返回，不改顺序也不改描述。 |  |
-| lib/extra-plan-gate-tool.js | recommendedOrError | L66-81 | recommended 合法性判定：route 只认四个路线词、purpose 只认两个目的词，空串表示不标记；非法值不抛出也不弹卡，直接返回 INVALID_RECOMMENDED 的 channel-error 对象，gateOptions 取不到时提示里容忍为空串。 |  |
-| lib/extra-plan-gate-tool.js | selectedLabelsOf | L84-89 | 取单条答复里字符串型 selected 标签，非数组或非字符串项一律丢弃。 |  |
-| lib/extra-plan-gate-tool.js | customTextOf | L92-95 | 取单条答复的自定义文本原文（route 第二问其他说明），缺失返空串。 |  |
-| lib/extra-plan-gate-tool.js | routeOptionsOf | L99-106 | 生成 route 四选项（main、executor、plan、none），label 只取词表，description 为固定提示语。 |  |
-| lib/extra-plan-gate-tool.js | purposeOptionsOf | L109-114 | 生成 purpose 两选项（refine、redo），顺序即 ask 返回的序号口径。 |  |
-| lib/extra-plan-gate-tool.js | pickBySelected | L117-121 | 按选中标签精确回查选项，未选中或标签不匹配返回 null。 |  |
-| lib/extra-plan-gate-tool.js | failResult | L125-133 | 把 ask 异常收敛成取消或通道失败两种结果：取消保留已填字段，其余附 error.code，不向外抛错。 |  |
-| lib/extra-plan-gate-tool.js | boundGateTool | L137-363 | 校验词表与 ask 通道后绑定三支分支，返回冻结的 defineGateTool；依赖非法在创建期同步报错。 |  |
-| lib/extra-plan-gate-tool.js | askRoute | L147-200 | route 分支发两问（四选一加其他说明），选中项落 route 并回填中文 routeLabel；未作答为 skipped 且 route 仍取 none。 |  |
-| lib/extra-plan-gate-tool.js | askPurpose | L203-253 | purpose 分支单问两选一，选中项落 refine/redo 并回填 purposeLabel；未作答为 skipped 且 purpose 为 null。 |  |
-| lib/extra-plan-gate-tool.js | askClarify | L256-267 | clarify 分支把 questions 原样透传宿主 ask、答复原样回传，插件侧不构造任何选项。 |  |
-| lib/extra-plan-gate-tool.js | defineGateTool | L271-360 | 产出 extra_plan_gate 工具定义：gate 参数三值、输出 schema、render 输出返回值整体 JSON 与 execute 兜底。 |  |
-| lib/extra-plan-gate-tool.js | render | L331-333 | 工具定义中的 render 回调：返回单个 text ContentBlock、正文为返回值整体 JSON；宿主按数组消费 content、状态机只解析该块，返回裸字符串或人类摘要都会打断闸门。 |  |
-| lib/extra-plan-gate-tool.js | execute | L335-358 | 工具执行入口：按 gate 分派三支分支，非法 gate 与未预期异常都收敛成 channel-error 普通对象。 |  |
-| lib/extra-plan-gate-tool.js | createGateToolFactories | L367-369 | 工具工厂：把本次 apply 的 gateRuntime 词表与 ask 通道绑定，返回 defineGateTool。 |  |
-| lib/extra-plan-gate-tool.js | defineGateTool | L372-374 | 便捷出口：用同一绑定实现直取某个 agent 的闸门工具定义。 |  |
+| lib/extra-plan-gate-tool.js | isCancelError | L39-45 | 取消判别：AbortError 名、取消类错误码或含 cancel/abort 的文案算取消；通道码仍落 channel-error。 |  |
+| lib/extra-plan-gate-tool.js | answersOf | L48-52 | 兼容宿主回传 { answers } 与直接回传数组两种 ask 成功形状，其余形状按空答复处理。 |  |
+| lib/extra-plan-gate-tool.js | recommendValueOf | L55-59 | 推荐值归一：undefined/null 视为不标记返回空串，字符串 trim 后返回，非字符串原样返回交给校验。 |  |
+| lib/extra-plan-gate-tool.js | askLabelOf | L62-64 | 选项展示标签：recommended 非空且与当前选项词全等时追加推荐后缀，其余原样返回，不改顺序也不改描述。 |  |
+| lib/extra-plan-gate-tool.js | recommendedOrError | L68-83 | recommended 合法性判定：route 只认四个路线词、purpose 只认两个目的词，空串表示不标记；非法值不抛出也不弹卡，直接返回 INVALID_RECOMMENDED 的 channel-error 对象，gateOptions 取不到时提示里容忍为空串。 |  |
+| lib/extra-plan-gate-tool.js | selectedLabelsOf | L86-91 | 取单条答复里字符串型 selected 标签，非数组或非字符串项一律丢弃。 |  |
+| lib/extra-plan-gate-tool.js | customTextOf | L94-97 | 取单条答复的自定义文本原文（route 第二问其他说明），缺失返空串。 |  |
+| lib/extra-plan-gate-tool.js | routeOptionsOf | L101-108 | 生成 route 四选项（main、executor、plan、none），label 只取词表，description 为固定提示语。 |  |
+| lib/extra-plan-gate-tool.js | purposeOptionsOf | L111-116 | 生成 purpose 两选项（refine、redo），顺序即 ask 返回的序号口径。 |  |
+| lib/extra-plan-gate-tool.js | pickBySelected | L119-123 | 按选中标签精确回查选项，未选中或标签不匹配返回 null。 |  |
+| lib/extra-plan-gate-tool.js | failResult | L127-135 | 把 ask 异常收敛成取消或通道失败两种结果：取消保留已填字段，其余附 error.code，不向外抛错。 |  |
+| lib/extra-plan-gate-tool.js | badAnswer | L137-139 | 提问通道返回的问题或选项无法匹配时，生成 BAD_ANSWER 结构结果。 |  |
+| lib/extra-plan-gate-tool.js | boundGateTool | L143-376 | 校验词表与 ask 通道后绑定三支分支，返回冻结的 defineGateTool；依赖非法在创建期同步报错。 |  |
+| lib/extra-plan-gate-tool.js | askRoute | L153-211 | 带稳定 ID 发路线和备注两问，按 ID 关联选项和自由文本；未选中为 skipped，不匹配为 BAD_ANSWER。 |  |
+| lib/extra-plan-gate-tool.js | askPurpose | L214-266 | 仅在 plan 路线问目的，按问题 ID 匹配 refine/redo；未选中为 skipped，不匹配为 BAD_ANSWER。 |  |
+| lib/extra-plan-gate-tool.js | askClarify | L269-280 | clarify 分支把 questions 原样透传宿主 ask、答复原样回传，插件侧不构造任何选项。 |  |
+| lib/extra-plan-gate-tool.js | defineGateTool | L284-373 | 产出 extra_plan_gate 工具定义：gate 参数三值、输出 schema、render 输出返回值整体 JSON 与 execute 兜底。 |  |
+| lib/extra-plan-gate-tool.js | render | L344-346 | 工具定义中的 render 回调：返回单个 text ContentBlock、正文为返回值整体 JSON；宿主按数组消费 content、状态机只解析该块，返回裸字符串或人类摘要都会打断闸门。 |  |
+| lib/extra-plan-gate-tool.js | execute | L348-371 | 工具执行入口：按 gate 分派三支分支，非法 gate 与未预期异常都收敛成 channel-error 普通对象。 |  |
+| lib/extra-plan-gate-tool.js | createGateToolFactories | L380-382 | 工具工厂：把本次 apply 的 gateRuntime 词表与 ask 通道绑定，返回 defineGateTool。 |  |
+| lib/extra-plan-gate-tool.js | defineGateTool | L385-387 | 便捷出口：用同一绑定实现直取某个 agent 的闸门工具定义。 |  |
 | lib/gate-decisions.js | isDispatchStart | L8 | 判定宿主事件类型是否为嵌套派发起始事件 tool/ptc-dispatch-start，只做字符串等值比较。 |  |
 | lib/gate-decisions.js | isDispatch | L9 | 判定事件类型是否为嵌套派发结果事件 tool/ptc-dispatch，供后续结果解析前做分流。 |  |
 | lib/gate-decisions.js | routeDenyReason | L13-21 | 生成主会话写入的路线拒绝文案：规划态、执行者态与未确认态三种文案不同，带出工具名与各自的放行路径。 |  |
@@ -328,11 +329,11 @@
 | lib/gate-decisions.js | recordJobOutputCall | L454-466 | 放行后把已调用的 job 号记入会话计数，任一条件不满足即返回 false 且不做写入。 |  |
 | lib/gate-decisions.js | pollGuardGateReason | L472-485 | 同锚点周期内第二次调用 job_list 或 list_agents 即拒绝，无会话上下文时跳过查重。 |  |
 | lib/gate-decisions.js | recordPollGuardCall | L487-498 | 放行后把 job_list 或 list_agents 记入会话集合，参数不全时返回 false 且无副作用。 |  |
-| lib/gate-decisions.js | probeDisposalWarning | L506-509 | 仍有未认领的探查者委派时生成级联取消告警文案，计数非正整数时返回 null 不告警。 |  |
-| lib/gate-decisions.js | mainGateReason | L519-609 | 主会话工具闸门总入口，按 ask（普通 ask_user_question 直接放行）、写入（route 非 main 即拒）、shell（越界特例）、规划、委派与轮询顺序判定；send_message 通过可选 messageTargetIdOf 回调读取本轮目标 ID，running 目标拒绝，回调未提供时保留 agent_id 兼容路径，最后兜底放行。 | target callback 只读本轮解析结果；最新路径 resolveName（rc.2 与 rc.3 共用）与 rc.1 agent_id 边界不含共享安全核心。 |
-| lib/gate-decisions.js | runCodeGroupDenyReason | L621-704 | 静态 run_code 组预审：拆解可解析成员并逐个走对应角色闸门，聚合拒绝并追加预算与防护判定；动态或未解析成员留给实际 pre-execute 重入重新判定，不以动态访问当作放行。 |  |
-| lib/gate-decisions.js | visit | L639-681 | 静态组递归访问器：展开可解析嵌套 run_code 并逐成员选取角色闸门；深度或参数不可解析的成员跳过静态展开，交由实际 pre-execute 重入。 |  |
-| lib/gate-decisions.js | aggregateRunCodeDenyReason | L710-723 | 把成员与拒绝项拼成统一的组拒文案，首行给组规模与放行语义，后续逐行列出成员与原因。 |  |
+| lib/gate-decisions.js | probeDisposalWarning | L501-504 | 正整数时报告尚未通过计数回退路径认领的记录，不推断探查者或后台任务状态；非正整数返回 null。 |  |
+| lib/gate-decisions.js | mainGateReason | L514-604 | 主会话工具闸门总入口，按 ask（普通 ask_user_question 直接放行）、写入（route 非 main 即拒）、shell（越界特例）、规划、委派与轮询顺序判定；send_message 通过可选 messageTargetIdOf 回调读取本轮目标 ID，running 目标拒绝，回调未提供时保留 agent_id 兼容路径，最后兜底放行。 | target callback 只读本轮解析结果；最新路径 resolveName（rc.2 与 rc.3 共用）与 rc.1 agent_id 边界不含共享安全核心。 |
+| lib/gate-decisions.js | runCodeGroupDenyReason | L616-699 | 静态 run_code 组预审：拆解可解析成员并逐个走对应角色闸门，聚合拒绝并追加预算与防护判定；动态或未解析成员留给实际 pre-execute 重入重新判定，不以动态访问当作放行。 |  |
+| lib/gate-decisions.js | visit | L634-676 | 静态组递归访问器：展开可解析嵌套 run_code 并逐成员选取角色闸门；深度或参数不可解析的成员跳过静态展开，交由实际 pre-execute 重入。 |  |
+| lib/gate-decisions.js | aggregateRunCodeDenyReason | L705-718 | 把成员与拒绝项拼成统一的组拒文案，首行给组规模与放行语义，后续逐行列出成员与原因。 |  |
 | lib/gate-words.js | fail | L30-32 | 以 extra-plan: config.gateWords 前缀同步抛出整组校验错误，供各字段分支统一复用。 |  |
 | lib/gate-words.js | normalizeGateLabel | L35-37 | 去掉标签首尾空白与保留的推荐后缀（中英文圆括号），只做归一不做子串匹配，也不改词值。 |  |
 | lib/gate-words.js | validateGateWords | L45-72 | 严格校验 6 个闸门词字段的齐全、非空、无空白、无保留后缀与两两不同；合法即返回冻结副本。 |  |
@@ -373,9 +374,10 @@
 | lib/log-retention.js | beijingYesterdayCutoffMs | L18-20 | 把当前时间换算为固定 UTC+8 的北京时间昨日零点毫秒 cutoff，供全部诊断 JSONL（usage ledger 除外）统一保留今天/昨天两个自然日。 |  |
 | lib/log-retention.js | parsedTsOf | L22-32 | 行级 ts 解析：空行、解析失败、非对象、ts 非字符串或非法时间一律返回 null，分界扫描据此把不可解析行留作前缀候选（不作分界） |  |
 | lib/log-retention.js | closeInput | L35-44 | 显式 destroy 读流并等 close 后 resolve：Windows 上 rename 覆盖要求目标文件不再被任何句柄持有 |  |
-| lib/log-retention.js | findPrefixBoundary | L46-61 | 前缀分界扫描：流式逐行返回首个可解析且 cutoff<=ts<=now 的行号（0基），命中即停；不可解析行与 ts>now 的未来行不作分界、继续扫描作为前缀候选；未找到返回 null；lines=总行数（0行文件 lines=0）；finally 关闭 reader/input。 |  |
-| lib/log-retention.js | copyFromBoundary | L63-92 | 自分界起无解析复制：授权并 prepare 同目录临时文件后流式逐行跳过前 skipCount 行（不做任何 JSON 解析），其余行原样写出；skipCount>=总行数时产出空临时文件；writer error/close 等待、closeInput 后 renameSync 原子替换，失败清理临时文件并重抛。 |  |
-| lib/log-retention.js | pruneDiagnosticLogs | L94-120 | 诊断裁剪入口：枚举并排除 usage-ledger；全部诊断 JSONL 统一用 UTC+8 北京昨日零点 cutoff 保留今天/昨天两个自然日；每文件先 findPrefixBoundary 分界扫描，0行或分界为0 零写零临时跳过，否则 copyFromBoundary 自分界起无解析复制原样保留（含坏行/乱序过期行，随保留窗口自然收敛），removedRows=分界或全行数，经临时文件原子替换，返回 skipped/up-to-date/pruned 与计数。 |  |
+| lib/log-retention.js | diagnosticReadTarget | L46-49 | 按 diagnostics 用途复核 H 内读取目标，返回授权后的真实路径与类型。 |  |
+| lib/log-retention.js | findPrefixBoundary | L51-66 | 前缀分界扫描：流式逐行返回首个可解析且 cutoff<=ts<=now 的行号（0基），命中即停；不可解析行与 ts>now 的未来行不作分界、继续扫描作为前缀候选；未找到返回 null；lines=总行数（0行文件 lines=0）；finally 关闭 reader/input。 |  |
+| lib/log-retention.js | copyFromBoundary | L68-97 | 自分界起无解析复制：授权并 prepare 同目录临时文件后流式逐行跳过前 skipCount 行（不做任何 JSON 解析），其余行原样写出；skipCount>=总行数时产出空临时文件；writer error/close 等待、closeInput 后 renameSync 原子替换，失败清理临时文件并重抛。 |  |
+| lib/log-retention.js | pruneDiagnosticLogs | L99-132 | 诊断裁剪入口：枚举并排除 usage-ledger；全部诊断 JSONL 统一用 UTC+8 北京昨日零点 cutoff 保留今天/昨天两个自然日；每文件先 findPrefixBoundary 分界扫描，0行或分界为0 零写零临时跳过，否则 copyFromBoundary 自分界起无解析复制原样保留（含坏行/乱序过期行，随保留窗口自然收敛），removedRows=分界或全行数，经临时文件原子替换，返回 skipped/up-to-date/pruned 与计数。 |  |
 | lib/model-routing.js | isExplicitRoute | L11-17 | 显式路由判定：子级 provider 或 model 任一与父值不同即算显式，空串视为无选择 |  |
 | lib/model-routing.js | isExplicitEffort | L21-23 | 显式 effort 判定：仅非空字符串且与父值不同才算显式，空串与 undefined 一律不算 |  |
 | lib/model-routing.js | requestConfigSnapshot | L31-44 | 请求配置快照：从会话 header 取 provider、model 与 maxTokens，取不到即返回 null |  |
@@ -502,18 +504,18 @@
 | lib/preset-sync.js | publicConfigOf | L444-447 | 取行或配置对象的公开 config，取值非对象或取不到时一律返回空对象而不抛错，不做克隆 |  |
 | lib/preset-sync.js | assertTemplateGateWords | L451-455 | 校验厂商模板文本里的 gateWords 能被解析且合法，任何不符情形都立即抛错 |  |
 | lib/preset-sync.js | syncPreset | L460-488 | 核对模板 gateWords 与当前资产 definition，按 settings 行补齐 patch 并派生投影；patch 为空返回 idle，否则交给 apply 写唯一全局行。 |  |
-| lib/preset-sync.js | findEntry | L490-493 | 在行数组里按 entry 选项中的 id 找唯一一项并返回其 entry，多命中返回 undefined |  |
+| lib/preset-sync.js | findSettingsRow | L490-493 | 只认唯一 ID 且规范名称匹配的 settings 行，重复 ID 或非规范名称不作为值源。 |  |
 | lib/preset-sync.js | editSettingsConfig | L495-507 | （待补充） |  |
 | lib/preset-sync.js | applyPlan | L509-517 | 只把计划中的设置值经 editor.edit 重述到全局行，设置行缺失即抛错且不写入 |  |
 | lib/preset-sync.js | trustedProfileContextOf | L519-526 | 优先取 ctx.profileContext，缺失时退回 ctx.get 读取，两者都不可得返回 undefined |  |
-| lib/preset-sync.js | settingsValuesFromRows | L530-533 | 从行数组取全局设置行唯一的生效配置，该行不存在或出现多行时返回 undefined |  |
+| lib/preset-sync.js | settingsValuesFromRows | L530-533 | 只读取唯一 ID 且名称为 dsh-extra-plan/settings 的全局设置行生效配置；缺失、旧别名或重复 ID 返回 undefined |  |
 | lib/preset-sync.js | projectedAssetDefinition | L538-544 | 只按当前 settings 行值解析并投影 definition，不读取 raw patch 或历史声明。 |  |
 | lib/preset-sync.js | structuralValue | L546-557 | 把值归一成可比对结构，函数转标记、环转占位并跳过 fiber 与 entry 键 |  |
 | lib/preset-sync.js | rowStructureRecord | L559-578 | 把一行归一成 id、name、disabled 与 config 结构记录，设置行返回 undefined |  |
 | lib/preset-sync.js | structuralFingerprint | L581-599 | 遍历行生成不含 settings 行配置的通用结构指纹，跳过 fiber/entry，不附旧 owner，用于结构交接判定。 |  |
 | lib/preset-sync.js | visit | L583-596 | structuralFingerprint 内部函数：展开嵌套 config 行收集结构记录，跳过非数组与无效行。 |  |
 | lib/preset-sync.js | installAnchorOf | L601-604 | 取 profileContext 的 installAnchor，缺失时回退到 options 里传入的取值 |  |
-| lib/preset-sync.js | mountPresetSync | L606-794 | 挂载预设同步：首次收敛设置、投影并顺序挂载官方 adapter，返回幂等的释放函数 |  |
+| lib/preset-sync.js | mountPresetSync | L606-806 | 挂载预设同步：首次收敛设置、投影并顺序挂载官方 adapter，返回幂等的释放函数 |  |
 | lib/preset-sync.js | disposeFiber | L620-623 | 调用 fiber 的 dispose 释放已挂载项，fiber 无效或无 dispose 方法时返回 undefined |  |
 | lib/preset-sync.js | reportSettledError | L624-631 | 上报落定设置回调的错误，上报回调自身再失败时只打印控制台告警，不阻断流程也不重抛 |  |
 | lib/preset-sync.js | reportAdapterError | L632-640 | 组装 phase 与消息成诊断对象并转交错误回调，上报器自身抛错时降级为控制台告警 |  |
@@ -522,14 +524,15 @@
 | lib/preset-sync.js | enqueueSettled | L659-670 | 把落定回调串进串行队列按序执行，回调异常转给错误上报且队列继续向下推进，不丢后续更新 |  |
 | lib/preset-sync.js | settledSettingsUpdate | L671-679 | 先取当前设置快照再入队上报，取快照失败时只上报错误而不阻断后续更新，并返回上报结果 |  |
 | lib/preset-sync.js | enqueueStructural | L680-688 | 把结构任务串进结构队列串行执行并吞掉失败，只打印告警不阻断设置同步流程，返回安全 promise |  |
-| lib/preset-sync.js | mountOfficialAdapter | L693-718 | 按顺序挂载主与角色 definition，任一失败即回滚已挂载 fiber 并抛错 |  |
-| lib/preset-sync.js | disposeCurrentAdapter | L719-723 | 倒序释放当前已挂载的全部 adapter fiber，随后清空本地引用，供重新挂载使用 |  |
-| lib/preset-sync.js | structuralHandoff | L724-741 | 结构变化后重算同步计划、按需写设置并重新挂载官方 adapter，已失活时静默返回 |  |
-| lib/preset-sync.js | apply | L732 | 结构交接阶段应用设置计划的回调，已失活时由写入层内部自行跳过，不抛错也不重试写入 |  |
-| lib/preset-sync.js | initialMount | L742-766 | 首次读取状态、收敛设置并按序挂载 definition，整体失败只上报诊断不阻断后续同步 |  |
-| lib/preset-sync.js | apply | L750 | 首次挂载时应用设置计划的回调，绑定初始 editor 与当前活性判定，失活即跳过 |  |
-| lib/preset-sync.js | settledOnlyUpdate | L767 | 只处理落定设置更新的轻量入口，不触发结构重挂与 adapter 交接，避免多余挂载 |  |
-| lib/preset-sync.js | dispose | L783-791 | 关闭更新订阅、等待两个队列收敛并释放 adapter，重复调用直接返回不再重复执行 |  |
+| lib/preset-sync.js | disposeAdapterFibers | L689-700 | 按挂载逆序逐项尝试释放；保留首错并在全部尝试后抛出，不重试。 |  |
+| lib/preset-sync.js | mountOfficialAdapter | L705-730 | 按顺序挂载主与角色 definition，任一失败即回滚已挂载 fiber 并抛错 |  |
+| lib/preset-sync.js | disposeCurrentAdapter | L731-735 | 从当前挂载状态取出 fiber，逆序逐项尝试释放；清理失败不继续重挂。 |  |
+| lib/preset-sync.js | structuralHandoff | L736-753 | 结构变化后重算同步计划、按需写设置并重新挂载官方 adapter，已失活时静默返回 |  |
+| lib/preset-sync.js | apply | L744 | 结构交接阶段应用设置计划的回调，已失活时由写入层内部自行跳过，不抛错也不重试写入 |  |
+| lib/preset-sync.js | initialMount | L754-778 | 首次读取状态、收敛设置并按序挂载 definition，整体失败只上报诊断不阻断后续同步 |  |
+| lib/preset-sync.js | apply | L762 | 首次挂载时应用设置计划的回调，绑定初始 editor 与当前活性判定，失活即跳过 |  |
+| lib/preset-sync.js | settledOnlyUpdate | L779 | 只处理落定设置更新的轻量入口，不触发结构重挂与 adapter 交接，避免多余挂载 |  |
+| lib/preset-sync.js | dispose | L795-803 | 关闭更新订阅、等待两个队列收敛并释放 adapter，重复调用直接返回不再重复执行 |  |
 | lib/preset-yaml.js | loadYaml | L5-8 | 按本模块地址创建 require 并加载 js-yaml，只在模块初始化时调用一次。 |  |
 | lib/preset-yaml.js | resolve | L13 | 作为 !!js 标量类型的 resolve 回调，只判断解析值是否为字符串，不做其它校验。 |  |
 | lib/preset-yaml.js | construct | L14 | 作为 !!js 标量类型的构造回调，把原文包成带 __jsExpr 的对象而不执行。 |  |
@@ -731,7 +734,7 @@
 | lib/save-probe-validation.js | contextOf | L8-12 | 优先用传入的路径上下文，否则以当前目录建工作区上下文；两者都缺时返回 null 不抛错。 |  |
 | lib/save-probe-validation.js | resolveAbsoluteProbeTarget | L14-39 | 绝对探查路径先试工作区根，再试宿主根与已注册能力，全部失败才抛错，不试探其它根。 |  |
 | lib/save-probe-validation.js | resolveProbeTarget | L41-47 | 解析探查目标：缺上下文或非字符串即抛错，相对路径按工作区解析，绝对路径走多根匹配。 |  |
-| lib/save-probe-validation.js | pathViolation | L49-63 | 把探查路径解析与读校验的失败归为未授权、不存在或不可读三类文本，成功返回 null。 |  |
+| lib/save-probe-validation.js | pathViolation | L49-63 | 解析探查路径并验证为可读文件，将失败归为未授权、不存在或不可读；成功返回 null。 |  |
 | lib/save-probe-validation.js | validateProbe | L65-166 | 先校验四字段结构、条目、长度、总量与 range，再校验各路径可读；超限一律拒绝、不静默截断。 |  |
 | lib/save-probe-validation.js | probePathOf | L169-173 | 兼容旧调用：无上下文只做词法拼接返回路径，有上下文则走受控解析并校验授权与归属。 |  |
 | lib/save-source-verification.js | probeRefDecorationHint | L14-16 | 证据引用疑似含 Markdown 装饰时的附加提示，裸路径引用返回空串不阻断校验 |  |
@@ -846,83 +849,85 @@
 | lib/usage-ledger-worker.js | capabilitySnapshot | L53-68 | 从 workerData 快照恢复原有 capability 描述，拒绝越权字段。 |  |
 | lib/usage-ledger-worker.js | validateAndRebuild | L70-82 | 校验 workerData 的 version/id/cancelBuffer/pathContext，并用 createPathContext 重建授权上下文。 |  |
 | lib/usage-ledger.js | isSchemaDocRow | L102-104 | 说明行判定：kind=「账本说明」且说明/键均为字符串，三字段全形才算，避免把垃圾行当说明行吞掉。 |  |
-| lib/usage-ledger.js | archiveError | L115-119 | 构造带 code 字段的 Error（new Error(message) 后挂 code），归档/统计失败统一经它抛错 |  |
-| lib/usage-ledger.js | checkArchiveCancellation | L121-125 | 在扫描、解析、合并和发布前检查 shouldCancel，统一抛出 archive-cancelled。 |  |
-| lib/usage-ledger.js | isPlainObject | L127-129 | 判入参是非 null 对象且非数组 |  |
-| lib/usage-ledger.js | bytesOf | L131-135 | 入参归一为 Buffer：Buffer 复制、Uint8Array 转换、其余按 UTF-8 编码字符串（null/undefined 当空串） |  |
-| lib/usage-ledger.js | textOfBytes | L137-139 | 先经 bytesOf 归一，再按 UTF-8 解码为字符串 |  |
-| lib/usage-ledger.js | isSessionDirectoryName | L142-146 | 判目录名去掉 session- 前缀后是否匹配 UUID 模式，用于筛出会话目录 |  |
-| lib/usage-ledger.js | listEntries | L148-154 | readdirSync withFileTypes 列举目录项，异常一律返回空数组 |  |
-| lib/usage-ledger.js | enumerateSessionLogs | L157-200 | 枚举 %DSH_HOME%/sessions 下的 v4 会话日志（会话目录名只认 session-<uuid> 与裸 <uuid>，其余跳过）。 |  |
-| lib/usage-ledger.js | frameEndAt | L204-232 | zstd 帧切分：从帧起点解析 descriptor、字典与内容长度、逐个 block header，返回帧结束偏移；非法块类型或截断返回 null |  |
-| lib/usage-ledger.js | decodedLinesOf | L239-291 | 生成器函数：按帧边界循环 zstdDecompressSync 解压，跳过 skippable frame，流式 UTF-8 解码并按换行切行；魔数非法或帧截断抛错 |  |
-| lib/usage-ledger.js | finiteNumberOrZero | L294-296 | 非负有限数原样返回，其余归零 |  |
-| lib/usage-ledger.js | stringOrEmpty | L298-300 | 字符串原样返回，其余归空串 |  |
-| lib/usage-ledger.js | intOrNull | L302-304 | 非负整数原样返回，其余返回 null |  |
-| lib/usage-ledger.js | isoOf | L306-309 | 毫秒时间戳转 ISO 字符串，非法值用 Date.now() 兜底 |  |
-| lib/usage-ledger.js | sessionMetaOf | L312-327 | 从 session 事件取会话元信息（id 缺失用目录名，含 cwd/agentPreset/parentSession/delegationDepth/origin），delegationDepth 缺失记 0 且 hasExplicitDepth=false |  |
-| lib/usage-ledger.js | usageOf | L330-348 | 从 assistant/message 事件取 usage 四桶，缺失/非法字段归零，非目标事件返回空。 |  |
-| lib/usage-ledger.js | presetOfSelectedEvent | L351-358 | 依次在事件顶层与 data 的 agentPreset/preset/id 里取首个非空字符串，取不到返回空串 |  |
-| lib/usage-ledger.js | lineageOfRequestHeader | L361-369 | 从 request/header 的 parentSession 与 delegationDepth 取血缘兜底值，两者都缺返回 null |  |
-| lib/usage-ledger.js | scanLogText | L372-417 | 对单个会话日志文本做前缀粗筛后逐行解析，累加 usage 到身份分组。 |  |
-| lib/usage-ledger.js | hasOwn | L420-422 | Object.prototype.hasOwnProperty 的调用封装 |  |
-| lib/usage-ledger.js | identityValueOf | L424-428 | 身份键归一：delegationDepth 只收非负整数、schemaVersion 原样、其余只收字符串 |  |
-| lib/usage-ledger.js | identityKeyOf | L430-434 | 按 IDENTITY_KEYS 顺序取归一值，JSON.stringify 成九字段身份键 |  |
-| lib/usage-ledger.js | rootSessionOf | L438-454 | 沿 parentById 链上溯求血缘根：depth 1 直接取 parent，更深逐级上溯，链路缺失或成环返回空串 |  |
-| lib/usage-ledger.js | isChildSession | L456-458 | delegationDepth>0 或 parentSessionId 非空或 origin=subagent 即判为子会话 |  |
-| lib/usage-ledger.js | roleOf | L461-464 | 非子会话固定 main；子会话按 USAGE_ROLE_BY_PRESET 映射四角色，未命中记 child |  |
-| lib/usage-ledger.js | emptyGroup | L466-485 | 按身份建零值聚合组：四桶与 calls 归零、seq 为 null、ts 空串 |  |
-| lib/usage-ledger.js | compareValues | L487-491 | 两值转字符串后比较（null/undefined 视作空串），返回 -1/0/1 |  |
-| lib/usage-ledger.js | rowSort | L493-499 | 行排序比较器：先按 IDENTITY_KEYS 逐键比较，再按 seq（null 视空）比较 |  |
-| lib/usage-ledger.js | addUsageToGroups | L501-522 | 按身份键累加进 groups：四桶与 calls 累加，seq/ts 只在本次 seq 不小于既有水位时更新 |  |
-| lib/usage-ledger.js | allowedOf | L524-528 | 白名单归一：未传用 ALLOWED_PRESETS，Set 转数组，数组原样，其余回落 ALLOWED_PRESETS |  |
-| lib/usage-ledger.js | scanUsageRowsOf | L530-617 | 按白名单解码日志、校验读取指纹、解析 usage 并按九字段聚合；可追踪整批失败以阻止水位推进。 |  |
-| lib/usage-ledger.js | markFailed | L537-541 | 把单个日志失败原因登记到 scanOutcome，供整批失败重试判定。 |  |
-| lib/usage-ledger.js | fingerprintStable | L542-559 | 读后重新 stat 比对 size/mtime，文件缺失或变化即登记失败。 |  |
-| lib/usage-ledger.js | scanUsageRows | L620-631 | 公开同步全量扫描：枚举并 stat 会话日志后调用 scanUsageRowsOf，返回扫描 rows/stats（按选项可附 scanOutcome），不在此执行归档单调性保护。 |  |
-| lib/usage-ledger.js | firstFrameSessionOf | L633-673 | 从会话日志首帧解析 session 元数据；保留接收 Buffer 的签名，扫描路径改由 `firstFrameSessionByPath` 按 512、8192、65536、整份递进窗口取首帧。 |  |
-| lib/usage-ledger.js | emptyIdentityOf | L679-681 | 首帧结构非法或读取失败时返回空身份（preset 为空）供调用方跳过。 |  |
-| lib/usage-ledger.js | firstFrameRangeWithin | L684-696 | 裁定单窗口内首帧边界，区分需扩窗、结构非法与已含完整首帧。 |  |
-| lib/usage-ledger.js | readWindowOf | L698-702 | 从文件偏移 0 读取指定长度窗口，返回实际读到的前缀字节。 |  |
-| lib/usage-ledger.js | firstFrameSessionByPath | L704-727 | 按 512、8192、65536、整份递进窗口读首帧身份，失败降级为空身份。 |  |
-| lib/usage-ledger.js | scanSessionPresets | L730-742 | 只对 changed 文件按 512、8192、65536、整份递进窗口读首帧，未变化文件零字节读取、size 与 mtime 复用枚举结果，在本轮内存收集身份/预设/父链供白名单与血缘使用，白名单由 `startupArchiveUnsafe` 过滤，不读写持久缓存。 |  |
-| lib/usage-ledger.js | mergedFsOps | L745-747 | 把注入的 fs 与默认实现合并，供夹具替换单点文件操作。 |  |
-| lib/usage-ledger.js | nowOf | L749-759 | 取当前毫秒时间：clock 可传函数或带 now() 的对象，非法值回落 Date.now() |  |
-| lib/usage-ledger.js | hostRootOf | L761-767 | 从 pathContext 取 host 数据根；空根即跳过本次启动扫描。 |  |
-| lib/usage-ledger.js | tokenNumber | L768-770 | 读组内 token 字段的非负有限数，非法归零 |  |
-| lib/usage-ledger.js | identityValue | L772-776 | 账本行身份键取值：delegationDepth 只收非负整数、schemaVersion 原样、其余只收字符串 |  |
-| lib/usage-ledger.js | groupSort | L778-784 | 合并组排序比较器：先按 IDENTITY_KEYS 逐键比较，再按 maxSeq（null 视空）比较 |  |
-| lib/usage-ledger.js | validDedupeKey | L786-792 | 判行能否提供去重水位：是对象且 sessionId 非空、seq 为非负整数 |  |
-| lib/usage-ledger.js | validationIssue | L794-813 | 单行 15 键与身份字段合法性检查，返回问题文本供严格解析组错误码。 |  |
-| lib/usage-ledger.js | parseStrictLedgerText | L816-850 | 严格解析既有 archive：坏 JSON、说明行位置、non-v2 与 15 键合法性逐行校验，不合法即拒绝发布。 |  |
-| lib/usage-ledger.js | identityOf | L852-856 | 按 IDENTITY_KEYS 从行抽出九字段身份对象 |  |
-| lib/usage-ledger.js | identityKeyOfRow | L858-861 | 把行身份的九字段序列化成 JSON 键，作为合并分组键 |  |
-| lib/usage-ledger.js | emptyGroupOf | L863-874 | 按九字段身份建立聚合组：四桶归零、maxSeq 为 null、latestTs 为空串。 |  |
-| lib/usage-ledger.js | groupFromArchiveRow | L876-885 | 账本行转合并组：四桶取行内值，seq 有效时记 maxSeq 并落到 latestTs |  |
-| lib/usage-ledger.js | groupFromScanRow | L888-898 | 扫描行转合并组：四桶与 calls 取扫描行值，seq 有效时保存水位并复制扫描行 ts；日志扫描行的 ts 为成功解析文件的 ISO 毫秒 mtime。 |  |
-| lib/usage-ledger.js | tokenTotalOf | L900-904 | 合并组四桶求和，用于单调性比较 |  |
-| lib/usage-ledger.js | mergedArchiveGroups | L909-952 | archive 现有行与本次扫描行按身份合并：覆盖式更新 + 单调性保护（小于现状保留旧值并记告警）。 |  |
-| lib/usage-ledger.js | finalizedGroups | L954-956 | 合并组按 groupSort 排序，供归档序列化读取。 |  |
-| lib/usage-ledger.js | assertUniqueArchiveRows | L958-966 | 同一完整身份出现多条累计行即报 duplicate-archive，发布前拒绝。 |  |
-| lib/usage-ledger.js | archiveRowOf | L968-986 | 把聚合身份投影为固定 15 键数据行（`ts` 取成功解析 session 文件的 ISO 毫秒 mtime、`seq` 取会话内事件序号且不作主键）。 |  |
-| lib/usage-ledger.js | archiveTextOf | L988-997 | 说明行（首行唯一）+ 数据行的序列化，归档文本唯一来源。 |  |
-| lib/usage-ledger.js | ensureLedgerDirectory | L999-1006 | 上下文缺失直接返回；否则先授权再递归建账本目录，随后按目录类型回读校验，失败即抛错。 |  |
-| lib/usage-ledger.js | authorizeWriteTarget | L1008-1010 | 写目标 H/W 双根授权（prepareWriteTarget，含用途与期望类型）。 |  |
-| lib/usage-ledger.js | authorizeReadIfPresent | L1012-1018 | 读目标存在时做只读授权复核，缺失不报错。 |  |
-| lib/usage-ledger.js | optionalRead | L1020-1028 | 容错读：ENOENT 视为不存在，其它错误转 read-failed。 |  |
-| lib/usage-ledger.js | recordDiagnostic | L1030-1042 | 仅在原调用需要留痕时向 Host `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl` 按需追加一行 JSONL；字段恰为字符串 `ts`、`reason`、`message`，`ts` 为诊断发生时间；写失败静默忽略，不阻断启动。 |  |
-| lib/usage-ledger.js | reportFailure | L1044-1054 | 失败统一出口：warn + 写诊断行 + 返回 { status:'failed', reason, error }。 |  |
-| lib/usage-ledger.js | publishArchive | L1058-1075 | 单目标原子发布：写同目录临时文件 → 预算检查 → rename 覆盖 archive；失败清理临时文件、既有账本原样保留。 |  |
-| lib/usage-ledger.js | acquireArchiveLock | L1080-1097 | 一次 O_EXCL 创建 <archive>.lock 的简易互斥；拿不到即返回未获取，不等待、不接管死锁、不删他人锁。 |  |
-| lib/usage-ledger.js | releaseArchiveLock | L1100-1102 | 仅 unlink 本次 O_EXCL 创建的锁文件，失败只在 try/finally 内忽略，不抛给启动路径。 |  |
-| lib/usage-ledger.js | archiveLedger | L1110-1187 | 直调入口：给定 archive 路径的「聚合 + 覆盖式更新 + 原子发布」，不承担进程互斥。 |  |
-| lib/usage-ledger.js | checkBudget | L1131-1139 | 预算与 onCheck 阶段探针：超时抛 budget-timeout，阶段名供 step-00 M6 断言。 |  |
-| lib/usage-ledger.js | skipWithDiagnostic | L1190-1198 | 可预期跳过（无 host 根/锁忙/扫描失败）时返回 skipped，并仅在原 `recordDiagnostic` 需要留痕时按需写 usage 错误 JSONL；取消不记失败。 |  |
-| lib/usage-ledger.js | upToDateArchiveResult | L1203-1217 | 构造日志 mtime 与账本 ts 无变化的健康终态，报告 archive 现有行/字节并标记零完整用量扫描。 |  |
-| lib/usage-ledger.js | startupArchiveUnsafe | L1219-1358 | 启动路径主体：host 根判定 → 路径解析与双根授权 → 枚举会话日志只做 statSync → 读旧账本建 sessionId 到 ts 索引并判 changed（目录名命中即跳过，查不到才用首帧 sessionId 兜底）→ 只对 changed 读首帧判白名单 → 命中才解析用量 → 简易锁 → 调 archiveLedger；失败转结构化结果，取消按 archive rename 提交边界处理。 |  |
-| lib/usage-ledger.js | identityOf | L1272-1277 | 按日志路径缓存首帧身份，同一轮扫描不重复读同一文件头。 |  |
-| lib/usage-ledger.js | ledgerHasTimestamp | L1278-1281 | 账本中该会话是否已有与文件 mtime 相等的 ts，用于跳过未变化文件。 |  |
-| lib/usage-ledger.js | startupArchive | L1362-1378 | 同步启动归档入口：捕获可处理异常并返回结构化状态，正常由 settings Worker 调用；不作无条件绝不阻断保证。 |  |
+| lib/usage-ledger.js | archiveError | L116-120 | 构造带 code 字段的 Error（new Error(message) 后挂 code），归档/统计失败统一经它抛错 |  |
+| lib/usage-ledger.js | checkArchiveCancellation | L122-126 | 在扫描、解析、合并和发布前检查 shouldCancel，统一抛出 archive-cancelled。 |  |
+| lib/usage-ledger.js | isPlainObject | L128-130 | 判入参是非 null 对象且非数组 |  |
+| lib/usage-ledger.js | bytesOf | L132-136 | 入参归一为 Buffer：Buffer 复制、Uint8Array 转换、其余按 UTF-8 编码字符串（null/undefined 当空串） |  |
+| lib/usage-ledger.js | textOfBytes | L138-140 | 先经 bytesOf 归一，再按 UTF-8 解码为字符串 |  |
+| lib/usage-ledger.js | isSessionDirectoryName | L143-147 | 判目录名去掉 session- 前缀后是否匹配 UUID 模式，用于筛出会话目录 |  |
+| lib/usage-ledger.js | sessionReadPath | L149-152 | 按 usage-ledger 用途复核每级目录或日志文件的读取授权并返回真实路径。 |  |
+| lib/usage-ledger.js | sessionPathMissing | L154-157 | 仅判断文件或目录实际消失的错误，权限、输入输出及授权错误不归为空。 |  |
+| lib/usage-ledger.js | listEntries | L159-166 | 预检读取授权后列举真实目录；确认缺失返回空数组，其它错误抛给上层。 |  |
+| lib/usage-ledger.js | enumerateSessionLogs | L169-212 | 枚举明确 H 的 sessions 下获准读取的 v4 会话日志；跳过非目标项和消失的日志。 |  |
+| lib/usage-ledger.js | frameEndAt | L216-244 | zstd 帧切分：从帧起点解析 descriptor、字典与内容长度、逐个 block header，返回帧结束偏移；非法块类型或截断返回 null |  |
+| lib/usage-ledger.js | decodedLinesOf | L251-303 | 生成器函数：按帧边界循环 zstdDecompressSync 解压，跳过 skippable frame，流式 UTF-8 解码并按换行切行；魔数非法或帧截断抛错 |  |
+| lib/usage-ledger.js | finiteNumberOrZero | L306-308 | 非负有限数原样返回，其余归零 |  |
+| lib/usage-ledger.js | stringOrEmpty | L310-312 | 字符串原样返回，其余归空串 |  |
+| lib/usage-ledger.js | intOrNull | L314-316 | 非负整数原样返回，其余返回 null |  |
+| lib/usage-ledger.js | isoOf | L318-321 | 毫秒时间戳转 ISO 字符串，非法值用 Date.now() 兜底 |  |
+| lib/usage-ledger.js | sessionMetaOf | L324-339 | 从 session 事件取会话元信息（id 缺失用目录名，含 cwd/agentPreset/parentSession/delegationDepth/origin），delegationDepth 缺失记 0 且 hasExplicitDepth=false |  |
+| lib/usage-ledger.js | usageOf | L342-360 | 从 assistant/message 事件取 usage 四桶，缺失/非法字段归零，非目标事件返回空。 |  |
+| lib/usage-ledger.js | presetOfSelectedEvent | L363-370 | 依次在事件顶层与 data 的 agentPreset/preset/id 里取首个非空字符串，取不到返回空串 |  |
+| lib/usage-ledger.js | lineageOfRequestHeader | L373-381 | 从 request/header 的 parentSession 与 delegationDepth 取血缘兜底值，两者都缺返回 null |  |
+| lib/usage-ledger.js | scanLogText | L384-429 | 对单个会话日志文本做前缀粗筛后逐行解析，累加 usage 到身份分组。 |  |
+| lib/usage-ledger.js | hasOwn | L432-434 | Object.prototype.hasOwnProperty 的调用封装 |  |
+| lib/usage-ledger.js | identityValueOf | L436-440 | 身份键归一：delegationDepth 只收非负整数、schemaVersion 原样、其余只收字符串 |  |
+| lib/usage-ledger.js | identityKeyOf | L442-446 | 按 IDENTITY_KEYS 顺序取归一值，JSON.stringify 成九字段身份键 |  |
+| lib/usage-ledger.js | rootSessionOf | L450-466 | 沿 parentById 链上溯求血缘根：depth 1 直接取 parent，更深逐级上溯，链路缺失或成环返回空串 |  |
+| lib/usage-ledger.js | isChildSession | L468-470 | delegationDepth>0 或 parentSessionId 非空或 origin=subagent 即判为子会话 |  |
+| lib/usage-ledger.js | roleOf | L473-476 | 非子会话固定 main；子会话按 USAGE_ROLE_BY_PRESET 映射四角色，未命中记 child |  |
+| lib/usage-ledger.js | emptyGroup | L478-497 | 按身份建零值聚合组：四桶与 calls 归零、seq 为 null、ts 空串 |  |
+| lib/usage-ledger.js | compareValues | L499-503 | 两值转字符串后比较（null/undefined 视作空串），返回 -1/0/1 |  |
+| lib/usage-ledger.js | rowSort | L505-511 | 行排序比较器：先按 IDENTITY_KEYS 逐键比较，再按 seq（null 视空）比较 |  |
+| lib/usage-ledger.js | addUsageToGroups | L513-534 | 按身份键累加进 groups：四桶与 calls 累加，seq/ts 只在本次 seq 不小于既有水位时更新 |  |
+| lib/usage-ledger.js | allowedOf | L536-540 | 白名单归一：未传用 ALLOWED_PRESETS，Set 转数组，数组原样，其余回落 ALLOWED_PRESETS |  |
+| lib/usage-ledger.js | scanUsageRowsOf | L542-629 | 按白名单解码日志、校验读取指纹、解析 usage 并按九字段聚合；可追踪整批失败以阻止水位推进。 |  |
+| lib/usage-ledger.js | markFailed | L549-553 | 把单个日志失败原因登记到 scanOutcome，供整批失败重试判定。 |  |
+| lib/usage-ledger.js | fingerprintStable | L554-571 | 读后重新 stat 比对 size/mtime，文件缺失或变化即登记失败。 |  |
+| lib/usage-ledger.js | scanUsageRows | L632-641 | 公开同步全量扫描：枚举并 stat 会话日志后调用 scanUsageRowsOf，返回扫描 rows/stats（按选项可附 scanOutcome），不在此执行归档单调性保护。 |  |
+| lib/usage-ledger.js | firstFrameSessionOf | L643-683 | 从会话日志首帧解析 session 元数据；保留接收 Buffer 的签名，扫描路径改由 `firstFrameSessionByPath` 按 512、8192、65536、整份递进窗口取首帧。 |  |
+| lib/usage-ledger.js | emptyIdentityOf | L689-691 | 首帧结构非法或读取失败时返回空身份（preset 为空）供调用方跳过。 |  |
+| lib/usage-ledger.js | firstFrameRangeWithin | L694-706 | 裁定单窗口内首帧边界，区分需扩窗、结构非法与已含完整首帧。 |  |
+| lib/usage-ledger.js | readWindowOf | L708-712 | 从文件偏移 0 读取指定长度窗口，返回实际读到的前缀字节。 |  |
+| lib/usage-ledger.js | firstFrameSessionByPath | L714-737 | 对已授权日志按 512、8192、65536 和整份窗口读取首帧；结构无效为空身份，缺失返回 null，其它读取异常为 scan-failed。 |  |
+| lib/usage-ledger.js | scanSessionPresets | L740-753 | 只对 changed 文件按 512、8192、65536、整份递进窗口读首帧，未变化文件零字节读取、size 与 mtime 复用枚举结果，在本轮内存收集身份/预设/父链供白名单与血缘使用，白名单由 `startupArchiveUnsafe` 过滤，不读写持久缓存。 |  |
+| lib/usage-ledger.js | mergedFsOps | L756-758 | 把注入的 fs 与默认实现合并，供夹具替换单点文件操作。 |  |
+| lib/usage-ledger.js | nowOf | L760-770 | 取当前毫秒时间：clock 可传函数或带 now() 的对象，非法值回落 Date.now() |  |
+| lib/usage-ledger.js | hostRootOf | L772-778 | 从 pathContext 取 host 数据根；空根即跳过本次启动扫描。 |  |
+| lib/usage-ledger.js | tokenNumber | L779-781 | 读组内 token 字段的非负有限数，非法归零 |  |
+| lib/usage-ledger.js | identityValue | L783-787 | 账本行身份键取值：delegationDepth 只收非负整数、schemaVersion 原样、其余只收字符串 |  |
+| lib/usage-ledger.js | groupSort | L789-795 | 合并组排序比较器：先按 IDENTITY_KEYS 逐键比较，再按 maxSeq（null 视空）比较 |  |
+| lib/usage-ledger.js | validDedupeKey | L797-803 | 判行能否提供去重水位：是对象且 sessionId 非空、seq 为非负整数 |  |
+| lib/usage-ledger.js | validationIssue | L805-824 | 单行 15 键与身份字段合法性检查，返回问题文本供严格解析组错误码。 |  |
+| lib/usage-ledger.js | parseStrictLedgerText | L827-861 | 严格解析既有 archive：坏 JSON、说明行位置、non-v2 与 15 键合法性逐行校验，不合法即拒绝发布。 |  |
+| lib/usage-ledger.js | identityOf | L863-867 | 按 IDENTITY_KEYS 从行抽出九字段身份对象 |  |
+| lib/usage-ledger.js | identityKeyOfRow | L869-872 | 把行身份的九字段序列化成 JSON 键，作为合并分组键 |  |
+| lib/usage-ledger.js | emptyGroupOf | L874-885 | 按九字段身份建立聚合组：四桶归零、maxSeq 为 null、latestTs 为空串。 |  |
+| lib/usage-ledger.js | groupFromArchiveRow | L887-896 | 账本行转合并组：四桶取行内值，seq 有效时记 maxSeq 并落到 latestTs |  |
+| lib/usage-ledger.js | groupFromScanRow | L899-909 | 扫描行转合并组：四桶与 calls 取扫描行值，seq 有效时保存水位并复制扫描行 ts；日志扫描行的 ts 为成功解析文件的 ISO 毫秒 mtime。 |  |
+| lib/usage-ledger.js | tokenTotalOf | L911-915 | 合并组四桶求和，用于单调性比较 |  |
+| lib/usage-ledger.js | mergedArchiveGroups | L920-963 | archive 现有行与本次扫描行按身份合并：覆盖式更新 + 单调性保护（小于现状保留旧值并记告警）。 |  |
+| lib/usage-ledger.js | finalizedGroups | L965-967 | 合并组按 groupSort 排序，供归档序列化读取。 |  |
+| lib/usage-ledger.js | assertUniqueArchiveRows | L969-977 | 同一完整身份出现多条累计行即报 duplicate-archive，发布前拒绝。 |  |
+| lib/usage-ledger.js | archiveRowOf | L979-997 | 把聚合身份投影为固定 15 键数据行（`ts` 取成功解析 session 文件的 ISO 毫秒 mtime、`seq` 取会话内事件序号且不作主键）。 |  |
+| lib/usage-ledger.js | archiveTextOf | L999-1008 | 说明行（首行唯一）+ 数据行的序列化，归档文本唯一来源。 |  |
+| lib/usage-ledger.js | ensureLedgerDirectory | L1010-1017 | 上下文缺失直接返回；否则先授权再递归建账本目录，随后按目录类型回读校验，失败即抛错。 |  |
+| lib/usage-ledger.js | authorizeWriteTarget | L1019-1021 | 写目标 H/W 双根授权（prepareWriteTarget，含用途与期望类型）。 |  |
+| lib/usage-ledger.js | authorizeReadIfPresent | L1023-1029 | 读目标存在时做只读授权复核，缺失不报错。 |  |
+| lib/usage-ledger.js | optionalRead | L1031-1039 | 容错读：ENOENT 视为不存在，其它错误转 read-failed。 |  |
+| lib/usage-ledger.js | recordDiagnostic | L1041-1053 | 仅在原调用需要留痕时向 Host `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl` 按需追加一行 JSONL；字段恰为字符串 `ts`、`reason`、`message`，`ts` 为诊断发生时间；写失败静默忽略，不阻断启动。 |  |
+| lib/usage-ledger.js | reportFailure | L1055-1065 | 失败统一出口：warn + 写诊断行 + 返回 { status:'failed', reason, error }。 |  |
+| lib/usage-ledger.js | publishArchive | L1069-1086 | 单目标原子发布：写同目录临时文件 → 预算检查 → rename 覆盖 archive；失败清理临时文件、既有账本原样保留。 |  |
+| lib/usage-ledger.js | acquireArchiveLock | L1091-1108 | 一次 O_EXCL 创建 <archive>.lock 的简易互斥；拿不到即返回未获取，不等待、不接管死锁、不删他人锁。 |  |
+| lib/usage-ledger.js | releaseArchiveLock | L1111-1113 | 仅 unlink 本次 O_EXCL 创建的锁文件，失败只在 try/finally 内忽略，不抛给启动路径。 |  |
+| lib/usage-ledger.js | archiveLedger | L1121-1198 | 直调入口：给定 archive 路径的「聚合 + 覆盖式更新 + 原子发布」，不承担进程互斥。 |  |
+| lib/usage-ledger.js | checkBudget | L1142-1150 | 预算与 onCheck 阶段探针：超时抛 budget-timeout，阶段名供 step-00 M6 断言。 |  |
+| lib/usage-ledger.js | skipWithDiagnostic | L1201-1209 | 可预期跳过（无 host 根/锁忙/扫描失败）时返回 skipped，并仅在原 `recordDiagnostic` 需要留痕时按需写 usage 错误 JSONL；取消不记失败。 |  |
+| lib/usage-ledger.js | upToDateArchiveResult | L1214-1228 | 构造日志 mtime 与账本 ts 无变化的健康终态，报告 archive 现有行/字节并标记零完整用量扫描。 |  |
+| lib/usage-ledger.js | startupArchiveUnsafe | L1230-1372 | 启动路径主体：host 根判定 → 路径解析与双根授权 → 枚举会话日志只做 statSync → 读旧账本建 sessionId 到 ts 索引并判 changed（目录名命中即跳过，查不到才用首帧 sessionId 兜底）→ 只对 changed 读首帧判白名单 → 命中才解析用量 → 简易锁 → 调 archiveLedger；失败转结构化结果，取消按 archive rename 提交边界处理。 |  |
+| lib/usage-ledger.js | identityOf | L1283-1288 | 按日志路径缓存首帧身份，同一轮扫描不重复读同一文件头。 |  |
+| lib/usage-ledger.js | ledgerHasTimestamp | L1289-1292 | 账本中该会话是否已有与文件 mtime 相等的 ts，用于跳过未变化文件。 |  |
+| lib/usage-ledger.js | startupArchive | L1376-1393 | 同步启动归档入口：捕获可处理异常并返回结构化状态，正常由 settings Worker 调用；不作无条件绝不阻断保证。 |  |
 | pe-test/_shared/host-deps.mjs | samePath | L15-17 | 测试侧：以 relative 结果为空判定两条路径同指一处，不做大小写归一与真实路径解析。 |  |
 | pe-test/_shared/host-deps.mjs | isWithinRoot | L19-23 | 测试侧：判定候选绝对路径是否位于根内（可等于根），非绝对或越界返回假，只做词法比较。 |  |
 | pe-test/_shared/host-deps.mjs | explicitPath | L25-31 | 测试侧：以显式安装根构造路径上下文并返回规范化根，失败转成带标签的说明性错误文本。 |  |

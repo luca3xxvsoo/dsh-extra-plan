@@ -1727,6 +1727,29 @@ checkTrue(
     const afterEntries = readdirSync(authDirectory).sort().join('\n')
     checkTrue('G4 诊断Host只读授权错误按旧合同抛HOST_RESOURCE_READONLY', failure !== undefined && failure.code === 'HOST_RESOURCE_READONLY')
     checkTrue('G4 授权错误原文件bytes/mtime/目录与temp均不变', readFileSync(authLog).equals(beforeBytes) && statSync(authLog).mtimeMs === beforeMtimeMs && beforeEntries === afterEntries && !afterEntries.includes('.prune-tmp-'))
+    const originalLstat = g4ReadFs.lstatSync
+    let opened = 0
+    let refused
+    const context = createPathContext({ workspaceRoot: g4AuthFixture.root, hostDataRoot: g4AuthFixture.home })
+    try {
+      g4ReadFs.lstatSync = (target, ...args) => {
+        if (target === authLog) throw Object.assign(new Error('fixture path probe denied'), { code: 'EACCES' })
+        return originalLstat(target, ...args)
+      }
+      g4ReadFs.createReadStream = (target, ...args) => {
+        if (target === authLog) opened += 1
+        return g4OpenRead(target, ...args)
+      }
+      syncG4ReadExports()
+      await g4LogRetention.pruneDiagnosticLogs(context, { now: g4MatrixNow })
+    } catch (error) {
+      refused = error
+    } finally {
+      g4ReadFs.lstatSync = originalLstat
+      g4ReadFs.createReadStream = g4OpenRead
+      syncG4ReadExports()
+    }
+    checkTrue('G4 单个诊断候选真实读路径探查失败：禁止开流和覆盖', refused?.code === 'PATH_PROBE_FAILED' && opened === 0 && readFileSync(authLog).equals(beforeBytes) && readdirSync(authDirectory).sort().join('\n') === beforeEntries)
   } finally {
     g4AuthFixture.cleanup()
   }
@@ -2657,6 +2680,13 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const failureArchiveBefore = archiveBytesOf(failureArchive)
     const failureRowBefore = decodeArchiveProduct(failureArchiveBefore).rows.find((row) => row.sessionId === failureSessionId)
     const failureTsBefore = failureRowBefore?.ts
+    const refusedEnumeration = (code) => ({ readdirSync() { throw Object.assign(new Error('fixture scan failure'), { code }) } })
+    const blockedArchive = join(failureLedgerDir, 'extra-plan-fixture-not-published.jsonl')
+    const deniedScan = usageArchiveModule.startupArchive(failureContext, { fsOps: refusedEnumeration('EACCES') })
+    const ioScan = usageArchiveModule.startupArchive(failureContext, { archivePath: blockedArchive, fsOps: refusedEnumeration('EIO') })
+    const disappearedScan = usageArchiveModule.startupArchive(failureContext, { fsOps: refusedEnumeration('ENOENT') })
+    checkTrue('M6 枚举权限和 IO 失败不得按空会话发布或覆盖账本', deniedScan.status === 'skipped' && deniedScan.reason === 'scan-failed' && ioScan.status === 'skipped' && ioScan.reason === 'scan-failed' && archiveBytesOf(failureArchive) === failureArchiveBefore && !existsSync(blockedArchive))
+    checkTrue('M6 已消失的扫描目录按正常缺失处理', disappearedScan.status === 'up-to-date' && archiveBytesOf(failureArchive) === failureArchiveBefore)
     checkTrue('M6-WORKER 默认失败夹具无持久缓存且终态目录符合白名单', failureFirst.status === 'archived' && !existsSync(join(failureLedgerDir, 'session-presets.json')) && archiveResiduals(failureLedgerDir, SHARED_LOG_NAMES).length === 0 && namedFilesUnchanged(failureLedgerDir, failureSharedLogSnapshot))
     writeFileSync(failureLog, Buffer.concat([failureGoodBytes, Buffer.from([0xfd, 0x2f, 0xb5, 0x28])]))
     utimesSync(failureLog, Date.parse('2026-10-22T00:04:00.000Z') / 1000, Date.parse('2026-10-22T00:04:00.000Z') / 1000)
@@ -2907,6 +2937,7 @@ const prExistingPath = join(prFixtureRoot, 'readme.md')
 writeFileSync(prExistingPath, 'fixture readme\n', 'utf8')
 const PR_PATH_CONTEXT = createPathContext({ workspaceRoot: prFixtureRoot })
 const EXISTING = 'readme.md'
+mkdirSync(join(prFixtureRoot, 'probe-directory'))
 const validProbe = () => ({
   fileMap: [{ path: EXISTING, relation: '主文档' }],
   focusAreas: [{ path: EXISTING, note: '重点' }],
@@ -2949,6 +2980,9 @@ const PR = [
   ['PR14 四字段总量 20000 → 过', probeWithTotal(PROBE_LIMITS.maxTotalChars), 'pass'],
   ['PR15 path 不存在 → 拒并指明路径', { ...validProbe(), fileMap: [{ path: '不存在-文件-xyz.md', relation: 'r' }] }, 'reject-with', '不存在'],
   ['PR16 path 存在（相对）→ 过', validProbe(), 'pass'],
+  ['PR16a fileMap 目录不是文件', { ...validProbe(), fileMap: [{ path: 'probe-directory', relation: 'r' }] }, 'reject-with', '目标不是文件'],
+  ['PR16b focusAreas 目录不是文件', { ...validProbe(), focusAreas: [{ path: 'probe-directory', note: 'n' }] }, 'reject-with', '目标不是文件'],
+  ['PR16c evidence 目录不是文件', { ...validProbe(), evidence: [{ path: 'probe-directory', line: '1', value: 'fixture' }] }, 'reject-with', '目标不是文件'],
   ['PR17 path 存在（绝对）→ 过', { ...validProbe(), fileMap: [{ path: prExistingPath, relation: 'r' }] }, 'pass'],
   ['PR18 range L12-x → 拒并指明', { ...validProbe(), focusAreas: [{ path: EXISTING, range: 'L12-x', note: 'n' }] }, 'reject-with', 'range'],
   ['PR19 range 12 → 过', { ...validProbe(), focusAreas: [{ path: EXISTING, range: '12', note: 'n' }] }, 'pass'],
@@ -4342,7 +4376,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
 // AS4b-d（2d）：purpose 前置守卫在工具 execute 内，直接执行工具定义验证三情形；双向断言防失明。
 {
   const { defineGateTool } = await import('../../lib/extra-plan-gate-tool.js')
-  const purposeAskMock = async () => ({ answers: [{ id: 'q1', selected: [gateRuntime.words.purposeRefine] }] })
+  const purposeAskMock = async ({ questions }) => ({ answers: [{ id: questions[0].id, selected: [gateRuntime.words.purposeRefine] }] })
   let askCalls = 0
   const mainStateTool = defineGateTool({}, { gateRuntime, ask: async () => { askCalls += 1; return { answers: [] } }, getState: () => ({ route: 'main', purpose: 'none', clarified: false }) })
   const guarded = await mainStateTool.execute({ gate: 'purpose' }, { agent: {}, signal: undefined })
@@ -4383,8 +4417,8 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     const capture = { ask: null, calls: 0, questions: null }
     capture.ask = async (request) => {
       capture.calls += 1
-      capture.questions = request !== null && typeof request === 'object' ? request.questions : null
-      return { answers }
+      capture.questions = request.questions
+      return { answers: request.questions.map((question, index) => ({ selected: answers[index]?.selected ?? [], id: question.id })) }
     }
     return capture
   }
@@ -4439,6 +4473,30 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const nEmpty = await nTool.execute({ gate: 'route', recommended: '' }, { agent: {}, signal: undefined })
   const nEmptyLabels = labelsOf(nCapture)
   checkTrue('AS4n 不传或传空串 recommended → 四项 label 与既有词值逐字相等且均不带推荐后缀', plainWords(nOmittedLabels, routeWords) && plainWords(nEmptyLabels, routeWords) && !anySuffix(nOmittedLabels) && !anySuffix(nEmptyLabels) && nCapture.calls === 2 && nOmitted !== null && typeof nOmitted === 'object' && nOmitted.outcome === 'answered' && nEmpty !== null && typeof nEmpty === 'object' && nEmpty.outcome === 'answered')
+}
+
+// AS4o：答复顺序由宿主决定，工具按请求问题 ID 对齐。
+{
+  const { defineGateTool } = await import('../../lib/extra-plan-gate-tool.js')
+  const prior = { route: 'plan', purpose: 'refine', clarified: true }
+  const runReply = async (gate, selected, mode = '') => defineGateTool({}, {
+    gateRuntime,
+    getState: () => prior,
+    ask: async ({ questions }) => {
+      if (mode === 'cancel') throw Object.assign(new Error('fixture cancelled'), { code: 'ASK_CANCELLED' })
+      return { answers: questions.map((question, index) => ({ id: question.id, selected: index === 0 ? selected : [], custom: index === 0 ? '路线文本' : '备注文本' })).reverse() }
+    },
+  }).execute({ gate }, { agent: {} })
+  const reversed = await runReply('route', [gateRuntime.words.routePlan])
+  checkTrue('AS4o 路线与备注答复反序仍保留各自选项和自由文本', reversed.outcome === 'answered' && reversed.route === 'plan' && reversed.choiceNote === '路线文本' && reversed.note === '备注文本')
+  const routeBad = await runReply('route', ['fixture-unknown-option'])
+  const purposeBad = await runReply('purpose', ['fixture-unknown-option'])
+  const priorEvents = [...gateEvents('route-prior', routePayload('plan')), ...gateEvents('purpose-prior', purposePayload('refine')), ...gateEvents('clarify-prior', clarifyPayload())]
+  checkTrue('AS4p 未知选项返回 BAD_ANSWER 且保持三锚点', [routeBad, purposeBad].every(result => result.outcome === 'channel-error' && result.error?.code === 'BAD_ANSWER' && isDeepStrictEqual(deriveFlowState([um(), ...priorEvents, ...gateEvents('bad-answer', result)], gateRuntime), prior)))
+  const disagree = await runReply('route', [gateRuntime.words.routeDisagree])
+  const skipped = await runReply('route', [])
+  const cancelled = await runReply('route', [], 'cancel')
+  checkTrue('AS4q 真实不同意、跳过与取消仍各自可辨', disagree.outcome === 'answered' && disagree.route === 'none' && disagree.routeLabel === gateRuntime.words.routeDisagree && skipped.outcome === 'skipped' && skipped.routeLabel === '' && cancelled.outcome === 'cancelled')
 }
 
 // ── DRAFT 系列:save_plan 失败草稿与 edit_plan_draft 草稿合同（接线后的新契约） ──────────

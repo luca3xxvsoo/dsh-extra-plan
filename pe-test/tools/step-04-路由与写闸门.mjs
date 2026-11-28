@@ -2489,7 +2489,7 @@ checkTrue('UC12 嵌套各自 try→null', runCodeCatchGateReason("await tools.ru
 checkTrue('UC13 注释/字符串内 tools.x 不计数→null', runCodeCatchGateReason("const s = 'tools.read({ file_path: 1 })'\n// tools.write({})\nawait tools.glob({ pattern: '**/*.md' })") === null)
 checkTrue("UC14 tools['read'] 字面量方括号计数→触发", (() => { const got = runCodeCatchGateReason("await tools['read']({ file_path: 'x' })\nawait tools['read']({ file_path: 'y' })"); return typeof got === 'string' && got.includes('run_code 内 2 个') })())
 checkTrue('UC14b MCP同名同参两调用计数→触发且真实name不丢', (() => { const got = runCodeCatchGateReason("await tools['mcp__chrome-devtools-mcp__list_pages']({})\nawait tools['mcp__chrome-devtools-mcp__list_pages']({})"); return typeof got === 'string' && got.includes('run_code 内 2 个') })())
-checkTrue('UC15 probeDisposalWarning(0)→null 且 (2)→含「2 个未认领探查者委派」与「委派方会话销毁时」（T5 文案中性化，不再硬编码「规划子代理会话销毁」）', probeDisposalWarning(0) === null && (() => { const got = probeDisposalWarning(2); return typeof got === 'string' && got.includes('2 个未认领探查者委派') && got.includes('委派方会话销毁时') && !got.includes('规划子代理会话销毁') })())
+checkTrue('UC15 probeDisposalWarning(0)→null 且 (2)→含「2 个记录未通过计数回退路径认领」与「委派方会话销毁时」（T5 文案中性化，不再硬编码「规划子代理会话销毁」）', probeDisposalWarning(0) === null && (() => { const got = probeDisposalWarning(2); return typeof got === 'string' && got.includes('2 个记录未通过计数回退路径认领') && got.includes('委派方会话销毁时') && got.includes('不能判断探查者是否已启动或后台任务是否已取消') && !got.includes('级联取消') })())
 checkTrue('UC16 runcodeCatchGate:false → null（开关关纯函数）', runCodeGroupDenyReason(undefined, { name: 'run_code', arguments: { code: "await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })" } }, { kind: 'main' }, { runcodeCatchGate: false, gateRuntime }) === null)
 checkTrue('UC17 显式 runcodeCatchGate:true → 拒且含「未全部独立容错」', (() => { const got = runCodeGroupDenyReason(undefined, { name: 'run_code', arguments: { code: "await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })" } }, { kind: 'main' }, { runcodeCatchGate: true, gateRuntime }); return typeof got === 'string' && got.includes('未全部独立容错') })())
 checkTrue('UC18 safe 包装→拒（只认逐点 try/catch）', (() => { const got = runCodeCatchGateReason("const safe = (p) => p.catch((e) => ({ _error: String(e).slice(0, 200) }))\nawait safe(tools.read({ file_path: 'x' }))\ntry { await tools.read({ file_path: 'y' }) } catch (e) {}"); return typeof got === 'string' && got.includes('已保护 1 个') })())
@@ -3021,12 +3021,15 @@ checkTrue('P4-0 通知行为：同 message.id 幂等、同 job 新 id 可解锁�
   const p4PendingMain = { session: { header: { id: 'p4-main-pending', cwd: 'C:/work' }, snapshotEvents: () => p4PendingEvents }, options: {}, ctx: undefined }
   const grantA = preExecute(harness, p4PendingMain, 'subagent_probe', { run_in_background: true })
   const grantB = preExecute(harness, p4PendingMain, 'subagent_probe', { run_in_background: true })
+  const exactProber = { ...p4PendingMain, session: { header: { id: 'p4-exact-prober', origin: 'subagent', agentPreset: 'extra-plan-prober', parentSession: p4PendingMain.session.header.id, cwd: 'C:/work' }, snapshotEvents: () => [], append: () => {} } }
+  const exactGrant = preExecute(harness, exactProber, 'save_probe', {})
+  checkTrue('P4-22a 精确探查者身份仍可使用 save_probe', exactGrant.kind === 'allow')
   const warnings = captureWarnings(() => { disposedListener(harness, p4PendingMain) })
-  const pendingWarns = warnings.filter((message) => message.includes('个未认领探查者委派'))
-  checkTrue('P4-22 disposed 仍按既有条件发 pending 探查者委派告警（计数未被提前删除）：恰 1 条、含「2 个未认领探查者委派」与「委派方会话销毁时」',
-    grantA.kind === 'allow' && grantB.kind === 'allow' && pendingWarns.length === 1 && pendingWarns[0].includes('2 个未认领探查者委派') && pendingWarns[0].includes('委派方会话销毁时'))
+  const pendingWarns = warnings.filter((message) => message.includes('个记录未通过计数回退路径认领'))
+  checkTrue('P4-22 disposed 仍按既有条件发 pending 探查者委派告警（计数未被提前删除）：恰 1 条、含「2 个记录未通过计数回退路径认领」与「委派方会话销毁时」',
+    grantA.kind === 'allow' && grantB.kind === 'allow' && pendingWarns.length === 1 && pendingWarns[0].includes('2 个记录未通过计数回退路径认领') && pendingWarns[0].includes('委派方会话销毁时'))
   const warnings2 = captureWarnings(() => { disposedListener(harness, p4PendingMain) })
-  checkTrue('P4-23 重复 disposed 幂等：待认领计数已删除 → 不再告警', warnings2.filter((message) => message.includes('个未认领探查者委派')).length === 0)
+  checkTrue('P4-23 重复 disposed 幂等：待认领计数已删除 → 不再告警', warnings2.filter((message) => message.includes('个记录未通过计数回退路径认领')).length === 0)
 }
 
 // ── ⑮ 创造模式装配投影矩阵：2 × 2 × 2 × 2 × 5 = 80 ───────────────────────

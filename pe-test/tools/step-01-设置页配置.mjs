@@ -1121,6 +1121,59 @@ failedSurface.unmount()
   }
 }
 
+// ── G5：仅规范设置行参与同步；单个 fiber 释放失败不短路 ──
+{
+  const fixture = makeSyncFixture()
+  const legacyEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { profileContext: fixture.webProfileContext })
+  legacyEditor.state.rows[0].entry.options.name = '@local/dsh-extra-plan/settings'
+  const before = readFileSync(fixture.webPatch)
+  const stats = { register: 0, dispose: 0 }
+  const run = await start(legacyEditor, { mount: true, matrixStats: stats })
+  try {
+    await new Promise((resolve) => setImmediate(resolve))
+    check('G5 仅有旧别名即使设置完整也不挂载、不写配置', stats.register === 0 && legacyEditor.state.edits.length === 0 && readFileSync(fixture.webPatch).equals(before))
+  } finally {
+    if (typeof run.lifecycle.cleanup === 'function') await run.lifecycle.cleanup()
+    await run.disposeRoot()
+    rmSync(fixture.root, { recursive: true, force: true })
+  }
+}
+for (const cancelMount of [false, true]) {
+  const fixture = makeSyncFixture()
+  const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { profileContext: fixture.webProfileContext })
+  const attempted = []
+  const stats = { register: 0, dispose: 0 }
+  const firstError = new Error('fixture disposer rejection')
+  let reached, resume
+  const target = cancelMount ? 3 : 5
+  const started = new Promise((resolve) => { reached = resolve })
+  const barrier = new Promise((resolve) => { resume = resolve })
+  const run = await start(editor, { mount: true, matrixStats: stats, plugin: async () => {
+    const index = stats.register
+    if (index === target) {
+      reached()
+      if (cancelMount) await barrier
+    }
+    return { dispose: async () => {
+      attempted.push(index)
+      if (index === target) throw firstError
+    } }
+  } })
+  try {
+    await started
+    const closing = run.lifecycle.cleanup().catch((error) => error)
+    resume()
+    const outcome = await closing
+    const expected = Array.from({ length: target }, (_, i) => target - i)
+    check('G5 ' + (cancelMount ? '取消挂载' : '正常卸载') + ' 中首个 disposer 失败仍尝试剩余逆序释放', stats.register === target && stats.dispose === target && attempted.join(',') === expected.join(','))
+    check('G5 ' + (cancelMount ? '取消挂载' : '正常卸载') + ' 保留首错诊断且重复关闭不再释放', (cancelMount ? outcome === undefined : outcome === firstError) && await run.lifecycle.cleanup() === undefined && attempted.length === target)
+  } finally {
+    resume()
+    await run.disposeRoot()
+    rmSync(fixture.root, { recursive: true, force: true })
+  }
+}
+
 // ── G5-HOSTPROXY：hostProxy 缺 configEditor 时 get-only 与 child 降级回调 ──
 {
   const getOnlyFixture = makeSyncFixture()
