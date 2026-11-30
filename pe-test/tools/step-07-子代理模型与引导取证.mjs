@@ -454,9 +454,9 @@ function plannerMessagesOf(session) {
 }
 
 const budgetPatterns = [
-  /本轮探查预算上限为[\s\S]*?（系统会自动检测未探查项）/g,
+  /^本轮探查预算上限为 \d+ 次(?:工具调用(?:。探查时[^\r\n]*?（系统会自动检测未探查项）)?)?$/gm,
   /本轮探查预算还剩[\s\S]*?未查项记入待确认假设清单/g,
-  /探查预算已耗尽（[\s\S]*?save_plan 落盘。/g,
+  /探查预算已耗尽（本轮已用 \d+\/\d+）(?:：[^\r\n]*?save_plan 落盘。|。[^\r\n]*?主会话将转交用户审批)/g,
 ]
 function budgetFragmentsOf(text) {
   const out = []

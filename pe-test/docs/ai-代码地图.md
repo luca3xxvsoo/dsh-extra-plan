@@ -467,12 +467,12 @@
 | lib/planner-budget.js | toolCallsSinceUser | L56-61 | 只统计最近一条用户或代理消息锚点之后的成功工具调用，无锚点时退回与全量口径一致。 |  |
 | lib/planner-budget.js | appendSuffixBlock | L63-80 | 把文案追加到首个文本块末尾并补换行，空文案、非用户来源或已含该文案时原样返回消息。 |  |
 | lib/planner-budget.js | withPlannerPromptSuffix | L82-89 | 追加探查后缀并为非结尾文本块补换行，非文本首块或单块消息时只做追加、不改动结构。 |  |
-| lib/planner-budget.js | budgetNoticeText | L94-96 | 生成探查预算说明文案，含本轮上限次数与申请继续探查的固定格式，纯文案不读会话状态。 |  |
+| lib/planner-budget.js | budgetNoticeText | L94-96 | 生成仅包含本轮探查预算上限次数的告知文案，不读会话状态。 |  |
 | lib/planner-budget.js | withBudgetNotice | L98 | 把预算说明追加进用户消息的首个文本块，纯文案拼接，消息形状不合法时原样返回消息。 |  |
 | lib/planner-budget.js | budgetReminderText | L100-104 | 按剩余次数生成提醒文案，预算不高于阈值或剩余次数不在提醒窗口内时一律返回空字符串。 |  |
 | lib/planner-budget.js | budgetReminderMessage | L111-113 | 把提醒文案包成带插件自有来源标识的用户消息，规避宿主新格式的来源校验被当场拒收。 |  |
 | lib/planner-budget.js | budgetReminderSent | L115-128 | 判定最近用户锚点之后是否已发过含标记的提醒消息，事件非数组或无该标记返回 false。 |  |
-| lib/planner-budget.js | budgetExhaustedReason | L130-132 | 生成探查预算耗尽的说明文案，含已用与上限两个计数，纯文案自身不核对是否真的耗尽。 |  |
+| lib/planner-budget.js | budgetExhaustedReason | L130-132 | 生成含已用次数、上限及落盘或申请继续探查两个分支的耗尽提示，不判定是否耗尽。 |  |
 | lib/planner-budget.js | budgetExceeded | L134-136 | 预算超限判定：已用严格大于上限才为真，相等不算超限，也不负责计数增删与文案生成。 |  |
 | lib/preset-sync.js | errorWithCause | L32-36 | 把 message 与底层 cause 组装成新的 Error 对象并返回，只构造错误、从不抛出 |  |
 | lib/preset-sync.js | assertInstallAnchor | L38-53 | 校验 installAnchor 必须是存在的绝对 package.json 且属于官方应用，任一不符即抛错 |  |

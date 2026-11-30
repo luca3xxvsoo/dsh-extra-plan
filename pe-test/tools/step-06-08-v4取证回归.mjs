@@ -509,18 +509,39 @@ try {
     call('subagent_plan', 's07-legal-call', { prompt: 'delegate legal child' }),
     result('s07-legal-call', false, 's07-legal-child'),
   ])
+  const s07BudgetFragments = [
+    '本轮探查预算上限为 12 次',
+    '本轮探查预算上限为 16 次工具调用',
+    '本轮探查预算上限为 18 次工具调用。探查时先核对线索（系统会自动检测未探查项）',
+    '探查预算已耗尽（本轮已用 18/18）：输出「申请继续探查：<待查项> — <原因>」。探查完成则直接调用 save_plan 落盘。',
+    '探查预算已耗尽（本轮已用 12/12）。如探查完成则直接调用 save_plan 落盘；如需继续探查，输出「申请继续探查：<待查项> — <原因>」，主会话将转交用户审批',
+  ]
+  const s07BudgetWhitelist = '预算耗尽后 run_code 仅可调用 save_plan/edit_plan_draft，其他工具均不放行'
   writeSession(s07LegalChildDir, SESSION_LOG_NAME, [
     session('s07-legal-child', { parentSession: 's07-legal-parent', origin: 'subagent', delegationDepth: 1 }),
     descriptor(),
     { type: 'request/header', data: { header: { config: { provider: 'fixture-provider', model: 'fixture-model' } } } },
     { type: 'assistant/message', data: { message: { source: { kind: 'model', provider: 'fixture-provider', model: 'fixture-model' }, content: [{ type: 'text', text: 'fixture legal model output' }] } } },
-    { type: 'user/message', data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'legal child fixture-suffix' }] } } },
+    { type: 'user/message', data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: [
+      'legal child',
+      ...s07BudgetFragments.slice(0, -1),
+      s07BudgetFragments.at(-1) + ' ' + s07BudgetWhitelist,
+      'fixture-suffix',
+    ].join('\r\n') }] } } },
   ])
   saveFixtureProof('s07-legal-parent', s07LegalParentDir)
   saveFixtureProof('s07-legal-child', s07LegalChildDir)
   const s07Legal = runScript(STEP07, idSessionArgs('s07-legal-parent', v4Workspace, '--discover-children'), { PLANNER_PROMPT_SUFFIX: 'fixture-suffix' })
   const s07LegalLines = s07LinesOf(s07Legal.output)
   check('S07-3 合法样本两条PASS且受检数量与互斥/一致计数精确', s07Legal.status === 0 && s07Legal.output.includes('suffix判定=verified-injection') && s07LegalLines.length === 2 && s07LegalLines[0].includes('成立=PASS（受检 child=1；verified-injection=1；互斥违例=0）') && s07LegalLines[1].includes('一致=PASS（可定档 child=1；content-only=0；父含 suffix=0；不一致=0）'))
+
+  const s07BudgetArgs = idSessionArgs('s07-legal-parent', v4Workspace, '--discover-children')
+  const s07BudgetFull = runScript(STEP07, [...s07BudgetArgs, '--full'], { PLANNER_PROMPT_SUFFIX: 'fixture-suffix' })
+  const s07BudgetHeading = 'budgetNotice fragment（完整；not suffix）\n'
+  const s07BudgetIndex = s07BudgetFull.output.split('--- budgetNotice（索引与完整文本；not suffix） ---\n')[1]?.split('--- planner user/agent-message（')[0] ?? ''
+  check('S07 预算新旧片段完整识别且不截取白名单或额外引导', s07BudgetFull.status === 0 && countOf(s07BudgetIndex, s07BudgetHeading) === s07BudgetFragments.length && s07BudgetFragments.every((fragment) => s07BudgetIndex.includes(s07BudgetHeading + fragment + '\n')) && s07BudgetFull.output.includes('suffix判定=verified-injection'))
+  const s07BudgetOnlySuffix = runScript(STEP07, s07BudgetArgs, { PLANNER_PROMPT_SUFFIX: '主会话将转交用户审批' })
+  check('S07 预算片段中的文字不误判为额外引导', s07BudgetOnlySuffix.status === 0 && s07BudgetOnlySuffix.output.includes('suffix判定=absent') && !s07BudgetOnlySuffix.output.includes('suffix判定=verified-injection'))
 
   const s07BadLogDir = join(v4Workspace, 's07-bad-log')
   const s07BadLogText = [JSON.stringify(session('s07-bad-log')), '{"type":"broken"'].join('\n') + '\n'
