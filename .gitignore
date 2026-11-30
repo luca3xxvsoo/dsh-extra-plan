@@ -7,6 +7,7 @@ reports/
 # 日志
 *.log
 *.tgz
+npm发布流程.md
 
 # 跨平台系统杂项
 .DS_Store
