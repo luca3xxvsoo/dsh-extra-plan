@@ -13,7 +13,7 @@
 
 ### 双根与可信 Host 接口
 
-- W 有两种用途口径：维护 W 取可信源树布局，不取进程 cwd、插件安装目录或普通文件 `dirname`；部署/会话 W 取运行时 `session.header.cwd`。H 只接受真实 Host ctx 的精确能力（包括 `profileContext.home/dir/patchPath/installAnchor`、可信 `profileContext.name`/`startedBundles`、Boot 提供的 `dshHomePath`）或维护测试显式 `--host-root` 与精确目标；`profileContext.cwd` 不能充 W。
+- W 有两种用途口径：维护 W 取可信源树布局，不取进程 cwd、插件安装目录或普通文件 `dirname`；部署/会话 W 取运行时 `session.header.cwd`。H 只接受真实 Host ctx 的精确能力（包括 `profileContext.home`、`patchPath`、`installAnchor`、Boot 提供的 `dshHomePath`）或维护测试显式 `--host-root` 与精确目标；`profileContext.cwd` 不能充 W。
 - `configEditor` 只授予其对应 profile/精确文档能力，不升格共同父目录；`installAnchor` 是 dsh 应用 `package.json` 文件，用标准解析只读宿主代码。显式 `DSH_INSTALL_ROOT`+host-preload 只作本次只读代码验证，不能代替运行时真实 Host data/adapter 根；`DSH_HOME`/`DSH_PROFILE`/`SESSION_ID` 的存在不授权，普通文件参数不自授权。
 - 普通相对值、CLI 覆盖、工件、fixture、temp、home、cache、capture、report 与测试输出归 W；运行时账本按用途归 H。无盘符/drive-relative、URI、变量/NUL、前缀相似 Other、非法原始根与 native junction 在授权前拒绝；真实路径、最近存在父级与链接不能证明时拒绝。H/W 合法重叠按用途分类而非一概拒绝，Host 只读资源保护真实身份；来源同时存在且冲突时阻塞对应 IO。
 
@@ -102,7 +102,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HK16 | `!!js dshHomePath` | 宿主提供 dshHomePath 与标签 schema | 【已核实·静态】 |
 | HK17 | 四行 tool-subagent | 合法键仅 `provider`/`toolName`/`modelSelection`/`modelDiscovery`/`agentOptions`/`agentPreset`/`allowedAgentPresets`/`maxDepth`（宿主 Config 只有 `modelSelection` 与 `modelDiscovery`，无旧名键）；本预设四行各留三键（provider/toolName/agentPreset）并指向 4 个角色 id；persona/toolFilter 会被宿主抛错、backgroundMode 已无此键 | 【已核实·静态】 |
 | HK19 | tool-subagent-control 子路径 | 宿主 exports 子路径与行名 | 【已核实·静态】 |
-| HK20 | child 识别与四角色宿主 mode | `parentSession/origin/delegationDepth` 仍是 child 判据；角色仅按当前 Session 的精确 `session.header.agentPreset` 固定宿主 mode：`extra-plan-planner`/`extra-plan-prober`=`read-only`，`extra-plan-reviewer`/`extra-plan-executor`=`workspace-write`；`descriptor.mode` 恒 `continuable`，不参与角色判定；main、其它 child、unknown、断链不选角色 mode。 | 【已核实·静态/单元/装配；2026-11-04 `0.2.1-rc.2` 部署实况旁读四子会话：`agent-preset/selected` 与 `sandbox/mode` 序列符合角色目标、纠正早于首个 `turn/start` 与 `tool/call`；N 组正式用例与第二轮 PTC 未跑 → 真实工具OS/owner、父会话 read-only 抬升、HUMAN 仍 `NOT-RUN`（判据见 [ai-实机闸门测试流程](ai-实机闸门测试流程.md) 1.5(h)/C14）】 |
+| HK20 | child 识别与四角色宿主 mode | `parentSession/origin/delegationDepth` 仍是 child 判据；角色仅按当前 Session 的精确 `session.header.agentPreset` 固定宿主 mode：`extra-plan-planner`/`extra-plan-prober`=`read-only`，`extra-plan-reviewer`/`extra-plan-executor`=`workspace-write`；`descriptor.mode` 恒 `continuable`，不参与角色判定；main、其它 child、unknown、断链不选角色 mode。 | 【已核实·静态/单元/装配】当前真实工具 OS、owner、父会话 read-only 等仍按实机流程 C14 取证；旧现场见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。 |
 | HK21 | run-code 子调用识别 | `exec.parent` 是宿主面；`exec.sub` 是本仓合成标记 | 【已核实·静态】 |
 | HK22 | shell mutation | 已解析 `ToolExecution.arguments.command` 与 pwsh/bash 写判定 | 【已核实·静态】 |
 | HK24 | client bridge/package | 相对路径行须满足 pathLike 扫描规则 | 【已核实·静态】 |
@@ -128,7 +128,7 @@ HK23 当前无定义，不补造编号；HS7-HS11、HS27 与 HK18 均为已退�
 | SD5 | tool/result 与块级 `isError` | 被拒不烧预算 |
 | SD6 | assistant/message usage/source provider/model | usage ledger 字段来源 |
 | SD7 | PTC dispatch start/dispatch | root/parent/sub call 与 content/isError |
-| SD13 | v4 request/header 不落 system 字段；system 段以独立 system/message 事件落盘（source.kind=system-prompt） | F 段=bootstrap persona 与手写 tool:read 文案、L 段=宿主原文（含 run_code SDK 指引）；tools:sdk 判据观察面以 system/message 为准（2026-10-23 实机复现） |
+| SD13 | v4 request/header 不落 system 字段；system 段以独立 system/message 事件落盘（source.kind=system-prompt） | F 段=bootstrap persona 与手写 tool:read 文案、L 段=宿主原文（含 run_code SDK 指引）；tools:sdk 判据观察面以 system/message 为准；旧现场见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文) |
 | SD10 | `session.seq` + `snapshotEvents(from,to)` | **已退役（改造 11）**：账本改为插件启动扫描会话日志，不再需要会话事件序号与增量区间读取，运行时折叠已删除；宿主该能力仍在，本插件不再依赖，仅作历史耦合记录 |
 | SD10-A | `ctx.get('sessionQuery')` 的会话观察租约 `observeSession(sessionId, options)`（宿主默认 `projectionMode` 为 `all`） | 返回 `SessionObservation`（extends `Disposable`，调用方 `finally` 释放）；**账本已不再经此租约（改造 11 起改为启动扫描会话日志）**，该租约现在只服务异步钩子的 gate 判定与预算计数；同步兜底（@deprecated `snapshotEvents`）的实际使用者只剩 `tools/pre-execute` 与未传 events 的 `isBootstrapPhase` |
 | SD11 | `Session.requestHeader().config` | 顶层 provider/model 与 fallback（回退）来源 |
@@ -154,7 +154,7 @@ HK23 当前无定义，不补造编号；HS7-HS11、HS27 与 HK18 均为已退�
 | SD31 | AssembleContext | context.agent/scope |
 | SD32 | ask 错误码 | 宿主仍返回这些 ask 错误码；插件不再用其做逃生标记，闸门侧由 `extra_plan_gate` 返回 `outcome=channel-error` 承接且不改动闸门状态 |
 | SD33 | profile node_modules/宿主安装锚点 | step-04/step-01 依赖解析；静态入口不等于实机通过 |
-| SD35 | 宿主工具名清单 | deny 必须与宿主真值对拍；deny 名含已退役的 `workflow`/`ralph` 等工具名，当前宿主工具面已无对应工具，保留为防御性 deny，升级核对仍以宿主真实工具名为准。 |
+| SD35 | 宿主工具名清单 | 宿主裁剪 deny 名须与实际注册工具对拍；Cordis 裁剪不含 `workflow` 或 `ralph`，两名仍在插件路线判定分支。 |
 | SD37 | Session.deriveMessages() | context 去重按 kind 只读取当前 Session 可见 durable message surface；catalog 比较有序 [name,description]，agent-instructions 比较非空 content JSON 形状；缺能力的 mock 不推断已发布 |
 | SD37b | createUserMessage/source.kind | v4 自有 producer kind 与 id/role |
 | SD38 | step-07 输出 | attempted（尝试路由）/actual provenance（实际来源）、suffix、父子行号；父 `subagent_plan` 的 `childIds=[]` 是 `step-07` 解析缺口（只做 UUID 文本匹配）。宿主已落 `subagent/catalog`（含 `childId`、`mode`、`label`、`name`），关联桥为 `catalog.label` 与 `call.arguments.description` 逐字匹配、`catalog.name` 与 `result` 的 `data.meta.name` 匹配，反查唯一 `childId` 后落到唯一 child 目录；补桥后同次 `subagent_plan` 的 `childIds` 非空、`associationComplete` 可为真，A43 可由 content-only 升级为 verified-injection |
@@ -193,13 +193,10 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 6. session v4：`session.v4.jsonl.zstd`、自有 source.kind、developer/message 坐标和 step-07 三代候选必须保留。
 7. CF12 422 开放 incident：profile 中宿主运行时副本曾导致 `tool_removal` 422；清理 profile node_modules/lock、污染会话续聊、native↔PTC 切换三项均待用户验证。当前单一全局行、内部 carrier、内存 definition/adapter 仍需用户部署后 HUMAN 验证。native↔PTC 切换的会话边界与规避见 ⑭。
 
-### 0.2.2-rc.1 首测确认缺陷（三处：BUG-2/BUG-3 已修复，BUG-1 修复待部署实机验证）
+### 当前部署复测项
 
-- **BUG-1 F 段工具收窄失效**：根因=宿主无条件挂 `ptc-runtime`，旧守卫以 `ptcRuntime` 服务是否存在判定部署形态而恒真；且 allow 回落配置集含 win32 上并不存在的 `bash`，`tools.restrict` 对未知名整次抛错（E2）被 catch 吞掉，工具面实际未收窄。当前修法：`agent/created` 经 `armAnchoredToolRestriction(agent, source)` 调 `agent.ctx.tools.restrict({ allow })` 收窄，allow=配置集∩可收窄名（`tools.view(agent).restrictableNames` 优先、`schemas` 兜底）；交集为空或 `schemas` 折叠为仅 `run_code` 时一律不 arm（落 skip 诊断）；首个 `tool/call` 经 `tools/pre-execute` 调 `releaseAnchoredToolRestriction` 释放（宿主 assemble 早于 `agent/pre-step`，故下一步装配即完整工具面）；两路裁剪（引导期 allow 与 C=0 cordis deny）统一经 `armToolRestriction`／`releaseToolRestriction`，`restrict(` 全文件仅 1 处；全程诊断入口仍为 `logs/dsh-extra-plan/extra-plan-anchored.jsonl`：当前 apply 内同一 Agent 的正常 F/L assemble 摘要各一次，keypoint 分别为 `first-assembly` 与 `first-after-tool-call`；摘要保留既有装配字段、`phaseLease` 与按 `source`（`anchored-bootstrap`／`cordis-presentation`）分组的 `restrictions` 实际快照。正常 `arm-ok`/`skip`/`release-ok` 仅为内存摘要，不要求独立 JSONL 行；仅 `arm-failed`/`release-failed` 即时落盘并保留 `source`、`trigger` 等失败细节。修复前基线：首帧 `request/header` 58 项未收窄（step-04 输出 `L13 precedingToolCalls=0 phase=first toolCount=58`）。验证状态：修复已合入 `index.js`，待部署实机验证。
-- **BUG-1 v5（D-A/D-B 修复，待部署实机验证）**：D-A=提示词未投影：`system-prompt/assemble` 分支 phase 决策改为与 arm 同源同步判据 `isBootstrapPhase(agent)`（租约只读求值仅保留给 assemble-diag 的 phaseLease 取证对比、不参与决策，差异注释记录），native F 投影段集恰为 `extra-plan-bootstrap`（文本=bootstrapPersona，无手写 tool:read 示例）；并落 `assemble-diag` 行到 `extra-plan-anchored.jsonl`（位于 anchoredFirst 提前返回之前，任何路径都有证据；字段 phaseSync/phaseLease/phaseSource/toolsIn/toolsOut/sectionsIn/sectionsOut）。D-B=own 层 save 工具漏出：`lib/runtime-lifecycle.js` 注册 `save_plan`/`save_probe` 时透传宿主 `{ when }`（引导期不激活；when 内 try/catch，异常保守返回 true；context 缺 agent 提前 true；取数 `context.agent`），L 相自动恢复激活，save 合同/受控写入不受影响。断言固化：step-04 新增 W1-W5（when 透传与宿主 resolve 语义 mock）与 P12-P18（native F 恰 pwsh+read、sections 恰 persona、禁止文案防回潮、PTC F 回归保护）。待实机验证：首帧工具恰 pwsh+read；首帧 system/message 恰 extra-plan-bootstrap 且不含宿主身份段/完整 persona/MCP 名/SDK/read 示例；anchored JSONL 在 F/L 两个关键点分别出现 `assemble-diag`，其 `keypoint` 为 `first-assembly` 与 `first-after-tool-call`，并带实际 `restrictions` 摘要；正常 `arm-ok`/`skip`/`release-ok` 以该内存摘要观察，失败以 `arm-failed`/`release-failed` 即时行观察；首个 tool/call 后恢复 58 项与完整 persona。若 diag 显示 anchoredFirst=true 而首帧提示词仍为全文，结论转「宿主侧另有覆盖」，下一轮排查部署中的段注册，本轮不再改判据。
-- **BUG-1 v6（D-A 根因修复：tools 缺失分支，待部署实机验证）**：根因=宿主 dsh-system-prompt 的 assemble() 将仅含 sections/contexts/variables 的 assembly 交给 system-prompt/assemble waterfall，waterfall 之后才以 { ...transformed, tools } 回填 provider 工具并集，插件监听器收到的 assembly.tools 恒 undefined；插件内 presented.tools 恒不存在 → tools 空提前 return 恒命中，native/PTC 段收窄永不执行（实机 assemble-diag：anchoredFirst=true、toolsIn/toolsOut=null、sectionsIn==sectionsOut 21 段）。v6 修法：hasTools 分支——tools 存在但既无 shell 又无 run_code → 保持原样跳过（P7/P8 语义不变）；tools 缺失（真实宿主形态）→ 只跳过 tools 过滤、仍投影 native sections=[{name:'extra-plan-bootstrap',text:bootstrapPersona}]、contexts=[]；PTC 在 tools 缺失时维持现状（已知缺口，留到 ptc 轮）。diag 的 sectionsOut 改为最终段集（narrowed）、新增 toolsPresent 字段，既有字段不删。断言：step-04 新增 P19（不传 tools 调 assemble → native sections 恰 [extra-plan-bootstrap] 且文本=夹具 persona、禁止串防回潮），P7/P8 原样保留。待实机验证判据与上一条相同；正常状态看 F/L 摘要，失败看 `arm-failed`/`release-failed` 即时行。
-- **BUG-2 planner/reviewer 模型注入被拒**：宿主 `dsh-agent-loop/lib/index.js:1000` 比较 `agent/request` 返回的 provider/model 与 preStep 捕获的 selection，不等即抛；`:1001` 对 `reasoningEffort` 同样硬校验；`agent/request` 已标 deprecated（只允许 temperature/maxTokens/stop）。修法：改在 `agent/created` 调 `agent.model.select({ provider, model })`，`agent/request` 仅保留 maxTokens。实机证据：子会话 `turn/end` 原文 `agent/request proposed "deepseek-official/deepseek-v4-pro" after step preparation fixed "deepseek-official/deepseek-flash"`。
-- **BUG-3 save_probe 拒宿主只读代码根**：`pathContextFor` 只注册 W/H 与四个 capability（`installAnchor` 为单文件），宿主安装目录绝对路径触发 `ROOT_ESCAPE`；该限制由提交 `924b422` 引入，0.2.0 分支无路径校验。修法：新增 `installRoot` 只读代码根 capability（`probe-reference`，与 W/H 重叠时跳过）。实机证据：探查者引用宿主源码落盘时返回 `路径未授权：…（host path 超出授权根）`。
+- 首轮工具收窄、提示词投影和真实模型请求按实机流程复测；未验证的项保持 HUMAN。宿主按 `dsh-agent-loop/lib/index.js` 的 `prepareRequest` 等包路径和符号定位。
+- `save_probe` 已支持 `pathContextFor` 注册的只读 `installRoot`，仅用于证据引用，不授权宿主写入。旧首测与修复过程见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。
 
 ### 当前验证状态
 
@@ -210,7 +207,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 | `0.2.2-rc.2`（活动兼容） | 既有冻结版本的定向隔离回归、设置/安装、v4 取证和限定复用的 context-gate 证据；该版物理载体为 `dsh-doc` | 仅限对应冻结版本和用例，不代表当前源码、完整矩阵或生产通过；其余未执行项记 `NOT-RUN`，实机仍 HUMAN |
 | `0.2.2-rc.3`（当前目标） | 有安装树静态源码对照；未执行该版本的定向隔离矩阵 | 运行证据 `NOT-RUN`；真实装载、重启及 PTC 等实机仍 HUMAN |
 | `0.2.2-rc.4`（兼容声明） | 无对应版本的运行证据，不借用 rc.5 或其他版本结果 | `NOT-RUN`；实机仍 HUMAN |
-| `0.2.2-rc.5`（兼容声明） | 显式 rc.5 只读安装代码根上的 `step-00` 全流程隔离证据；另有既有冻结版 `step-04` 专项证据（含 T9-3b 核对官方包的 `dsh-doc/SKILL.md`），不能替代现版专项复验 | 仅对应冻结源码及用例通过；现版闸门专项本轮未复验，完整矩阵 `NOT-RUN`，真实装载、部署及生产仍 HUMAN |
+| `0.2.2-rc.5`（兼容声明） | 显式 rc.5 只读安装代码根上的仓库隔离回归；2026-11-28 `step-04` 路由与写闸门专项 1048 通过、0 失败。 | 仅限当次冻结源码及用例；完整版本矩阵 `NOT-RUN`，真实装载、部署、GUI 与生产仍 HUMAN。 |
 
 ## ⑧ 两项 HUMAN 欠账（全部未销账）
 
@@ -250,7 +247,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 
 ## ⑪ 生产注入与取证合同
 
-- settled callback 在触发时经 `editorOf(undefined)` 使用 `ctx.get('configEditor')` 解析当前服务；`mountPresetSync` 仍只在 `ctx.inject(['configEditor'])` 的 child 作用域读取 editor，未把 child 捕获到外层。
+- `settings.js` 在 `ctx.inject(['configEditor'])` 的 child 上挂 `mountPresetSync`，同步器从 `child.configEditor` 获取 editor。`onSettledSettings` 为可选钩子，生产入口未绑定；get-only 不等于挂载成功。
 - 受控证据合同分四态 host-proxy：`normal-injection` 要求外层直接访问保留 `cannot get property "configEditor" without inject`、ctx.get 成功、初始 settled 先于 adapter；`get-only/no-op-inject` 为 `HUMAN`（`HOST-PROXY-GET-ONLY`），不得以 register=0 销账；`inject-throws` 与 `child-missing-configEditor` 保留显式失败。
 - 单字段触发仍核对完整十一项 values 与完整六键 gateWords，并对 Web patch 与权威行配置做同一快照对拍；旧 no-remount 结果只作历史归档，不能销当前验证状态。
 - 缺少显式 `DSH_INSTALL_ROOT` 的只读代码样本记 `NOT-RUN`；缺少 `--host-root` 或精确 Host 数据选择时为 `NOT-RUN`/目标 IO 0，不由环境变量补根。真实宿主/provider/profile、GUI、消息链与重启仍保持结构化 `HUMAN`；本项目维护只写工作区，不作生产副本部署。
@@ -262,20 +259,18 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 - 原同步链的字节/mtime/raw SHA、快照 hash 与备份路径指标随兼容插件下线删除；当前设置写入只落唯一权威行，不产生备份、hash 对拍或漂移状态。
 - `creativeMode` 自动验收只看 mutate 回执与权威行即时 patch 值；运行时重启、真实 profile 清理继续 `HUMAN`。
 
-## ⑬ UI 保存不产生 internal/update（宿主契约事实）
+## ⑬ UI 保存与 Loader 的 volatile-only 分支
 
-- 真实 UI 保存走宿主 ConfigForms `form.mutate`（dsh-client-ui-settings ConfigForm.mutate → remote.settings.mutate → settings.mutate → configEditor.edit）；11 项 settings 字段全部 `.volatile()`，Loader 判定 volatile-only（`equalExceptVolatile` 把 volatile 字段视为相等）后就地替换 `fiber._config` 直接 return，不调 `fiber.update`，`internal/update` waterfall 根本不运行（cordis 4.0.4 宿主源码核对）。
-- 即使产生该事件，`internal/update` 也是 fiber 定向 waterfall（非 global 注册存入注册者 `child.fiber._hooks`，`thisArg`=被 update 的 fiber）；`preset-sync.js` 的监听器位于 `ctx.inject(['configEditor'])` child fiber ≠ settings 行 entry.fiber，永远收不到。两层都断 ⇒ 保存时不产生可消费的 settled 链。
-- 结论：UI 保存的唯一触发是 client.js saveAll 的宿主 `form.mutate`（经 ConfigForms 落 `configEditor.edit`），插件不直写 patch、也不再发起任何自建写入；settled 链仅作 Web 宿主装载与结构变更时的兜底。真实生产漂移、旧批次证据和部署动作保持 HUMAN，历史经过见[宿主耦合历史归档](ai-宿主耦合历史归档.md)。
+- UI 保存经宿主 ConfigForms 的 `form.mutate`；11 项设置均声明 `.volatile()`。已安装 rc.5 的 Cordis 4.1.0 Loader 命中 `equalExceptVolatile` 等条件时替换 `fiber.rawConfig`；`_commitVolatile()` 成功使 `pending` 为空且未强制更新时才提前返回，不进入常规更新链。
+- `preset-sync.js` 的监听器装在注入的 child 上。不能仅凭保存操作推定会收到事件，也不把任意更新路径一概写成不触发。
+- 插件不直写 UI patch；真实 GUI、生产保存与重启仍按 HUMAN 取证。旧版 Loader 核对见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。
 
 ## ⑭ toolPresentationMode 切换与会话边界（当前合同）
 
 **一、操作契约**
 
-- 切换 `toolPresentationMode` 后必须重启 Harness 并**新开会话**；原会话在切 mode 后不可继续。
-- `native` 开头的会话切到 `ptc` 并重启后，resume 该会话的每一轮请求都以 400 被拒，上游原文为 `tools: at least one tool must have defer_loading=false. All tools cannot be deferred.`（code `INVALID_REQUEST`；宿主只透传上游 message，不做本地校验）。
-- 同配置下**新开会话**正常：工具面只有 `run_code` 且不带 defer 标记，可正常回答。
-- 把 mode 切回 `native` 并重启后，该原会话恢复（投影回到 25 个直呼工具、零 deferred）。
+- 切换 `toolPresentationMode` 后重启 Harness 并**新开会话**；不把切换前的会话作为当前验收对象。
+- 旧会话上游错误、切回工具数及 wire 样本只见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。现版真实会话行为仍须 HUMAN 复测。
 - 边界：本条只约束 `toolPresentationMode` 切换；`creativeMode` 与 `webFetch` 均属 10 项热读；`runcodeCatchGate`（U9）继续热读、无需重启/新开会话，`gateWords` 则在 apply 时捕获，改词需重启 Harness（不因词表切换要求新开会话），均不改变本契约。
 
 **二、机制链**

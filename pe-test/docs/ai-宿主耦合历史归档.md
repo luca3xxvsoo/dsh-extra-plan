@@ -107,6 +107,39 @@
 - 历史：A36 曾产生 4 个残留并通过有写权限窗口清理；报告曾采用 `route=direct` 窗口；不覆盖当前规则/HUMAN。
 - 历史：C13 强/弱证据规则由该批次补全；不覆盖当前规则/HUMAN。
 
+### 旧宿主现场与首测原文
+以下均来自修订前的宿主耦合台账或实机流程，不是当前宿主复测；宿主固定行号是旧现场索引。
+
+**台账旧证据摘录：HK20、SD13**
+- 【已核实·静态/单元/装配；2026-11-04 `0.2.1-rc.2` 部署实况旁读四子会话：`agent-preset/selected` 与 `sandbox/mode` 序列符合角色目标、纠正早于首个 `turn/start` 与 `tool/call`；N 组正式用例与第二轮 PTC 未跑 → 真实工具OS/owner、父会话 read-only 抬升、HUMAN 仍 `NOT-RUN`（判据见 [ai-实机闸门测试流程](ai-实机闸门测试流程.md) 1.5(h)/C14）】
+- F 段=bootstrap persona 与手写 tool:read 文案、L 段=宿主原文（含 run_code SDK 指引）；tools:sdk 判据观察面以 system/message 为准（2026-10-23 实机复现）
+
+**台账旧 rc.1 首测缺陷及修复记录**
+### 0.2.2-rc.1 首测确认缺陷（三处：BUG-2/BUG-3 已修复，BUG-1 修复待部署实机验证）
+- **BUG-1 F 段工具收窄失效**：根因=宿主无条件挂 `ptc-runtime`，旧守卫以 `ptcRuntime` 服务是否存在判定部署形态而恒真；且 allow 回落配置集含 win32 上并不存在的 `bash`，`tools.restrict` 对未知名整次抛错（E2）被 catch 吞掉，工具面实际未收窄。当前修法：`agent/created` 经 `armAnchoredToolRestriction(agent, source)` 调 `agent.ctx.tools.restrict({ allow })` 收窄，allow=配置集∩可收窄名（`tools.view(agent).restrictableNames` 优先、`schemas` 兜底）；交集为空或 `schemas` 折叠为仅 `run_code` 时一律不 arm（落 skip 诊断）；首个 `tool/call` 经 `tools/pre-execute` 调 `releaseAnchoredToolRestriction` 释放（宿主 assemble 早于 `agent/pre-step`，故下一步装配即完整工具面）；两路裁剪（引导期 allow 与 C=0 cordis deny）统一经 `armToolRestriction`／`releaseToolRestriction`，`restrict(` 全文件仅 1 处；全程诊断入口仍为 `logs/dsh-extra-plan/extra-plan-anchored.jsonl`：当前 apply 内同一 Agent 的正常 F/L assemble 摘要各一次，keypoint 分别为 `first-assembly` 与 `first-after-tool-call`；摘要保留既有装配字段、`phaseLease` 与按 `source`（`anchored-bootstrap`／`cordis-presentation`）分组的 `restrictions` 实际快照。正常 `arm-ok`/`skip`/`release-ok` 仅为内存摘要，不要求独立 JSONL 行；仅 `arm-failed`/`release-failed` 即时落盘并保留 `source`、`trigger` 等失败细节。修复前基线：首帧 `request/header` 58 项未收窄（step-04 输出 `L13 precedingToolCalls=0 phase=first toolCount=58`）。验证状态：修复已合入 `index.js`，待部署实机验证。
+- **BUG-1 v5（D-A/D-B 修复，待部署实机验证）**：D-A=提示词未投影：`system-prompt/assemble` 分支 phase 决策改为与 arm 同源同步判据 `isBootstrapPhase(agent)`（租约只读求值仅保留给 assemble-diag 的 phaseLease 取证对比、不参与决策，差异注释记录），native F 投影段集恰为 `extra-plan-bootstrap`（文本=bootstrapPersona，无手写 tool:read 示例）；并落 `assemble-diag` 行到 `extra-plan-anchored.jsonl`（位于 anchoredFirst 提前返回之前，任何路径都有证据；字段 phaseSync/phaseLease/phaseSource/toolsIn/toolsOut/sectionsIn/sectionsOut）。D-B=own 层 save 工具漏出：`lib/runtime-lifecycle.js` 注册 `save_plan`/`save_probe` 时透传宿主 `{ when }`（引导期不激活；when 内 try/catch，异常保守返回 true；context 缺 agent 提前 true；取数 `context.agent`），L 相自动恢复激活，save 合同/受控写入不受影响。断言固化：step-04 新增 W1-W5（when 透传与宿主 resolve 语义 mock）与 P12-P18（native F 恰 pwsh+read、sections 恰 persona、禁止文案防回潮、PTC F 回归保护）。待实机验证：首帧工具恰 pwsh+read；首帧 system/message 恰 extra-plan-bootstrap 且不含宿主身份段/完整 persona/MCP 名/SDK/read 示例；anchored JSONL 在 F/L 两个关键点分别出现 `assemble-diag`，其 `keypoint` 为 `first-assembly` 与 `first-after-tool-call`，并带实际 `restrictions` 摘要；正常 `arm-ok`/`skip`/`release-ok` 以该内存摘要观察，失败以 `arm-failed`/`release-failed` 即时行观察；首个 tool/call 后恢复 58 项与完整 persona。若 diag 显示 anchoredFirst=true 而首帧提示词仍为全文，结论转「宿主侧另有覆盖」，下一轮排查部署中的段注册，本轮不再改判据。
+- **BUG-1 v6（D-A 根因修复：tools 缺失分支，待部署实机验证）**：根因=宿主 dsh-system-prompt 的 assemble() 将仅含 sections/contexts/variables 的 assembly 交给 system-prompt/assemble waterfall，waterfall 之后才以 { ...transformed, tools } 回填 provider 工具并集，插件监听器收到的 assembly.tools 恒 undefined；插件内 presented.tools 恒不存在 → tools 空提前 return 恒命中，native/PTC 段收窄永不执行（实机 assemble-diag：anchoredFirst=true、toolsIn/toolsOut=null、sectionsIn==sectionsOut 21 段）。v6 修法：hasTools 分支——tools 存在但既无 shell 又无 run_code → 保持原样跳过（P7/P8 语义不变）；tools 缺失（真实宿主形态）→ 只跳过 tools 过滤、仍投影 native sections=[{name:'extra-plan-bootstrap',text:bootstrapPersona}]、contexts=[]；PTC 在 tools 缺失时维持现状（已知缺口，留到 ptc 轮）。diag 的 sectionsOut 改为最终段集（narrowed）、新增 toolsPresent 字段，既有字段不删。断言：step-04 新增 P19（不传 tools 调 assemble → native sections 恰 [extra-plan-bootstrap] 且文本=夹具 persona、禁止串防回潮），P7/P8 原样保留。待实机验证判据与上一条相同；正常状态看 F/L 摘要，失败看 `arm-failed`/`release-failed` 即时行。
+- **BUG-2 planner/reviewer 模型注入被拒**：宿主 `dsh-agent-loop/lib/index.js:1000` 比较 `agent/request` 返回的 provider/model 与 preStep 捕获的 selection，不等即抛；`:1001` 对 `reasoningEffort` 同样硬校验；`agent/request` 已标 deprecated（只允许 temperature/maxTokens/stop）。修法：改在 `agent/created` 调 `agent.model.select({ provider, model })`，`agent/request` 仅保留 maxTokens。实机证据：子会话 `turn/end` 原文 `agent/request proposed "deepseek-official/deepseek-v4-pro" after step preparation fixed "deepseek-official/deepseek-flash"`。
+- **BUG-3 save_probe 拒宿主只读代码根**：`pathContextFor` 只注册 W/H 与四个 capability（`installAnchor` 为单文件），宿主安装目录绝对路径触发 `ROOT_ESCAPE`；该限制由提交 `924b422` 引入，0.2.0 分支无路径校验。修法：新增 `installRoot` 只读代码根 capability（`probe-reference`，与 W/H 重叠时跳过）。实机证据：探查者引用宿主源码落盘时返回 `路径未授权：…（host path 超出授权根）`。
+
+**台账旧 ConfigForms / Cordis 4.0.4 核对**
+- 真实 UI 保存走宿主 ConfigForms `form.mutate`（dsh-client-ui-settings ConfigForm.mutate → remote.settings.mutate → settings.mutate → configEditor.edit）；11 项 settings 字段全部 `.volatile()`，Loader 判定 volatile-only（`equalExceptVolatile` 把 volatile 字段视为相等）后就地替换 `fiber._config` 直接 return，不调 `fiber.update`，`internal/update` waterfall 根本不运行（cordis 4.0.4 宿主源码核对）。
+- 即使产生该事件，`internal/update` 也是 fiber 定向 waterfall（非 global 注册存入注册者 `child.fiber._hooks`，`thisArg`=被 update 的 fiber）；`preset-sync.js` 的监听器位于 `ctx.inject(['configEditor'])` child fiber ≠ settings 行 entry.fiber，永远收不到。两层都断 ⇒ 保存时不产生可消费的 settled 链。
+
+**台账旧模式切换观察**
+- `native` 开头的会话切到 `ptc` 并重启后，resume 该会话的每一轮请求都以 400 被拒，上游原文为 `tools: at least one tool must have defer_loading=false. All tools cannot be deferred.`（code `INVALID_REQUEST`；宿主只透传上游 message，不做本地校验）。
+- 同配置下**新开会话**正常：工具面只有 `run_code` 且不带 defer 标记，可正常回答。
+- 把 mode 切回 `native` 并重启后，该原会话恢复（投影回到 25 个直呼工具、零 deferred）。
+
+**实机流程旧 rc.1 首测判据（2026-11）**
+> **0.2.2-rc.1 首测确认缺陷与判据修正（2026-11）**：
+> ① A37 的路径分支已取得实机证据——`路径不存在：<value>`（探针传不存在文件）与 `路径未授权：<value>（host path 超出授权根）`（探查者引用宿主源码时触发）两类文案均命中；后者对应的授权缺口已由 `installRoot` 只读代码根修复（`probe-reference`、与 W/H 重叠时跳过注册），重启部署后应按 PR36-PR39 复核。
+> ② A39 的 tools 收窄判据改为按 `agent.ctx.tools.restrict` 实现口径核对：宿主装配期以 provider 并集覆盖 waterfall 返回的 tools，故「waterfall 内改 tools」不构成任何可见效果；引导分支是否真正进入改看插件一次性诊断日志（字段 `phase`、`role`、`mode`、`bootstrapOn`、`anchoredFirst`）。
+> ③ 新增陷阱：`tools/pre-execute` 使用同步事件快照，闸门答复后**立即**发起的闸门断言可能读到尚未刷新的状态（实测 U2 选「主会话执行」后紧接的 `subagent_plan` 仍返回 route=none 文案，重试一次即恢复）——编排上应在闸门答复后先发一次工具调用再断言。
+> ④ `save_probe` 在引导相位被隐藏（`saveBootstrapWhen`）：子会话首个 `tool/call` 落盘前不下发该工具，探针须先做一次 `read` 预热（见 3.2.6.2 第 0 步）；未预热时表现为工具面只有 45 项、工具缺失，属取证形态问题而非闸门生效，该次记 `NOT-RUN`。
+> ⑤ A37 路径分支证据状态与 A 表统一口径：格式/上限分支与路径分支分列登记，2026-11 已取得「路径不存在」与「路径未授权」两类实机证据（见本清单①与 3.2.6.2 第 2 步），A 表 A37 行按同一口径记，不再笼统记 `NOT-RUN`，也不得把两类证据合并成一条分支结论。
+> ⑥ BUG-1 修复遗漏 hideCordis：C=0 的 Cordis 展示工具裁剪已改走 agent 作用域 `restrict({ deny })`（装配投影对 tools 无效果，只剥离 `tool:cordis` 段与 SDK 文本）；判据以 `request.tools` 的实际 deny 生效结果为准，投影副本不作判据，step-04 装配矩阵与宿主回归均已覆盖。
+
 ## 当前入口
 
 rc.5 的旧 E 盘根、六脚本 2088/0/1 与旧 summary 引用仅作历史迁存；相关原工件现已缺失，不能作为本轮新验收或当前可复核 PASS。

@@ -64,14 +64,14 @@
 
 - **首次启动**：官方 AgentPreset 的主预设 register=1 仅表示主 definition 一次注册；同轮仍由同一 owner 尝试挂载主预设 1 份与 4 个角色 definition，共 5 份。当前资产 definition 决定非用户内容，当前规范 settings 行决定用户值；同 ID 可能装载失败，真实相遇效果留 HUMAN，不宣称已避免 duplicate 或已保证只保留单一 owner。
 - **settings-only** 保存是 **no-remount**：只读取最终完整 11 项与 `gateWords` 后直接交宿主 configEditor 写盘；绝不调用、等待、dispose 或重建 AgentPreset。唯一允许 adapter register/dispose 的增量为 0/0。
-- 非 settings 声明结构变化才进入 `structuralHandoff`；settled-only 与 adapter/structural 队列独立，adapter failure、reject 或 hang 不得阻断后续结构交接。
-- 10 项（`anchoredBootstrap`、`creativeMode`、`webFetch`、`runcodeCatchGate`、`crossProviderPlannerModel`、`plannerModel`、`plannerPromptSuffix`、`exploreBudget`、`otherAgentModel`、`reviewerUsesPlannerModel`）保持同进程热读；仅 `toolPresentationMode` 是 1 项需重启的装载期投影（`webFetch` 关断由运行期 `restrict` deny `web_fetch` 在下一 `step` 生效，免重启）；toolPresentationMode 切换后必须新开会话，原会话不可继续（见台账 ⑭）。完整 6 键 `gateWords` 立即持久化，但当前 apply 词表不原地替换，需重启后由 HUMAN 验证新词/旧词拒绝/非法词按同口径回落资产默认并补齐。配置本身同进程热读，但模型/路由类开关对已存在的子代理不重算，故 UI 标注「新会话/新子代理生效」。生成器按 L121 的 `DSH_INSTALL_ROOT`+`host-preload` 前缀运行（缺 js-yaml 即表示未带代码根前置）；仅在无法使用 host-preload 前缀时，才用 `NODE_PATH` 指向 profile 的 `node_modules` 兜底。
+- 非 settings 声明结构变化才进入 `structuralHandoff`；settled-only 与 adapter/structural 队列独立，结构队列会捕获 adapter 的拒绝；未结算的 adapter 仍会占用该队列，代码不保证后续结构交接在挂起时继续。
+- 10 项（`anchoredBootstrap`、`creativeMode`、`webFetch`、`runcodeCatchGate`、`crossProviderPlannerModel`、`plannerModel`、`plannerPromptSuffix`、`exploreBudget`、`otherAgentModel`、`reviewerUsesPlannerModel`）保持同进程热读；仅 `toolPresentationMode` 是 1 项需重启的装载期投影（`webFetch` 关断由运行期 `restrict` deny `web_fetch` 在下一 `step` 生效，免重启）；toolPresentationMode 切换后必须新开会话，原会话不可继续（见台账 ⑭）。完整 6 键 `gateWords` 立即持久化，但当前 apply 词表不原地替换，需重启后由 HUMAN 验证新词/旧词拒绝/非法词按同口径回落资产默认并补齐。配置本身同进程热读，但模型/路由类开关对已存在的子代理不重算，故 UI 标注「新会话/新子代理生效」。生成器按[验收顺序](#验收顺序)中的 `DSH_INSTALL_ROOT`+`host-preload` 前缀运行（缺 js-yaml 即表示未带代码根前置）；仅在无法使用 host-preload 前缀时，才用 `NODE_PATH` 指向 profile 的 `node_modules` 兜底。
 - **同源检查项**：改动 `anchoredBootstrap` 或 `creativeMode` 任一路的可见面裁剪逻辑，必须同步核对另一路，并跑 step-04 的同源结构断言（`restrict(` 仅 1 处且位于 `armToolRestriction` 内、三个开关（`anchoredBootstrap`/`creativeMode`/`webFetch`）的 arm 均调用 `armToolRestriction`）。
 - 自动结果必须分别记录 PASS/FAIL/SKIP/INCOMPLETE/HUMAN/NOT-RUN；SKIP、HUMAN 不销账，真实 Harness 重启、消息链、生产 profile 与 adapter 完整工具图保持 HUMAN。
 
 ### 生产注入与证据范围
 
-- `settings.js` 的 settled callback 只通过 `editorOf(undefined)` / `ctx.get('configEditor')` 解析 editor；`mountPresetSync` 的 adapter 仍由 `ctx.inject(['configEditor'])` child 挂载，不能把 get-only 当作挂载成功。
+- `settings.js` 在 `ctx.inject(['configEditor'])` 的 child 上挂 `mountPresetSync`，同步器读取 `child.configEditor`；可选 `onSettledSettings` 未由生产入口绑定。get-only 不等于挂载成功。
 - 设置页脚本使用受控 host-proxy 四态：正常态必须记录外层 without-inject 门槛、ctx.get、child 身份、effect/cleanup、adapter 顺序；get-only/no-op-inject 输出 `HUMAN scope=HOST-PROXY-GET-ONLY`；inject-throws、child-missing-configEditor 必须保留结构化失败。
 - 每次设置变更（单字段或 internal-update）都对拍完整 11 项 values 与完整 6 键 gateWords；Web patch 输入不得只含 changed key。既有 throw/reject/hang/no-remount 合同继续执行。
 - 证据生成器每次新建 runId，SOURCE-MANIFEST 按取证脚本实际声明的源文件记录备份 bytes/SHA-256；不得把某次任务的固定文件数当通用规模。旧证据只读对拍。缺少真实宿主、生产 profile、GUI、消息链和重启一律是 HUMAN，不能改写为 PASS。
@@ -103,7 +103,7 @@
    - **权限与部署分层（HUMAN/NOT-RUN）**：Host 权限、真实安装/启动/HMR、生产会话和大日志内存仍待用户复测；缺少这些条件不得销 AUTO，静态/隔离结果不写成实机通过。
 4. 当前声明范围为 dsh 精确并集 `0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5`：rc.3 是当前目标，rc.1 与 rc.2 是活动兼容目标，rc.4 与 rc.5 是兼容声明目标；版本真源为核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 为 `~3.19.0`。对每个待验证版本分别用相符的只读前缀设置 `DSH_INSTALL_ROOT`，证据等级见[宿主耦合台账](ai-宿主耦合台账.md#当前验证状态)，不把本机盘符写进通用文档；0.2.1 系列仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only，当前 main 不承载。根 `README.md` 的兼容描述已过时，不作当前版本真源。生产部署及真实 provider、GUI、重启和台账所列 HUMAN 待办项由用户另行复测；静态/隔离 PASS 不替代 HUMAN，未执行项保持 `NOT-RUN`。
 5. **部署前预检与版本迁移测试要求**（不等于部署许可）：
-   - **版本路径标记与将来撤销**：`DSH_COMPAT_RC1`（rc1 兼容路径）只紧邻 rc.1 专用块（旧 `agent_id`、旧三名、五字段旧范围：核心 `engines.dsh`、`dsh`/`dsh-llm`/`dsh-agent-preset` 三项 peer，以及 rc.1 专用正例/矩阵），`DSH_CURRENT_RC2`（最新路径，rc.2 与 rc.3 共用该路径）只紧邻 rc.2 与 rc.3 共用块（新 `agent`/`resolveName`、`dsh-doc`、rc.2 与 rc.3 共用正例/矩阵），并在相邻文字写用途与删除边界；共享安全核心、通用日志解析、普通项与必要历史取证不得归入旧兼容。JSON 保持合法 JSON，不加注释。未来撤销 rc.1 必须另获授权：先检索两标记、精确版本声明/正例和旧参数/技能，再协调删除五字段旧范围、旧参数/旧三名/专用测试与旧矩阵，最后完整复验 rc.2 与共享安全；禁止按标签或字符串批量删除所有 rc.1 行。生产边界与根 README 冻结差异继续保留。
+   - **版本路径标记与将来撤销**：`DSH_COMPAT_RC1`（rc1 兼容路径）只紧邻 rc.1 专用块（旧 `agent_id`、旧三名、五字段旧范围：核心 `engines.dsh`、`dsh`/`dsh-llm`/`dsh-agent-preset` 三项 peer，以及 rc.1 专用正例/矩阵），`DSH_CURRENT_RC2`（共享路径标记）：静态技能检查把 rc.2–rc.5 的物理技能列为 `dsh-doc`；新 `agent`/`resolveName` 的宿主证据按对应版本核对。RC4/RC5 专用标签见 [step-01 预设完整性](../tools/step-01-预设完整性.mjs#L781-L782)，并在相邻文字写用途与删除边界；共享安全核心、通用日志解析、普通项与必要历史取证不得归入旧兼容。JSON 保持合法 JSON，不加注释。未来撤销 rc.1 必须另获授权：先检索实际版本路径标记（含 RC4/RC5 标签）、精确版本声明/正例和旧参数/技能，再协调删除五字段旧范围、旧参数/旧三名/专用测试与旧矩阵，最后完整复验 rc.2 与共享安全；禁止按标签或字符串批量删除所有 rc.1 行。生产边界与根 README 冻结差异继续保留。
    - **何时必做**：任何插件代码改动的交付前，以及宿主版本升级（含 `engines.dsh` 与三项 @deepseek-ai peer 收口到新版本）时，必须完整重跑本节 1 至 3 步，不得以「仓库验收已完成」代替。
    - **版本不一致时用新版本环境测**：当新版本代码环境与实际生产环境版本不一致（典型：仓库已收口到新版本、生产仍跑旧版本）时，必须先在**新版本代码环境**显式设置 `DSH_INSTALL_ROOT=<新版本真实安装根>`（从该 `dsh` 命令或其安装 `package.json` 只读取得）跑通全套；不得改在旧版本生产环境里跑，否则版本门控直接拒绝，且无法暴露新版本的 API 漂移。该场景下旧版本生产环境的结果不能作为新版本代码的验收依据。
    - **升级后重跑**：生产升级完成后，必须用**升级后的真实安装根**再跑一次同一套预检；两次均退出 0 且无 FAIL 才具备部署条件。
