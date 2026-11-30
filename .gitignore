@@ -6,6 +6,7 @@ reports/
 
 # 日志
 *.log
+*.tgz
 
 # 跨平台系统杂项
 .DS_Store
