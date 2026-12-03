@@ -47,7 +47,7 @@ process.env.TMP = ROUTE_FIXTURE.temp
 process.env.TMPDIR = ROUTE_FIXTURE.temp
 delete process.env.DSH_EXTRA_PLAN_CONFIG_PATH
 await registerHostDeps()
-const { createModelRouting, resolveAgentRouteSources, PLANNER_BLOCKED_REASON, NON_PLANNER_BLOCKED_REASON, routeKey } = await import('../../lib/model-routing.js')
+const { createModelRouting, resolveAgentRouteSources, PLANNER_BLOCKED_REASON, NON_PLANNER_BLOCKED_REASON } = await import('../../lib/model-routing.js')
 
 // ── 测试隔离（构造期配置读取）─────────────────────────
 // live-config 构造期会无条件读盘一次（优先 DSH_EXTRA_PLAN_CONFIG_PATH，否则读取 settings 行的
@@ -178,7 +178,6 @@ const frozenDedupeDecision = Object.freeze({ kind: 'enter', messages: Object.fre
 const frozenDedupe = dedupeProjectedContextDecision(frozenDedupeDecision, [instructionA])
 checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messages.length === 0 && frozenDedupeDecision.messages.length === 1)
 // ── ①b 模型路由父配置/严格探针边界（[任务5]） ───────────────────────
-check('MR1 routeKey 只有统一 NUL 分隔结构', routeKey('provider', 'model'), 'provider\u0000model')
 {
   const parentThrow = { session: { header: { id: 'parent-throw' }, requestHeader: () => { throw new Error('header failure') } } }
   const child = { session: { header: { id: 'child-throw', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-throw' } } }
@@ -205,19 +204,69 @@ check('MR1 routeKey 只有统一 NUL 分隔结构', routeKey('provider', 'model'
   const chosen = await routing.resolvePlannerEntry(planner)
   checkTrue('MR3 provider 重复去重 + 探针完成乱序仍按发起序选择', state.listProviders === 1 && state.listModels.join('|') === 'p1|p2' && chosen.provider === 'p2' && state.prepare.join('|') === 'p1|p2' && state.finish.join('|') === 'p2|p1')
 
-  const fallbackState = { prepare: 0 }
-  const fallbackLlm = {
-    listProviders: () => Promise.resolve([{ id: 'parent-provider', name: 'parent' }]),
-    listModels: () => Promise.resolve([{ id: 'target' }]),
-    prepareCall: async (config) => { fallbackState.prepare += 1; return { config, stream: async function* () { yield { type: 'finish', reason: { kind: 'error' } } } } },
+  const effortConfigs = []
+  const effortStreams = []
+  const effortRouting = createModelRouting({ getPlannerModel: () => 'TARGET', getOtherAgentModel: () => 'TARGET', getCrossProviderPlannerModel: () => true,
+    getAgents: () => agents, getDiagPath: () => undefined, getLlm: () => ({
+      listProviders: async () => [{ id: 'p-target' }],
+      listModels: async () => [{ id: 'target' }],
+      prepareCall: async (config) => {
+        effortConfigs.push(config)
+        if (config.reasoningEffort === 'xhigh') throw Object.assign(new Error('unsupported effort'), { code: 'UNSUPPORTED_REASONING_EFFORT' })
+        return { config, stream: async function* (request) { effortStreams.push(request); yield { type: 'finish', reason: { kind: 'stop' } } } }
+      },
+    }) })
+  const effortChild = (id) => ({ session: { header: { ...planner.session.header, id } } })
+  const plannerFallback = await effortRouting.resolvePlannerEntry(effortChild('effort-fallback'), undefined, 'xhigh').catch(() => undefined)
+  const defaultCandidate = await effortRouting.resolveOtherAgentEntry(effortChild('effort-default'), undefined, false)
+  check('MR 目标不支持实际档位则直接继承主路由及主档', [plannerFallback?.provider ?? null, plannerFallback?.model ?? null, plannerFallback?.reasoningEffort ?? null, defaultCandidate.provider], ['parent-provider', 'parent-model', 'low', 'p-target'])
+  check('MR 唯一变体验证实际档位，缺省省略，探针仍限额 1 且不探测主回退', effortConfigs.map(c => [c.provider, c.model, c.maxTokens, c.reasoningEffort ?? null, Object.hasOwn(c, 'reasoningEffort')]), [
+    ['p-target', 'target', 1, 'xhigh', true], ['p-target', 'target', 1, null, false],
+  ])
+  check('MR 不支持档位的候选在 prepare 失败，不会进入 stream', effortStreams.map(c => [c.provider, c.reasoningEffort ?? null]), [['p-target', null]])
+
+  const matchCases = [
+    { label: '原样虽在优先级最低的官方仍胜过变体', catalogs: { p1: ['match'], p2: ['Match'], 'deepseek-official': ['MATCH'] }, expect: ['deepseek-official', 'MATCH'], probes: ['deepseek-official/MATCH'] },
+    { label: '原样失败后同一真实ID跨提供方不歧义，仍按名称排序', catalogs: { p1: ['match'], p2: ['match'], 'deepseek-official': ['MATCH'] }, fail: ['deepseek-official/MATCH'], expect: ['p2', 'match'], probes: ['deepseek-official/MATCH', 'p1/match', 'p2/match'] },
+    { label: '原样失败后不同拼写歧义不试任何变体', catalogs: { p1: ['match'], p2: ['Match'], 'deepseek-official': ['MATCH'] }, fail: ['deepseek-official/MATCH'], expect: ['parent-provider', 'parent-model'], probes: ['deepseek-official/MATCH'] },
+    { label: '原样均未列出，唯一变体仍要求完整验证', catalogs: { p1: ['match'], p2: [], 'deepseek-official': [] }, fail: ['p1/match'], expect: ['parent-provider', 'parent-model'], probes: ['p1/match'] },
+  ]
+  for (const spec of matchCases) {
+    const matchedParent = spec.parent === undefined ? parent : {
+      session: { header: { id: 'parent-route' }, requestHeader: () => ({ config: { provider: spec.parent[0], model: spec.parent[1] } }) },
+    }
+    const scans = []
+    const probes = []
+    const modelRouting = createModelRouting({ getPlannerModel: () => 'MATCH', getOtherAgentModel: () => 'MATCH', getCrossProviderPlannerModel: () => true,
+      getAgents: () => ({ get: () => matchedParent }), getDiagPath: () => undefined, getLlm: () => ({
+        listProviders: () => [{ id: 'p1', name: 'Zeta' }, { id: 'p2', name: 'Alpha' }, { id: 'deepseek-official', name: 'Official' }],
+        listModels: (provider) => { scans.push(provider); return spec.catalogs[provider].map((id) => ({ id, name: 'MATCH' })) },
+        prepareCall: async (config) => {
+          const route = config.provider + '/' + config.model
+          probes.push(route)
+          return { config, stream: async function* () { yield { type: 'finish', reason: { kind: spec.fail?.includes(route) ? 'error' : 'stop' } } } }
+        },
+      }) })
+    let got
+    try { const entry = await modelRouting.resolvePlannerEntry(planner); got = [entry.provider, entry.model] } catch (error) { got = error.message }
+    check('MR case ' + spec.label, { got, probes, scans }, { got: spec.expect, probes: spec.probes, scans: ['p1', 'p2', 'deepseek-official'] })
   }
-  const sameModelParent = { session: { header: { id: 'parent-route' }, requestHeader: () => ({ config: { provider: 'parent-provider', model: 'target', maxTokens: 512 } }) } }
-  const sameModelAgents = { get: (id) => id === 'parent-route' ? sameModelParent : undefined }
-  const sameModelPlanner = { session: { header: { id: 'planner-fallback', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-route', agentPreset: PLANNER_PRESET } } }
-  const fallbackRouting2 = createModelRouting({ getPlannerModel: () => 'target', getOtherAgentModel: () => 'target', getCrossProviderPlannerModel: () => true, getLlm: () => fallbackLlm, getAgents: () => sameModelAgents, getDiagPath: () => makeTmpDir('route-diag-fallback2.jsonl') })
-  let fallbackMessage = ''
-  try { await fallbackRouting2.resolvePlannerEntry(sameModelPlanner) } catch (error) { fallbackMessage = String(error.message) }
-  checkTrue('MR4 已探测 fallback 复用 outcome 且 planner blocked reason 不变', fallbackState.prepare === 1 && fallbackMessage === PLANNER_BLOCKED_REASON)
+
+  const cancelled = new AbortController()
+  const cancelledProbes = []
+  const cancelledRouting = createModelRouting({ getPlannerModel: () => 'MATCH', getOtherAgentModel: () => 'MATCH', getCrossProviderPlannerModel: () => true,
+    getAgents: () => agents, getDiagPath: () => undefined, getLlm: () => ({
+      listProviders: () => [{ id: 'p1' }],
+      listModels: () => [{ id: 'MATCH' }, { id: 'match' }],
+      prepareCall: async (config) => {
+        cancelledProbes.push(config.model)
+        cancelled.abort(new Error('case-route-cancel'))
+        return { config, stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } } }
+      },
+    }) })
+  let cancelledMessage = ''
+  try { await cancelledRouting.resolvePlannerEntry(planner, cancelled.signal) } catch (error) { cancelledMessage = error.message }
+  check('MR case 父取消不进入第二轮或继承探针', [cancelledMessage, cancelledProbes], ['case-route-cancel', ['MATCH']])
 
   const blockedRouting = createModelRouting({ getPlannerModel: () => 'target', getOtherAgentModel: () => 'target', getCrossProviderPlannerModel: () => true, getLlm: () => ({ listProviders: () => Promise.resolve([]) }), getAgents: () => ({ get: () => undefined }), getDiagPath: () => makeTmpDir('route-diag-blocked.jsonl') })
   let plannerBlocked = ''
@@ -4021,6 +4070,27 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     try { mrReviewerEntry = await mrReviewerRouting.resolveReviewerEntry(mrChildAgent('mr5-reviewer', 'extra-plan-reviewer'), undefined) } catch (error) { mrReviewerError = mrMessageOf(error) }
     checkTrue('MR8 reviewerUsesPlannerModel 为真：resolveReviewerEntry 返回 planner 侧模型与已完成探针的 provider',
       mrReviewerError === '' && mrReviewerEntry !== null && mrReviewerEntry.model === 'mr5-planner-pro' && mrReviewerEntry.provider === 'mr5-pro-provider')
+    const reviewerRawIds = new Map([['reviewer-upper', 'MODEL'], ['reviewer-lower', 'model'], ['reviewer-mixed', 'MoDeL']])
+    const reviewerCaseProbes = []
+    const reviewerCaseRouting = createModelRouting({ getPlannerModel: (agent) => reviewerRawIds.get(agent.session.header.id), getOtherAgentModel: () => '', getCrossProviderPlannerModel: () => true,
+      getAgents: () => mrAgents, getDiagPath: () => undefined, getLlm: () => ({
+        listProviders: () => [{ id: 'mr5-pro-provider' }],
+        listModels: () => [{ id: 'MODEL' }, { id: 'model' }],
+        prepareCall: async (config) => {
+          reviewerCaseProbes.push(config.model)
+          return { config, stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } } }
+        },
+      }) })
+    const caseUpper = await reviewerCaseRouting.resolveReviewerEntry(mrChildAgent('reviewer-upper', 'extra-plan-reviewer'))
+    const caseLower = await reviewerCaseRouting.resolveReviewerEntry(mrChildAgent('reviewer-lower', 'extra-plan-reviewer'))
+    const caseMixed = await reviewerCaseRouting.resolveReviewerEntry(mrChildAgent('reviewer-mixed', 'extra-plan-reviewer'))
+    check('MR case 验收者保留准确 ID，歧义时直接继承主路由', [caseUpper.model, caseLower.model, caseMixed.model, caseLower.maxTokens, reviewerCaseProbes], ['MODEL', 'model', 'mr5-parent-model', 4096, ['MODEL', 'model']])
+    const reviewerUniqueRouting = mrRouting({ plannerModel: 'MODEL', otherAgentModel: '', cross: true, agents: mrAgents, llm: {
+      listProviders: () => [{ id: 'mr5-pro-provider' }], listModels: () => [{ id: 'model' }],
+      prepareCall: async (config) => ({ config, stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } } }),
+    } })
+    const caseUnique = await reviewerUniqueRouting.resolveReviewerEntry(mrChildAgent('reviewer-unique', 'extra-plan-reviewer'))
+    check('MR case 借用规划者的验收者采用唯一变体目录拼写', [caseUnique.provider, caseUnique.model, caseUnique.maxTokens], ['mr5-pro-provider', 'model', 4096])
     // 解析桩 rejection：不得把 rejection 抛给调用方，统一兜底父 fallback。
     const mrReviewerFailRouting = mrRouting({ plannerModel: 'mr5-planner-pro-fail', otherAgentModel: '', cross: true, agents: mrAgents, llm: {
       listProviders: () => Promise.resolve([{ id: 'mr5-pro-provider', name: 'pro' }]),
@@ -4034,7 +4104,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
       mrReviewerFailError === '' && mrReviewerFailEntry !== null && mrReviewerFailEntry.provider === 'mr5-provider' && mrReviewerFailEntry.model === 'mr5-parent-model')
     // MR10/MR11：同 plannerModel/cross/顶层 provider 但主会话 model/maxTokens 不同时，
     // 新验收者不得复用旧缓存值（成功路径与失败兜底路径都验）。
-    const mrParentA = { session: { header: { id: 'mr10-parent-a' }, requestHeader: () => ({ config: { provider: 'mr10-provider', model: 'mr10-model-a', maxTokens: 4096 } }) } }
+    const mrParentA = { session: { header: { id: 'mr10-parent-a' }, requestHeader: () => ({ config: { provider: 'mr10-provider', model: 'mr10-model-a', maxTokens: 4096, reasoningEffort: 'high' } }) } }
     const mrParentB = { session: { header: { id: 'mr10-parent-b' }, requestHeader: () => ({ config: { provider: 'mr10-provider', model: 'mr10-model-b', maxTokens: 8192 } }) } }
     const mr10Agents = { get: (id) => id === 'mr10-parent-a' ? mrParentA : id === 'mr10-parent-b' ? mrParentB : undefined }
     const mr10Child = (id, parentSession) => ({ session: { header: { id, origin: 'subagent', delegationDepth: 1, parentSession, agentPreset: 'extra-plan-reviewer' } } })
@@ -4045,7 +4115,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     } })
     const mr10EntryA = await mr10Routing.resolveReviewerEntry(mr10Child('mr10-reviewer-a', 'mr10-parent-a'), undefined)
     const mr10EntryB = await mr10Routing.resolveReviewerEntry(mr10Child('mr10-reviewer-b', 'mr10-parent-b'), undefined)
-    checkTrue('MR10 同 plannerModel/cross/provider 但主会话 model/maxTokens 不同：新验收者不复用旧缓存值',
+    checkTrue('MR10 验收者目标模型相同，额度仍由各自父配置提供',
       mr10EntryA !== null && mr10EntryB !== null && mr10EntryA.provider === 'mr10-pro-provider' && mr10EntryB.provider === 'mr10-pro-provider' && mr10EntryA.model === 'mr10-pro' && mr10EntryB.model === 'mr10-pro' && mr10EntryA.maxTokens === 4096 && mr10EntryB.maxTokens === 8192)
     // 失败兜底结果也不得跨主会话 model 串味：父 A 兜底后换父 B，新验收者拿父 B 的 model。
     const mr10FailRouting = mrRouting({ plannerModel: 'mr10-pro-fail', otherAgentModel: '', cross: true, agents: mr10Agents, llm: {
@@ -4055,7 +4125,20 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     } })
     const mr10FailA = await mr10FailRouting.resolveReviewerEntry(mr10Child('mr10-fail-a', 'mr10-parent-a'), undefined)
     const mr10FailB = await mr10FailRouting.resolveReviewerEntry(mr10Child('mr10-fail-b', 'mr10-parent-b'), undefined)
-    checkTrue('MR11 失败兜底缓存后主会话换 model：新验收者拿新父 model 而非旧兜底',
+    const inheritedAttempts = []
+    const mrUnsupported = mrRouting({ plannerModel: 'mr10-pro-fail', otherAgentModel: '', cross: true, agents: mr10Agents, llm: {
+      listProviders: () => [{ id: 'mr10-pro-provider' }],
+      listModels: () => [{ id: 'mr10-pro-fail' }],
+      prepareCall: async (config) => {
+        inheritedAttempts.push(config.model)
+        if (config.reasoningEffort === 'xhigh') throw Object.assign(new Error('unsupported effort'), { code: 'UNSUPPORTED_REASONING_EFFORT' })
+        return { config, stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } } }
+      },
+    } })
+    let inherited
+    try { inherited = await mrUnsupported.resolveReviewerEntry(mr10Child('mr10-unsupported', 'mr10-parent-a'), undefined, 'xhigh') } catch {}
+    check('MR 验收者候选不支持 xhigh 时直接继承主模型及主档', [inherited?.provider ?? null, inherited?.model ?? null, inherited?.reasoningEffort ?? null, inheritedAttempts], ['mr10-provider', 'mr10-model-a', 'high', ['mr10-pro-fail']])
+    checkTrue('MR11 普通失败兜底仍取各自父模型',
       mr10FailA !== null && mr10FailB !== null && mr10FailA.provider === 'mr10-provider' && mr10FailA.model === 'mr10-model-a' && mr10FailB.provider === 'mr10-provider' && mr10FailB.model === 'mr10-model-b')
   }
 
@@ -4125,8 +4208,9 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     prepareCall: async (config) => { m9DoubleCounts.prepare += 1; return { config, stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } } } },
   })
   const m9DoubleSignal = new AbortController().signal
-  const [m9DoubleA, m9DoubleB] = await Promise.all([m9DoubleRouting.resolveReviewerEntry(m9Child('m9-reviewer-double-a'), m9DoubleSignal), m9DoubleRouting.resolveReviewerEntry(m9Child('m9-reviewer-double-b'), m9DoubleSignal)])
-  checkTrue('M9 reviewer 同signal合并in-flight：双调用共享一次生产预审且结果一致', m9DoubleA.provider === 'm9-double-provider' && m9DoubleB.provider === 'm9-double-provider' && m9DoubleA.model === m9DoubleB.model && m9DoubleCounts.providers === 1 && m9DoubleCounts.models === 1 && m9DoubleCounts.prepare === 1)
+  const m9DoubleAgent = m9Child('m9-reviewer-double-a')
+  const [m9DoubleA, m9DoubleB] = await Promise.all([m9DoubleRouting.resolveReviewerEntry(m9DoubleAgent, m9DoubleSignal), m9DoubleRouting.resolveReviewerEntry(m9DoubleAgent, m9DoubleSignal)])
+  checkTrue('M9 reviewer 同 Agent 同 signal 只跑一次启动期预审', m9DoubleA.provider === 'm9-double-provider' && m9DoubleB.provider === 'm9-double-provider' && m9DoubleA.model === m9DoubleB.model && m9DoubleCounts.providers === 1 && m9DoubleCounts.models === 1 && m9DoubleCounts.prepare === 1)
   const m9LateReleases = new Map()
   let m9LateProviderCalls = 0
   let m9LatePrepareCalls = 0
@@ -4140,8 +4224,9 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   })
   const m9LateControllerA = new AbortController()
   const m9LateControllerB = new AbortController()
+  const m9LateAgentB = m9Child('m9-reviewer-late-b')
   const m9LatePendingA = m9LateRouting.resolveReviewerEntry(m9Child('m9-reviewer-late-a'), m9LateControllerA.signal)
-  const m9LatePendingB = m9LateRouting.resolveReviewerEntry(m9Child('m9-reviewer-late-b'), m9LateControllerB.signal)
+  const m9LatePendingB = m9LateRouting.resolveReviewerEntry(m9LateAgentB, m9LateControllerB.signal)
   let m9LateError = ''
   let m9LateObservedError
   let m9LateBEntry = null
@@ -4160,7 +4245,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   if (typeof m9LateReleases.get('m9-late-a') === 'function') m9LateReleases.get('m9-late-a')()
   await m9LateObservedA
   let m9LateCached = null
-  if (m9LateEntryB !== null) m9LateCached = await m9LateRouting.resolveReviewerEntry(m9Child('m9-reviewer-late-c'), undefined)
+  if (m9LateEntryB !== null) m9LateCached = await m9LateRouting.resolveReviewerEntry(m9LateAgentB, m9LateControllerB.signal)
   checkTrue('M9 reviewer 迟到结果不覆盖新entry：A/B同时pending，取消A不影响B且缓存仍为B', m9LateObservedError === m9LateReason && m9LateControllerA.signal !== m9LateControllerB.signal && !m9LateControllerB.signal.aborted && m9LateBStillPending && m9LateBError === undefined && m9LateError.includes('m9 late cancelled') && m9LateEntryB !== null && m9LateEntryB.provider === 'm9-late-b' && m9LateCached !== null && m9LateCached.provider === 'm9-late-b' && m9LateProviderCalls === 2 && m9LatePrepareCalls === 2)
   let m9GateNextCalls = 0
   const m9GateNext = () => { m9GateNextCalls += 1 }

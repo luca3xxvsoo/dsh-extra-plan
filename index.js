@@ -632,9 +632,21 @@ export function apply(ctx, config) {
   // 0.2.2-rc.1 修复（BUG-2）：宿主已禁止在 agent/request 改 provider/model/reasoningEffort，
   // 改在创建期用 agent.model.select 完成（agent/created 为 serial 且被宿主 await，
   // 早于首个 step 的 selection 捕获）。解析失败只留痕、不阻断会话创建。
-  async function selectChildModelOnCreate(agent, signal) {
+  const childStartupRoutes = new WeakMap()
+
+  function selectChildModelOnCreate(agent, signal) {
+    if (!isSubagentChild(agent)) return
+    let pending = childStartupRoutes.get(agent)
+    if (pending === undefined) {
+      pending = Promise.resolve().then(() => resolveChildModelOnCreate(agent, signal))
+      childStartupRoutes.set(agent, pending)
+    }
+    return pending
+  }
+
+  async function resolveChildModelOnCreate(agent, signal) {
+    const startupRoute = {}
     try {
-      if (!isSubagentChild(agent)) return
       const planner = isPlannerChild(agent)
       const reviewerRoute = isReviewerChild(agent) && reviewerUsesPlannerModel(agent)
       // 父会话当前路由与力度：显式判定与 effort 来源都取它（宿主 resolveChildAgentOptions
@@ -664,25 +676,32 @@ export function apply(ctx, config) {
         ? agent.session.header.agentPreset
         : undefined
       const probe = presetOfAgent === PROBER_PRESET_ID
-      let entry
-      if (planner) entry = await resolvePlannerEntry(agent, signal)
-      else if (reviewerRoute) entry = await resolveReviewerEntry(agent, signal)
-      else entry = await resolveOtherAgentEntry(agent, signal, probe)
-      if (entry === null || entry === undefined) return
-      const provider = typeof entry.provider === 'string' ? entry.provider : ''
-      const model = typeof entry.model === 'string' ? entry.model : ''
-      if (provider === '' || model === '') return
-      const selection = { provider, model }
-      // 力度继承主会话（既有「力度完全继承主会话」语义）：select 一并带上，使宿主 preStep
-      // 捕获的 selection 与 agent/request 的提议一致（0.2.2-rc.1 硬校验）。
+      // 探针和正式选择使用同一个力度（options 优先，否则取直接父，而不是顶层父）。
       const optionEffort = agent.options !== undefined && agent.options !== null && typeof agent.options.reasoningEffort === 'string' ? agent.options.reasoningEffort : ''
       const parentEffort = parentConfig !== null && typeof parentConfig.reasoningEffort === 'string' ? parentConfig.reasoningEffort : ''
       const selectedEffort = optionEffort !== '' ? optionEffort : parentEffort
-      if (selectedEffort !== '') selection.reasoningEffort = selectedEffort
+      let entry
+      try {
+        if (planner) entry = await resolvePlannerEntry(agent, signal, selectedEffort)
+        else if (reviewerRoute) entry = await resolveReviewerEntry(agent, signal, selectedEffort)
+        else entry = await resolveOtherAgentEntry(agent, signal, probe, selectedEffort)
+      } catch (error) {
+        startupRoute.failure = error
+        throw error
+      }
+      if (entry === null || entry === undefined) return startupRoute
+      startupRoute.maxTokens = entry.maxTokens
+      const provider = typeof entry.provider === 'string' ? entry.provider : ''
+      const model = typeof entry.model === 'string' ? entry.model : ''
+      if (provider === '' || model === '') return startupRoute
+      const selection = { provider, model }
+      const effort = Object.hasOwn(entry, 'reasoningEffort') ? entry.reasoningEffort : selectedEffort
+      if (effort !== '') selection.reasoningEffort = effort
       agent.model.select(selection)
     } catch (error) {
       console.warn('extra-plan: agent/created 模型选择失败（不阻断会话创建）：' + (error instanceof Error ? error.message : String(error)))
     }
+    return startupRoute
   }
 
   // 0.2.2-rc.1 修复（BUG-1）：宿主装配期以 provider 并集覆盖 waterfall 返回的 tools，改返回 tools 无结构效果，
@@ -1020,7 +1039,23 @@ export function apply(ctx, config) {
       console.warn('extra-plan: agent/created 初始化失败（不阻断会话创建）：' + (error instanceof Error ? error.message : String(error)))
     }
     // 模型选择与引导期工具面收窄各自独立吞错：注册/基线失败不得连坐这两步。
-    await selectChildModelOnCreate(agent, payload.signal)
+    if (payload.source === 'startup') await selectChildModelOnCreate(agent, payload.signal)
+    else if (payload.source === 'resume' && isSubagentChild(agent)) {
+      try {
+        const events = sessionEvents(agent.session)
+        for (let i = events.length - 1; i >= 0; i -= 1) {
+          const event = events[i]
+          if (event.type === 'request/header' || event.type === 'model/selection') break
+          if (event.type !== 'turn/end' || event.data?.reason?.kind !== 'error') continue
+          const error = event.data.reason.error
+          const message = typeof error === 'string' ? error : error?.message
+          if (message === PLANNER_BLOCKED_REASON || message === NON_PLANNER_BLOCKED_REASON) {
+            childStartupRoutes.set(agent, { failure: new Error(message) })
+            break
+          }
+        }
+      } catch {}
+    }
     armAnchoredToolRestriction(agent, 'agent-created')
     armCordisPresentationRestriction(agent, 'agent-created')
     armWebFetchRestriction(agent, 'agent-created')
@@ -1388,65 +1423,32 @@ export function apply(ctx, config) {
     return { ...presented, ...narrowed }
   })
 
-  // 4) 模型与力度继承：子代理 agent/request 解析后，把 provider/model/maxTokens
-  //    与 reasoningEffort 注入为父会话当前配置（requestHeader().config，非创建时
-  //    快照）。执行者/验收者等非 planner 子代理直接继承当前值；planner 的
-  //    有效模型由 resolvePlannerEntry 现场解析并缓存（本钩子只读缓存，不再做
-  //    模型目录查询）：已创建的 planner 不随父会话改模型而变。
-  //    真实机制（注释订正）：宿主 installModelSelection 仅由主会话侧会话控制器安装
-  //    （setup: installSelection 先于 presets.mount），其 agent/request 钩子无条件
-  //    覆写 provider/model/reasoningEffort（剥除 resolved 的 effort）；子代理瀑布不安装
-  //    该监听器 → 本插件注入在 next() 解析后执行并最终生效。
-  //    显式选择不覆盖：resolved（next() 结果，首请求=创建时 AgentOptions、后续请求=
-  //    logged header）的 provider/model 与父会话当前值不同 → 视为显式（官方
-  //    routeChanged 口径）→ 不注入；未显式维持现状注入。父会话在子代理运行期间
-  //    切换模型 → 子代理保持创建时值（planner 已有 entry 缓存同语义，非 planner 子代理亦冻结）。
-  //    effort：resolved 存在且 ≠ 父值 → 显式不注入；路由显式且 resolved 无 effort →
-  //    不注入（对齐官方 routeChanged 清 effort）；其余维持父 effort 继承（现状）。
+  // 正式请求不得再选路：只保留启动期失败屏障和原有的额度继承。
   ctx.on('agent/request', async (payload, next) => {
     const resolved = await next()
-    if (payload.agent === undefined) return resolved
-    if (!isSubagentChild(payload.agent)) return resolved
-    // 本钩子只用一次判定：lease 二次判定已移除（与上一行判定同源，正常时序恒等价）。
-    // planner 模型注入（修复 v2）：在父会话 header 处理之前生效——planner 使用
-    // 设置页 plannerModel（resolvePlannerEntry 现场解析/缓存）；不再依赖父 header
-    // 非空与 WeakMap 缓存命中（断点①pcfg-null 早退 ②缓存 miss 回退父值 均已消除）。
-    if (isPlannerChild(payload.agent)) {
-      const entry = await resolvePlannerEntry(payload.agent, payload.signal)
-      const nextConfig = { ...resolved }
-      if (entry.maxTokens !== undefined) nextConfig.maxTokens = entry.maxTokens
-      return nextConfig
+    const agent = payload.agent
+    if (agent === undefined || !isSubagentChild(agent)) return resolved
+    const startupRoute = await childStartupRoutes.get(agent)
+    if (startupRoute?.failure !== undefined) throw startupRoute.failure
+    if (startupRoute === undefined) {
+      // 冷恢复已有正式 header 时，由宿主沿用保存的请求控制项。
+      try { if (agent.session?.requestHeader?.() != null) return resolved } catch {}
     }
     let agents
     try { agents = ctx.get('agents') } catch (error) { agents = undefined }
-    const sources = resolveAgentRouteSources(payload.agent, agents)
-    if (sources.available !== true || sources.direct === null) return resolved
-    const parentConfig = sources.direct
-    const parentProvider = parentConfig.provider
-    const parentModel = parentConfig.model
-    const resolvedProvider = typeof resolved.provider === 'string' ? resolved.provider : ''
-    const resolvedModel = typeof resolved.model === 'string' ? resolved.model : ''
-    const routeExplicit = isExplicitRoute(resolvedProvider, resolvedModel, parentProvider, parentModel)
-    const probe = schemasHasTool(toolSchemasOf(payload.agent), 'save_probe')
-    const tokenSource = probe && sources.source !== null ? sources.source : parentConfig
-    const nextConfig = { ...resolved }
-    // 显式 agentOptions/provider/model 相对直接父路由优先：短路 resolver、目录与真实探针。
-    if (!routeExplicit) {
-      // 非 planner resolver 内部把 provider/model fallback 固定取顶层主会话；probe 同样不绕过该入口。
-      // 验收者开关只在「非显式路由」这一分支生效：开启且命中验收者时改走 resolveReviewerEntry
-      // （复用规划者的模型与跨提供方解析）；力度仍由下方尾部继承主会话（不走 planner 早退分支）。
-      let entry
-      if (reviewerUsesPlannerModel(payload.agent) && isReviewerChild(payload.agent)) {
-        entry = await resolveReviewerEntry(payload.agent, payload.signal)
-      } else {
-        entry = await resolveOtherAgentEntry(payload.agent, payload.signal, probe)
-      }
-      if (entry !== null && entry.maxTokens !== undefined) nextConfig.maxTokens = entry.maxTokens
-    } else if (tokenSource.maxTokens !== undefined) {
-      // 显式 route 仍保持原 maxTokens 继承语义；probe 沿用顶层来源。
-      nextConfig.maxTokens = tokenSource.maxTokens
+    const sources = resolveAgentRouteSources(agent, agents)
+    let maxTokens
+    if (isPlannerChild(agent)) {
+      maxTokens = startupRoute === undefined ? sources.direct?.maxTokens : startupRoute.maxTokens
+    } else {
+      if (sources.available !== true || sources.direct === null) return resolved
+      const parentConfig = sources.direct
+      const routeExplicit = isExplicitRoute(resolved.provider, resolved.model, parentConfig.provider, parentConfig.model)
+      const probe = schemasHasTool(toolSchemasOf(agent), 'save_probe')
+      const tokenSource = probe && sources.source !== null ? sources.source : parentConfig
+      maxTokens = routeExplicit || startupRoute === undefined ? tokenSource.maxTokens : startupRoute.maxTokens
     }
-    return nextConfig
+    return maxTokens === undefined ? resolved : { ...resolved, maxTokens }
   })
 
   // 单实例子调用上限与 PTC 拒绝记录由 runtime-lifecycle.js 持有。

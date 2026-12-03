@@ -44,7 +44,7 @@
 
 - **S05-2 宿主 sandbox/mode**：需在直接 child 会话逐帧只读取证。取证前提是当前 `step-06-真实会话查看.mjs` 不打印 sandbox/mode 的 data 与 seq，须先扩查看器，或按 [ai-实机闸门测试流程](ai-实机闸门测试流程.md) 的 C14 四栏口径逐帧解码；判据是纠正事件 mode 等于角色目标（planner/prober→read-only、reviewer/executor→workspace-write）且其 seq 小于首个 tool/call 的 seq。`step-05-会话解码.mjs` 默认只统计事件类型，不能用其计数代替 mode 值与 seq。
 - **S06-6 usage**：需真实 assistant/message 且 data.usage 四桶有限非负、不全零，source.kind=model。过滤与四桶取值以宿主 usage-ledger 的 assistant/message 段为真源（按包名+包内相对路径+符号名定位，不记固定行号），source.kind=model 判定同 S07-4 的 actual provenance。
-- **S07-5 模型路由**：需真实 provider/model 快照比对，pro规划 child 的 provenance.model 等于 plannerModel 快照、非 pro规划 child 等于 otherAgentModel 快照（空串时等于主会话 provenance model）。
+- **S07-5 模型路由**：需对拍同次 provider/目录与设置快照：读取对应角色的 plannerModel/otherAgentModel 原值，与 attempted route、actual provenance 的准确 ID 分开记录。原样优先；无可用原样时允许唯一大小写变体，实际请求应为目录拼写，设置不回写。空串或兜底按现有父路由；证据缺失不得判通过。
 
 三项均计入 HUMAN，SKIP/INCOMPLETE/HUMAN/NOT-RUN 单列且不计 PASS。HUMAN 总数以 [ai-宿主耦合台账](ai-宿主耦合台账.md) 的清单为唯一计数来源，本文新增项已计入该清单，不在本文另写数字。
 
@@ -132,7 +132,7 @@
 
 - `## 意图速查`、`## 文件总览`、`## 函数索引` 和原表头必须保留。先 grep 意图词得到函数名，再按函数名读机器行号。
 - 运行地图生成器负责路径、函数名、行号区间、增删和漏检；人工只改意图、文件说明、功能描述与备注。机器生成的行数/行号不能手填冻结。
-- 稳定匹配键是“相对路径 + 函数名 + 同名出现顺序”。维护时必须保持 `routeKey` 1 条、`isIdChar` 1 条的约束，并按当前源码实际同名条目及其顺序对拍 `visit`，不另写死历史次数；`--check` 不覆盖人工描述/固定尾部的全文比较，所以需另做结构键对拍。
+- 稳定匹配键是“相对路径 + 函数名 + 同名出现顺序”。维护时必须保持 `isIdChar` 1 条的约束，并按当前源码实际同名条目及其顺序对拍 `visit`，不另写死历史次数；`--check` 不覆盖人工描述/固定尾部的全文比较，所以需另做结构键对拍。
 - 描述必须保留当前行为关键词：证据引用成对剥除与单侧不剥、`atomicCommit` 阶段语义、`syncPreset` 以当前 settings 补齐 patch 为空为 idle（空闲稳态），但不因 idle 跳过资产校验与新资产挂载、P2-2 agent-only（仅 Agent）cache、usage 启动扫描与覆盖式更新（幂等）、单调性保护、模式白名单预筛与文件 mtime 水位、同步 API 与 Worker 调度边界、失败批次持续重试、提交前后协作取消 等。
 - 地图生成器是源码/测试索引，不是历史归档；无函数文件或纯描述变化不能只靠 `--check` 判定。
 - 扫描根 = `代码地图生成.mjs` 的 `--roots` 默认 `index.js,lib,scripts,pe-test/_shared`（不含 pe-test/tools）。仅扫描根内 .js/.mjs 增删或行号漂移、或地图人工描述需维护时运行普通生成；纯文档、pe-test/docs、pe-test/tools、pe-test/reports 改动不触发地图更新，收尾与验收只运行 `--check`。

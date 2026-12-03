@@ -698,6 +698,10 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
         }
         return [slot.value, setValue]
       },
+      useRef(initialValue) {
+        const index = runner.hookIndex++
+        return runner.slots[index] ??= { current: initialValue }
+      },
       useEffect(fn, deps) {
         const index = runner.hookIndex++
         let slot = runner.slots[index]
@@ -718,6 +722,8 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
   }
   const detailRunner = createRunner('detail')
   const detailFormRunner = createRunner('detail-form')
+  const modelRunners = new Map()
+  let modelCatalogCalls = 0
   const fakeReact = {
     Fragment: Symbol('Fragment'),
     createElement(type, props, ...children) { return { type, props: props || {}, children } },
@@ -725,14 +731,20 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
       if (currentRunner === undefined) throw new Error('useState outside component runner')
       return currentRunner.useState(initialValue)
     },
+    useRef(initialValue) { return currentRunner.useRef(initialValue) },
     useEffect(fn, deps) {
       if (currentRunner === undefined) throw new Error('useEffect outside component runner')
       return currentRunner.useEffect(fn, deps)
     },
   }
+  const mouseDownListeners = new Set()
+  let injectedCss = ''
   const document = {
-    head: { appendChild() { styleAppends += 1 } },
+    head: { appendChild(style) { styleAppends += 1; injectedCss = style.textContent } },
     createElement: () => ({ dataset: {}, remove() { styleRemoves += 1 } }),
+    activeElement: null,
+    addEventListener(type, fn, capture) { if (type === 'mousedown' && capture === true) mouseDownListeners.add(fn) },
+    removeEventListener(type, fn, capture) { if (type === 'mousedown' && capture === true) mouseDownListeners.delete(fn) },
   }
   const sandbox = { window: { __ModuleLoader__: { load(value) { definition = value } } }, document, console, Symbol, Object, Array, String, Number, Boolean, JSON, structuredClone, Set, Map, Error,
     fetch: async (url, init) => {
@@ -769,6 +781,9 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
     },
   }
   const surfaceContext = {
+    get: (key) => key === 'remote.session' && typeof options.modelCatalog === 'function' ? {
+      modelCatalog: () => { modelCatalogCalls += 1; return options.modelCatalog() },
+    } : undefined,
     locale: {
       bind: () => (key) => key,
       register: (namespace, dictionaries) => { localeRegisters.push({ namespace, dictionaries: structuredClone(dictionaries) }); return () => {} },
@@ -849,8 +864,19 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
     }
     return undefined
   }
+  function renderModelControls(node) {
+    if (Array.isArray(node)) return node.map(renderModelControls)
+    if (node === null || typeof node !== 'object') return node
+    if (typeof node.type === 'function' && node.props.field?.control === 'model-select') {
+      const key = node.props.field.key
+      if (!modelRunners.has(key)) modelRunners.set(key, createRunner(key))
+      return modelRunners.get(key).render(node.type, node.props)
+    }
+    return { ...node, children: node.children.map(renderModelControls) }
+  }
   function formViewFromTree(formTree, entry) {
-    return { entry, button: find(formTree, (node) => node && node.type === 'button'), tree: formTree }
+    const tree = renderModelControls(formTree)
+    return { entry, button: find(tree, (node) => node?.props?.className === 'esp-btn esp-btnPrimary'), tree }
   }
   function renderDetailOnce(subject) {
     const entry = registrations.find((item) => item.options.name === 'plugins.detail.section')
@@ -870,7 +896,7 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
     do {
       view = renderDetailOnce(subject)
       rounds += 1
-      if (config.flush === false || (!detailRunner.dirty && !detailFormRunner.dirty) || rounds >= 12) break
+      if (config.flush === false || (!detailRunner.dirty && !detailFormRunner.dirty && ![...modelRunners.values()].some((runner) => runner.dirty)) || rounds >= 12) break
     } while (true)
     return view
   }
@@ -889,12 +915,21 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
     for (const cleanup of cleanups) cleanup()
     detailRunner.unmount()
     detailFormRunner.unmount()
+    for (const runner of modelRunners.values()) runner.unmount()
   }
   const result = { calls, fetchCalls, localeRegisters, configFormGets, configFormServes, slotInjectCalls, slotRegisterCalls, states, registrations, injectionDisposers, cleanups, context: surfaceContext, renderDetail, detailChrome, notify, rebuildSurfaces, unmount, renderStats, formController }
+  Object.defineProperty(result, 'modelCatalogCalls', { get: () => modelCatalogCalls })
+  Object.defineProperty(result, 'mouseDownListenerCount', { get: () => mouseDownListeners.size })
+  result.focusNode = (node) => { document.activeElement = node }
+  result.focusedNode = () => document.activeElement
+  result.mouseDown = (target, button = 0) => {
+    for (const fn of [...mouseDownListeners]) fn({ target, button })
+  }
   Object.defineProperty(result, 'registrationDisposals', { get: () => registrationDisposals })
   Object.defineProperty(result, 'registerCalls', { get: () => ({ ...registerCalls }) })
   Object.defineProperty(result, 'registerDisposeCounts', { get: () => ({ ...registerDisposeCounts }) })
   Object.defineProperty(result, 'styleAppends', { get: () => styleAppends })
+  Object.defineProperty(result, 'injectedCss', { get: () => injectedCss })
   Object.defineProperty(result, 'styleRemoves', { get: () => styleRemoves })
   Object.defineProperty(result, 'subscribeCount', { get: () => subscribeCount })
   Object.defineProperty(result, 'unsubscribeCount', { get: () => unsubscribeCount })
@@ -912,7 +947,7 @@ function walkTree(node, output = []) {
   return output
 }
 function fieldRowsOf(view) {
-  return walkTree(view?.tree).filter((node) => node !== null && node !== undefined && node.type === 'label' && Array.isArray(node.children) && node.children.length >= 3).map((label) => ({
+  return walkTree(view?.tree).filter((node) => node !== null && node !== undefined && node.props?.className === 'esp-field' && Array.isArray(node.children) && node.children.length >= 3).map((label) => ({
     key: label.children[0]?.children?.[0]?.children?.[0],
     control: label.children[1],
     hint: label.children[2]?.children?.[0],
@@ -926,6 +961,39 @@ function hintScopeOf(hint) {
   if (typeof hint !== 'string') return ''
   return HINT_SCOPE_SUFFIXES.find((suffix) => hint.endsWith(suffix)) || ''
 }
+const MODEL_KEYS = new Set(['plannerModel', 'otherAgentModel'])
+const rowOf = (harness, key) => fieldRowsOf(harness.renderDetail()).find((row) => row.key === key)
+const modelTrigger = (row) => walkTree(row?.control).find((node) => node?.props?.['aria-haspopup'] === 'listbox')
+const modelInput = (row) => walkTree(row?.control).find((node) => node?.props?.role === 'combobox')
+function observeModelBlur(row, harness) {
+  let count = 0
+  const view = row()
+  const inside = {}
+  const outside = {}
+  const saveChild = {}
+  const save = { contains: (target) => target === save || target === saveChild }
+  const boundary = { contains: (target) => target === input || target === inside }
+  const blur = (relatedTarget = null) => {
+    count += 1
+    harness.focusNode(relatedTarget)
+    row().control.props.onBlur({ currentTarget: boundary, relatedTarget })
+  }
+  const input = { blur, focus: () => harness.focusNode(input) }
+  modelInput(view).props.ref.current = input
+  if (view.control.props.ref) view.control.props.ref.current = boundary
+  const buttonRef = harness.renderDetail().button.props.ref
+  if (buttonRef) buttonRef.current = save
+  function mouseDown(target, relatedTarget = target) {
+    harness.mouseDown(target)
+    if (harness.focusedNode() === input && !boundary.contains(target)) blur(relatedTarget)
+  }
+  return { blur, focus: input.focus, mouseDown, inside, outside, save, saveChild, get count() { return count } }
+}
+const modelOptions = (row) => walkTree(row?.control).filter((node) => node?.props?.role === 'option')
+const modelLabels = (row) => modelOptions(row).map((node) => node.children[0])
+const keyEvent = (key) => ({ key, preventDefault() {}, stopPropagation() {} })
+const remoteOk = (value) => ({ ok: true, value })
+const catalog = (...groups) => ({ groups: groups.map((models) => ({ models: models.map((id) => ({ id, name: 'display-' + id })) })), failures: [] })
 function uiFieldContractOk(rows) {
   if (rows.length !== UI_FIELD_ORDER.length || JSON.stringify(rows.map((row) => row.key)) !== JSON.stringify(UI_FIELD_ORDER)) return false
   const booleanKeys = new Set(['anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate', 'crossProviderPlannerModel', 'reviewerUsesPlannerModel'])
@@ -939,6 +1007,9 @@ function uiFieldContractOk(rows) {
       if (row.control?.type !== 'select' || JSON.stringify(optionValues) !== JSON.stringify(['true', 'false'])) return false
     } else if (row.key === 'toolPresentationMode') {
       if (row.control?.type !== 'select' || JSON.stringify(optionValues) !== JSON.stringify(['native', 'ptc'])) return false
+    } else if (MODEL_KEYS.has(row.key)) {
+      const trigger = modelTrigger(row)
+      if (trigger?.type !== 'button' || trigger.props['aria-expanded'] !== false || modelInput(row)?.type !== 'input' || walkTree(row.control).filter((node) => node?.type === 'input').length !== 1) return false
     } else if (row.key === 'plannerPromptSuffix') {
       if (row.control?.type !== 'textarea') return false
     } else if (row.key === 'exploreBudget') {
@@ -948,11 +1019,17 @@ function uiFieldContractOk(rows) {
   return JSON.stringify(restartScopeKeys.slice().sort()) === JSON.stringify(RESTART_SCOPE_KEYS)
 }
 async function exerciseInteractiveControls(snapshot, options = {}) {
-  const harness = makeClientHarness(snapshot, true, false, false, options)
-  const firstView = harness.renderDetail()
-  const rows = fieldRowsOf(firstView)
   const target = options.target === undefined ? { anchoredBootstrap: false, creativeMode: true, webFetch: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'interactive-model', plannerPromptSuffix: 'changed\n"suffix\\path', exploreBudget: 27, otherAgentModel: 'child-model', reviewerUsesPlannerModel: true } : options.target
-  for (const row of rows) if (Object.prototype.hasOwnProperty.call(target, row.key)) row.control.props.onChange({ target: { value: String(target[row.key]) } })
+  const harness = makeClientHarness(snapshot, true, false, false, { ...options, modelCatalog: () => remoteOk(catalog(['interactive-model', 'child-model'])) })
+  const rows = fieldRowsOf(harness.renderDetail())
+  for (const row of rows) {
+    if (!Object.prototype.hasOwnProperty.call(target, row.key)) continue
+    if (MODEL_KEYS.has(row.key)) {
+      await modelTrigger(rowOf(harness, row.key)).props.onClick()
+      const label = target[row.key] === '' ? 'modelDefault' : target[row.key]
+      modelOptions(rowOf(harness, row.key)).find((option) => option.children[0] === label).props.onClick()
+    } else row.control.props.onChange({ target: { value: String(target[row.key]) } })
+  }
   const changedView = harness.renderDetail()
   const button = changedView?.button
   if (button !== undefined) await button.props.onClick()
@@ -971,10 +1048,211 @@ async function exerciseClient(snapshot, outcome, expectedKind, label, savingInit
 }
 const readySnapshot = { status: 'ready', writable: true, revision: 42, value: values }
 const interactive = await exerciseInteractiveControls(readySnapshot)
+const settingRules = [...interactive.harness.injectedCss.matchAll(/([^{}]+)\{([^{}]+)\}/g)]
+const declarationsFor = (selector) => settingRules.filter((rule) => rule[1].split(',').map((part) => part.trim()).includes(selector)).map((rule) => rule[2])
+check('原生下拉焦点有且只有旧的品牌色边框与外描边', isDeepStrictEqual(declarationsFor('.esp-select:focus-visible'), ['border-color:var(--dsw-alias-brand-primary);outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px']))
+check('输入框和文本域焦点保留有且仅有一道内描边声明', ['.esp-input', '.esp-textarea'].every((selector) => isDeepStrictEqual(declarationsFor(selector + ':focus-visible'), ['border-color:transparent;outline:2px solid var(--dsw-alias-brand-primary,Highlight);outline-offset:-2px'])))
+check('三个控件类的未聚焦边框保持原令牌与宽度', ['.esp-input', '.esp-textarea', '.esp-select'].every((selector) => {
+  const [decl, ...extra] = declarationsFor(selector)
+  return extra.length === 0 && decl?.split(';').includes('border:.5px solid var(--dsw-alias-border-l4)')
+}))
 const interactiveOps = interactive.call === undefined ? [] : interactive.call.ops
 const interactiveValues = Object.fromEntries(interactiveOps.map((op) => [op.path[0], op.value]))
 check('V05 实际渲染十一控件顺序/控件类型/选项/min-step/hint', uiFieldContractOk(interactive.rows))
 check('V05 点选十一控件后一次 mutate 带全十一键、revision42 与正确类型', interactive.call !== undefined && interactive.call.revision === 42 && interactiveOps.length === 11 && new Set(interactiveOps.map((op) => op.path[0])).size === 11 && isDeepStrictEqual(interactiveValues, interactive.target) && typeof interactiveValues.anchoredBootstrap === 'boolean' && typeof interactiveValues.creativeMode === 'boolean' && typeof interactiveValues.webFetch === 'boolean' && typeof interactiveValues.toolPresentationMode === 'string' && typeof interactiveValues.runcodeCatchGate === 'boolean' && typeof interactiveValues.crossProviderPlannerModel === 'boolean' && typeof interactiveValues.plannerModel === 'string' && typeof interactiveValues.plannerPromptSuffix === 'string' && typeof interactiveValues.exploreBudget === 'number' && typeof interactiveValues.otherAgentModel === 'string')
+
+const remoteCatalogContract = makeClientHarness(readySnapshot, true, false, false, {
+  modelCatalog: () => ({ ok: true, value: catalog(['rc5-model']) }),
+})
+await modelTrigger(rowOf(remoteCatalogContract, 'plannerModel')).props.onClick()
+check('RemoteResult 回包成功时列出目录模型而非误报不可用', isDeepStrictEqual(modelLabels(rowOf(remoteCatalogContract, 'plannerModel')), ['modelDefault', 'rc5-model']))
+
+const partial = { ...catalog(['z', 'a', ''], ['a', 'b']), failures: [{ id: 'bad' }] }
+const directoryReplies = [remoteOk(partial), remoteOk(catalog(['new-model', 'b'])), remoteOk(catalog(['child-model'])), remoteOk(catalog())]
+const directories = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => directoryReplies.shift() })
+const plannerRow = () => rowOf(directories, 'plannerModel')
+const otherRow = () => rowOf(directories, 'otherAgentModel')
+const valueOf = (row) => modelInput(row).props.value
+const statusOf = (row) => walkTree(row.control).find((node) => node?.props?.role === 'status')?.children[0]
+const inputText = (row, value) => modelInput(row).props.onChange({ target: { value } })
+check('模型下拉未展开不查询且保留已存 ID', valueOf(plannerRow()) === 'm' && directories.modelCatalogCalls === 0)
+await modelTrigger(plannerRow()).props.onClick()
+check('部分 provider 失败仍显示去重排序的 ID，不改原值', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'a', 'b', 'z']) && valueOf(plannerRow()) === 'm' && statusOf(plannerRow()) === undefined)
+modelInput(plannerRow()).props.onKeyDown(keyEvent('Escape'))
+await modelInput(plannerRow()).props.onKeyDown(keyEvent('ArrowDown'))
+check('键盘重开重新查询并显示新增 ID', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'b', 'new-model']) && directories.modelCatalogCalls === 2)
+await inputText(plannerRow(), 'NEW-MODEL')
+check('输入按 ID 忽略大小写筛选，读取不回写手填内容', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'new-model']) && valueOf(plannerRow()) === 'NEW-MODEL' && directories.modelCatalogCalls === 2)
+await inputText(plannerRow(), 'display-new-model')
+check('不匹配模型 name；无候选保留手填值', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault']) && valueOf(plannerRow()) === 'display-new-model')
+await inputText(plannerRow(), 'NEW-MODEL')
+modelInput(plannerRow()).props.onKeyDown(keyEvent('ArrowDown'))
+modelInput(plannerRow()).props.onKeyDown(keyEvent('ArrowDown'))
+modelInput(plannerRow()).props.onKeyDown({ ...keyEvent('Enter'), nativeEvent: { isComposing: true } })
+check('输入法合成中的 Enter 不选择、不保存', valueOf(plannerRow()) === 'NEW-MODEL' && modelInput(plannerRow()).props['aria-expanded'] === true && directories.calls.length === 0)
+modelOptions(plannerRow())[1].props.onClick()
+await modelTrigger(otherRow()).props.onClick()
+check('其他子代理下拉独立刷新，打开与选中不调用保存', directories.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(otherRow()), ['modelDefault', 'child-model']) && directories.calls.length === 0)
+modelOptions(otherRow())[1].props.onClick()
+await directories.renderDetail().button.props.onClick()
+check('选具体模型后只经原保存提交准确 ID', directories.calls.length === 1 && opValues(directories.calls[0]).plannerModel === 'new-model' && opValues(directories.calls[0]).otherAgentModel === 'child-model')
+await modelTrigger(otherRow()).props.onClick()
+check('成功空目录只显示默认，不报不可用', isDeepStrictEqual(modelLabels(otherRow()), ['modelDefault']) && statusOf(otherRow()) === undefined)
+
+for (const [label, modelCatalog] of [
+  ['接口缺失', undefined],
+  ['异步拒绝', async () => { throw new Error('offline') }],
+  ['Remote 失败', () => ({ ok: false, error: { code: 'offline', message: 'offline' } })],
+  ['全部提供方失败', () => remoteOk({ groups: [], failures: [{ id: 'p' }] })],
+  ['形状错误', () => remoteOk({ groups: false })],
+  ['非官方裸回包', () => catalog(['bare'])],
+]) {
+  const failedDirectory = makeClientHarness(readySnapshot, true, false, false, { modelCatalog })
+  const row = () => rowOf(failedDirectory, 'plannerModel')
+  await modelTrigger(row()).props.onClick()
+  check(label + '：目录不可用保留原值和默认选项', valueOf(row()) === 'm' && isDeepStrictEqual(modelLabels(row()), ['modelDefault']) && statusOf(row()) === 'modelCatalogUnavailable' && failedDirectory.calls.length === 0)
+  await inputText(row(), 'GPT-6.2-SOL')
+  await failedDirectory.renderDetail().button.props.onClick()
+  check(label + '：手填直接保存原样', failedDirectory.calls.length === 1 && failedDirectory.calls[0].ops.length === 11 && failedDirectory.calls[0].revision === 42 && opValues(failedDirectory.calls[0]).plannerModel === 'GPT-6.2-SOL')
+  modelOptions(row())[0].props.onClick()
+  await failedDirectory.renderDetail().button.props.onClick()
+  check(label + '：可显式选默认并保存空串', failedDirectory.calls.length === 2 && opValues(failedDirectory.calls[1]).plannerModel === '')
+}
+
+const unlisted = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => remoteOk(catalog(['known'])) })
+const unlistedRow = () => rowOf(unlisted, 'otherAgentModel')
+await inputText(unlistedRow(), 'Custom/ID')
+await unlisted.renderDetail().button.props.onClick()
+check('目录正常却没有候选，仍按原样保存手填值', isDeepStrictEqual(modelLabels(unlistedRow()), ['modelDefault']) && unlisted.calls.length === 1 && opValues(unlisted.calls[0]).otherAgentModel === 'Custom/ID')
+
+for (const key of MODEL_KEYS) {
+  const replies = []
+  const h = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => new Promise((resolve) => replies.push(resolve)) })
+  const row = () => rowOf(h, key)
+  const initial = valueOf(row())
+  const focus = observeModelBlur(row, h)
+  const inputClick = modelInput(row()).props.onClick
+  check(key + ' 文本输入区有展开点击事件', typeof inputClick === 'function')
+  if (typeof inputClick !== 'function') continue
+  const opening = inputClick()
+  inputClick() // 同一份未重绘的 DOM handler，不只是依赖 React 状态刷新
+  await modelInput(row()).props.onClick()
+  check(key + ' 首次文本点击打开，原 handler 和加载期连点都不重查', h.modelCatalogCalls === 1 && statusOf(row()) === 'loading' && valueOf(row()) === initial)
+  replies[0](remoteOk(catalog(['gpt-6.2-sol', 'z-other'])))
+  await opening
+  check(key + ' 点文本框不按当前保存值预筛，显示完整目录', isDeepStrictEqual(modelLabels(row()), ['modelDefault', 'gpt-6.2-sol', 'z-other']))
+  await inputText(row(), 'gpt-6.2')
+  modelInput(row()).props.onKeyDown(keyEvent('ArrowDown'))
+  modelInput(row()).props.onKeyDown(keyEvent('ArrowDown'))
+  check(key + ' 覆盖已有活动候选的状态', modelInput(row()).props['aria-activedescendant'] === modelOptions(row())[1].props.id)
+  modelInput(row()).props.onKeyDown(keyEvent('Enter'))
+  check(key + ' 有活动项时 Enter 仍只失焦、收起、保留手填值且不保存', focus.count === 1 && valueOf(row()) === 'gpt-6.2' && modelInput(row()).props['aria-expanded'] === false && h.calls.length === 0)
+  modelInput(row()).props.onKeyDown(keyEvent('Enter'))
+  check(key + ' 下拉已关闭时 Enter 也只失焦保值', focus.count === 2 && valueOf(row()) === 'gpt-6.2' && h.modelCatalogCalls === 1)
+  const pending = modelInput(row()).props.onClick()
+  await inputText(row(), 'gpt-6.2')
+  check(key + ' 关后再点会刷新，手填重置候选活动状态', h.modelCatalogCalls === 2 && modelInput(row()).props['aria-activedescendant'] === undefined)
+  modelInput(row()).props.onKeyDown({ ...keyEvent('Enter'), nativeEvent: { isComposing: true } })
+  check(key + ' 输入法 Enter 不会失焦或关掉还在加载的目录', focus.count === 2 && statusOf(row()) === 'loading' && valueOf(row()) === 'gpt-6.2')
+  modelInput(row()).props.onKeyDown(keyEvent('Enter'))
+  replies[1](remoteOk(catalog(['gpt-6.2-stale'])))
+  await pending
+  check(key + ' 无活动项时 Enter 仍保值，迟到回包不重开', focus.count === 3 && valueOf(row()) === 'gpt-6.2' && modelInput(row()).props['aria-expanded'] === false && modelLabels(row()).length === 0 && h.calls.length === 0)
+  const reloaded = modelInput(row()).props.onClick()
+  replies[2](remoteOk(catalog(['fresh'])))
+  await reloaded
+  check(key + ' 回车关闭后重开仍重新获取新目录', h.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(row()), ['modelDefault', 'fresh']))
+  focus.focus()
+  await inputText(row(), 'Tab/Manual')
+  focus.blur(focus.outside)
+  check(key + ' Tab 类非鼠标失焦收起但保留手填', focus.count === 4 && modelInput(row()).props['aria-expanded'] === false && valueOf(row()) === 'Tab/Manual' && h.calls.length === 0)
+  focus.focus()
+  const saveLoading = inputText(row(), 'Save/Manual')
+  focus.mouseDown(focus.saveChild, focus.save)
+  await h.renderDetail().button.props.onClick()
+  check(key + ' 点保存经鼠标按下、失焦、点击后仍提交手填原样值', focus.count === 5 && h.calls.length === 1 && opValues(h.calls[0])[key] === 'Save/Manual')
+  replies[3](remoteOk(catalog(['late-after-save'])))
+  await saveLoading
+}
+
+for (const key of MODEL_KEYS) {
+  const otherKey = key === 'plannerModel' ? 'otherAgentModel' : 'plannerModel'
+  const loadingSnapshot = { ...readySnapshot, status: 'loading', value: { ...values, [key]: 'loading-placeholder' } }
+  const h = makeClientHarness(loadingSnapshot, true, false, false, { modelCatalog: () => remoteOk(catalog(['catalog-id'])) })
+  check(key + ' 未 ready 时尚未渲染模型框', rowOf(h, key) === undefined)
+  h.notify(readySnapshot)
+  const row = () => rowOf(h, key)
+  const pair = () => rowOf(h, otherKey)
+  const initial = values[key]
+  const focus = observeModelBlur(row, h)
+  focus.focus()
+  await inputText(row(), 'gpt-6.2')
+  modelInput(row()).props.onKeyDown(keyEvent('Enter'))
+  check(key + ' 首次 ready 后按 Enter 保留 B 且不改另一字段', valueOf(row()) === 'gpt-6.2' && valueOf(pair()) === values[otherKey] && focus.count === 1 && h.calls.length === 0)
+  focus.focus()
+  await inputText(row(), 'manual-C-escape')
+  focus.mouseDown(focus.inside)
+  check(key + ' 点控件内不取消手填', modelInput(row()).props['aria-expanded'] === true && valueOf(row()) === 'manual-C-escape' && focus.count === 1)
+  await modelTrigger(row()).props.onClick()
+  check(key + ' 箭头仅收起仍保留手填', modelInput(row()).props['aria-expanded'] === false && valueOf(row()) === 'manual-C-escape')
+  modelInput(row()).props.onKeyDown(keyEvent('Escape'))
+  check(key + ' 下拉已关闭时 Esc 也失焦并恢复进页 A', valueOf(row()) === initial && focus.count === 2 && modelInput(row()).props['aria-expanded'] === false && h.calls.length === 0)
+  focus.focus()
+  await inputText(row(), 'gpt-6.2')
+  modelInput(row()).props.onKeyDown(keyEvent('Enter'))
+  focus.focus()
+  await inputText(row(), 'manual-C-mouse')
+  focus.mouseDown(focus.outside, null)
+  check(key + ' 鼠标点框外空白失焦并恢复进页 A 而不是 B', valueOf(row()) === initial && focus.count === 4 && modelInput(row()).props['aria-expanded'] === false && valueOf(pair()) === values[otherKey] && h.calls.length === 0)
+  h.notify({ ...readySnapshot, revision: 43, value: { ...values, [key]: 'same-page-new', [otherKey]: 'other-updated' } })
+  check(key + ' 同页快照仍按原逻辑刷新草稿', valueOf(row()) === 'same-page-new')
+  focus.focus()
+  await inputText(row(), 'after-refresh')
+  focus.mouseDown(focus.outside)
+  check(key + ' 同页刷新不改进页原值，取消只覆盖当前字段', valueOf(row()) === initial && valueOf(pair()) === 'other-updated' && h.calls.length === 0)
+  focus.focus()
+  await inputText(row(), 'catal')
+  modelOptions(row())[1].props.onClick()
+  focus.mouseDown(focus.outside)
+  check(key + ' 点选候选后点外部保留精确 ID', valueOf(row()) === 'catalog-id' && h.calls.length === 0)
+  focus.focus()
+  await inputText(row(), 'discard-on-unmount')
+  const listenersBefore = h.mouseDownListenerCount
+  h.unmount()
+  h.mouseDown(focus.outside)
+  check(key + ' 卸载清理鼠标监听，不更新已卸载状态', listenersBefore > 0 && h.mouseDownListenerCount === 0 && h.renderStats.postUnmountSetState === 0)
+
+  const reopenedValue = 'fresh-page-model'
+  const reopened = makeClientHarness({ ...readySnapshot, value: { ...values, [key]: reopenedValue } }, true)
+  const reopenedRow = () => rowOf(reopened, key)
+  const reopenedFocus = observeModelBlur(reopenedRow, reopened)
+  reopenedFocus.focus()
+  await inputText(reopenedRow(), 'hand-typed-after-reopen')
+  modelInput(reopenedRow()).props.onKeyDown(keyEvent('Escape'))
+  check(key + ' 重新进入才以新页面读取值为基准', valueOf(reopenedRow()) === reopenedValue && reopenedFocus.count === 1 && reopened.calls.length === 0)
+}
+
+const resolveReplies = []
+const racing = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => new Promise((resolve) => resolveReplies.push(resolve)) })
+const racingRow = () => rowOf(racing, 'plannerModel')
+const slow = inputText(racingRow(), 'custom/Model')
+check('键入首次展开，目录还在加载也可手填', racing.modelCatalogCalls === 1 && statusOf(racingRow()) === 'loading' && valueOf(racingRow()) === 'custom/Model')
+await racing.renderDetail().button.props.onClick()
+check('挂起的目录不阻塞原样保存', racing.calls.length === 1 && opValues(racing.calls[0]).plannerModel === 'custom/Model')
+modelInput(racingRow()).props.onKeyDown(keyEvent('Escape'))
+const fast = modelTrigger(racingRow()).props.onClick()
+resolveReplies[1](remoteOk(catalog(['fresh'])))
+await fast
+resolveReplies[0](remoteOk(catalog(['stale'])))
+await slow
+check('Esc 后旧回包不能覆盖新目录或已恢复的原值', racing.modelCatalogCalls === 2 && isDeepStrictEqual(modelLabels(racingRow()), ['modelDefault', 'fresh']) && valueOf(racingRow()) === values.plannerModel)
+modelInput(racingRow()).props.onKeyDown(keyEvent('Escape'))
+const afterUnmount = modelTrigger(racingRow()).props.onClick()
+racing.unmount()
+resolveReplies[2](remoteOk(catalog(['late'])))
+await afterUnmount
+check('卸载后旧目录回包不更新状态', racing.renderStats.postUnmountSetState === 0)
+
 
 const ptcRow = interactive.rows.find((row) => row.key === 'toolPresentationMode')
 const ptcOptions = (ptcRow?.control?.children || []).flatMap((child) => Array.isArray(child) ? child : [child]).map((option) => option?.props?.value)
@@ -1001,6 +1279,10 @@ if (thrownPutView !== undefined && thrownPutView.button !== undefined) await thr
 check('UI双步保存 mutate 抛错 → 无 PUT 且提示 savedPartial', clientPutThrown.fetchCalls.length === 0 && messageKind(clientPutThrown) === 'error' && messageText(clientPutThrown) === 'savedPartial')
 const readOnly = makeClientHarness({ ...readySnapshot, writable: false }, true)
 const readOnlyView = readOnly.renderDetail()
+const readOnlyModel = rowOf(readOnly, 'plannerModel')
+await inputText(readOnlyModel, 'no-edit')
+await modelTrigger(readOnlyModel).props.onClick()
+check('只读时模型输入和箭头都禁用，不查目录不改值', modelInput(readOnlyModel).props.disabled && modelTrigger(readOnlyModel).props.disabled && valueOf(rowOf(readOnly, 'plannerModel')) === 'm' && readOnly.modelCatalogCalls === 0)
 if (readOnlyView !== undefined && readOnlyView.button !== undefined) await readOnlyView.button.props.onClick()
 check('V05 readonly 实际按钮禁用且不调用 mutate', readOnlyView !== undefined && readOnlyView.button.props.disabled === true && readOnly.calls.length === 0)
 const unavailable = makeClientHarness({ ...readySnapshot, status: 'unavailable' }, true)

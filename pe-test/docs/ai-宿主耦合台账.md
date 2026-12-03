@@ -7,7 +7,7 @@
 | 项 | 当前值/口径 | 状态 |
 |:--|:--|:--|
 | DSH | `0.2.2-rc.1 \|\| 0.2.2-rc.2 \|\| 0.2.2-rc.3 \|\| 0.2.2-rc.4 \|\| 0.2.2-rc.5` | 活动支持精确并集：rc.3 为当前目标，rc.1 与 rc.2 为仍在活动支持的兼容目标，rc.4 与 rc.5 为兼容声明目标；核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为版本真源，`schemastery` peer 为 `~3.19.0` 且不参与 engines/peer 版本值并集；根 README 的过时兼容描述冻结，不作当前真源；0.2.1 系列仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only（main 不承载） |
-| 核心插件 | `dsh-extra-plan` `1.7.1` | 当前包契约；仓库子目录安装路径不变 |
+| 核心插件 | `dsh-extra-plan` `1.7.2` | 当前包契约；仓库子目录安装路径不变 |
 | 预设载体 | `dsh-extra-plan-settings` 全局管理行 + 内部纯 definition（主 1 + 角色 4） | `dsh.bundle.patch` 只装载一行；只认当前规范 id/name，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；当前行补齐与 gateWords 补齐口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；官方 adapter 由 settings owner 内部按主在前、角色 101..104 在后的顺序尝试挂载 5 个 definition；真实相遇效果仍 HUMAN |
 | 状态判读 | `【已核实】` 表示台账静态/源码核对；`【未核实】`、`HUMAN`、`SKIP` 不得改为通过 | 当前台账纪律 |
 
@@ -51,6 +51,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HS18 | `client.js` `require("react")` | 共享 client module 提供 React | 【已核实·静态】 |
 | HS19 | locale bind/register（语言环境绑定/注册） | 包级与行级 locale 通道 | 【已核实·静态】 |
 | HS20 | `client.js` 同页配置注册面 | `EXTRA_FIELDS`/`HOST_ROW_FIELDS`/`ALL_FIELDS` 只在生成器成对标记区块内派生 UI metadata；仅注册 `plugins.detail.section`（order 100，设置表单自绘标题渲染于 bundle 详情页行列表之后）；实时检查 bundle.config 槽并让位；不注册 `plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`；ConfigForms 通过稳定 namespace 快照订阅并一次 mutate，SettingsCard 固定 page 形态 | 【已核实·静态+专项；0.2.1-rc.2 同页 HUMAN 待复测】 |
+| HS20a | 两个模型下拉的 Client 目录 | 每次展开经可选 Cordis 服务访问 `remote.session.modelCatalog()`，按浏览器端 `RemoteResult.ok/value` 解包并只取各成功组的模型 ID；没有目录仍能在同一字段手填并原样保存、或主动选「默认（跟随主会话）」；不注册新宿主接口、不改变 ConfigForms 保存合同 | 【rc.5 接口已核实·静态；真实 GUI HUMAN/NOT-RUN；其它版本接口待核实】 |
 | HS21 | `client.js` `esp-*` | 本插件自持样式；不依赖旧宿主 CSS hash | 【已核实·静态】 |
 | HS22 | 主题 token | 颜色/可读性依赖主题变量名 | 【已核实·静态】 |
 | HS23 | settings 内部 client-carrier | 官方 Loader Group 创建唯一 pathLike child，随 settings 生命周期同步移除并触发 client graph/HMR 更新；同步队列关闭时不启动新 edit/adapter，在途 adapter 结算后恰一次释放 | 【已核实·静态+deferred/Loader专项】 |
@@ -82,14 +83,14 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 
 | 编号 | 当前本仓位置/钩子 | 当前合同与风险 | 状态 |
 |:--|:--|:--|:--|
-| HK1 | `agent/created` | serial；启动注册错误必须吞掉；`agent/session-start` 已删除 | 【已核实·静态】 |
+| HK1 | `agent/created` | serial；模型只在 `source=startup` 选路；续聊及已有会话恢复沿用宿主选择；启动注册错误处理不变；`agent/session-start` 已删除 | 【已核实·静态】 |
 | HK2 | 两处 `agent/pre-step` | waterfall（瀑布式处理）；prepend gate 在最终 decision 写入 durable user/message 前过滤 F 的两类 source，再走 C 投影/按 source.kind 的 context 去重；引导与注册兜底必须各自保留 | 【已核实·静态+集成】 |
 | HK3 | `agent/request-error` | waterfall retry（瀑布式重试）；MALFORMED 限次恢复与诊断 | 【已核实·静态】 |
 | HK4 | `agent/disposed` | emit/void（发出/无返回）；监听器必须同步完成状态回收（usage 运行时折叠已删除：该钩子不读事件、不写账本） | 【已核实·静态】 |
 | HK5 | `system-prompt/assemble` | 三参 waterfall（瀑布式处理）；投影保留 variables | 【已核实·静态】 |
-| HK6 | `agent/request` | next 后再做模型路由屏障与 fallback（回退） | 【已核实·静态】 |
-| HK6a | `model-routing.js` listModels/listProviders | strict（严格）路径候选枚举；legacy（兼容）不枚举 | 【已核实·静态】 |
-| HK6b | `model-routing.js` prepareCall/stream | 真实 OK probe 完整消费、超时/abort 独立 | 【已核实·静态】 |
+| HK6 | `agent/request` | next 后只保留已知严格启动失败屏障和原额度来源；不再探测、选路或覆盖宿主模型 | 【已核实·静态】 |
+| HK6a | `model-routing.js` listModels/listProviders | strict（严格）先枚举并验证原样 ID；原样均未通过时用本轮目录验证唯一的大小写变体；同层提供方排序不变，均未通过则直接继承原父路由；legacy（兼容）仅查原有单提供方，依次匹配原样、唯一变体 | 【已核实·静态】 |
+| HK6b | `model-routing.js` prepareCall/stream | 候选使用正式候选档位，真实 OK probe 仍限额 1 并完整消费，超时/abort 独立；兜底不探测主会话，直接继承其模型及实际推理档位 | 【已核实·静态】 |
 | HK7 | `tools/pre-execute` | waterfall（瀑布式处理）；三锚点闸门（route/purpose/clarify）与组判定；next 默认 allow | 【已核实·静态】 |
 | HK8 | 七个钩子 `payload.agent` | agentEvents fused 形状 | 【已核实·静态】 |
 | HK9 | tool-jobs 通知 | `source.kind='tool-jobs'` 且 `form='notice'`；旧三元组已废；v0.4.0 起新增 job_list/list_agents 轮询守卫清整表消费方（consumed 标记与 job_output 跟踪命中解耦） | 【已核实·静态】 |

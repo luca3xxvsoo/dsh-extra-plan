@@ -197,7 +197,7 @@ plugins:
           # planner 模型名：仅 planner 使用；置空=继承主会话模型；非空且主会话 provider 目录明确不含该模型时
           # 静默降级为主会话模型（T2 判定：目录为空/取不到目录则保守沿用，目录是 advisory）；
           # provider/maxTokens 继承父会话。默认值仅在该键缺失时生效（键存在即为用户值）。
-          plannerModel: deepseek-v4-pro
+          plannerModel: ''
           # False 保留旧单 provider 目录流程；True 才对 planner 与非 planner child 做串行真实 OK 探针并严格验证 fallback。
           crossProviderPlannerModel: false
           planTool: subagent_plan

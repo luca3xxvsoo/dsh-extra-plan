@@ -476,7 +476,7 @@ check('CFG6 Config 标量默认值与 apply fallback 相同', [
   configWithAssetGateWords.crossProviderPlannerModel,
   configWithAssetGateWords.bootstrapPersona,
 ], [
-  'subagent_plan', '.extra-plan', 'deepseek-v4-pro', '', 18,
+  'subagent_plan', '.extra-plan', '', '', 18,
   true, false, false, false, 'You are a helpful software engineer assistant.',
 ])
 check('CFG7 plannerPromptSuffix 使用生成默认值', configWithAssetGateWords.plannerPromptSuffix, GENERATED_DEFAULT_PLANNER_PROMPT_SUFFIX)
@@ -3562,6 +3562,9 @@ for (const [name, got, expected] of E10_E12) check(name, got, expected)
 const CAT_OK = (ids) => ({ kind: 'ok', ids })
 const PM = [
   ['PM1 命中（目录非空且含该模型）→ 用 plannerModel', decidePlannerModelUse('deepseek-v4-pro', 'deepseek-official', CAT_OK(['deepseek-flash', 'deepseek-v4-pro'])), { use: true, degraded: false, diag: null, reason: 'catalog-hit' }],
+  ['PM7 唯一大小写变体保持旧命中合同', decidePlannerModelUse('GPT-6.2-SOL', 'p', CAT_OK(['gpt-6.2-sol', 'gpt-6.2-sol'])), { use: true, degraded: false, diag: null, reason: 'catalog-hit' }],
+  ['PM8 不同准确 ID 折叠歧义视为未命中', decidePlannerModelUse('GPT-6.2-SOL', 'p', CAT_OK(['gpt-6.2-sol', 'Gpt-6.2-Sol'])), { use: false, degraded: true, diag: 'inherit-parent', reason: 'catalog-miss' }],
+  ['PM9 原样 ID 优先不受变体歧义影响', decidePlannerModelUse('GPT-6.2-SOL', 'p', CAT_OK(['gpt-6.2-sol', 'Gpt-6.2-Sol', 'GPT-6.2-SOL'])), { use: true, degraded: false, diag: null, reason: 'catalog-hit' }],
   ['PM2 未命中+清单非空 → 不覆盖（静默降级 inherit-parent）', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', CAT_OK(['deepseek-flash', 'deepseek-v4-pro'])), { use: false, degraded: true, diag: 'inherit-parent', reason: 'catalog-miss' }],
   ['PM3 清单空 → 沿用（空清单≠不可用）', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', { kind: 'empty' }), { use: true, degraded: false, diag: 'keep-planner-model', reason: 'catalog-empty' }],
   ['PM4 目录查询抛错（NO_ADAPTER）→ 沿用', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', { kind: 'error' }), { use: true, degraded: false, diag: 'keep-planner-model', reason: 'catalog-error' }],
@@ -3625,6 +3628,9 @@ function makePlannerFake(spec, timeline) {
       const behavior = behaviorFor(provider, model)
       state.prepareCalls.push({ provider, model, config, signal })
       timeline.push('probe-prepare:' + provider + '/' + model)
+      if (behavior.rejectEffort !== undefined && config.reasoningEffort === behavior.rejectEffort) {
+        return Promise.reject(Object.assign(new Error('unsupported reasoning effort'), { code: 'UNSUPPORTED_REASONING_EFFORT' }))
+      }
       if (behavior.prepare === 'reject') return Promise.reject(new Error('synthetic prepare failure: ' + provider + '/' + model))
       const preparedConfig = { ...config, ...(behavior.preparedConfig || {}) }
       return Promise.resolve({
@@ -3694,23 +3700,27 @@ function makePlannerHarness(options = {}) {
   }
   if (Object.prototype.hasOwnProperty.call(options, 'crossProviderPlannerModel')) config.crossProviderPlannerModel = options.crossProviderPlannerModel
   applyPlugin(ctx, config)
-  return { agent, parent, listeners, timeline, selectionState }
+  return { agent, parent, listeners, timeline, selectionState, config }
 }
 
-async function fireAgentCreated(harness, agent, signal) {
+async function fireAgentCreated(harness, agent, signal, source = 'startup') {
   const created = harness.listeners['agent/created']
   if (!Array.isArray(created)) return
-  for (const listener of created) await listener({ agent, source: 'delegation', signal })
+  for (const listener of created) await listener({ agent, source, signal })
 }
 
 async function invokePlanner(harness, signal) {
   await fireAgentCreated(harness, harness.agent, signal)
+  return requestPlanner(harness, signal)
+}
+
+function requestPlanner(harness, signal) {
   const listener = harness.listeners['agent/request']
   if (!Array.isArray(listener) || listener.length === 0) throw new Error('agent/request 监听器未注册')
   const selected = harness.selectionState === undefined ? undefined : harness.selectionState.value
   return listener[0]({ agent: harness.agent, turn: 1, step: 1, signal }, async () => {
     harness.timeline.push('agent/request-next')
-    const base = { provider: 'upstream', model: 'upstream-model', maxTokens: 99 }
+    const base = { provider: 'upstream', model: 'upstream-model', maxTokens: harness.agent.session.requestHeader?.()?.config?.maxTokens ?? 99 }
     if (selected === undefined) return base
     return { ...base, provider: selected.provider, model: selected.model, ...(selected.reasoningEffort !== undefined ? { reasoningEffort: selected.reasoningEffort } : {}) }
   })
@@ -3756,6 +3766,27 @@ const plannerSignal = () => new AbortController().signal
 const plannerCandidate = (id, name) => ({ id, name })
 const plannerModelCatalog = [{ id: 'planner-model', name: 'Planner Model' }]
 const PLANNER = [
+  ['PL case 单提供方保存值不变，创建选择及后续请求都用准确 ID，不以 name 匹配', async () => {
+    const timeline = []
+    const wanted = 'GPT-6.2-SOL'
+    const options = [
+      ['unique', [{ id: 'gpt-6.2-sol' }]],
+      ['exact', [{ id: 'gpt-6.2-sol' }, { id: wanted }]],
+      ['name-only', [{ id: 'different', name: wanted }]],
+    ]
+    const results = []
+    for (const [label, rows] of options) {
+      const fake = makePlannerFake({ catalogs: { 'p-parent': rows } }, timeline)
+      const harness = makePlannerHarness({ llm: fake.llm, timeline, plannerModel: wanted, crossProviderPlannerModel: false })
+      const request = await invokePlanner(harness, plannerSignal())
+      results.push([label, harness.config.plannerModel, harness.selectionState.value?.model, request.model, request.maxTokens, request.reasoningEffort, fake.state.prepareCalls.length])
+    }
+    return results
+  }, [
+    ['unique', 'GPT-6.2-SOL', 'gpt-6.2-sol', 'gpt-6.2-sol', 512, 'low', 0],
+    ['exact', 'GPT-6.2-SOL', 'GPT-6.2-SOL', 'GPT-6.2-SOL', 512, 'low', 0],
+    ['name-only', 'GPT-6.2-SOL', 'parent-model', 'parent-model', 512, 'low', 0],
+  ]],
   ['PL1 排序普通 name/id、主 provider 倒数第二、官方最后', () => {
     const sorted = sortPlannerCandidates([
       plannerCandidate('deepseek-official', 'DeepSeek Official'),
@@ -3790,7 +3821,7 @@ const PLANNER = [
     const finishIndexes = timeline.filter((item) => item.startsWith('probe-finish:')).map((item) => timeline.indexOf(item))
     const allFinishedBeforeSelection = finishIndexes.length === 4 && finishIndexes.every((index) => index < selectionIndex)
     const serialModels = fake.state.listModels.join('|') === 'p-z|p-a|p-parent|deepseek-official'
-    const shapes = fake.state.streamCalls.length === 4 && fake.state.streamCalls.every(plannerRequestShape) && fake.state.prepareCalls.every((prepare) => Object.keys(prepare.config).join('|') === 'provider|model|maxTokens' && fake.state.streamCalls.some((stream) => stream.provider === prepare.provider && stream.model === prepare.model && stream.signal === prepare.signal))
+    const shapes = fake.state.streamCalls.length === 4 && fake.state.streamCalls.every((call) => plannerRequestShape(call) && call.request.reasoningEffort === 'low') && fake.state.prepareCalls.every((prepare) => Object.keys(prepare.config).join('|') === 'provider|model|maxTokens|reasoningEffort' && prepare.config.reasoningEffort === 'low' && fake.state.streamCalls.some((stream) => stream.provider === prepare.provider && stream.model === prepare.model && stream.signal === prepare.signal))
     markActualPlanner(harness)
     return { result: { provider: result.provider, model: result.model }, firstGateStarted, noEarlySelection, allFinishedBeforeSelection, serialModels, shapes, actualAfterSelection: timeline.indexOf('actual-prepare') > selectionIndex && timeline.indexOf('actual-stream') > selectionIndex }
   }, { result: { provider: 'p-a', model: 'planner-model' }, firstGateStarted: true, noEarlySelection: true, allFinishedBeforeSelection: true, serialModels: true, shapes: true, actualAfterSelection: true }],
@@ -3825,7 +3856,7 @@ const PLANNER = [
     markActualPlanner(harness)
     return { provider: result.provider, model: result.model, listProviders: fake.state.listProviders, listEachCandidateOnce, prepareEachRemainingOnce, actualBeforeSelection, timerClean: active.size === 0, timeoutWasAttempted: fake.state.listModels.includes('p-timeout') && fake.state.streamCalls.some((call) => call.provider === 'p-timeout') }
   }), { provider: 'p-good', model: 'planner-model', listProviders: 1, listEachCandidateOnce: true, prepareEachRemainingOnce: true, actualBeforeSelection: false, timerClean: true, timeoutWasAttempted: true }],
-  ['PL4 全候选失败后仅在 fallback 真实 probe 成功时继承父路由', async () => {
+  ['PL4 全候选失败直接继承父路由，不额外探测', async () => {
     const timeline = []
     const fake = makePlannerFake({
       providers: [plannerCandidate('p-a', 'Alpha'), plannerCandidate('p-parent', 'Parent')],
@@ -3833,7 +3864,6 @@ const PLANNER = [
       behaviors: {
         'p-a/planner-model': { finish: 'error' },
         'p-parent/planner-model': { finish: 'aborted' },
-        'p-parent/parent-model': { finish: 'stop' },
       },
     }, timeline)
     const harness = makePlannerHarness({ llm: fake.llm, timeline, crossProviderPlannerModel: true })
@@ -3842,16 +3872,8 @@ const PLANNER = [
     const selectionIndex = timeline.indexOf('selection-return')
     markActualPlanner(harness)
     return { result: { provider: result.provider, model: result.model, maxTokens: result.maxTokens }, routes, fallbackDirect: routes.includes('p-parent/parent-model'), allProbeFinishBeforeSelection: timeline.filter((item) => item.startsWith('probe-finish:')).every((item) => timeline.indexOf(item) < selectionIndex) }
-  }, { result: { provider: 'p-parent', model: 'parent-model', maxTokens: 512 }, routes: ['p-a/planner-model', 'p-parent/planner-model', 'p-parent/parent-model'], fallbackDirect: true, allProbeFinishBeforeSelection: true }],
-  ['PL5 fallback 与已探测同 route/model 复用失败 outcome，不二次计费', async () => {
-    const timeline = []
-    const fake = makePlannerFake({ providers: [plannerCandidate('p-same', 'Same')], catalogs: { 'p-same': plannerModelCatalog }, behaviors: { 'p-same/planner-model': { finish: 'error' } } }, timeline)
-    const harness = makePlannerHarness({ llm: fake.llm, timeline, crossProviderPlannerModel: true, parentConfig: { provider: 'p-same', model: 'planner-model', maxTokens: 512 } })
-    let message = ''
-    try { await invokePlanner(harness, plannerSignal()) } catch (error) { message = String(error && error.message || error) }
-    return { message, prepareCalls: fake.state.prepareCalls.length, streamCalls: fake.state.streamCalls.length }
-  }, { message: PLANNER_BLOCKED_REASON, prepareCalls: 1, streamCalls: 1 }],
-  ['PL6 无 llm/父路由缺失/fallback 失败均在 actual 前固定 reject', async () => {
+  }, { result: { provider: 'p-parent', model: 'parent-model', maxTokens: 512 }, routes: ['p-a/planner-model', 'p-parent/planner-model'], fallbackDirect: false, allProbeFinishBeforeSelection: true }],
+  ['PL6 无 llm 或缺父路由仍在正式请求前拒绝', async () => {
     const run = async (options) => {
       const timeline = []
       const fakeBundle = options.withoutLlm ? null : makePlannerFake(options.spec, timeline)
@@ -3862,12 +3884,11 @@ const PLANNER = [
       try { await invokePlanner(harness, plannerSignal()); message = 'resolved' } catch (error) { message = String(error && error.message || error) }
       return { message, actual: timeline.filter((item) => item === 'actual-prepare' || item === 'actual-stream').length, state }
     }
-    const failedSpec = { providers: [plannerCandidate('p-a', 'Alpha')], catalogs: { 'p-a': plannerModelCatalog }, behaviors: { 'p-a/planner-model': { finish: 'error' }, 'p-parent/parent-model': { finish: 'error' } } }
-    const fallbackFail = await run({ spec: failedSpec, parentConfig: { provider: 'p-parent', model: 'parent-model', maxTokens: 512 } })
+    const failedSpec = { providers: [plannerCandidate('p-a', 'Alpha')], catalogs: { 'p-a': plannerModelCatalog }, behaviors: { 'p-a/planner-model': { finish: 'error' } } }
     const noParent = await run({ spec: failedSpec, parentConfig: { provider: 'p-parent' } })
     const noLlm = await run({ withoutLlm: true, parentConfig: { provider: 'p-parent', model: 'parent-model' } })
-    return { fallbackFail: { message: fallbackFail.message, actual: fallbackFail.actual }, noParent: { message: noParent.message, actual: noParent.actual }, noLlm: { message: noLlm.message, actual: noLlm.actual } }
-  }, { fallbackFail: { message: PLANNER_BLOCKED_REASON, actual: 0 }, noParent: { message: PLANNER_BLOCKED_REASON, actual: 0 }, noLlm: { message: PLANNER_BLOCKED_REASON, actual: 0 } }],
+    return { noParent: { message: noParent.message, actual: noParent.actual }, noLlm: { message: noLlm.message, actual: noLlm.actual } }
+  }, { noParent: { message: PLANNER_BLOCKED_REASON, actual: 0 }, noLlm: { message: PLANNER_BLOCKED_REASON, actual: 0 } }],
   ['PL7 True 空 plannerModel 零探针短路直接继承父 provider/model（成功桩与失败桩均不触发）', async () => {
     const run = async (finish) => {
       const timeline = []
@@ -3918,14 +3939,14 @@ const PLANNER = [
     const successPair = await Promise.all([invokePlanner(successHarness, plannerSignal()), invokePlanner(successHarness, plannerSignal())])
     const successThird = await invokePlanner(successHarness, plannerSignal())
     const failureTimeline = []
-    const failureFake = makePlannerFake({ providers: [plannerCandidate('p-bad', 'Bad')], catalogs: { 'p-bad': plannerModelCatalog }, behaviors: { 'p-bad/planner-model': { finish: 'error' }, 'p-parent/parent-model': { finish: 'error' } } }, failureTimeline)
-    const failureHarness = makePlannerHarness({ llm: failureFake.llm, timeline: failureTimeline, crossProviderPlannerModel: true })
+    const failureFake = makePlannerFake({ providers: [plannerCandidate('p-bad', 'Bad')], catalogs: { 'p-bad': plannerModelCatalog }, behaviors: { 'p-bad/planner-model': { finish: 'error' } } }, failureTimeline)
+    const failureHarness = makePlannerHarness({ llm: failureFake.llm, timeline: failureTimeline, crossProviderPlannerModel: true, parentConfig: { provider: 'p-parent' } })
     const failureResults = await Promise.all([
       invokePlanner(failureHarness, plannerSignal()).then(() => 'resolved', (error) => String(error && error.message || error)),
       invokePlanner(failureHarness, plannerSignal()).then(() => 'resolved', (error) => String(error && error.message || error)),
     ])
     return { success: { providers: successFake.state.listProviders, models: successFake.state.listModels.length, prepares: successFake.state.prepareCalls.length, streams: successFake.state.streamCalls.length, routes: successPair.concat([successThird]).map((result) => result.provider + '/' + result.model) }, failure: { providers: failureFake.state.listProviders, prepares: failureFake.state.prepareCalls.length, results: failureResults } }
-  }, { success: { providers: 1, models: 1, prepares: 1, streams: 1, routes: ['p-good/planner-model', 'p-good/planner-model', 'p-good/planner-model'] }, failure: { providers: 1, prepares: 2, results: [PLANNER_BLOCKED_REASON, PLANNER_BLOCKED_REASON] } }],
+  }, { success: { providers: 1, models: 1, prepares: 1, streams: 1, routes: ['p-good/planner-model', 'p-good/planner-model', 'p-good/planner-model'] }, failure: { providers: 1, prepares: 1, results: [PLANNER_BLOCKED_REASON, PLANNER_BLOCKED_REASON] } }],
   ['PL10 外部 turn abort 原样传播，不改写成无有效路由', async () => {
     const timeline = []
     const fake = makePlannerFake({ providers: [plannerCandidate('p-a', 'Alpha')], catalogs: { 'p-a': plannerModelCatalog } }, timeline)
@@ -4069,7 +4090,7 @@ function makeNonPlannerHarness(options = {}) {
   }
   if (Object.prototype.hasOwnProperty.call(options, 'crossProviderPlannerModel')) config.crossProviderPlannerModel = options.crossProviderPlannerModel
   applyPlugin(ctx, config)
-  return { main, planner, registry, agents, agent: agents.values().next().value, listeners, timeline }
+  return { main, planner, registry, agents, agent: agents.values().next().value, listeners, timeline, config }
 }
 
 function directRouteFor(harness, agent) {
@@ -4195,6 +4216,30 @@ const NON_PLANNER = [
     { role: 'executor', route: { provider: 'p-main', model: OTHER_MODEL, maxTokens: 1024, reasoningEffort: 'low' }, listModels: 'p-main', prepareCalls: 0, streamCalls: 0 },
     { role: 'probe', route: { provider: 'p-main', model: OTHER_MODEL, maxTokens: 4096, reasoningEffort: 'low' }, listModels: 'p-main', prepareCalls: 0, streamCalls: 0 },
   ]],
+  ['NP case 原样优先、精确候选皆失败时才复验唯一变体，实际请求使用准确 ID', async () => {
+    const wanted = 'GPT-6.2-SOL'
+    const providers = [{ id: 'p-alt', name: 'Alpha' }, { id: 'p-main', name: 'Main' }]
+    const output = []
+    for (const label of ['exact-ok', 'unique-after-fail', 'ambiguous-after-fail', 'single']) {
+      const timeline = []
+      const catalogs = { 'p-alt': [{ id: 'gpt-6.2-sol' }], 'p-main': label === 'single' ? [{ id: 'gpt-6.2-sol' }] : [{ id: wanted }] }
+      if (label === 'unique-after-fail') catalogs['p-main'].push({ id: 'gpt-6.2-sol' })
+      if (label === 'ambiguous-after-fail') catalogs['p-main'].push({ id: 'Gpt-6.2-Sol' })
+      const fake = makePlannerFake({ providers, catalogs, behaviors: label === 'exact-ok' ? {} : { ['p-main/' + wanted]: { finish: 'error' } } }, timeline)
+      const harness = makeNonPlannerHarness({ role: 'executor', timeline, llm: fake.llm, otherAgentModel: wanted, crossProviderPlannerModel: label !== 'single' })
+      const request = await invokeNonPlanner(harness)
+      output.push({ label, set: harness.config.otherAgentModel, actual: request.provider + '/' + request.model,
+        probes: fake.state.prepareCalls.map(({ provider, model }) => provider + '/' + model), listed: fake.state.listModels,
+        streamIdsMatch: fake.state.streamCalls.every((call) => plannerRequestShape(call)),
+        beforeSecond: label !== 'unique-after-fail' || timeline.indexOf('probe-finish:p-main/' + wanted) < timeline.indexOf('probe-prepare:p-alt/gpt-6.2-sol') })
+    }
+    return output
+  }, [
+    { label: 'exact-ok', set: 'GPT-6.2-SOL', actual: 'p-main/GPT-6.2-SOL', probes: ['p-main/GPT-6.2-SOL'], listed: ['p-alt', 'p-main'], streamIdsMatch: true, beforeSecond: true },
+    { label: 'unique-after-fail', set: 'GPT-6.2-SOL', actual: 'p-alt/gpt-6.2-sol', probes: ['p-main/GPT-6.2-SOL', 'p-alt/gpt-6.2-sol', 'p-main/gpt-6.2-sol'], listed: ['p-alt', 'p-main'], streamIdsMatch: true, beforeSecond: true },
+    { label: 'ambiguous-after-fail', set: 'GPT-6.2-SOL', actual: 'p-main/main-model', probes: ['p-main/GPT-6.2-SOL'], listed: ['p-alt', 'p-main'], streamIdsMatch: true, beforeSecond: true },
+    { label: 'single', set: 'GPT-6.2-SOL', actual: 'p-main/gpt-6.2-sol', probes: [], listed: ['p-main'], streamIdsMatch: true, beforeSecond: true },
+  ]],
   ['NP5 cross=true 并发探针（上限 5）全部完成后按既有排序选择成功候选', async () => {
     const timeline = []
     const providers = [
@@ -4211,7 +4256,7 @@ const NON_PLANNER = [
     const probeIndexes = timeline.map((item, index) => item.startsWith('probe-') || item.startsWith('listProviders') || item.startsWith('listModels:') ? index : -1).filter((index) => index >= 0)
     return { route: routeView(result), listProviders: fake.state.listProviders, listModels: fake.state.listModels.join('|'), prepareRoutes: fake.state.prepareCalls.map((call) => call.provider + '/' + call.model), streamCalls: fake.state.streamCalls.length, allProbeBeforeActual: probeIndexes.length > 0 && probeIndexes.every((index) => index < actualIndex) }
   }, { route: { provider: 'p-a', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }, listProviders: 1, listModels: 'p-z|p-a|p-main|deepseek-official', prepareRoutes: ['p-z/other-model', 'p-a/other-model', 'p-main/other-model', 'deepseek-official/other-model'], streamCalls: 4, allProbeBeforeActual: true }],
-  ['NP6 cross=true 覆盖 list/prepare/stream/error/aborted/no-finish/timeout 与 fallback 成功/严格拒绝', async () => withFastPlannerDeadline(async (active) => {
+  ['NP6 cross=true 覆盖 list/prepare/stream/error/aborted/no-finish/timeout 与直接继承/缺源拒绝', async () => withFastPlannerDeadline(async (active) => {
     const timeline = []
     const providers = [
       { id: 'p-list-reject', name: 'List Reject' }, { id: 'p-list-timeout', name: 'List Timeout' }, { id: 'p-prepare', name: 'Prepare' }, { id: 'p-stream', name: 'Stream' }, { id: 'p-error', name: 'Error' }, { id: 'p-aborted', name: 'Aborted' }, { id: 'p-none', name: 'No Finish' }, { id: 'p-timeout', name: 'Timeout' },
@@ -4227,7 +4272,6 @@ const NON_PLANNER = [
       'p-aborted/other-model': { finish: 'aborted' },
       'p-none/other-model': { finish: 'none' },
       'p-timeout/other-model': { stream: 'timeout' },
-      'p-main/main-model': { finish: 'stop' },
     }
     const fake = makePlannerFake({ providers, catalogs, behaviors }, timeline)
     const harness = makeNonPlannerHarness({ role: 'ralph-worker', llm: fake.llm, timeline, crossProviderPlannerModel: true })
@@ -4237,8 +4281,8 @@ const NON_PLANNER = [
     const resolverIndexes = timeline.map((item, index) => item.startsWith('list') || item.startsWith('probe-') ? index : -1).filter((index) => index >= 0)
 
     const failureTimeline = []
-    const failureFake = makePlannerFake({ providers: [], catalogs: { 'p-main': [{ id: 'unrelated' }] }, behaviors: { 'p-main/main-model': { finish: 'error' } } }, failureTimeline)
-    const failureHarness = makeNonPlannerHarness({ role: 'reviewer', llm: failureFake.llm, timeline: failureTimeline, crossProviderPlannerModel: true })
+    const failureFake = makePlannerFake({ providers: [] }, failureTimeline)
+    const failureHarness = makeNonPlannerHarness({ role: 'reviewer', llm: failureFake.llm, timeline: failureTimeline, crossProviderPlannerModel: true, mainConfig: { provider: 'p-main' } })
     let failureMessage = ''
     try { await invokeNonPlanner(failureHarness) } catch (error) { failureMessage = String(error && error.message || error) }
 
@@ -4246,16 +4290,47 @@ const NON_PLANNER = [
       fallbackSuccess: { route: routeView(result), listProviders: fake.state.listProviders, listModels: fake.state.listModels.join('|'), prepareRoutes: fake.state.prepareCalls.map((call) => call.provider + '/' + call.model), streamRoutes: fake.state.streamCalls.map((call) => call.provider + '/' + call.model), timeoutAttempted: fake.state.listModels.includes('p-list-timeout') && fake.state.streamCalls.some((call) => call.provider === 'p-timeout'), timerClean: active.size === 0, allProbeBeforeActual: resolverIndexes.every((index) => index < actualIndex) },
       strictReject: { message: failureMessage, listProviders: failureFake.state.listProviders, listModels: failureFake.state.listModels.join('|'), prepareRoutes: failureFake.state.prepareCalls.map((call) => call.provider + '/' + call.model), actual: failureTimeline.filter((item) => item === 'actual-prepare' || item === 'actual-stream').length },
     }
-  }), { fallbackSuccess: { route: { provider: 'p-main', model: 'main-model', maxTokens: 512, reasoningEffort: 'low' }, listProviders: 1, listModels: 'p-list-reject|p-list-timeout|p-prepare|p-stream|p-error|p-aborted|p-none|p-timeout', prepareRoutes: ['p-prepare/other-model', 'p-stream/other-model', 'p-error/other-model', 'p-aborted/other-model', 'p-none/other-model', 'p-timeout/other-model', 'p-main/main-model'], streamRoutes: ['p-stream/other-model', 'p-error/other-model', 'p-aborted/other-model', 'p-none/other-model', 'p-timeout/other-model', 'p-main/main-model'], timeoutAttempted: true, timerClean: true, allProbeBeforeActual: true }, strictReject: { message: NON_PLANNER_BLOCKED_REASON, listProviders: 1, listModels: '', prepareRoutes: ['p-main/main-model'], actual: 0 } }],
-  ['NP7 候选失败与 fallback 同 route/model 复用 outcome，不二次真实调用', async () => {
-    const timeline = []
-    const fake = makePlannerFake({ providers: [{ id: 'p-main', name: 'Main' }], catalogs: { 'p-main': [{ id: OTHER_MODEL }] }, behaviors: { ['p-main/' + OTHER_MODEL]: { finish: 'error' } } }, timeline)
-    const harness = makeNonPlannerHarness({ role: 'executor', llm: fake.llm, timeline, crossProviderPlannerModel: true, otherAgentModel: OTHER_MODEL, mainConfig: { provider: 'p-main', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' } })
-    let message = ''
-    try { await invokeNonPlanner(harness) } catch (error) { message = String(error && error.message || error) }
-    return { message, listProviders: fake.state.listProviders, listModels: fake.state.listModels.join('|'), prepareCalls: fake.state.prepareCalls.length, streamCalls: fake.state.streamCalls.length }
-  }, { message: NON_PLANNER_BLOCKED_REASON, listProviders: 1, listModels: 'p-main', prepareCalls: 1, streamCalls: 1 }],
-  ['NP8 同一 non-planner Agent 并发/续请求复用成功 cache，planner 仍只用 plannerModel', async () => {
+  }), { fallbackSuccess: { route: { provider: 'p-main', model: 'main-model', maxTokens: 512, reasoningEffort: 'low' }, listProviders: 1, listModels: 'p-list-reject|p-list-timeout|p-prepare|p-stream|p-error|p-aborted|p-none|p-timeout', prepareRoutes: ['p-prepare/other-model', 'p-stream/other-model', 'p-error/other-model', 'p-aborted/other-model', 'p-none/other-model', 'p-timeout/other-model'], streamRoutes: ['p-stream/other-model', 'p-error/other-model', 'p-aborted/other-model', 'p-none/other-model', 'p-timeout/other-model'], timeoutAttempted: true, timerClean: true, allProbeBeforeActual: true }, strictReject: { message: NON_PLANNER_BLOCKED_REASON, listProviders: 1, listModels: '', prepareRoutes: [], actual: 0 } }],
+  ['NP startup 候选按 xhigh 验证，回退继承主档，续聊与恢复不重新选路', async () => {
+    const fake = makePlannerFake({ providers: [{ id: 'p-target' }], catalogs: { 'p-target': [{ id: 'planner-model' }] }, behaviors: { 'p-target': { rejectEffort: 'xhigh' } } }, [])
+    const parentConfig = { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' }
+    const harness = makePlannerHarness({ llm: fake.llm, parentConfig, crossProviderPlannerModel: true })
+    harness.agent.options = { reasoningEffort: 'xhigh' }
+    const first = await invokePlanner(harness, plannerSignal())
+    const checksAfterStartup = fake.state.prepareCalls.length
+    parentConfig.reasoningEffort = 'low'
+    const continued = await requestPlanner(harness, plannerSignal())
+    const checksAfterContinuation = fake.state.prepareCalls.length
+    const cold = makePlannerHarness({ llm: fake.llm, parentConfig, crossProviderPlannerModel: true })
+    cold.agent.session.header.id = harness.agent.session.header.id
+    cold.selectionState.value = { provider: first.provider, model: first.model, reasoningEffort: first.reasoningEffort }
+    cold.agent.session.requestHeader = () => ({ config: first })
+    await fireAgentCreated(cold, cold.agent, plannerSignal(), 'resume')
+    const restored = await requestPlanner(cold, plannerSignal())
+    const newChild = makePlannerHarness({ llm: fake.llm, parentConfig, crossProviderPlannerModel: true })
+    newChild.agent.options = { reasoningEffort: 'high' }
+    const newRoute = await invokePlanner(newChild, plannerSignal())
+    return { first: routeView(first), continued: routeView(continued), restored: routeView(restored), newRoute: routeView(newRoute), checksAfterStartup, checksAfterContinuation,
+      attempts: fake.state.prepareCalls.map(({ config }) => [config.provider, config.model, config.reasoningEffort, config.maxTokens]) }
+  }, { first: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' },
+    continued: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' },
+    restored: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' },
+    newRoute: { provider: 'p-target', model: 'planner-model', maxTokens: 512, reasoningEffort: 'high' }, checksAfterStartup: 1, checksAfterContinuation: 1,
+    attempts: [['p-target', 'planner-model', 'xhigh', 1], ['p-target', 'planner-model', 'high', 1]] }],
+  ['NP startup 目标拒绝且缺父路由时不发正式请求，恢复已记录失败也不重试', async () => {
+    const fake = makePlannerFake({ providers: [{ id: 'p-target' }], catalogs: { 'p-target': [{ id: 'planner-model' }] }, behaviors: { 'p-target': { rejectEffort: 'xhigh' } } }, [])
+    const parentConfig = { provider: 'p-parent', reasoningEffort: 'xhigh' }
+    const harness = makePlannerHarness({ llm: fake.llm, parentConfig, crossProviderPlannerModel: true })
+    let startupError
+    try { await invokePlanner(harness, plannerSignal()); markActualPlanner(harness) } catch (error) { startupError = error.message }
+    const restored = makePlannerHarness({ llm: fake.llm, parentConfig, crossProviderPlannerModel: true })
+    restored.agent.session.snapshotEvents = () => [{ type: 'turn/end', data: { reason: { kind: 'error', error: { message: PLANNER_BLOCKED_REASON } } } }]
+    await fireAgentCreated(restored, restored.agent, plannerSignal(), 'resume')
+    let resumeError
+    try { await requestPlanner(restored, plannerSignal()); markActualPlanner(restored) } catch (error) { resumeError = error.message }
+    return { startupError, resumeError, probes: fake.state.prepareCalls.length, actual: harness.timeline.concat(restored.timeline).filter(x => x === 'actual-prepare').length }
+  }, { startupError: PLANNER_BLOCKED_REASON, resumeError: PLANNER_BLOCKED_REASON, probes: 1, actual: 0 }],
+  ['NP8 并发启动只选一次，同一子代理续请求只使用启动结果', async () => {
     const timeline = []
     const fake = makePlannerFake({ providers: [{ id: 'p-a', name: 'Alpha' }], catalogs: { 'p-a': [{ id: OTHER_MODEL }] }, behaviors: { ['p-a/' + OTHER_MODEL]: { finish: 'stop' } } }, timeline)
     const harness = makeNonPlannerHarness({ role: 'executor', llm: fake.llm, timeline, crossProviderPlannerModel: true })
@@ -4267,17 +4342,6 @@ const NON_PLANNER = [
     const plannerResult = await invokePlanner(plannerHarness, plannerSignal())
     return { nonPlannerRoutes: pair.concat([third]).map(routeView), providers: fake.state.listProviders, listModels: fake.state.listModels.join('|'), prepareCalls: fake.state.prepareCalls.length, streams: fake.state.streamCalls.length, plannerRoute: routeView(plannerResult), plannerListProviders: plannerFake.state.listProviders, plannerModels: plannerFake.state.listModels.join('|') }
   }, { nonPlannerRoutes: [{ provider: 'p-a', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }, { provider: 'p-a', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }, { provider: 'p-a', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }], providers: 1, listModels: 'p-a', prepareCalls: 1, streams: 1, plannerRoute: { provider: 'p-other', model: 'planner-model', maxTokens: 512, reasoningEffort: 'low' }, plannerListProviders: 1, plannerModels: 'p-other|p-parent' }],
-  ['NP9 不同 Agent 的成功/失败不共享 non-planner cache 或失败结果', async () => {
-    const successTimeline = []
-    const successFake = makePlannerFake({ providers: [{ id: 'p-a', name: 'Alpha' }], catalogs: { 'p-a': [{ id: OTHER_MODEL }] }, behaviors: { ['p-a/' + OTHER_MODEL]: { finish: 'stop' } } }, successTimeline)
-    const successHarness = makeNonPlannerHarness({ llm: successFake.llm, timeline: successTimeline, crossProviderPlannerModel: true, agentSpecs: [{ id: 'child-a', role: 'executor' }, { id: 'child-b', role: 'executor' }] })
-    const successPair = await Promise.all([invokeNonPlanner(successHarness, 'child-a'), invokeNonPlanner(successHarness, 'child-b')])
-    const failureTimeline = []
-    const failureFake = makePlannerFake({ providers: [{ id: 'p-a', name: 'Alpha' }], catalogs: { 'p-a': [{ id: OTHER_MODEL }] }, behaviors: { ['p-a/' + OTHER_MODEL]: { finish: 'error' }, 'p-main/main-model': { finish: 'error' } } }, failureTimeline)
-    const failureHarness = makeNonPlannerHarness({ llm: failureFake.llm, timeline: failureTimeline, crossProviderPlannerModel: true, agentSpecs: [{ id: 'fail-a', role: 'executor' }, { id: 'fail-b', role: 'executor' }] })
-    const failureResults = await Promise.all(['fail-a', 'fail-b'].map((id) => invokeNonPlanner(failureHarness, id).then(() => 'resolved', (error) => String(error && error.message || error))))
-    return { success: { routes: successPair.map(routeView), providers: successFake.state.listProviders, models: successFake.state.listModels.length, prepares: successFake.state.prepareCalls.length, streams: successFake.state.streamCalls.length }, failure: { results: failureResults, providers: failureFake.state.listProviders, models: failureFake.state.listModels.length, prepares: failureFake.state.prepareCalls.length, streams: failureFake.state.streamCalls.length } }
-  }, { success: { routes: [{ provider: 'p-a', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }, { provider: 'p-a', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }], providers: 2, models: 2, prepares: 2, streams: 2 }, failure: { results: [NON_PLANNER_BLOCKED_REASON, NON_PLANNER_BLOCKED_REASON], providers: 2, models: 2, prepares: 4, streams: 4 } }],
   ['NP10 cross=true 空 otherAgentModel 零探针短路仅取主会话 fallback，成功桩与失败桩均不枚举 provider', async () => {
     const run = async (finish) => {
       const timeline = []

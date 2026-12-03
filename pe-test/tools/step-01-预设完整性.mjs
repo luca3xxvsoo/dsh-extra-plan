@@ -207,14 +207,16 @@ if (creativeDefinition !== undefined && creativeDefinition.sourceLocator.rowId =
   console.log('FAIL  creativeMode descriptor 不符合契约')
 }
 const otherDefinition = SETTING_DEFINITIONS.find((item) => item.key === 'otherAgentModel')
-if (otherDefinition !== undefined && otherDefinition.sourceLocator.rowId === 'extra-plan' && otherDefinition.sourceLocator.path === 'config.otherAgentModel' && otherDefinition.scalarType === 'string' && otherDefinition.validator('') && otherDefinition.validator('  model  ') && !otherDefinition.validator(123) && otherDefinition.ui.control === 'text' && otherDefinition.ui.locale === 'otherAgentModel' && otherDefinition.ui.section === 'pro' && otherDefinition.locatorAliases.length === 0) {
+if (otherDefinition !== undefined && otherDefinition.sourceLocator.rowId === 'extra-plan' && otherDefinition.sourceLocator.path === 'config.otherAgentModel' && otherDefinition.scalarType === 'string' && otherDefinition.validator('') && otherDefinition.validator('  model  ') && !otherDefinition.validator(123) && otherDefinition.ui.control === 'model-select' && otherDefinition.ui.locale === 'otherAgentModel' && otherDefinition.ui.section === 'pro' && otherDefinition.locatorAliases.length === 0) {
   pass += 1
-  console.log('PASS  otherAgentModel descriptor 严格为 string text 且无 alias')
+  console.log('PASS  otherAgentModel descriptor 严格为 string model-select 且无 alias')
 } else {
   fail += 1
   console.log('FAIL  otherAgentModel descriptor 不符合契约')
 }
-if (defaults.plannerModel === 'deepseek-v4-pro' && defaults.crossProviderPlannerModel === false && defaults.creativeMode === false && defaults.exploreBudget === 18 && defaults.otherAgentModel === '' && defaults.anchoredBootstrap === true && defaults.runcodeCatchGate === false && defaults.webFetch === false && defaults.toolPresentationMode === 'native' && defaults.reviewerUsesPlannerModel === false && defaults.plannerPromptSuffix === '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头') {
+const plannerDefinition = SETTING_DEFINITIONS.find((item) => item.key === 'plannerModel')
+check('plannerModel descriptor 动态下拉且仍为原字符串合同', plannerDefinition?.ui.control === 'model-select' && plannerDefinition.scalarType === 'string' && plannerDefinition.validator('') && !plannerDefinition.validator(123) && plannerDefinition.normalize(' explicit-id ') === 'explicit-id', true)
+if (defaults.plannerModel === '' && defaults.crossProviderPlannerModel === false && defaults.creativeMode === false && defaults.exploreBudget === 18 && defaults.otherAgentModel === '' && defaults.anchoredBootstrap === true && defaults.runcodeCatchGate === false && defaults.webFetch === false && defaults.toolPresentationMode === 'native' && defaults.reviewerUsesPlannerModel === false && defaults.plannerPromptSuffix === '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头') {
   pass += 1
   console.log('PASS  新版模板 11 项默认值来自实际叶值（creativeMode=false，跨提供商=false，otherAgentModel=空串，验收者pro=false）')
 } else {
@@ -247,7 +249,7 @@ check('T1 作者源保留官方 preset registry 说明且无包装层恢复配�
 // B2：YAML exploreBudget 是作者真源，生成模块只保存派生 fallback；非法 source 不覆盖 sentinel。
 const packageJson = JSON.parse(readFileSync(coreManifestFile, 'utf8'))
 const generatedText = readFileSync(generatedFile, 'utf8')
-const EXPECTED_DEFAULT_SETTINGS = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'deepseek-v4-pro', plannerPromptSuffix: '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头', exploreBudget: 18, otherAgentModel: '', reviewerUsesPlannerModel: false }
+const EXPECTED_DEFAULT_SETTINGS = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头', exploreBudget: 18, otherAgentModel: '', reviewerUsesPlannerModel: false }
 check('B2 导入生成物 DEFAULT_SETTINGS 恰十一键/值/冻结且旧别名同值', Object.isFrozen(DEFAULT_SETTINGS) && isDeepStrictEqual(DEFAULT_SETTINGS, EXPECTED_DEFAULT_SETTINGS) && DEFAULT_EXPLORE_BUDGET === DEFAULT_SETTINGS.exploreBudget && DEFAULT_PLANNER_PROMPT_SUFFIX === DEFAULT_SETTINGS.plannerPromptSuffix && resolveTemplateSettingDefault(agentText, 'exploreBudget') === DEFAULT_SETTINGS.exploreBudget && resolveTemplateSettingDefault(agentText, 'plannerPromptSuffix') === DEFAULT_SETTINGS.plannerPromptSuffix, true)
 
 check('B2 render 文本与已提交生成模块逐字一致', renderRuntimeDefaults(agentText) === generatedText, true)
@@ -461,6 +463,7 @@ try {
   const clientBlockEnd = generatedClientText.indexOf('// END GENERATED SETTINGS FIELDS')
   const clientBlock = clientBlockStart >= 0 && clientBlockEnd > clientBlockStart ? generatedClientText.slice(clientBlockStart, clientBlockEnd) : ''
   check('G3 client 只替换标记区块且区块外字节不变/metadata 无默认值与函数', outsideClientBlock(generatedClientText) === outsideClientBlock(clientSource) && ['anchoredBootstrap','creativeMode','webFetch','toolPresentationMode','runcodeCatchGate','crossProviderPlannerModel','plannerModel','plannerPromptSuffix','exploreBudget','otherAgentModel','reviewerUsesPlannerModel'].every((key) => clientBlock.includes('\"key\":\"' + key + '\"')) && !clientBlock.includes('defaultValue') && !clientBlock.includes('validator') && !clientBlock.includes('function '), true)
+  check('G3 客户端生成区两模型字段为动态下拉', ['plannerModel', 'otherAgentModel'].every((key) => clientBlock.includes('"key":"' + key + '","control":"model-select"')), true)
   let clientCompiled = true
   try { new Script(generatedClientText, { filename: clientOutputPath }) } catch { clientCompiled = false }
   check('G3 最终 client JS 可编译', clientCompiled, true)
