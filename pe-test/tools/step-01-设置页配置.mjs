@@ -201,7 +201,7 @@ function makeEditor(config = initial, documentPath = '', options = {}) {
 }
 async function start(editor, options = {}) {
   const policies = []
-  const lifecycle = { cleanup: undefined, update: undefined }
+  const lifecycle = { cleanup: undefined, update: undefined, operation: undefined, operationOptions: undefined, operationOffs: 0 }
   const rootCleanups = []
   let rootDisposePromise
   const disposeRoot = () => {
@@ -231,7 +231,12 @@ async function start(editor, options = {}) {
   const childForInjection = () => {
     const childTarget = {
       ...(mode === 'child-missing-configEditor' ? {} : { configEditor: editor }),
-      on: (event, callback) => {
+      on: (event, callback, listenerOptions) => {
+        if (event === 'plugin-manager/operation') {
+          lifecycle.operation = callback
+          lifecycle.operationOptions = listenerOptions
+          return () => { lifecycle.operation = undefined; lifecycle.operationOffs += 1 }
+        }
         if (event !== 'internal/update') return undefined
         lifecycle.update = callback
         trace.push('child-on-internal/update')
@@ -1471,6 +1476,147 @@ failedSurface.unmount()
     if (typeof noRemountRun.lifecycle.cleanup === 'function') await noRemountRun.lifecycle.cleanup()
     await noRemountRun.disposeRoot()
     rmSync(noRemountFixture.root, { recursive: true, force: true })
+  }
+}
+
+// ── G5-BACKFILL：首启登记、官方通知与宿主写锁/调和交接分别取证 ──
+{
+  const ids = ['extra-plan', 'extra-plan-executor', 'extra-plan-planner', 'extra-plan-reviewer', 'extra-plan-prober']
+  const makeOperation = (changes = {}) => ({ target: 'dsh-extra-plan', phase: 'settled', stage: 'enable', enabled: true, application: 'applied', reason: 'bundle', ...changes })
+  const asset = parsePresetYaml(readFileSync(join(REPO_ROOT, 'assets/presets/extra-plan/preset-definition.generated.yml'), 'utf8'))
+  const gateOf = (definition) => definition.plugins.find((row) => row.id === 'extra-plan-group')?.config.find((row) => row.id === 'extra-plan')?.config.gateWords
+  const defaultGateWords = gateOf(asset)
+  if (defaultGateWords === undefined) throw new Error('G5-BACKFILL 缺少主预设资产词表')
+  async function until(promise, label) {
+    let timer
+    try {
+      return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('G5-BACKFILL 等待超时：' + label)), 5000) })])
+    } finally { clearTimeout(timer) }
+  }
+  for (const scenario of ['save', 'complete-in-lock', 'retired', 'replaced', 'disabled', 'duplicate', 'failure']) {
+    const fixture = makeSyncFixture()
+    const inherited = { toolPresentationMode: 'ptc', inheritedOnly: 'not locally owned' }
+    const editor = makeEditor({}, fixture.webPatch, { layers: { inherited }, profileContext: fixture.webProfileContext })
+    writeFileSync(fixture.webPatch, '[]\n', 'utf8')
+    let expectedBytes = readFileSync(fixture.webPatch)
+    const entered = Promise.withResolvers()
+    const enterLock = Promise.withResolvers()
+    const committed = Promise.withResolvers()
+    const reconcile = Promise.withResolvers()
+    const observed = Promise.withResolvers()
+    const diagnostics = []
+    const opened = []
+    let editCalls = 0
+    let editFulfilled = false
+    const originalEdit = editor.edit
+    const secret = 'backfill-private-sentinel'
+    editor.edit = async (entry, change) => {
+      editCalls += 1
+      entered.resolve()
+      await enterLock.promise
+      if (scenario === 'failure') throw new Error(secret)
+      await originalEdit(entry, change)
+      committed.resolve()
+      // 模拟写盘后，宿主仍必须等待旧 owner 卸载及新 owner 注册再兑现 edit。
+      await reconcile.promise
+      editFulfilled = true
+    }
+    editor.state.beforeEdit = (row, persist) => {
+      if (scenario === 'save' || scenario === 'complete-in-lock') {
+        row.override = scenario === 'save'
+          ? { plannerModel: secret, gateWords: syncGateWords, exploreBudget: 'invalid', ownLocal: 'keep' }
+          : { ...syncValues, gateWords: syncGateWords }
+        row.entry.options.config = structuredClone(row.override)
+        persist(row.override)
+        expectedBytes = readFileSync(fixture.webPatch)
+      }
+      if (scenario === 'replaced') row.entry = structuredClone(row.entry)
+      if (scenario === 'disabled') row.entry.options.disabled = true
+      if (scenario === 'duplicate') editor.state.rows.push(structuredClone(row))
+    }
+    const openOwner = async () => {
+      const definitions = []
+      const released = []
+      const ready = Promise.withResolvers()
+      const remounted = Promise.withResolvers()
+      const run = await start(editor, { mount: true, plugin: async (_adapter, definition) => {
+        definitions.push(definition)
+        if (definitions.length === 5) ready.resolve()
+        if (definitions.length === 10) remounted.resolve()
+        return { dispose: async () => { released.push(definition.id) } }
+      } })
+      opened.push(run)
+      await until(ready.promise, scenario + ' 注册五份预设')
+      return { ...run, definitions, released, remounted: remounted.promise }
+    }
+    const oldInfo = console.info
+    const oldWarn = console.warn
+    const capture = (log) => (...args) => {
+      const text = args.map(String).join(' ')
+      if (text.startsWith('[dsh-extra-plan] settings backfill ')) {
+        diagnostics.push(text)
+        observed.resolve(text)
+      }
+      log(...args)
+    }
+    console.info = capture(oldInfo)
+    console.warn = capture(oldWarn)
+    try {
+      const owner = await openOwner()
+      const notify = owner.lifecycle.operation
+      if (typeof notify !== 'function') throw new Error('G5-BACKFILL 缺少启用监听')
+      if (scenario === 'save') {
+        check('G5-BACKFILL 首启无通知/无本地配置：按序注册主+四角色且零 edit', isDeepStrictEqual(owner.definitions.map((def) => def.id), ids) && editCalls === 0 && readFileSync(fixture.webPatch).equals(expectedBytes))
+        check('G5-BACKFILL 首启保留合法 ptc 投影且从资产回落 gateWords', owner.definitions.every((def) => presetSettings.findPluginsRow(def.plugins, 'tool-executor-ptc') !== null && presetSettings.findPluginsRow(def.plugins, 'tool-executor-native') === null) && isDeepStrictEqual(gateOf(owner.definitions[0]), defaultGateWords))
+        check('G5-BACKFILL 注入 child 采用普通全局监听选项', owner.lifecycle.operationOptions?.global === true)
+        for (const changes of [{ target: 'unrelated' }, { phase: 'started' }, { stage: 'install' }, { reason: 'plugin' }, { enabled: false }, { application: 'restart-required' }, { application: 'failed' }]) notify(makeOperation(changes))
+        await new Promise((resolve) => setImmediate(resolve))
+        check('G5-BACKFILL 无关、未启用、started、待重启及失败通知零 edit/零诊断', editCalls === 0 && diagnostics.length === 0)
+      }
+      const operation = makeOperation({ reason: scenario === 'save' ? 'bundle' : 'install' })
+      check('G5-BACKFILL ' + scenario + ' 通知不返回补写 Promise', notify(operation) === undefined)
+      await until(entered.promise, scenario + ' 到达锁前')
+      if (scenario === 'save') notify(operation)
+      if (scenario === 'retired') await until(owner.lifecycle.cleanup(), '锁内回调前卸载')
+      if (scenario === 'failure') {
+        editor.state.rows.push({ id: 'fixture-structural', name: 'fixture-structural' })
+        owner.lifecycle.update()
+        await until(owner.remounted, '后台 edit 未兑现时的结构交接')
+        check('G5-BACKFILL structuralHandoff 不等待补写且不发起第二次 edit', editCalls === 1 && isDeepStrictEqual(owner.definitions.slice(5).map((def) => def.id), ids))
+      }
+      enterLock.resolve()
+      if (scenario === 'save') {
+        await until(committed.promise, '写盘后等待宿主调和')
+        await until(owner.lifecycle.cleanup(), '写盘未兑现时关闭旧 owner')
+        check('G5-BACKFILL edit 等宿主调和时旧 owner 已逆序卸载且解除监听', !editFulfilled && diagnostics.length === 0 && owner.lifecycle.operation === undefined && owner.lifecycle.operationOffs === 1 && isDeepStrictEqual(owner.released, ids.slice().reverse()))
+        const next = await openOwner()
+        check('G5-BACKFILL 新 owner 能先于旧 edit 兑现注册五份', !editFulfilled && isDeepStrictEqual(next.definitions.map((def) => def.id), ids) && isDeepStrictEqual(gateOf(next.definitions[0]), syncGateWords))
+        const expected = { ...presetSettings.createDefaultSettings(), toolPresentationMode: 'ptc', plannerModel: secret, gateWords: syncGateWords, ownLocal: 'keep' }
+        check('G5-BACKFILL 重复通知仅补写一次，锁内合法值/自有字段保留、非法值回落', editCalls === 1 && editor.state.edits.length === 1 && isDeepStrictEqual(JSON.parse(readFileSync(fixture.webPatch, 'utf8'))[0].config, expected))
+        reconcile.resolve()
+      }
+      const message = await until(observed.promise, scenario + ' 诊断')
+      const status = scenario === 'save' ? 'saved' : scenario === 'failure' ? 'failed' : 'skipped'
+      check('G5-BACKFILL ' + scenario + ' 只报告真实结局和耗时，不输出值', new RegExp('^\\[dsh-extra-plan\\] settings backfill status=' + status + ' elapsedMs=\\d+$').test(message) && diagnostics.length === 1 && editFulfilled === (status === 'saved'))
+      if (status !== 'saved') check('G5-BACKFILL ' + scenario + ' 保持零实际写', editor.state.edits.length === 0 && readFileSync(fixture.webPatch).equals(expectedBytes))
+      if (scenario === 'failure') check('G5-BACKFILL 保存失败不释放已经注册的五份', owner.definitions.length === 10 && owner.released.length === 5 && editor.state.edits.length === 0)
+      if (scenario === 'retired') {
+        // 绕过 off 主动重放旧闭包，验证失效实例本身也拒绝启动。
+        notify(operation)
+        await new Promise((resolve) => setImmediate(resolve))
+        check('G5-BACKFILL 卸载后旧通知零新 edit/零新诊断', owner.lifecycle.operation === undefined && owner.lifecycle.operationOffs === 1 && editCalls === 1 && diagnostics.length === 1)
+      }
+    } finally {
+      enterLock.resolve()
+      reconcile.resolve()
+      console.info = oldInfo
+      console.warn = oldWarn
+      for (const run of opened) {
+        await until(run.lifecycle.cleanup(), scenario + ' 清理 child')
+        await until(run.disposeRoot(), scenario + ' 清理 root')
+      }
+      rmSync(fixture.root, { recursive: true, force: true })
+    }
   }
 }
 

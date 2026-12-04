@@ -7,7 +7,7 @@
 | 项 | 当前值/口径 | 状态 |
 |:--|:--|:--|
 | DSH | `0.2.2-rc.1 \|\| 0.2.2-rc.2 \|\| 0.2.2-rc.3 \|\| 0.2.2-rc.4 \|\| 0.2.2-rc.5` | 活动支持精确并集：rc.3 为当前目标，rc.1 与 rc.2 为仍在活动支持的兼容目标，rc.4 与 rc.5 为兼容声明目标；核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为版本真源，`schemastery` peer 为 `~3.19.0` 且不参与 engines/peer 版本值并集；根 README 的过时兼容描述冻结，不作当前真源；0.2.1 系列仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only（main 不承载） |
-| 核心插件 | `dsh-extra-plan` `1.7.3` | 当前包契约；仓库子目录安装路径不变 |
+| 核心插件 | `dsh-extra-plan` `1.7.4` | 当前包契约；仓库子目录安装路径不变 |
 | 预设载体 | `dsh-extra-plan-settings` 全局管理行 + 内部纯 definition（主 1 + 角色 4） | `dsh.bundle.patch` 只装载一行；只认当前规范 id/name，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；当前行补齐与 gateWords 补齐口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；官方 adapter 由 settings owner 内部按主在前、角色 101..104 在后的顺序尝试挂载 5 个 definition；真实相遇效果仍 HUMAN |
 | 状态判读 | `【已核实】` 表示台账静态/源码核对；`【未核实】`、`HUMAN`、`SKIP` 不得改为通过 | 当前台账纪律 |
 
@@ -54,7 +54,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HS20a | 两个模型下拉的 Client 目录 | 每次展开经可选 Cordis 服务访问 `remote.session.modelCatalog()`，按浏览器端 `RemoteResult.ok/value` 解包并只取各成功组的模型 ID；没有目录仍能在同一字段手填，经 Enter、Tab 或 Shift+Tab 确认后原样保存；也可主动选「默认（跟随主会话）」；不注册新宿主接口、不改变 ConfigForms 保存合同 | 【rc.5 接口已核实·静态；真实 GUI HUMAN/NOT-RUN；其它版本接口待核实】 |
 | HS21 | `client.js` `esp-*` | 本插件自持样式；不依赖旧宿主 CSS hash | 【已核实·静态】 |
 | HS22 | 主题 token | 颜色/可读性依赖主题变量名 | 【已核实·静态】 |
-| HS23 | settings 内部 client-carrier | 官方 Loader Group 创建唯一 pathLike child，随 settings 生命周期同步移除并触发 client graph/HMR 更新；同步队列关闭时不启动新 edit/adapter，在途 adapter 结算后恰一次释放 | 【已核实·静态+deferred/Loader专项】 |
+| HS23 | settings 内部 client-carrier | 官方 Loader Group 创建唯一 pathLike child，随 settings 生命周期同步移除并触发 client graph/HMR 更新。owner 卸载停止新补写和注册，等待快照与 adapter 队列后逆序释放，不等待后台 ConfigEditor 补写；已经进入宿主写盘/调和的工作由宿主终结 | 【已核实·静态+隔离生命周期/Loader 专项；Desktop HUMAN/NOT-RUN】 |
 | HS24 | extra-plan row config | 宿主 schema 将行 config 传入 apply | 【已核实·静态】 |
 | HS25 | `index.js` plugin contract | `name/inject/apply` 与 agent 预设组合 | 【已核实·静态】 |
 | HS26 | HP 首轮 `tool:read` | section 与手写 F 文案（工具名、tools.read 调用形态、file_path 必填）须同步核对；参数默认值与输出字段由宿主 read 契约单独核对（执行者角色 `tool-fs` 已配置 `readLimit=200`） | 【已核实·静态；行为待实机】 |
@@ -74,10 +74,11 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 
 | 场景 | 允许动作 | 禁止/失败语义 | 状态 |
 |:--|:--|:--|:--|
-| 首次启动 | 读取/补齐当前 settings、构造 17 条纯 definition；当前资产按主 1 份 + 角色 4 份共 5 份尝试由官方 AgentPreset 挂载 | 当前资产 definition 决定非用户内容、当前规范 settings 行决定用户值；同 ID 可能失败，真实相遇效果仍 HUMAN | 【已核实·专项】 |
-| settings-only | 读取最终完整 11 项 + `gateWords`，settled 队列直接交后端写盘 | **no-remount**：adapter register/dispose/rebuild 均不得发生；不调用、不等待、不 dispose 官方 AgentPreset | 【已核实·专项】 |
-| structuralHandoff | 仅非 settings 通用结构指纹变化才进入 adapter/structural 队列；不专门识别历史 ID/owner，结构树仍可包含其它宿主行，不据此声称删除旧行 | 与 settled-only 分离；adapter failure/reject/hang 不得撤销 Web 或阻断后续结构交接 | 【已核实·专项】 |
-| 生效分组 | 10 项（含 `webFetch`）沿 live-config 热读；仅 `toolPresentationMode` 为 1 项需重启投影，`webFetch` 关断由运行期 `restrict` deny 在下一 step 生效；完整 6 键 `gateWords` 立即持久化 | 当前 apply 词表不原地换词；合法改词需重启，旧词不推进；持久化行非法按默认补齐，资产损坏严格失败且零写。真实重启与词表生效仍 HUMAN | 【已核实·专项/HUMAN】 |
+| 首次启动 | 读取唯一规范 settings 行，以合法值和默认值派生 17 条主 definition，按主 1 份 + 角色 4 份的顺序交给官方 AgentPreset | 不调用 `ConfigEditor.edit`，不依赖本地覆写或启用通知；同 ID 冲突仍可能导致挂载失败 | 【静态+隔离回归；Desktop HUMAN/NOT-RUN】 |
+| 启用后自动补写 | rc.5 `plugin-manager/operation` 的 `dsh-extra-plan` 成功启用通知（`settled` + `enable`，`bundle` 或 `install`，`enabled: true` 且 `applied`）在宿主管理事务和文件锁退出后送达；独立通过官方 ConfigEditor 写入，锁内重新核对 owner 与有效值 | 在途重复通知合并，完整或失效的变更在写前取消；`saved` 仅在 edit 兑现后报告，另有 `skipped`/`failed` 和耗时，不输出配置值。无通知、仅要求重启、提前退出或保存失败均不阻断预设注册，不自动重试 | 【rc.5 宿主契约静态+隔离回归；Desktop HUMAN/NOT-RUN】 |
+| settings-only | 显式保存仍经官方 ConfigEditor；同步器的 settled-only 路径只读取并交付完整 11 项 + `gateWords` 快照 | **no-remount**：设置监听不额外调用、等待或释放 AgentPreset；宿主仍可按字段的生命周期规则换代 settings owner | 【已核实·专项】 |
+| structuralHandoff | 仅非 settings 通用结构指纹变化才进结构队列；重新只读核对和装配，不识别历史 ID 为 owner，也不改写其他宿主行 | 与 settled-only 和后台补写分离。adapter 拒绝有诊断；未结算的 adapter 仍会占用结构队列，不影响显式保存 | 【已核实·专项】 |
+| 生效分组 | 10 项（含 `webFetch`）沿 live-config 热读；仅 `toolPresentationMode` 为 1 项需重启投影，`webFetch` 关断由运行期 `restrict` deny 在下一 step 生效；显式保存成功后完整 6 键 `gateWords` 已持久化 | 当前 apply 词表不原地换词；合法改词需重启，旧词不推进；持久值非法时以内存默认值装配，符合启用补写条件才自动保存，资产损坏严格失败且零写。真实重启与词表生效仍 HUMAN | 【已核实·专项/HUMAN】 |
 
 ## ③ 当前 HK：钩子与文件组合契约
 
