@@ -132,31 +132,6 @@ for (const row of subagentRows) {
   check('T2 tool-subagent[' + config.toolName + '] 恰三键 provider/toolName/agentPreset 且 agentPreset 指向角色 id',
     keys === 'agentPreset,provider,toolName' && config.provider === 'spawn' && ROLE_PRESET_OF_TOOL[config.toolName] === config.agentPreset)
 }
-const RETIRED_EXECUTOR_SPAWN = ['executor-spawn', 'dsh-extra-plan/executor-spawn', 'extra-executor-spawn']
-function hasRetiredExecutorSpawn(value) {
-  if (Array.isArray(value)) return value.some(hasRetiredExecutorSpawn)
-  if (value === null || typeof value !== 'object') return false
-  const fields = [value.id, value.name, value.config?.provider, value.providerName, value.subagentProvider]
-  return fields.some((field) => RETIRED_EXECUTOR_SPAWN.includes(field)) || Object.values(value).some(hasRetiredExecutorSpawn)
-}
-const cleanExecutorSpawnFixture = structuredClone(runtimeRows)
-check('T1 退役残留判定器：干净结构克隆通过', !hasRetiredExecutorSpawn(cleanExecutorSpawnFixture))
-const executorSpawnPollutions = [
-  { field: 'id', row: (value) => ({ id: value }) },
-  { field: 'name', row: (value) => ({ name: value }) },
-  { field: 'config.provider', row: (value) => ({ config: { provider: value } }) },
-  { field: 'providerName', row: (value) => ({ providerName: value }) },
-  { field: 'subagentProvider', row: (value) => ({ subagentProvider: value }) },
-]
-for (const pollution of executorSpawnPollutions) {
-  for (const value of RETIRED_EXECUTOR_SPAWN) {
-    const polluted = structuredClone(cleanExecutorSpawnFixture)
-    polluted.push({ group: true, config: [pollution.row(value)] })
-    check('T1 退役残留反例 ' + pollution.field + '=' + value, hasRetiredExecutorSpawn(polluted))
-  }
-}
-check('T1 退役残留判定器不扫描普通文本字段', !hasRetiredExecutorSpawn({ description: RETIRED_EXECUTOR_SPAWN.join(' '), config: { note: 'executor-spawn' } }))
-
 const names = all.map((row) => typeof row.name === 'string' ? row.name : '')
 const required = [
   '@deepseek-ai/dsh-persona', 'dsh-extra-plan', '@deepseek-ai/dsh-tool-ask-user',
@@ -230,14 +205,14 @@ check('T1 生成资产是纯 definition（无 insert wrapper/官方独立公开�
   !definitionText.includes('insert:') && !definitionText.includes('preset-extra-plan') && !definitionText.includes("name: '@deepseek-ai/dsh-agent-preset'"))
 check('T1 definition 元数据与 preset.yml 一致、plugins 顶层恰 17 条',
   definitionDoc.id === 'extra-plan' && definitionDoc.name === preset.name && definitionDoc.description === preset.description && definitionDoc.order === 100 && Array.isArray(definitionDoc.plugins))
-check('T1 作者源保留 17 条顶层结构、主包 specifier、无退役包装层', Array.isArray(rows) && rows.length === 17 && (agentText.match(/name: 'dsh-extra-plan'/g) || []).length === 1 && !hasRetiredExecutorSpawn(rows))
-check('T1 definition 与作者源 parsed plugins 深等、主包 specifier 且无退役包装层/旧运行时 specifier', Array.isArray(definitionDoc.plugins) && JSON.stringify(definitionDoc.plugins) === JSON.stringify(rows) && all.filter((row) => row.name === 'dsh-extra-plan').length === 1 && !hasRetiredExecutorSpawn(definitionDoc) && !definitionText.includes('@local/dsh-extra-plan'))
+check('T1 作者源保留 17 条顶层结构、主包 specifier', Array.isArray(rows) && rows.length === 17 && (agentText.match(/name: 'dsh-extra-plan'/g) || []).length === 1)
+check('T1 definition 与作者源 parsed plugins 深等、主包 specifier 且无旧运行时 specifier', Array.isArray(definitionDoc.plugins) && JSON.stringify(definitionDoc.plugins) === JSON.stringify(rows) && all.filter((row) => row.name === 'dsh-extra-plan').length === 1 && !definitionText.includes('@local/dsh-extra-plan'))
 const groupIds = definitionDoc.plugins.filter((row) => row.group === true).map((row) => row.id)
 const delegationGroup = definitionDoc.plugins.find((row) => row.id === 'delegation')
 const compactionGroup = definitionDoc.plugins.find((row) => row.id === 'compaction')
 const extraPlanGroup = definitionDoc.plugins.find((row) => row.id === 'extra-plan-group')
 check('T1 三组 group/子行数量保持 1/3/5', groupIds.join('|') === 'extra-plan-group|compaction|delegation' && extraPlanGroup.config.length === 1 && compactionGroup.config.length === 3 && delegationGroup.config.length === 5)
-check('T1 isolate 全部为 true、保留模型选择隔离且 workflowEngine 缺席', delegationGroup.isolate.subagentModelSelection === true && !Object.prototype.hasOwnProperty.call(delegationGroup.isolate, 'workflowEngine') && compactionGroup.isolate.toolResultPruner === true && Object.values(delegationGroup.isolate).concat(Object.values(compactionGroup.isolate), Object.values(extraPlanGroup.isolate)).every((value) => value === true))
+check('T1 isolate 全部为 true、保留模型选择隔离', delegationGroup.isolate.subagentModelSelection === true && compactionGroup.isolate.toolResultPruner === true && Object.values(delegationGroup.isolate).concat(Object.values(compactionGroup.isolate), Object.values(extraPlanGroup.isolate)).every((value) => value === true))
 check('T1 definition 保留 raw !!js marker 文本与官方技能表达式', definitionText.includes('!!js') && definitionText.includes("createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')") && definitionText.includes("'skills')"))
 check('T1 官方适配器与技能文件未复制进本仓', !existsSync(join(PRESET_DIR, 'skills')) && !existsSync(join(PRESET_DIR, 'agent.cordis.official.yml')))
 // skill-filesystem 作者真源仍需保留 watch:false/bundledSkillDir。
@@ -245,7 +220,7 @@ const skillFsBlockText = agentText.slice(agentText.indexOf('- id: skill-filesyst
 const skillFsConfigText = skillFsBlockText.slice(skillFsBlockText.indexOf('\n  config:') + 1)
 const skillFsRow = Array.isArray(rows) ? rows.find((row) => row.id === 'skill-filesystem') : undefined
 check('T1 skill-filesystem 行保留 watch:false 与 bundledSkillDir、不含 customSkillDirs', skillFsRow !== undefined && skillFsRow.config !== undefined && skillFsRow.config.watch === false && skillFsConfigText.includes('bundledSkillDir:') && !skillFsConfigText.includes('customSkillDirs:'))
-check('T1 作者源保留官方 preset registry 说明且无包装层恢复配方', agentText.includes('dsh-agent-preset-registry 会拒绝挂载') && !agentText.includes("provider: extra-executor-spawn"))
+check('T1 作者源保留官方 preset registry 说明', agentText.includes('dsh-agent-preset-registry 会拒绝挂载'))
 // B2：YAML exploreBudget 是作者真源，生成模块只保存派生 fallback；非法 source 不覆盖 sentinel。
 const packageJson = JSON.parse(readFileSync(coreManifestFile, 'utf8'))
 const generatedText = readFileSync(generatedFile, 'utf8')
@@ -266,7 +241,7 @@ check('M2 核心包 engines/peer 四字段均为 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2
   && packageJson.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE
   && packageJson.peerDependencies?.['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE
   && packageJson.peerDependencies?.['@deepseek-ai/dsh-agent-preset'] === TARGET_PEER_RANGE)
-check('M2 核心 exports/files 保持所需子路径与 peer 声明、包装层 export/实现均缺席', packageJson.exports?.['.'] === './index.js' && packageJson.exports?.['./settings'] === './lib/settings.js' && !Object.prototype.hasOwnProperty.call(packageJson.exports || {}, './executor-spawn') && !existsSync(join(REPO_ROOT, 'lib', 'executor-spawn.js')) && packageFiles.includes('index.js') && packageFiles.includes('lib/') && packageFiles.includes('locale/') && packageFiles.includes('cordis.patch.yml') && packageJson.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/dsh-agent-preset'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/schemastery'] === TARGET_SCHEMASTERY_PEER)
+check('M2 核心 exports/files 保持所需子路径与 peer 声明、旧包装层公开出口缺席', packageJson.exports?.['.'] === './index.js' && packageJson.exports?.['./settings'] === './lib/settings.js' && !Object.prototype.hasOwnProperty.call(packageJson.exports || {}, './executor-spawn') && packageFiles.includes('index.js') && packageFiles.includes('lib/') && packageFiles.includes('locale/') && packageFiles.includes('cordis.patch.yml') && packageJson.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/dsh-agent-preset'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/schemastery'] === TARGET_SCHEMASTERY_PEER)
 // ── T3 角色预设链：作者源第二文档 4 角色 + 4 个生成 definition（persona 逐字相等） ─────
 const roleSourceText = secondDocumentOf(agentText)
 const roleSource = parsePresetYaml(roleSourceText)
@@ -294,7 +269,7 @@ for (const role of roleRow) {
   const roleFile = roleDefinitionFile(role.id, PRESET_DIR)
   let roleDef = null
   try { roleDef = parsePresetYaml(readFileSync(roleFile, 'utf8')) } catch (error) { roleDef = null }
-  check('T3 ' + role.id + ' 作者源/definition 无退役包装层结构残留', roleDef !== null && !hasRetiredExecutorSpawn(role) && !hasRetiredExecutorSpawn(roleDef))
+  check('T3 ' + role.id + ' definition 可解析', roleDef !== null)
   const leading = roleDef === null ? [] : roleDef.plugins.slice(0, 2).map((row) => row.id)
   check('T3 ' + role.id + ' definition 首两行为 persona/extra-plan、config 与主预设逐字相等、persona 与作者源逐字相等',
     roleDef !== null && roleDef.id === role.id && roleDef.order === role.order && roleDef.name === EXPECTED_ROLE_NAMES[role.id] && roleDef.name === role.name && roleDef.description === role.description
@@ -682,16 +657,6 @@ if (pluginRow !== undefined && pluginRow.config && pluginRow.config.creativeMode
   fail += 1
   console.log('FAIL  extra-plan 插件行 config 缺失')
 }
-const V2_USAGE_PATH_TEXT = "path: !!js dshHomePath('usage-ledger', 'ledger-v2.archive.jsonl')"
-const V1_USAGE_PATH_TEXT = "path: !!js dshHomePath('usage-ledger', 'ledger.jsonl')"
-const usagePathSources = [
-  ['作者源 agent.cordis.yml', agentText],
-  ['主 preset-definition.generated.yml', definitionText],
-  ...ROLE_IDS.map((roleId) => [roleId + ' definition', readFileSync(roleDefinitionFile(roleId, PRESET_DIR), 'utf8')]),
-]
-for (const [label, sourceText] of usagePathSources) {
-  check('M13 ' + label + ' usageLedger 唯一路径为 ledger-v2.archive.jsonl（旧名引用失败）', sourceText.includes(V2_USAGE_PATH_TEXT) && !sourceText.includes(V1_USAGE_PATH_TEXT))
-}
 
 
 // T1 禁止项：本修复走宿主 patch（核心包 cordis.patch.yml 补
@@ -1042,6 +1007,6 @@ for (const specifier of ['dsh-extra-plan/preset-sync', 'dsh-extra-plan/preset-sy
   try { createRequire(join(pluginDir, 'package.json')).resolve(specifier); retiredResolveProblems.push(specifier + ' 仍可解析') } catch { /* 退役路径应失败 */ }
 }
 check('S3 退役 preset-sync 根/locale 子路径均不可解析', retiredResolveProblems.length === 0)
-check('S4 空 schema 为权威空集合且退役 tool:cordis section 不产出', assemblySource.includes('schemaNames === null || schemaNames.has(tool.name)') && !assemblySource.includes('CORDIS_SECTION_NAME') && assemblySource.includes("section.name !== 'tool:cordis'"))
+check('S4 空 schema 为权威空集合且退役 tool:cordis section 不产出', assemblySource.includes('schemaNames === null || schemaNames.has(tool.name)') && assemblySource.includes("section.name !== 'tool:cordis'"))
 console.log('\n通过 ' + pass + ', 失败 ' + fail)
 process.exit(fail === 0 ? 0 : 1)

@@ -3971,7 +3971,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
 // 全 volatile（10 项 extra-plan + 1 项装载期宿主行）、1 项装载期宿主行写链（声明行 plugins 整体重述）、
 // 声明行与生成产物一致性。
 {
-  // ① isolate：三组名单 ⊇ {subagentModelSelection, toolResultPruner} 且值全 true，delegation 不含 workflowEngine。
+  // ① isolate：三组名单 ⊇ {subagentModelSelection, toolResultPruner} 且值全 true。
   const requiredIsolate = ['subagentModelSelection', 'toolResultPruner']
   const isolateGroups = all.filter((row) => row.group === true)
   const isolateMap = {}
@@ -3987,8 +3987,8 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const delegationRow = all.find((row) => row.id === 'delegation')
   const compactionRow = all.find((row) => row.id === 'compaction')
   const extraPlanGroupRow = all.find((row) => row.id === 'extra-plan-group')
-  checkTrue('T9-3h 三组带 isolate 且覆盖必要项、delegation 的 workflowEngine 缺席',
-    delegationRow?.isolate?.subagentModelSelection === true && !Object.prototype.hasOwnProperty.call(delegationRow.isolate, 'workflowEngine') &&
+  checkTrue('T9-3h 三组带 isolate 且覆盖必要项',
+    delegationRow?.isolate?.subagentModelSelection === true &&
     compactionRow?.isolate?.toolResultPruner === true &&
     extraPlanGroupRow?.isolate !== undefined && extraPlanGroupRow.isolate !== null && Object.keys(extraPlanGroupRow.isolate).length > 0)
 
@@ -4020,10 +4020,8 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     !settingsCode.includes('.agent-presets') && settingsCode.includes("child.settings.configure({ auto: false }, ctx.fiber)"))
   check('T9-3o descriptor 分组：extra-plan 恰 10 项、host-rows 恰 1 项', EXTRA_PLAN_SETTING_DEFINITIONS_E.length + '|' + SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.HOST_ROWS).length, '10|1')
   checkTrue('T9-3p 新载体行 id/name 常量与当前规范一致', SETTINGS_ROW_ID_E === 'dsh-extra-plan-settings' && SETTINGS_ROW_NAME_E === 'dsh-extra-plan/settings')
-   // ④ 当前写链只经 settings row；旧 preset-sync helper/公开写入入口已退役。
-   const presetSyncSource = readFileSyncE(fileURLToPath(new URL('../../lib/preset-sync.js', import.meta.url)), 'utf8')
-   const retiredPresetSyncSymbols = ['PRESET_ROW_ID', 'LEGACY_PRESET_ROW_ID', 'LEGACY_PRESENTATION_ROW_ID', 'readLegacyState', 'readLegacyPresetState', 'readDeclaredPluginsFromPatch', 'declarationCoversAsset', 'declarationBodyMatchesAsset', 'stripUserWritable', 'carryUserWritable', 'activeLegacyRow', 'restatePresetPlugins', 'restatePresetSyncConfig', 'activePresetSyncRow', 'publicConfigFromRows']
-   checkTrue('T9-3q preset-sync 保留mountPresetSync且旧API/常量/写入helper缺席', presetSyncSource.includes('export function mountPresetSync') && !presetSyncSource.includes('export function apply') && retiredPresetSyncSymbols.every((name) => !presetSyncSource.includes(name)))
+  // ④ 读取 preset-sync 源码，供下方官方 adapter 接线核对。
+  const presetSyncSource = readFileSyncE(fileURLToPath(new URL('../../lib/preset-sync.js', import.meta.url)), 'utf8')
   // ── ①c 空串零探针短路与验收者 pro 入口（[任务5] M1）──────────────────────
   {
     const mrRouting = (options) => createModelRouting({

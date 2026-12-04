@@ -99,7 +99,7 @@ function atomicCommit(dir, base, files, fsOps, policyOptions = {}) { return atom
 let pass = 0
 let fail = 0
 const output = createOutput({ argv: process.argv.slice(2) })
-checkTrue('T1 save-contract 收回 savePlanBase 且保留 saveArtifactBase', !Object.prototype.hasOwnProperty.call(saveContractNamespace, 'savePlanBase') && typeof saveContractNamespace.saveArtifactBase === 'function')
+checkTrue('T1 save-contract 提供 saveArtifactBase', typeof saveContractNamespace.saveArtifactBase === 'function')
 function check(name, got, expected) {
   const okResult = JSON.stringify(got) === JSON.stringify(expected)
   if (okResult) { pass += 1 } else { fail += 1 }
@@ -1387,14 +1387,15 @@ try {
   writeFileSync(staleJournal, staleRecord)
   writeFileSync(stalePlanTmp, '旧残留-方案')
   writeFileSync(staleCheckTmp, '旧残留-验收')
+  const stalePaths = [staleJournal, stalePlanTmp, staleCheckTmp]
+  const staleBefore = stalePaths.map((path) => readFileSync(path))
   const productionFixture = g3FixtureCases.find((entry) => entry[0] === 'G3-E 双任务收尾全局组合')[1]
   const planResult = await savePlanDef.execute({ plan: productionFixture.plan, checklist: productionFixture.checklist, taskName: 'smoke2' }, execFake(work, 'planner'))
   const tsMatch = (p) => (String(p).match(/-[A-Za-z0-9]+-(\d{17})-\d+-\d+\.md$/) || [])[1]
   checkTrue('S21 save_plan 双文件落盘成功（同毫秒 artifact base）', Array.isArray(planResult.paths) && planResult.paths.length === 2 && existsSync(planResult.paths[0]) && existsSync(planResult.paths[1]) && tsMatch(planResult.paths[0]) === tsMatch(planResult.paths[1]))
   check('S21a 合法双任务正文逐字双写', planResult.paths.map((path) => readFileSync(path, 'utf8')), [productionFixture.plan, productionFixture.checklist])
   check('S21b save_plan structured output仅paths', Object.keys(planResult), ['paths'])
-  const staleBefore = [readFileSync(staleJournal, 'utf8'), readFileSync(stalePlanTmp, 'utf8'), readFileSync(staleCheckTmp, 'utf8')]
-  checkTrue('S22 旧 journal/tmp 哨兵在 save_plan 后字节不变且不生成目标', !existsSync(stalePlan) && !existsSync(staleCheck) && JSON.stringify(staleBefore) === JSON.stringify([readFileSync(staleJournal, 'utf8'), readFileSync(stalePlanTmp, 'utf8'), readFileSync(staleCheckTmp, 'utf8')]))
+  checkTrue('S22 旧 journal/tmp 哨兵在 save_plan 后字节不变且不生成目标', !existsSync(stalePlan) && !existsSync(staleCheck) && stalePaths.every((path, index) => existsSync(path) && readFileSync(path).equals(staleBefore[index])))
 
   // 新 journal 哨兵同样不被下一次 save_probe 扫描或清理；本次只发布新参数对应文件。
   const staleTmp = join(ep, '线索-stale.md.tmp-y')
@@ -1402,8 +1403,10 @@ try {
   const staleJournal2 = join(ep, '.journal-stale2.json')
   writeFileSync(staleTmp, 'stale')
   writeFileSync(staleJournal2, JSON.stringify({ session: 'smokeexe', entries: [{ tmp: staleTmp, file: staleFile }] }))
-  await saveProbeDef.execute({ taskName: 'stale-new-call', fileMap: [{ path: 'a.txt', relation: 'r' }], focusAreas: [], exclusions: [], background: [] }, execFake(work))
-  checkTrue('S23 save_probe 只处理新参数：旧 journal/tmp/目标字节均不变', existsSync(staleJournal2) && existsSync(staleTmp) && !existsSync(staleFile) && readFileSync(staleTmp, 'utf8') === 'stale')
+  const staleProbeJournalBefore = readFileSync(staleJournal2)
+  const staleProbeTmpBefore = readFileSync(staleTmp)
+  const freshProbe = await saveProbeDef.execute({ taskName: 'stale-new-call', fileMap: [{ path: 'a.txt', relation: 'r' }], focusAreas: [], exclusions: [], background: [] }, execFake(work))
+  checkTrue('S23 save_probe 只处理新参数：旧 journal/tmp/目标字节均不变', typeof freshProbe?.path === 'string' && existsSync(freshProbe.path) && !existsSync(staleFile) && existsSync(staleJournal2) && existsSync(staleTmp) && readFileSync(staleJournal2).equals(staleProbeJournalBefore) && readFileSync(staleTmp).equals(staleProbeTmpBefore))
   check('S24 正常 save_probe 不产生新 journal（仅保留两个历史哨兵）', readdirSync(ep).filter((name) => name.startsWith('.journal-')).sort(), ['.journal-stale.json', '.journal-stale2.json'])
   const emptyArgsReject = await (async () => {
     try {

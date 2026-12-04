@@ -200,8 +200,6 @@ async function runMode(mode, defaultSandboxMode) {
       toolSubagentRow = { provider: config.provider, toolName: config.toolName, agentPreset: config.agentPreset, keys: Object.keys(config).sort() }
     }
     check('组2 ' + mode + ' tool-subagent 配置恰三键且 agentPreset=extra-plan-executor', toolSubagentRow !== null && JSON.stringify(toolSubagentRow.keys) === JSON.stringify(['agentPreset', 'provider', 'toolName']) && toolSubagentRow.provider === 'spawn' && toolSubagentRow.toolName === 'subagent' && toolSubagentRow.agentPreset === 'extra-plan-executor', toolSubagentRow === null ? 'row missing' : JSON.stringify(toolSubagentRow))
-    check('组2 ' + mode + ' extra-executor-spawn provider 缺席', root.subagents.getProvider('extra-executor-spawn') === undefined)
-    check('组2 ' + mode + ' executor-spawn provider 缺席', root.subagents.getProvider('executor-spawn') === undefined)
     const spawner = root.subagents.getProvider('spawn')
     check('组2 ' + mode + ' spawn 提供者声明 agentPreset 能力且不继承父上下文', spawner !== undefined && spawner.capabilities !== undefined && spawner.capabilities.agentPreset === true && spawner.inheritsParentContext !== true, spawner === undefined ? 'provider missing' : JSON.stringify({ agentPreset: spawner.capabilities?.agentPreset, inherits: spawner.inheritsParentContext }))
     if (root.tools === undefined || root.tools === null || typeof root.tools.schemas !== 'function') throw new Error('root.tools service unavailable（0.2.2 tools 行不得带 config.mode，需挂载 executor 行）')

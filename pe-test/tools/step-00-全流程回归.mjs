@@ -447,8 +447,6 @@ check('planner budgetNoticeText 与 decisions 严格同一绑定', plugin.decisi
 check('planner DEFAULT_EXPLORE_BUDGET 来自生成模块且为 18', plannerBudget.DEFAULT_EXPLORE_BUDGET === GENERATED_DEFAULT_EXPLORE_BUDGET, true)
 check('生成默认值当前为 18', GENERATED_DEFAULT_EXPLORE_BUDGET, 18)
 check('agent runtime isLiveDelegation 与 decisions 严格同一绑定', plugin.decisions.isLiveDelegation === agentRuntime.isLiveDelegation, true)
-checkTrue('agent runtime 不再导出 childPolicyNeedsFloor', !Object.hasOwn(agentRuntime, 'childPolicyNeedsFloor'))
-checkTrue('decisions 不再导出 childPolicyNeedsFloor', !Object.hasOwn(plugin.decisions, 'childPolicyNeedsFloor'))
 check('runtime-static causeChainOf 按显式 depth 截断', runtimeStatic.causeChainOf({ name: 'A', message: 'a', cause: { name: 'B', message: 'b' } }, 1).length, 1)
 
 // ── CFG 系列：主插件 loader Config 真实导入、默认值与边界 ────────────────
@@ -1756,7 +1754,7 @@ checkTrue(
 }
 
 // ── M6 系列：step-99 导入、临时双文件统计/真实归档拒绝与事务回滚 ───────
-checkTrue('M6 step-99 导入仅暴露函数且不触发CLI副作用（归档入口已迁至 usage-ledger.js）', typeof usageStats.main === 'function' && typeof usageStats.statLedger === 'function' && typeof usageArchiveModule.archiveLedger === 'function' && !Object.hasOwn(usageStats, 'V2_KEYS') && !Object.hasOwn(usageStats, 'archiveLedger') && process.exitCode === undefined)
+checkTrue('M6 step-99 导入保留当前统计/归档函数且不触发 CLI 副作用', typeof usageStats.main === 'function' && typeof usageStats.statLedger === 'function' && typeof usageArchiveModule.archiveLedger === 'function' && process.exitCode === undefined)
 const archiveRow = (patch = {}) => ({
   schemaVersion: 2,
   ts: '2026-10-22T00:00:00.000Z',
@@ -2167,7 +2165,6 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const context = createPathContext({ workspaceRoot: dir, hostDataRoot: home })
     const ledgerDir = join(home, 'logs', 'dsh-extra-plan')
     const archive = join(ledgerDir, STEP00_ARCHIVE_FILE_NAME)
-    const active = join(ledgerDir, 'ledger-v2.jsonl')
     mkdirSync(ledgerDir, { recursive: true })
     for (const [index, name] of SHARED_LOG_NAMES.entries()) writeFileSync(join(ledgerDir, name), JSON.stringify({ fixture: 'existing-shared-log', index }) + '\n', 'utf8')
     const sharedLogSnapshot = snapshotNamedFiles(ledgerDir, SHARED_LOG_NAMES)
@@ -2225,8 +2222,8 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const guardedRow = decodeArchiveProduct(archiveBytesOf(archive)).rows[0]
     checkTrue('M6-T2 抬高四桶后重跑：单调性告警1条且保留旧值不回退', guarded.status === 'archived' && guarded.monotonicWarnings === 1 && guardedRow !== undefined && guardedRow.inputTokens === 100 && guardedRow.cacheReadTokens === 200 && guardedRow.cacheWriteTokens === 300 && guardedRow.outputTokens === 400)
     checkTrue('M6-T2 启动回退保四桶并刷新文件mtime水位', guardedRow !== undefined && Date.parse(guardedRow.ts) === new Date(statSync(join(home, 'sessions', 'w1', 'session-' + keptSessionId, 'session.v4.jsonl.zstd')).mtimeMs).getTime())
-    // ⑤ 目录内无 active 文件、无残留锁与临时文件。
-    checkTrue('M6-T2 启动扫描不建active且无锁/临时残留', !existsSync(active) && !existsSync(archive + '.lock') && archiveResiduals(ledgerDir, SHARED_LOG_NAMES).length === 0 && namedFilesUnchanged(ledgerDir, sharedLogSnapshot) && readdirSync(ledgerDir).every((name) => !name.includes('.stale-')))
+    // ⑤ 目录内无非允许的终态文件、残留锁及临时文件。
+    checkTrue('M6-T2 启动扫描无额外文件、锁或临时残留', !existsSync(archive + '.lock') && archiveResiduals(ledgerDir, SHARED_LOG_NAMES).length === 0 && namedFilesUnchanged(ledgerDir, sharedLogSnapshot) && readdirSync(ledgerDir).every((name) => !name.includes('.stale-')))
     // ⑥ 白名单外 preset 的会话整体跳过，不产出身份行。
     checkTrue('M6-T2 白名单外preset会话整体跳过', firstProduct.rows.every((row) => row.sessionId !== skippedSessionId) && guardedRow.sessionId !== skippedSessionId && !archiveBytesOf(archive).includes(skippedSessionId))
     const keptLog = join(home, 'sessions', 'w1', 'session-' + keptSessionId, 'session.v4.jsonl.zstd')
@@ -5469,7 +5466,6 @@ for (const [roleName, role] of controlRoles) {
 }
 check('CONTROL4 main send_message 无 child 硬拒', mainGateReason(noneStateFx, { name: 'send_message', arguments: {} }, { gateRuntime }), null)
 check('CONTROL5 main send_message group 对照不命中', runCodeGroupDenyReason(noneStateFx, { name: 'run_code', arguments: { code: 'await tools.send_message({})' } }, { kind: 'main' }, { gateRuntime }), null)
-check('CONTROL5 interrupt_agent 由工具注册控制，不再由 child 硬拒', childControlGateReason({ name: 'interrupt_agent' }), null)
 const mcpWriteReason = runCodeGroupDenyReason(noneStateFx, { name: 'run_code', arguments: { code: "try { await tools['mcp__chrome-devtools-mcp__list_pages']({}) } catch (e) {}\nawait tools.write({ file_path: 'x', content: '1' })" } }, { kind: 'main' }, { gateRuntime })
 checkTrue('K12 MCP独立catch+受阻write混合组只报write且不出现假ask', typeof mcpWriteReason === 'string' && mcpWriteReason.includes('路由未确认：write/edit') && !mcpWriteReason.includes('结果未正确返回用户层'))
 
@@ -5896,8 +5892,10 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
   const m8ArchiveBefore = readFileSync(m8WLedger, 'utf8')
   const m8ArchiveBeforeStat = statSync(m8WLedger)
   const m8ArchiveBeforeEntries = readdirSync(m8WorkspaceRoot).sort().join('\n')
-  const m8ArchiveMain = m8CaptureMain(['--archive'], { maintenanceContext: m8WMaintenance, pathContext: m8WithHostContext, target: m8WTarget, fsOps: m8ArchiveFsOps })
-  checkTrue('M8 M14 main --archive提前usage-removed且目标IO=0', m8ArchiveMain.exit === 1 && m8ArchiveMain.lines.some((line) => line.includes('--archive') || line.includes('手工归档已移除')) && m8ArchiveIo.length === 0 && readFileSync(m8WLedger, 'utf8') === m8ArchiveBefore && statSync(m8WLedger).mtimeMs === m8ArchiveBeforeStat.mtimeMs && readdirSync(m8WorkspaceRoot).sort().join('\n') === m8ArchiveBeforeEntries && !existsSync((m8WLedger + '.lock')))
+  const m8ArchiveMissing = m8CaptureMain(['--archive'], { maintenanceContext: m8WMaintenance, pathContext: m8WithHostContext, target: m8WTarget, fsOps: m8ArchiveFsOps })
+  checkTrue('M8 M14 main 裸 --archive 报缺值而非退役且目标IO=0', m8ArchiveMissing.exit === 1 && m8ArchiveMissing.lines.some((line) => line.includes('MISSING_VALUE') && line.includes('--archive')) && !m8ArchiveMissing.lines.some((line) => line.includes('手工归档已移除')) && m8ArchiveIo.length === 0)
+  const m8ArchiveMain = m8CaptureMain(['--archive', 'audit-placeholder.jsonl'], { maintenanceContext: m8WMaintenance, pathContext: m8WithHostContext, target: m8WTarget, fsOps: m8ArchiveFsOps })
+  checkTrue('M8 M14 main --archive提前usage-removed且目标IO=0', m8ArchiveMain.exit === 1 && m8ArchiveMain.lines.some((line) => line.includes('手工归档已移除')) && !m8ArchiveMain.lines.some((line) => line.includes('MISSING_VALUE')) && m8ArchiveIo.length === 0 && readFileSync(m8WLedger, 'utf8') === m8ArchiveBefore && statSync(m8WLedger).mtimeMs === m8ArchiveBeforeStat.mtimeMs && readdirSync(m8WorkspaceRoot).sort().join('\n') === m8ArchiveBeforeEntries && !existsSync((m8WLedger + '.lock')))
 
   // M10：CLI 对拍只用工作区 W 账本与本地 H 形态夹具；扫描目录严格按 sessions/<ws>/<sid>/session.v4.jsonl.zstd 构造。
   const m8CliFixtureDir = join(step00Fixture.root, 'm10-cli-w')

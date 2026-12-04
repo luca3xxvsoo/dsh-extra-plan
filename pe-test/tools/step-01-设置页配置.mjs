@@ -970,8 +970,10 @@ function observeModelBlur(row, harness) {
   const view = row()
   const inside = {}
   const outside = {}
+  const next = {}
+  const previous = {}
+  const save = {}
   const saveChild = {}
-  const save = { contains: (target) => target === save || target === saveChild }
   const boundary = { contains: (target) => target === input || target === inside }
   const blur = (relatedTarget = null) => {
     count += 1
@@ -981,17 +983,27 @@ function observeModelBlur(row, harness) {
   const input = { blur, focus: () => harness.focusNode(input) }
   modelInput(view).props.ref.current = input
   if (view.control.props.ref) view.control.props.ref.current = boundary
-  const buttonRef = harness.renderDetail().button.props.ref
-  if (buttonRef) buttonRef.current = save
   function mouseDown(target, relatedTarget = target) {
     harness.mouseDown(target)
-    if (harness.focusedNode() === input && !boundary.contains(target)) blur(relatedTarget)
+    if (boundary.contains(target)) return
+    if (harness.focusedNode() === input) blur(relatedTarget)
+    else harness.focusNode(relatedTarget)
   }
-  return { blur, focus: input.focus, mouseDown, inside, outside, save, saveChild, get count() { return count } }
+  function tab(shiftKey = false) {
+    const event = keyEvent('Tab', shiftKey)
+    modelInput(row()).props.onKeyDown(event)
+    if (!event.defaultPrevented && harness.focusedNode() === input) blur(shiftKey ? previous : next)
+    return event
+  }
+  return { blur, focus: input.focus, mouseDown, tab, inside, outside, next, previous, save, saveChild, get count() { return count } }
 }
 const modelOptions = (row) => walkTree(row?.control).filter((node) => node?.props?.role === 'option')
 const modelLabels = (row) => modelOptions(row).map((node) => node.children[0])
-const keyEvent = (key) => ({ key, preventDefault() {}, stopPropagation() {} })
+const keyEvent = (key, shiftKey = false) => ({
+  key, shiftKey, defaultPrevented: false, propagationStopped: false,
+  preventDefault() { this.defaultPrevented = true },
+  stopPropagation() { this.propagationStopped = true },
+})
 const remoteOk = (value) => ({ ok: true, value })
 const catalog = (...groups) => ({ groups: groups.map((models) => ({ models: models.map((id) => ({ id, name: 'display-' + id })) })), failures: [] })
 function uiFieldContractOk(rows) {
@@ -1112,8 +1124,11 @@ for (const [label, modelCatalog] of [
   await modelTrigger(row()).props.onClick()
   check(label + '：目录不可用保留原值和默认选项', valueOf(row()) === 'm' && isDeepStrictEqual(modelLabels(row()), ['modelDefault']) && statusOf(row()) === 'modelCatalogUnavailable' && failedDirectory.calls.length === 0)
   await inputText(row(), 'GPT-6.2-SOL')
+  modelInput(row()).props.onKeyDown(keyEvent('Enter'))
+  check(label + '：按回车确认手填不自动保存', valueOf(row()) === 'GPT-6.2-SOL' && failedDirectory.calls.length === 0)
   await failedDirectory.renderDetail().button.props.onClick()
-  check(label + '：手填直接保存原样', failedDirectory.calls.length === 1 && failedDirectory.calls[0].ops.length === 11 && failedDirectory.calls[0].revision === 42 && opValues(failedDirectory.calls[0]).plannerModel === 'GPT-6.2-SOL')
+  check(label + '：回车确认后手填保存原样', failedDirectory.calls.length === 1 && failedDirectory.calls[0].ops.length === 11 && failedDirectory.calls[0].revision === 42 && opValues(failedDirectory.calls[0]).plannerModel === 'GPT-6.2-SOL')
+  await modelTrigger(row()).props.onClick()
   modelOptions(row())[0].props.onClick()
   await failedDirectory.renderDetail().button.props.onClick()
   check(label + '：可显式选默认并保存空串', failedDirectory.calls.length === 2 && opValues(failedDirectory.calls[1]).plannerModel === '')
@@ -1122,8 +1137,11 @@ for (const [label, modelCatalog] of [
 const unlisted = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => remoteOk(catalog(['known'])) })
 const unlistedRow = () => rowOf(unlisted, 'otherAgentModel')
 await inputText(unlistedRow(), 'Custom/ID')
+check('正常目录无匹配时仍可手填自定义 ID', isDeepStrictEqual(modelLabels(unlistedRow()), ['modelDefault']) && valueOf(unlistedRow()) === 'Custom/ID')
+modelInput(unlistedRow()).props.onKeyDown(keyEvent('Enter'))
+check('无匹配时按回车保留自定义 ID 但不自动保存', valueOf(unlistedRow()) === 'Custom/ID' && unlisted.calls.length === 0)
 await unlisted.renderDetail().button.props.onClick()
-check('目录正常却没有候选，仍按原样保存手填值', isDeepStrictEqual(modelLabels(unlistedRow()), ['modelDefault']) && unlisted.calls.length === 1 && opValues(unlisted.calls[0]).otherAgentModel === 'Custom/ID')
+check('无匹配时回车确认的自定义 ID 仍可原样保存', unlisted.calls.length === 1 && opValues(unlisted.calls[0]).otherAgentModel === 'Custom/ID')
 
 for (const key of MODEL_KEYS) {
   const replies = []
@@ -1164,15 +1182,38 @@ for (const key of MODEL_KEYS) {
   check(key + ' 回车关闭后重开仍重新获取新目录', h.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(row()), ['modelDefault', 'fresh']))
   focus.focus()
   await inputText(row(), 'Tab/Manual')
-  focus.blur(focus.outside)
-  check(key + ' Tab 类非鼠标失焦收起但保留手填', focus.count === 4 && modelInput(row()).props['aria-expanded'] === false && valueOf(row()) === 'Tab/Manual' && h.calls.length === 0)
-  focus.focus()
-  const saveLoading = inputText(row(), 'Save/Manual')
-  focus.mouseDown(focus.saveChild, focus.save)
+  const tab = focus.tab()
+  check(key + ' Tab 原生跳到后一个控件，收起并保留手填、不写入', !tab.defaultPrevented && !tab.propagationStopped && focus.count === 4 && h.focusedNode() === focus.next && modelInput(row()).props['aria-expanded'] === false && valueOf(row()) === 'Tab/Manual' && h.calls.length === 0)
   await h.renderDetail().button.props.onClick()
-  check(key + ' 点保存经鼠标按下、失焦、点击后仍提交手填原样值', focus.count === 5 && h.calls.length === 1 && opValues(h.calls[0])[key] === 'Save/Manual')
-  replies[3](remoteOk(catalog(['late-after-save'])))
-  await saveLoading
+  check(key + ' Tab 确认后显式保存可提交手填原样值', h.calls.length === 1 && opValues(h.calls[0])[key] === 'Tab/Manual')
+  focus.focus()
+  const reverseLoading = inputText(row(), 'ShiftTab/Manual')
+  const reverseTab = focus.tab(true)
+  replies[3](remoteOk(catalog(['late-after-tab'])))
+  await reverseLoading
+  check(key + ' Shift+Tab 原生跳到前一个控件，收起并保留手填、不写入', !reverseTab.defaultPrevented && !reverseTab.propagationStopped && focus.count === 5 && h.focusedNode() === focus.previous && modelInput(row()).props['aria-expanded'] === false && valueOf(row()) === 'ShiftTab/Manual' && h.calls.length === 1)
+  await h.renderDetail().button.props.onClick()
+  check(key + ' Shift+Tab 确认后显式保存可提交手填原样值', h.calls.length === 2 && opValues(h.calls[1])[key] === 'ShiftTab/Manual')
+}
+
+for (const key of MODEL_KEYS) {
+  const otherKey = key === 'plannerModel' ? 'otherAgentModel' : 'plannerModel'
+  for (const viaMouse of [true, false]) {
+    const h = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => remoteOk(catalog(['catalog-id'])) })
+    const row = () => rowOf(h, key)
+    const otherRow = () => rowOf(h, otherKey)
+    const focus = observeModelBlur(row, h)
+    await inputText(otherRow(), 'Other/Confirmed')
+    modelInput(otherRow()).props.onKeyDown(keyEvent('Enter'))
+    fieldRowsOf(h.renderDetail()).find((row) => row.key === 'exploreBudget').control.props.onChange({ target: { value: '271' } })
+    focus.focus()
+    await inputText(row(), 'Save/Unconfirmed')
+    const click = h.renderDetail().button.props.onClick
+    if (viaMouse) focus.mouseDown(focus.saveChild, focus.save)
+    await click() // use the already rendered handler, without rendering between blur and Save
+    const ops = h.calls.length === 1 ? opValues(h.calls[0]) : {}
+    check(key + (viaMouse ? ' 鼠标直接保存' : ' 未派发失焦的直接保存') + ' 回退当前模型且照常提交其他设置', focus.count === 1 && valueOf(row()) === values[key] && modelInput(row()).props['aria-expanded'] === false && h.calls.length === 1 && h.calls[0].ops.length === 11 && h.calls[0].revision === 42 && ops[key] === values[key] && ops[otherKey] === 'Other/Confirmed' && ops.exploreBudget === 271)
+  }
 }
 
 for (const key of MODEL_KEYS) {
@@ -1204,6 +1245,16 @@ for (const key of MODEL_KEYS) {
   await inputText(row(), 'manual-C-mouse')
   focus.mouseDown(focus.outside, null)
   check(key + ' 鼠标点框外空白失焦并恢复进页 A 而不是 B', valueOf(row()) === initial && focus.count === 4 && modelInput(row()).props['aria-expanded'] === false && valueOf(pair()) === values[otherKey] && h.calls.length === 0)
+  for (const destination of [focus.outside, null]) {
+    focus.focus()
+    await inputText(row(), 'Manual/Confirmed-B')
+    modelInput(row()).props.onKeyDown(keyEvent('Enter'))
+    focus.focus()
+    await inputText(row(), 'Manual/Unconfirmed-C')
+    const countBeforeBlur = focus.count
+    focus.blur(destination)
+    check(key + (destination === null ? ' 无 relatedTarget 的失焦' : ' 程序移焦') + ' 恢复进页 A 而不是 B', focus.count === countBeforeBlur + 1 && h.focusedNode() === destination && valueOf(row()) === initial && modelInput(row()).props['aria-expanded'] === false && valueOf(pair()) === values[otherKey] && h.calls.length === 0)
+  }
   h.notify({ ...readySnapshot, revision: 43, value: { ...values, [key]: 'same-page-new', [otherKey]: 'other-updated' } })
   check(key + ' 同页快照仍按原逻辑刷新草稿', valueOf(row()) === 'same-page-new')
   focus.focus()
@@ -1214,7 +1265,11 @@ for (const key of MODEL_KEYS) {
   await inputText(row(), 'catal')
   modelOptions(row())[1].props.onClick()
   focus.mouseDown(focus.outside)
-  check(key + ' 点选候选后点外部保留精确 ID', valueOf(row()) === 'catalog-id' && h.calls.length === 0)
+  focus.focus()
+  focus.blur(focus.outside)
+  check(key + ' 点选候选后点外部或普通失焦保留精确 ID', valueOf(row()) === 'catalog-id' && h.calls.length === 0)
+  await h.renderDetail().button.props.onClick()
+  check(key + ' 点选候选后保存提交精确 ID', h.calls.length === 1 && opValues(h.calls[0])[key] === 'catalog-id')
   focus.focus()
   await inputText(row(), 'discard-on-unmount')
   const listenersBefore = h.mouseDownListenerCount
@@ -1230,6 +1285,17 @@ for (const key of MODEL_KEYS) {
   await inputText(reopenedRow(), 'hand-typed-after-reopen')
   modelInput(reopenedRow()).props.onKeyDown(keyEvent('Escape'))
   check(key + ' 重新进入才以新页面读取值为基准', valueOf(reopenedRow()) === reopenedValue && reopenedFocus.count === 1 && reopened.calls.length === 0)
+
+  const empty = makeClientHarness({ ...readySnapshot, value: { ...values, [key]: '' } }, true)
+  const emptyRow = () => rowOf(empty, key)
+  const emptyFocus = observeModelBlur(emptyRow, empty)
+  emptyFocus.focus()
+  await inputText(emptyRow(), 'empty-base-confirmed')
+  emptyFocus.tab()
+  emptyFocus.focus()
+  await inputText(emptyRow(), 'empty-base-unconfirmed')
+  emptyFocus.blur(null)
+  check(key + ' 未确认手填普通失焦可恢复进页空串', valueOf(emptyRow()) === '' && empty.calls.length === 0)
 }
 
 const resolveReplies = []
@@ -1238,18 +1304,23 @@ const racingRow = () => rowOf(racing, 'plannerModel')
 const slow = inputText(racingRow(), 'custom/Model')
 check('键入首次展开，目录还在加载也可手填', racing.modelCatalogCalls === 1 && statusOf(racingRow()) === 'loading' && valueOf(racingRow()) === 'custom/Model')
 await racing.renderDetail().button.props.onClick()
-check('挂起的目录不阻塞原样保存', racing.calls.length === 1 && opValues(racing.calls[0]).plannerModel === 'custom/Model')
+check('目录挂起不阻塞保存，未确认手填退回进页值', racing.calls.length === 1 && opValues(racing.calls[0]).plannerModel === values.plannerModel && valueOf(racingRow()) === values.plannerModel && modelInput(racingRow()).props['aria-expanded'] === false)
+resolveReplies[0](remoteOk(catalog(['late-after-save'])))
+await slow
+check('保存取消后的迟到目录回包不重开', modelInput(racingRow()).props['aria-expanded'] === false && modelLabels(racingRow()).length === 0)
+modelInput(racingRow()).props.onKeyDown(keyEvent('Escape'))
+const escPending = inputText(racingRow(), 'manual/escape')
 modelInput(racingRow()).props.onKeyDown(keyEvent('Escape'))
 const fast = modelTrigger(racingRow()).props.onClick()
-resolveReplies[1](remoteOk(catalog(['fresh'])))
+resolveReplies[2](remoteOk(catalog(['fresh'])))
 await fast
-resolveReplies[0](remoteOk(catalog(['stale'])))
-await slow
-check('Esc 后旧回包不能覆盖新目录或已恢复的原值', racing.modelCatalogCalls === 2 && isDeepStrictEqual(modelLabels(racingRow()), ['modelDefault', 'fresh']) && valueOf(racingRow()) === values.plannerModel)
+resolveReplies[1](remoteOk(catalog(['stale'])))
+await escPending
+check('Esc 后旧回包不能覆盖新目录或已恢复的原值', racing.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(racingRow()), ['modelDefault', 'fresh']) && valueOf(racingRow()) === values.plannerModel)
 modelInput(racingRow()).props.onKeyDown(keyEvent('Escape'))
 const afterUnmount = modelTrigger(racingRow()).props.onClick()
 racing.unmount()
-resolveReplies[2](remoteOk(catalog(['late'])))
+resolveReplies[3](remoteOk(catalog(['late'])))
 await afterUnmount
 check('卸载后旧目录回包不更新状态', racing.renderStats.postUnmountSetState === 0)
 
