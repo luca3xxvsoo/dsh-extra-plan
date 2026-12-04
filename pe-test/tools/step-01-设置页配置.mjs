@@ -727,6 +727,8 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
   }
   const detailRunner = createRunner('detail')
   const detailFormRunner = createRunner('detail-form')
+  let panelRunner
+  let panelKey
   const modelRunners = new Map()
   let modelCatalogCalls = 0
   const fakeReact = {
@@ -782,7 +784,12 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
         return false
       }
       if (outcome === 'throw') throw new Error('mutate failed')
-      return outcome
+      const accepted = typeof outcome === 'function' ? await outcome() : outcome
+      if (accepted === true) {
+        const { value, revision: currentRevision } = controllerState.snapshot
+        notify({ ...controllerState.snapshot, revision: currentRevision + 1, value: { ...value, ...opValues({ ops }) } })
+      }
+      return accepted
     },
   }
   const surfaceContext = {
@@ -879,15 +886,31 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
     }
     return { ...node, children: node.children.map(renderModelControls) }
   }
+  function unmountPanel() {
+    panelRunner?.unmount()
+    panelRunner = undefined
+    panelKey = undefined
+    for (const runner of modelRunners.values()) runner.unmount()
+    modelRunners.clear()
+  }
   function formViewFromTree(formTree, entry) {
-    const tree = renderModelControls(formTree)
-    return { entry, button: find(tree, (node) => node?.props?.className === 'esp-btn esp-btnPrimary'), tree }
+    const panel = find(formTree, (node) => node?.props?.role === 'tabpanel')
+    const element = panel.children[0]
+    if (panelKey !== element.props.key) {
+      unmountPanel()
+      panelKey = element.props.key
+      panelRunner = createRunner('panel')
+    }
+    const tree = renderModelControls(panelRunner.render(element.type, element.props))
+    const tabs = find(formTree, (node) => node?.props?.role === 'tablist').children.flat()
+    const buttons = walkTree(tree).filter((node) => node?.props?.className === 'esp-btn esp-btnPrimary')
+    return { entry, button: buttons[0], buttons, panel, tabs, tree }
   }
   function renderDetailOnce(subject) {
     const entry = registrations.find((item) => item.options.name === 'plugins.detail.section')
     if (entry === undefined) return undefined
     const section = detailRunner.render(entry.component, { subject })
-    if (section === null) return null
+    if (section === null) { unmountPanel(); detailFormRunner.slots.length = 0; return null }
     const settingsCard = section.type(section.props)
     const formCandidates = (settingsCard.children || []).filter((child) => child !== null && child !== undefined && typeof child.type === 'function' && child.props !== null && child.props !== undefined && Object.prototype.hasOwnProperty.call(child.props, 'configForm'))
     if (formCandidates.length !== 1) return undefined
@@ -901,7 +924,7 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
     do {
       view = renderDetailOnce(subject)
       rounds += 1
-      if (config.flush === false || (!detailRunner.dirty && !detailFormRunner.dirty && ![...modelRunners.values()].some((runner) => runner.dirty)) || rounds >= 12) break
+      if (config.flush === false || (!detailRunner.dirty && !detailFormRunner.dirty && !panelRunner?.dirty && ![...modelRunners.values()].some((runner) => runner.dirty)) || rounds >= 12) break
     } while (true)
     return view
   }
@@ -920,7 +943,7 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
     for (const cleanup of cleanups) cleanup()
     detailRunner.unmount()
     detailFormRunner.unmount()
-    for (const runner of modelRunners.values()) runner.unmount()
+    unmountPanel()
   }
   const result = { calls, fetchCalls, localeRegisters, configFormGets, configFormServes, slotInjectCalls, slotRegisterCalls, states, registrations, injectionDisposers, cleanups, context: surfaceContext, renderDetail, detailChrome, notify, rebuildSurfaces, unmount, renderStats, formController }
   Object.defineProperty(result, 'modelCatalogCalls', { get: () => modelCatalogCalls })
@@ -958,7 +981,23 @@ function fieldRowsOf(view) {
     hint: label.children[2]?.children?.[0],
   }))
 }
-const UI_FIELD_ORDER = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel']
+const UI_FIELD_ORDER = {
+  generalSection: ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate'],
+  proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel'],
+}
+function showTab(harness, label) {
+  const view = harness.renderDetail()
+  const tab = view.tabs.find((item) => item.children[0] === label)
+  if (!tab.props['aria-selected']) tab.props.onClick()
+  return harness.renderDetail()
+}
+function changeControl(harness, key, value) {
+  rowOf(harness, key).control.props.onChange({ target: { value: String(value) } })
+}
+async function saveEdit(harness, key, value) {
+  changeControl(harness, key, value)
+  await harness.renderDetail().button.props.onClick()
+}
 // 六个 pro/通用开关的 descriptor hint 统一写「新会话/新子代理生效」；HINT_SCOPE_SUFFIXES 保留旧口径仅为兼容历史 descriptor。
 const HINT_SCOPE_SUFFIXES = ['立即生效', '重启生效', '新会话/新子代理生效', '新子代理生效']
 const RESTART_SCOPE_KEYS = ['toolPresentationMode']
@@ -1011,8 +1050,8 @@ const keyEvent = (key, shiftKey = false) => ({
 })
 const remoteOk = (value) => ({ ok: true, value })
 const catalog = (...groups) => ({ groups: groups.map((models) => ({ models: models.map((id) => ({ id, name: 'display-' + id })) })), failures: [] })
-function uiFieldContractOk(rows) {
-  if (rows.length !== UI_FIELD_ORDER.length || JSON.stringify(rows.map((row) => row.key)) !== JSON.stringify(UI_FIELD_ORDER)) return false
+function uiFieldContractOk(rows, label) {
+  if (!isDeepStrictEqual(rows.map((row) => row.key), UI_FIELD_ORDER[label])) return false
   const booleanKeys = new Set(['anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate', 'crossProviderPlannerModel', 'reviewerUsesPlannerModel'])
   const restartScopeKeys = []
   for (const row of rows) {
@@ -1033,12 +1072,12 @@ function uiFieldContractOk(rows) {
       if (row.control?.type !== 'input' || row.control.props?.type !== 'number' || row.control.props?.min !== '1' || row.control.props?.step !== '1') return false
     } else if (row.control?.type !== 'input' || row.control.props?.type !== 'text') return false
   }
-  return JSON.stringify(restartScopeKeys.slice().sort()) === JSON.stringify(RESTART_SCOPE_KEYS)
+  return isDeepStrictEqual(restartScopeKeys, label === 'generalSection' ? RESTART_SCOPE_KEYS : [])
 }
-async function exerciseInteractiveControls(snapshot, options = {}) {
+async function exerciseInteractiveControls(snapshot, label, options = {}) {
   const target = options.target === undefined ? { anchoredBootstrap: false, creativeMode: true, webFetch: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'interactive-model', plannerPromptSuffix: 'changed\n"suffix\\path', exploreBudget: 27, otherAgentModel: 'child-model', reviewerUsesPlannerModel: true } : options.target
   const harness = makeClientHarness(snapshot, true, false, false, { ...options, modelCatalog: () => remoteOk(catalog(['interactive-model', 'child-model'])) })
-  const rows = fieldRowsOf(harness.renderDetail())
+  const rows = fieldRowsOf(showTab(harness, label))
   for (const row of rows) {
     if (!Object.prototype.hasOwnProperty.call(target, row.key)) continue
     if (MODEL_KEYS.has(row.key)) {
@@ -1051,20 +1090,20 @@ async function exerciseInteractiveControls(snapshot, options = {}) {
   const button = changedView?.button
   if (button !== undefined) await button.props.onClick()
   const call = harness.calls[0]
-  return { harness, rows, target, call }
+  return { harness, rows, target: Object.fromEntries(UI_FIELD_ORDER[label].map((key) => [key, target[key]])), call }
 }
 async function exerciseClient(snapshot, outcome, expectedKind, label, savingInitial = false) {
   const harness = makeClientHarness(snapshot, outcome, false, savingInitial)
   const view = harness.renderDetail()
   if (view === undefined || view.button === undefined) { check(label + ' 渲染保存按钮', false); return harness }
-  await view.button.props.onClick()
-  const message = harness.states.find((state) => state.value !== null && typeof state.value === 'object' && state.value.kind !== undefined)
-  const gotKind = message === undefined ? '' : message.value.kind
+  await saveEdit(harness, 'webFetch', true)
+  const gotKind = messageKind(harness)
   check(label + ' 提示状态正确', gotKind === expectedKind)
   return harness
 }
 const readySnapshot = { status: 'ready', writable: true, revision: 42, value: values }
-const interactive = await exerciseInteractiveControls(readySnapshot)
+const interactive = await exerciseInteractiveControls(readySnapshot, 'generalSection')
+const interactivePro = await exerciseInteractiveControls(readySnapshot, 'proSection')
 const settingRules = [...interactive.harness.injectedCss.matchAll(/([^{}]+)\{([^{}]+)\}/g)]
 const declarationsFor = (selector) => settingRules.filter((rule) => rule[1].split(',').map((part) => part.trim()).includes(selector)).map((rule) => rule[2])
 check('原生下拉焦点有且只有旧的品牌色边框与外描边', isDeepStrictEqual(declarationsFor('.esp-select:focus-visible'), ['border-color:var(--dsw-alias-brand-primary);outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px']))
@@ -1073,20 +1112,71 @@ check('三个控件类的未聚焦边框保持原令牌与宽度', ['.esp-input'
   const [decl, ...extra] = declarationsFor(selector)
   return extra.length === 0 && decl?.split(';').includes('border:.5px solid var(--dsw-alias-border-l4)')
 }))
-const interactiveOps = interactive.call === undefined ? [] : interactive.call.ops
-const interactiveValues = Object.fromEntries(interactiveOps.map((op) => [op.path[0], op.value]))
-check('V05 实际渲染十一控件顺序/控件类型/选项/min-step/hint', uiFieldContractOk(interactive.rows))
-check('V05 点选十一控件后一次 mutate 带全十一键、revision42 与正确类型', interactive.call !== undefined && interactive.call.revision === 42 && interactiveOps.length === 11 && new Set(interactiveOps.map((op) => op.path[0])).size === 11 && isDeepStrictEqual(interactiveValues, interactive.target) && typeof interactiveValues.anchoredBootstrap === 'boolean' && typeof interactiveValues.creativeMode === 'boolean' && typeof interactiveValues.webFetch === 'boolean' && typeof interactiveValues.toolPresentationMode === 'string' && typeof interactiveValues.runcodeCatchGate === 'boolean' && typeof interactiveValues.crossProviderPlannerModel === 'boolean' && typeof interactiveValues.plannerModel === 'string' && typeof interactiveValues.plannerPromptSuffix === 'string' && typeof interactiveValues.exploreBudget === 'number' && typeof interactiveValues.otherAgentModel === 'string')
+for (const [label, exercise] of [['generalSection', interactive], ['proSection', interactivePro]]) {
+  check('V05 ' + label + ' 字段顺序、控件类型、选项、min/step 与 hint', uiFieldContractOk(exercise.rows, label))
+  check('V05 ' + label + ' 一次提交本页变更与正确类型', exercise.harness.calls.length === 1 && exercise.call.revision === 42 && isDeepStrictEqual(exercise.call.ops.map((op) => op.path[0]), UI_FIELD_ORDER[label]) && isDeepStrictEqual(opValues(exercise.call), exercise.target))
+}
+
+const tabsHarness = makeClientHarness(readySnapshot)
+const homeTab = tabsHarness.renderDetail()
+check('默认通用，Tab 与面板关联、当前页一个保存', homeTab.tabs.length === 2 && homeTab.tabs.map((tab) => tab.children[0]).join(',') === 'generalSection,proSection' && homeTab.tabs.map((tab) => tab.props['aria-selected']).join(',') === 'true,false' && homeTab.tabs[0].props['aria-controls'] === homeTab.panel.props.id && homeTab.tabs[0].props.id === homeTab.panel.props['aria-labelledby'] && homeTab.tabs[1].props['aria-controls'] === undefined && homeTab.buttons.length === 1 && rowOf(tabsHarness, 'plannerModel') === undefined)
+await homeTab.button.props.onClick()
+changeControl(tabsHarness, 'webFetch', true)
+const tabArrow = keyEvent('ArrowRight')
+homeTab.tabs[0].props.onKeyDown(tabArrow)
+const firstPro = tabsHarness.renderDetail()
+check('键盘切到子代理，放弃通用草稿且不保存', tabArrow.defaultPrevented && firstPro.tabs[1].props['aria-selected'] === true && firstPro.tabs[1].props['aria-controls'] === firstPro.panel.props.id && firstPro.tabs[0].props['aria-controls'] === undefined && firstPro.buttons.length === 1 && rowOf(tabsHarness, 'webFetch') === undefined && tabsHarness.calls.length === 0)
+changeControl(tabsHarness, 'plannerPromptSuffix', '丢弃的子代理草稿')
+showTab(tabsHarness, 'generalSection')
+check('切回通用读已保存值，两个方向切换都没有写入', rowOf(tabsHarness, 'webFetch').control.props.value === 'false' && tabsHarness.calls.length === 0)
+showTab(tabsHarness, 'proSection')
+check('切回子代理没有保留旧草稿', rowOf(tabsHarness, 'plannerPromptSuffix').control.props.value === values.plannerPromptSuffix)
+showTab(tabsHarness, 'generalSection')
+changeControl(tabsHarness, 'creativeMode', true)
+changeControl(tabsHarness, 'creativeMode', false)
+await tabsHarness.renderDetail().button.props.onClick()
+check('控件改回原值保存不写', tabsHarness.calls.length === 0)
+tabsHarness.notify({ ...readySnapshot, revision: 43, value: { ...values, plannerPromptSuffix: '外部保存' } })
+showTab(tabsHarness, 'proSection')
+check('进入目标页读宿主已同步的最新配置', rowOf(tabsHarness, 'plannerPromptSuffix').control.props.value === '外部保存')
+await saveEdit(tabsHarness, 'exploreBudget', 26)
+showTab(tabsHarness, 'generalSection')
+await saveEdit(tabsHarness, 'creativeMode', true)
+const storedAfterBoth = tabsHarness.formController.getSnapshot()
+check('两页各仅提交一项且保留他页持久值', isDeepStrictEqual(tabsHarness.calls, [
+  { revision: 43, ops: [{ op: 'set', path: ['exploreBudget'], value: 26 }] },
+  { revision: 44, ops: [{ op: 'set', path: ['creativeMode'], value: true }] },
+]) && isDeepStrictEqual(storedAfterBoth.value, { ...values, plannerPromptSuffix: '外部保存', exploreBudget: 26, creativeMode: true }) && tabsHarness.fetchCalls.length === 0)
+showTab(tabsHarness, 'proSection')
+check('换页不带旧页成功消息并重读已保存值', messageText(tabsHarness) === '' && rowOf(tabsHarness, 'exploreBudget').control.props.value === '26')
+tabsHarness.unmount()
+
+let finishSave
+const pendingHarness = makeClientHarness(readySnapshot, () => new Promise((resolve) => { finishSave = resolve }))
+changeControl(pendingHarness, 'webFetch', true)
+const beforeSave = pendingHarness.renderDetail()
+const pendingSave = beforeSave.button.props.onClick()
+await beforeSave.button.props.onClick()
+beforeSave.tabs[1].props.onClick()
+const busyView = pendingHarness.renderDetail()
+check('写入排队时同一旧回调不重提，且不会切到另一页', pendingHarness.calls.length === 1 && busyView.button.props.disabled && busyView.tabs.every((tab) => tab.props.disabled) && busyView.tabs[0].props['aria-selected'])
+finishSave(true)
+await pendingSave
+const afterSave = showTab(pendingHarness, 'proSection')
+check('写入完成后可以切页且不继承上一页的状态', afterSave.tabs[1].props['aria-selected'] && !afterSave.button.props.disabled && messageText(pendingHarness) === '')
+pendingHarness.unmount()
 
 const remoteCatalogContract = makeClientHarness(readySnapshot, true, false, false, {
   modelCatalog: () => ({ ok: true, value: catalog(['rc5-model']) }),
 })
+showTab(remoteCatalogContract, 'proSection')
 await modelTrigger(rowOf(remoteCatalogContract, 'plannerModel')).props.onClick()
 check('RemoteResult 回包成功时列出目录模型而非误报不可用', isDeepStrictEqual(modelLabels(rowOf(remoteCatalogContract, 'plannerModel')), ['modelDefault', 'rc5-model']))
 
 const partial = { ...catalog(['z', 'a', ''], ['a', 'b']), failures: [{ id: 'bad' }] }
 const directoryReplies = [remoteOk(partial), remoteOk(catalog(['new-model', 'b'])), remoteOk(catalog(['child-model'])), remoteOk(catalog())]
 const directories = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => directoryReplies.shift() })
+showTab(directories, 'proSection')
 const plannerRow = () => rowOf(directories, 'plannerModel')
 const otherRow = () => rowOf(directories, 'otherAgentModel')
 const valueOf = (row) => modelInput(row).props.value
@@ -1125,6 +1215,7 @@ for (const [label, modelCatalog] of [
   ['非官方裸回包', () => catalog(['bare'])],
 ]) {
   const failedDirectory = makeClientHarness(readySnapshot, true, false, false, { modelCatalog })
+  showTab(failedDirectory, 'proSection')
   const row = () => rowOf(failedDirectory, 'plannerModel')
   await modelTrigger(row()).props.onClick()
   check(label + '：目录不可用保留原值和默认选项', valueOf(row()) === 'm' && isDeepStrictEqual(modelLabels(row()), ['modelDefault']) && statusOf(row()) === 'modelCatalogUnavailable' && failedDirectory.calls.length === 0)
@@ -1132,7 +1223,7 @@ for (const [label, modelCatalog] of [
   modelInput(row()).props.onKeyDown(keyEvent('Enter'))
   check(label + '：按回车确认手填不自动保存', valueOf(row()) === 'GPT-6.2-SOL' && failedDirectory.calls.length === 0)
   await failedDirectory.renderDetail().button.props.onClick()
-  check(label + '：回车确认后手填保存原样', failedDirectory.calls.length === 1 && failedDirectory.calls[0].ops.length === 11 && failedDirectory.calls[0].revision === 42 && opValues(failedDirectory.calls[0]).plannerModel === 'GPT-6.2-SOL')
+  check(label + '：回车确认后手填保存原样', failedDirectory.calls.length === 1 && failedDirectory.calls[0].ops.length === 1 && failedDirectory.calls[0].revision === 42 && opValues(failedDirectory.calls[0]).plannerModel === 'GPT-6.2-SOL')
   await modelTrigger(row()).props.onClick()
   modelOptions(row())[0].props.onClick()
   await failedDirectory.renderDetail().button.props.onClick()
@@ -1140,6 +1231,7 @@ for (const [label, modelCatalog] of [
 }
 
 const unlisted = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => remoteOk(catalog(['known'])) })
+showTab(unlisted, 'proSection')
 const unlistedRow = () => rowOf(unlisted, 'otherAgentModel')
 await inputText(unlistedRow(), 'Custom/ID')
 check('正常目录无匹配时仍可手填自定义 ID', isDeepStrictEqual(modelLabels(unlistedRow()), ['modelDefault']) && valueOf(unlistedRow()) === 'Custom/ID')
@@ -1151,6 +1243,7 @@ check('无匹配时回车确认的自定义 ID 仍可原样保存', unlisted.cal
 for (const key of MODEL_KEYS) {
   const replies = []
   const h = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => new Promise((resolve) => replies.push(resolve)) })
+  showTab(h, 'proSection')
   const row = () => rowOf(h, key)
   const initial = valueOf(row())
   const focus = observeModelBlur(row, h)
@@ -1199,12 +1292,21 @@ for (const key of MODEL_KEYS) {
   check(key + ' Shift+Tab 原生跳到前一个控件，收起并保留手填、不写入', !reverseTab.defaultPrevented && !reverseTab.propagationStopped && focus.count === 5 && h.focusedNode() === focus.previous && modelInput(row()).props['aria-expanded'] === false && valueOf(row()) === 'ShiftTab/Manual' && h.calls.length === 1)
   await h.renderDetail().button.props.onClick()
   check(key + ' Shift+Tab 确认后显式保存可提交手填原样值', h.calls.length === 2 && opValues(h.calls[1])[key] === 'ShiftTab/Manual')
+  focus.focus()
+  const unconfirmed = inputText(row(), 'Cancel/Unconfirmed')
+  modelInput(row()).props.onKeyDown(keyEvent('Escape'))
+  replies[4](remoteOk(catalog(['late-after-escape'])))
+  await unconfirmed
+  check(key + ' 同页保存 B 后再次输入 C 按 Esc 恢复 B 而不是进页原值', valueOf(row()) === 'ShiftTab/Manual' && h.formController.getSnapshot().value[key] === 'ShiftTab/Manual' && h.calls.length === 2)
+  await h.renderDetail().button.props.onClick()
+  check(key + ' Esc 后再点保存不回写旧模型', h.calls.length === 2 && h.formController.getSnapshot().value[key] === 'ShiftTab/Manual')
 }
 
 for (const key of MODEL_KEYS) {
   const otherKey = key === 'plannerModel' ? 'otherAgentModel' : 'plannerModel'
   for (const viaMouse of [true, false]) {
     const h = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => remoteOk(catalog(['catalog-id'])) })
+    showTab(h, 'proSection')
     const row = () => rowOf(h, key)
     const otherRow = () => rowOf(h, otherKey)
     const focus = observeModelBlur(row, h)
@@ -1217,7 +1319,7 @@ for (const key of MODEL_KEYS) {
     if (viaMouse) focus.mouseDown(focus.saveChild, focus.save)
     await click() // use the already rendered handler, without rendering between blur and Save
     const ops = h.calls.length === 1 ? opValues(h.calls[0]) : {}
-    check(key + (viaMouse ? ' 鼠标直接保存' : ' 未派发失焦的直接保存') + ' 回退当前模型且照常提交其他设置', focus.count === 1 && valueOf(row()) === values[key] && modelInput(row()).props['aria-expanded'] === false && h.calls.length === 1 && h.calls[0].ops.length === 11 && h.calls[0].revision === 42 && ops[key] === values[key] && ops[otherKey] === 'Other/Confirmed' && ops.exploreBudget === 271)
+    check(key + (viaMouse ? ' 鼠标直接保存' : ' 未派发失焦的直接保存') + ' 回退当前模型且照常提交其他设置', focus.count === 1 && valueOf(row()) === values[key] && modelInput(row()).props['aria-expanded'] === false && h.calls.length === 1 && h.calls[0].ops.length === 2 && h.calls[0].revision === 42 && !Object.hasOwn(ops, key) && ops[otherKey] === 'Other/Confirmed' && ops.exploreBudget === 271)
   }
 }
 
@@ -1225,6 +1327,7 @@ for (const key of MODEL_KEYS) {
   const otherKey = key === 'plannerModel' ? 'otherAgentModel' : 'plannerModel'
   const loadingSnapshot = { ...readySnapshot, status: 'loading', value: { ...values, [key]: 'loading-placeholder' } }
   const h = makeClientHarness(loadingSnapshot, true, false, false, { modelCatalog: () => remoteOk(catalog(['catalog-id'])) })
+  showTab(h, 'proSection')
   check(key + ' 未 ready 时尚未渲染模型框', rowOf(h, key) === undefined)
   h.notify(readySnapshot)
   const row = () => rowOf(h, key)
@@ -1284,6 +1387,7 @@ for (const key of MODEL_KEYS) {
 
   const reopenedValue = 'fresh-page-model'
   const reopened = makeClientHarness({ ...readySnapshot, value: { ...values, [key]: reopenedValue } }, true)
+  showTab(reopened, 'proSection')
   const reopenedRow = () => rowOf(reopened, key)
   const reopenedFocus = observeModelBlur(reopenedRow, reopened)
   reopenedFocus.focus()
@@ -1292,6 +1396,7 @@ for (const key of MODEL_KEYS) {
   check(key + ' 重新进入才以新页面读取值为基准', valueOf(reopenedRow()) === reopenedValue && reopenedFocus.count === 1 && reopened.calls.length === 0)
 
   const empty = makeClientHarness({ ...readySnapshot, value: { ...values, [key]: '' } }, true)
+  showTab(empty, 'proSection')
   const emptyRow = () => rowOf(empty, key)
   const emptyFocus = observeModelBlur(emptyRow, empty)
   emptyFocus.focus()
@@ -1305,11 +1410,12 @@ for (const key of MODEL_KEYS) {
 
 const resolveReplies = []
 const racing = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => new Promise((resolve) => resolveReplies.push(resolve)) })
+showTab(racing, 'proSection')
 const racingRow = () => rowOf(racing, 'plannerModel')
 const slow = inputText(racingRow(), 'custom/Model')
 check('键入首次展开，目录还在加载也可手填', racing.modelCatalogCalls === 1 && statusOf(racingRow()) === 'loading' && valueOf(racingRow()) === 'custom/Model')
 await racing.renderDetail().button.props.onClick()
-check('目录挂起不阻塞保存，未确认手填退回进页值', racing.calls.length === 1 && opValues(racing.calls[0]).plannerModel === values.plannerModel && valueOf(racingRow()) === values.plannerModel && modelInput(racingRow()).props['aria-expanded'] === false)
+check('目录挂起不阻塞保存，未确认手填退回进页值', racing.calls.length === 0 && valueOf(racingRow()) === values.plannerModel && modelInput(racingRow()).props['aria-expanded'] === false)
 resolveReplies[0](remoteOk(catalog(['late-after-save'])))
 await slow
 check('保存取消后的迟到目录回包不重开', modelInput(racingRow()).props['aria-expanded'] === false && modelLabels(racingRow()).length === 0)
@@ -1324,17 +1430,20 @@ await escPending
 check('Esc 后旧回包不能覆盖新目录或已恢复的原值', racing.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(racingRow()), ['modelDefault', 'fresh']) && valueOf(racingRow()) === values.plannerModel)
 modelInput(racingRow()).props.onKeyDown(keyEvent('Escape'))
 const afterUnmount = modelTrigger(racingRow()).props.onClick()
-racing.unmount()
+showTab(racing, 'generalSection')
 resolveReplies[3](remoteOk(catalog(['late'])))
 await afterUnmount
-check('卸载后旧目录回包不更新状态', racing.renderStats.postUnmountSetState === 0)
+check('切出子代理，迟到目录回包不更新旧页面', racing.renderStats.postUnmountSetState === 0 && racing.mouseDownListenerCount === 0 && rowOf(racing, 'plannerModel') === undefined)
+showTab(racing, 'proSection')
+check('切回模型框只读已保存值，不复用上一次下拉', valueOf(racingRow()) === values.plannerModel && modelLabels(racingRow()).length === 0)
+racing.unmount()
 
 
 const ptcRow = interactive.rows.find((row) => row.key === 'toolPresentationMode')
 const ptcOptions = (ptcRow?.control?.children || []).flatMap((child) => Array.isArray(child) ? child : [child]).map((option) => option?.props?.value)
 check('V05 工具执行器控件结构化事实：类型 select 且选项集合恰为 native/ptc', ptcRow !== undefined && ptcRow.control?.type === 'select' && JSON.stringify([...ptcOptions].sort()) === JSON.stringify(['native', 'ptc']))
 const successClient = await exerciseClient(readySnapshot, true, 'ok', 'V05 实际 lazy client 成功保存')
-check('V05 成功保存恰一次十一项 mutate、revision正确、每键一条 set op', successClient.calls.length === 1 && successClient.calls[0].revision === 42 && successClient.calls[0].ops.length === 11 && new Set(successClient.calls[0].ops.map((op) => op.path[0])).size === 11 && successClient.calls[0].ops.every((op) => op.op === 'set'))
+check('V05 成功保存恰一次本页字段 set，revision 正确', isDeepStrictEqual(successClient.calls, [{ revision: 42, ops: [{ op: 'set', path: ['webFetch'], value: true }] }]))
 await exerciseClient(readySnapshot, false, 'error', 'V05 mutate=false 不显示保存成功')
 await exerciseClient(readySnapshot, 'throw', 'error', 'V05 mutate抛错不显示保存成功')
 const clientPutAccepted = makeClientHarness(readySnapshot, true, false, false)
@@ -1342,19 +1451,19 @@ const acceptedPutView = clientPutAccepted.renderDetail()
 if (acceptedPutView === undefined || acceptedPutView.button === undefined) {
   check('UI双步保存 accepted 渲染保存按钮', false)
 } else {
-  await acceptedPutView.button.props.onClick()
-  check('UI双步保存 accepted 恰一次同源十一项 mutate、提示 saved 且不再发起任何 fetch', clientPutAccepted.calls.length === 1 && clientPutAccepted.calls[0].ops.length === 11 && messageKind(clientPutAccepted) === 'ok' && messageText(clientPutAccepted) === 'saved' && clientPutAccepted.fetchCalls.length === 0)
+  await saveEdit(clientPutAccepted, 'webFetch', true)
+  check('UI双步保存 accepted 恰一次同源单项 mutate、提示 saved 且不再发起任何 fetch', clientPutAccepted.calls.length === 1 && clientPutAccepted.calls[0].ops.length === 1 && messageKind(clientPutAccepted) === 'ok' && messageText(clientPutAccepted) === 'saved' && clientPutAccepted.fetchCalls.length === 0)
 }
 const clientPutRejected = makeClientHarness(readySnapshot, false)
 const rejectedPutView = clientPutRejected.renderDetail()
-if (rejectedPutView !== undefined && rejectedPutView.button !== undefined) await rejectedPutView.button.props.onClick()
+if (rejectedPutView !== undefined && rejectedPutView.button !== undefined) await saveEdit(clientPutRejected, 'webFetch', true)
 check('UI双步保存 mutate 失败（false）→ 无 PUT 且提示 savedPartial', clientPutRejected.fetchCalls.length === 0 && messageKind(clientPutRejected) === 'error' && messageText(clientPutRejected) === 'savedPartial')
 const clientPutThrown = makeClientHarness(readySnapshot, 'throw')
 const thrownPutView = clientPutThrown.renderDetail()
-if (thrownPutView !== undefined && thrownPutView.button !== undefined) await thrownPutView.button.props.onClick()
+if (thrownPutView !== undefined && thrownPutView.button !== undefined) await saveEdit(clientPutThrown, 'webFetch', true)
 check('UI双步保存 mutate 抛错 → 无 PUT 且提示 savedPartial', clientPutThrown.fetchCalls.length === 0 && messageKind(clientPutThrown) === 'error' && messageText(clientPutThrown) === 'savedPartial')
 const readOnly = makeClientHarness({ ...readySnapshot, writable: false }, true)
-const readOnlyView = readOnly.renderDetail()
+const readOnlyView = showTab(readOnly, 'proSection')
 const readOnlyModel = rowOf(readOnly, 'plannerModel')
 await inputText(readOnlyModel, 'no-edit')
 await modelTrigger(readOnlyModel).props.onClick()
@@ -1370,47 +1479,50 @@ if (savingView !== undefined && savingView.button !== undefined) await savingVie
 check('V05 正在保存按钮禁用且 mutate为零', savingView !== undefined && savingView.button.props.disabled === true && saving.calls.length === 0)
 const updatedValues = { ...values, plannerModel: 'new-model', exploreBudget: 43 }
 const snapshot43 = { status: 'ready', writable: true, revision: 43, value: updatedValues }
+function saveNotice(harness) {
+  return walkTree(harness.renderDetail()?.tree).find((node) => ['esp-ok', 'esp-err'].includes(node?.props?.className))
+}
 function messageKind(harness) {
-  const message = [...harness.states].reverse().find((state) => state.value !== null && typeof state.value === 'object' && state.value.kind !== undefined)
-  return message === undefined ? '' : message.value.kind
+  const notice = saveNotice(harness)
+  return notice?.props.className === 'esp-ok' ? 'ok' : notice === undefined ? '' : 'error'
 }
 function messageText(harness) {
-  const message = [...harness.states].reverse().find((state) => state.value !== null && typeof state.value === 'object' && state.value.kind !== undefined)
-  return message === undefined ? '' : message.value.text
+  return saveNotice(harness)?.children[0] ?? ''
 }
 function opValues(call) {
   return Object.fromEntries((call === undefined ? [] : call.ops).map((op) => [op.path[0], op.value]))
 }
 const latestClient = makeClientHarness(readySnapshot, true)
 const firstPass = latestClient.renderDetail({ flush: false })
-const stable42View = latestClient.renderDetail()
+const stable42View = showTab(latestClient, 'proSection')
 latestClient.notify(snapshot43)
 const stable43View = latestClient.renderDetail()
-if (stable43View !== undefined && stable43View.button !== undefined) await stable43View.button.props.onClick()
+if (stable43View !== undefined && stable43View.button !== undefined) await saveEdit(latestClient, 'exploreBudget', 48)
 latestClient.renderDetail()
 const latestCall = latestClient.calls.at(-1)
-check('V05 Q04 初次draft=null先effect后重render，通知后读取rev43新十一键', firstPass !== undefined && firstPass.button === undefined && stable42View !== undefined && stable42View.button !== undefined && stable43View !== undefined && stable43View.button !== undefined && latestClient.subscribeCount === 1 && latestClient.notificationCount === 1 && latestClient.activeListeners === 1 && latestClient.renderStats.formRenders >= 3 && latestClient.renderStats.effectRuns >= 3 && latestCall !== undefined && latestCall.revision === 43 && latestCall.ops.length === 11 && isDeepStrictEqual(opValues(latestCall), updatedValues))
+check('V05 Q04 首次加载后订阅 rev43，显示最新值并只提交新改字段', firstPass?.button === undefined && stable42View?.button !== undefined && fieldRowsOf(stable43View).find((row) => row.key === 'exploreBudget')?.control.props.value === '43' && latestClient.subscribeCount === 1 && latestClient.notificationCount === 2 && latestClient.activeListeners === 1 && latestCall?.revision === 43 && isDeepStrictEqual(opValues(latestCall), { exploreBudget: 48 }))
 
 const staleClient = makeClientHarness(readySnapshot, true)
 const stale42View = staleClient.renderDetail()
 const staleButton = stale42View.button
 staleClient.notify(snapshot43)
 staleClient.renderDetail()
+changeControl(staleClient, 'creativeMode', true)
 await staleButton.props.onClick()
 staleClient.renderDetail()
 const conflictKind = messageKind(staleClient)
 const conflictCall = staleClient.calls[0]
 check('V05 Q04 旧回调携rev42被当前rev43拒绝并恢复新快照，错误而非Saved', staleClient.calls.length === 1 && conflictCall.revision === 42 && conflictKind === 'error' && staleClient.notificationCount === 2 && staleClient.activeListeners === 1)
-const fresh43View = staleClient.renderDetail()
-await fresh43View.button.props.onClick()
+await saveEdit(staleClient, 'webFetch', true)
 staleClient.renderDetail()
 const accepted43 = staleClient.calls.at(-1)
-check('V05 Q04 恢复后新回调用rev43成功且仍仅一条十一键mutate', staleClient.calls.length === 2 && accepted43.revision === 43 && accepted43.ops.length === 11 && isDeepStrictEqual(opValues(accepted43), updatedValues) && messageKind(staleClient) === 'ok')
+check('V05 Q04 版本冲突恢复后只用新 revision 写本页新增修改', staleClient.calls.length === 2 && accepted43.revision === 43 && isDeepStrictEqual(opValues(accepted43), { webFetch: true }) && messageKind(staleClient) === 'ok')
 
 const recoveryFailureClient = makeClientHarness(readySnapshot, true, false, false, { recoveryFailure: true })
 const recoveryOldButton = recoveryFailureClient.renderDetail().button
 recoveryFailureClient.notify(snapshot43)
 recoveryFailureClient.renderDetail()
+changeControl(recoveryFailureClient, 'webFetch', true)
 await recoveryOldButton.props.onClick()
 recoveryFailureClient.renderDetail()
 check('V05 Q04 独立恢复读取失败显示错误、无Saved且不新增第二条持久写', recoveryFailureClient.calls.length === 1 && recoveryFailureClient.calls[0].revision === 42 && recoveryFailureClient.recoveryReadAttempts === 1 && messageKind(recoveryFailureClient) === 'error')

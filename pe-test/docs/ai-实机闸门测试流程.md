@@ -1,6 +1,6 @@
 # 实机闸门测试流程（AI 给脚本 · 用户照做 · 当场取证判定）
 
-> 适用对象：`dsh-extra-plan`（仓库内根入口 `index.js`，save 合同/方案校验/探查校验/共享核实/持久化/工具工厂与草稿修复工具工厂分别位于 `lib/save-contract.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js`、`lib/plan-draft-tool.js`；当前插件包契约 1.7.4，当前宿主版本见宿主耦合台账）。**宿主 DSH 声明支持精确并集 `0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5`**（rc.3 为当前目标，rc.1 与 rc.2 为仍在活动支持的兼容目标；各版本按对应只读依赖前缀独立取证，版本真源见[核心插件 package.json](<../../package.json>)；会话日志 `session.v4.jsonl.zstd`，SESSION_FORMAT_VERSION=4；取证工具三代候选名并存：v4 / `session.v3.jsonl.zstd`（0.1.5-rc.2 旧日志回放）/ `session.jsonl.zstd`（0.1.2-rc.1 及更早））；版本、日期、证据等级与 HUMAN/NOT-RUN 状态以[宿主耦合台账](ai-宿主耦合台账.md)的当前验证状态与开放项为准，缺失的 OS、profile/mode、SESSION_ID、部署 commit 与原始报告路径继续如实标记。**真机取证由用户部署后自测（AI 不执行部署）**。
+> 适用对象：`dsh-extra-plan`（仓库内根入口 `index.js`，save 合同/方案校验/探查校验/共享核实/持久化/工具工厂与草稿修复工具工厂分别位于 `lib/save-contract.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js`、`lib/plan-draft-tool.js`；当前插件包契约 1.7.5，当前宿主版本见宿主耦合台账）。**宿主 DSH 声明支持精确并集 `0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5`**（rc.3 为当前目标，rc.1 与 rc.2 为仍在活动支持的兼容目标；各版本按对应只读依赖前缀独立取证，版本真源见[核心插件 package.json](<../../package.json>)；会话日志 `session.v4.jsonl.zstd`，SESSION_FORMAT_VERSION=4；取证工具三代候选名并存：v4 / `session.v3.jsonl.zstd`（0.1.5-rc.2 旧日志回放）/ `session.jsonl.zstd`（0.1.2-rc.1 及更早））；版本、日期、证据等级与 HUMAN/NOT-RUN 状态以[宿主耦合台账](ai-宿主耦合台账.md)的当前验证状态与开放项为准，缺失的 OS、profile/mode、SESSION_ID、部署 commit 与原始报告路径继续如实标记。**真机取证由用户部署后自测（AI 不执行部署）**。
 > 用途：**发版前跑全量**；**改闸门后按域增量跑**（域分组 D1-D11 见第七部分，按域映射到 U 序号）。
 > 被测时序：按 A/C/M 分层；**呈现模式二值化为 native 与 ptc，故机械闸门按 native 轮与 ptc 轮两轮执行**——native 轮的观察面是 request/header 的 `tools`（直呼面，无 run_code），ptc 轮的观察面是 `system/message` 事件（`source.kind=system-prompt`）的文本与 run_code 聚合面。PTC 专项分别用 C=0/C=1 的干净 A=1 顶层会话取 F→首个 tool/call→L→第二调用，native 做独立 HN 回归。**动手前先做第 0 节前置检查**。
 > 行号纪律：本文不写行号。排查缺陷需要行号时查 pe-test/docs/ai-代码地图.md：先看头部「意图速查」按意图词找函数名，再到「函数索引」取行号区间。
@@ -56,9 +56,10 @@
 ### 1.2 与 mock/静态自检的分工边界
 - 自动层（发版前工程门槛，本流程不替代）：`step-00-全流程回归` / `step-04-路由与写闸门` / `step-06-线索落盘` = mock ctx（模拟上下文）走插件 apply 的 in-process（进程内）回归（step-04 另含 isolate/volatile/写链/声明行覆盖四组硬门槛，见其 ⑰ 段）；`step-04-路由与写闸门` 实际覆盖 A/C/M/F-L × 五角色的 2×2×2×2×5=80 格，并逐格断言 C7、catalog、HP 与 HN/HB；`step-00-跨平台写拦截` = 纯函数；安装/配置回归族（`step-01-*`）= 静态断言 + 进程内 apply/HTTP + 临时 DSH_HOME/patch fixture；取证回归（`step-06-08-v4取证回归.mjs`）= 机械断言 + 条件取证（已含机械断言，属 AUTO 项，与 `一键step测试.mjs` 的 AUTO 列表一致）；上述自动项均不等于生产写入；`代码地图生成.mjs --check` = 静态；`一键step测试.mjs` 的 AUTO 数组自动判定项（项数以 runner 数组实际为准，含 `代码地图生成.mjs --check`、`step-06-08-v4取证回归.mjs`）；正式最终回归的 11 个脚本加 2 项 check 是另一个检查序列（AUTO 为 10 个脚本加 1 项代码地图 --check），两者不混称；该项使用当前安装根、公共 AgentLoop、受控 adapter 与工作区 JSONL，真实 provider/生产/GUI/HUMAN 仍显式 NOT-RUN。
 - 本流程 = **实机验收层**：只做「真实会话里制造边界操作 → 对照期望文案 → 当场取证判定通过/不通过」，不重复自动层已覆盖的断言；`/preset`、question-channel、approval-channel、真实消息收发、生产与完整实机始终单列 HUMAN；同页 UI/关闭对照仍须用户按宿主耦合台账执行 HUMAN 复测。step-07 必须显式传入 `--session`+`--sessions-dir`（会话在宿主数据根时加 `--host-root`，取直接 child 加 `--discover-children`）与 `PLANNER_PROMPT_SUFFIX`（空串也算显式传入）；无会话选择记 `NOT-RUN`，选择非法/不完整或选后缺 suffix 为输入错误，不自动选择会话。
+- **设置页复测（部署后 HUMAN）**：打开包详情，确认显示精简诊断日志说明、无长版的「安装及卸载方式」且无 Retry；默认显示「通用设置」，两个横排标签选中状态清晰。仅在用户授权测试配置上，从每页修改未保存字段后切出再切回，原值应保持、无提示；分别保存单项，另一页已保存值不变。验证浅/深色、窄屏和键盘可操作性。
 - **模型框复测（部署后 HUMAN；本轮 NOT-RUN）**：在「规划者」和「其他子代理」两个模型框各测一次；仅在用户授权的测试配置上执行保存。
   - 分别手输新值后按 `Enter`、`Tab`、`Shift+Tab`：草稿保留且下拉收起，不自动点选或保存；确认 Tab 两方向分别将焦点移到相邻控件。
-  - 再手输未确认的新值，分别按 `Esc`、点框外或让输入框普通失焦：恢复进入此设置页时的原值。未确认时直接点「保存」也恢复该模型，但改过的其它设置仍保存。
+  - 再手输未确认的新值，分别按 `Esc`、点框外或让输入框普通失焦：恢复进页时的值，或本页最近一次保存成功的模型值。未确认时直接点「保存」也恢复该模型，但改过的其它设置仍保存。核对：原值 A，保存 B 后再次手输未确认的 C，按 Esc 应显示 B，不写回 A。
   - 明确点选候选（含「默认」）后再失焦或保存：保留所选项，不按手输取消。
 
 ### 1.2.1 MJS 取证输出模式与 raw 回看

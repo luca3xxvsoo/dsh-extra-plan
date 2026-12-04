@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Extra Plan",
-    "description": "Preset, settings, and startup check"
+    "description": "Preset, settings, and startup check",
+    "detail": "README_SIM.md"
   }
 }

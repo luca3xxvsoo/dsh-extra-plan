@@ -73,14 +73,14 @@
 
 - `settings.js` 在 `ctx.inject(['configEditor'])` 的 child 上挂 `mountPresetSync`，同步器读取 `child.configEditor`；可选 `onSettledSettings` 未由生产入口绑定。get-only 不等于挂载成功。
 - 设置页脚本使用受控 host-proxy 四态：正常态必须记录外层 without-inject 门槛、ctx.get、child 身份、effect/cleanup、adapter 顺序；get-only/no-op-inject 输出 `HUMAN scope=HOST-PROXY-GET-ONLY`；inject-throws、child-missing-configEditor 必须保留结构化失败。
-- 每次设置变更（单字段或 internal-update）都对拍完整 11 项 values 与完整 6 键 gateWords；Web patch 输入不得只含 changed key。既有 throw/reject/hang/no-remount 合同继续执行。
+- 每次设置变更（单字段或 internal-update）都对拍完整 11 项 values 与完整 6 键 gateWords；浏览器只提交活动页的实际变更字段；对拍对象仍是合并后的持久配置和 settled 快照，不是前端稀疏操作。既有 throw/reject/hang/no-remount 合同继续执行。
 - 证据生成器每次新建 runId，SOURCE-MANIFEST 按取证脚本实际声明的源文件记录备份 bytes/SHA-256；不得把某次任务的固定文件数当通用规模。旧证据只读对拍。缺少真实宿主、生产 profile、GUI、消息链和重启一律是 HUMAN，不能改写为 PASS。
 
 ## 唯一 settings 行与保存终态维护规则
 
 - 只允许 canonical `id=dsh-extra-plan-settings/name=dsh-extra-plan/settings` 作为新写入目标；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，也不编辑/删除真实旧行；`rawRowCount/canonicalNameCount` 任一不满足唯一条件时，本次写入必须拒绝，不得以任何旧行数据或缓存放行。
 - canonical 重复行规划器只在临时 fixture 执行，不用于两个历史配置 ID 迁移；必须保留无关注释、`!!js` 和用户字段，并给出 before/after bytes/SHA 与唯一 rollback bytes；生产 duplicate 行清理、部署和重启由 HUMAN 执行。
-- 每次单字段仍构造完整 11 项 values + 6 键 gateWords；`creativeMode` 的自动通过只证明 patch 已立即持久化，不证明重启前运行时行为。
+- 单字段 UI 测试同时核对单条 set 与合并后的完整 11 项 values + 6 键 gateWords；`creativeMode` 的自动通过只证明 patch 已立即持久化，不证明重启前运行时行为。
 
 ## 验收顺序
 

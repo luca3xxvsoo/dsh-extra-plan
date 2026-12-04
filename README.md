@@ -1,4 +1,4 @@
-# 按需规划模式 https://github.com/luca3xxvsoo/dsh-extra-plan
+# 按需规划模式
 
 ## 1. 一句话概述
 
@@ -32,20 +32,7 @@
 1. dsh plugin --profile web remove dsh-extra-plan
 2. **重启 DSH 进程**
 
-## 4. 诊断日志
-
-位于数据根下（Windows：`%USERPROFILE%\.dsh\logs\dsh-extra-plan\`）。
-每行一个 JSON，均为追加写入，**仅供排查问题，可随时删除，不影响插件功能**。
-
-| 文件 | 用途 |
-|:--|:--|
-| `extra-plan-anchored.jsonl` | F 段工具收窄与提示词装配诊断日志 |
-| `extra-plan-request-errors.jsonl` | 模型请求级错误日志 |
-| `extra-plan-agent-errors.jsonl` | agent 回合错误日志 |
-| `extra-plan-usage-errors.jsonl` | 用量账本错误日志 |
-| `extra-plan-usage-ledger.jsonl` | 用量账本归档：使用本插件会话各角色用量统计 |
-
-## 5. 可配置项
+## 4. 可配置项
 
 DSH web界面 -> 插件 -> 按需规划模式配置
 
@@ -64,7 +51,7 @@ DSH web界面 -> 插件 -> 按需规划模式配置
   - 其他子代理 | 使用模型：其他子代理默认使用模型。未匹配/置空时：使用主会话模型
   - 验收者 | 使用规划者模型：验收者是否改用规划者的模型
 
-## 6. 仓库结构
+## 5. 仓库结构
 
 ```
 dsh-extra-plan/
@@ -171,10 +158,10 @@ dsh-extra-plan/
 └── LICENSE                                                   # MIT 许可
 ```
 
-## 7. 许可
+## 6. 许可
 
 本项目基于 **MIT License** 发布
 
-## 8. 平台实测说明
+## 7. 平台实测说明
 
 仅在 **Windows 环境实测正常**，**Linux/macOS 尚未在真实环境验证**

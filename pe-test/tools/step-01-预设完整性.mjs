@@ -230,6 +230,10 @@ check('B2 导入生成物 DEFAULT_SETTINGS 恰十一键/值/冻结且旧别名�
 check('B2 render 文本与已提交生成模块逐字一致', renderRuntimeDefaults(agentText) === generatedText, true)
 check('B2 definition render 与提交资产逐字一致且 package 仅装载 cordis.patch.yml', renderPresetDefinition(agentText, readFileSync(presetFile, 'utf8')) === definitionGeneratedText && JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).dsh.bundle.patch === './cordis.patch.yml', true)
 const packageFiles = Array.isArray(packageJson.files) ? packageJson.files : []
+const detailFile = 'README_SIM.md'
+check('B2 中英文插件详情显式指向已纳入 npm 清单的精简稿', packageFiles.includes(detailFile)
+  && existsSync(join(REPO_ROOT, detailFile))
+  && ['zh', 'en'].every((lang) => JSON.parse(readFileSync(join(REPO_ROOT, 'locale', lang + '.json'), 'utf8')).meta?.detail === detailFile), true)
 const rootLicenseFile = join(REPO_ROOT, 'LICENSE')
 const rootLicenseText = existsSync(rootLicenseFile) ? readFileSync(rootLicenseFile, 'utf8') : null
 check('M4 核心包 LICENSE 存在于包根且为 MIT 文本', rootLicenseText !== null && rootLicenseText.trim().length > 0 && rootLicenseText.includes('MIT License'))
