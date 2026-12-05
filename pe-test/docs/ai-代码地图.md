@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-06 06:54:48（脚本自动更新时间戳行）
+> 上次同步：2026-12-06 07:20:00（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -119,8 +119,8 @@
 | lib/preset-sync.js | 794 | 严格核对资产，从规范 settings 行合法值与默认值派生内存 definition 并顺序挂载官方 AgentPreset；settled 回调只交付快照；仅在宿主成功应用启用操作后独立通过 ConfigEditor 补写，卸载不等待。 |
 | lib/preset-yaml.js | 305 | 预设 YAML 纯职责模块：解析、当前行定位与歧义分类、权威设置捕获与模板值诊断、规范文本定位。 |
 | lib/role-contract.js | 11 | 冻结角色 ID/order 数组，并由同一 ROLE_IDS 数组派生 planner/reviewer/prober preset ID；只提供身份与装配顺序，不承载权限、沙箱或生命周期策略。 |
-| lib/run-code-scanner.js | 343 | run_code 无宿主状态词法扫描器：字符串/注释遮蔽、括号配平、tools 调用点收集与动态访问判定。 |
-| lib/run-code-static.js | 583 | run_code 纯静态解析/理由模块：安全 JSON/JS literal 解析、动态 argsText 瀑布兜底、写模式 hint、工具组拆解、ask 与闸门工具返回值白名单、调用点计数与当前 PTC dispatch cap；仅显式注入普通依赖，不持有宿主状态。 |
+| lib/run-code-scanner.js | 345 | run_code 无宿主状态词法扫描器：字符串/注释遮蔽、括号配平、tools 调用点收集与动态访问判定。 |
+| lib/run-code-static.js | 592 | run_code 纯静态解析/理由模块：安全 JSON/JS literal 解析、动态 argsText 瀑布兜底、写模式 hint、工具组拆解、ask 与闸门工具返回值白名单、调用点计数与当前 PTC dispatch cap；仅显式注入普通依赖，不持有宿主状态。 |
 | lib/runtime-diagnostics.js | 89 | 经显式注入的路径事实和授权上下文选择诊断目标、同步预检与追加 JSONL；保留回合错误取证及入口模块实例内的一次性告警，不注册 Hook。 |
 | lib/runtime-lifecycle.js | 160 | per-apply 运行时生命周期：save 工具注册、probe 名额认领与 run_code 子调用计数/拒绝记录，状态在闭包内并按会话清理 |
 | lib/runtime-static.js | 23 | 显式参数纯 helper：causeChainOf 解析 cause 链；不持有宿主状态 |
@@ -606,41 +606,45 @@
 | lib/run-code-scanner.js | sliceBalancedArgs | L204-220 | 自调用左括号配平圆括号、方括号与花括号取参数切片，返回闭括号位置与未遮蔽的参数字面原文 |  |
 | lib/run-code-scanner.js | skipWhitespace | L222-226 | 两个扫描入口及工具名解析共用的空白跳过器，返回首个非空白字符下标，只用于定位不改动传入文本 |  |
 | lib/run-code-scanner.js | bracketEndOf | L228-238 | 两个扫描入口共用的方括号配平，返回配对右括号下标；未闭合返回 -1 |  |
-| lib/run-code-scanner.js | staticBracketKeyOf | L240-255 | 识别静态字符串下标中的合法键名，键非法或尾随非闭括号时返回空值，交给调用方按动态访问处理 |  |
-| lib/run-code-scanner.js | skipStaticKeyTrivia | L257-275 | 跳过空白与块行注释定位下一个有效字符，注释未闭合时直接退到文本末尾，不抛错也不回退 |  |
-| lib/run-code-scanner.js | hasDynamicRunCodeAccess | L278-298 | 判断代码里是否存在无法静态解析的工具下标访问，静态调用内的访问仍继续扫描不提前返回假 |  |
-| lib/run-code-scanner.js | collectRunCodeSites | L300-342 | 收集全部工具取用调用点，输出调用起止、括号内参数原文与可静态解析的工具名，顺序按出现先后 |  |
+| lib/run-code-scanner.js | readRunCodeBracketLiteral | L241-257 | 按遮蔽后的方括号配平并回读原始单引号或双引号键；跳过键前后注释，返回闭合位置和可确认的字面量。 |  |
+| lib/run-code-scanner.js | skipRunCodeTrivia | L259-277 | 跳过空白和块或行注释，保留 UTF-16 原始位置；未闭合的块注释结束于文本末尾。 |  |
+| lib/run-code-scanner.js | isStaticToolKey | L279 | 确认字面量键符合扫描器既有工具名字符集，不改变动态访问分类。 |  |
+| lib/run-code-scanner.js | hasDynamicRunCodeAccess | L282-301 | 判断代码里是否存在无法静态解析的工具下标访问，静态调用内的访问仍继续扫描不提前返回假 |  |
+| lib/run-code-scanner.js | collectRunCodeSites | L303-344 | 收集全部工具取用调用点，输出调用起止、括号内参数原文与可静态解析的工具名，顺序按出现先后 |  |
 | lib/run-code-static.js | runCodeTextOf | L22-26 | 从执行参数里取 run_code 的 code 文本，非字符串一律返回空串而不抛错 |  |
-| lib/run-code-static.js | codeMutationHints | L29-37 | 静态扫描 code 是否命中写模式黑名单，返回去重的 hint id 列表并保持黑名单顺序 |  |
-| lib/run-code-static.js | parseStaticLiteral | L41-173 | 解析安全的静态字面量子集：先走 JSON 快路径再走无执行解析器，不合法返回失败标记 |  |
-| lib/run-code-static.js | fail | L52 | 字面量解析失败时抛出固定的 not a static literal 错误，由外层统一收敛为解析失败结果 |  |
-| lib/run-code-static.js | skipWhitespace | L53-55 | 解析器内的辅助闭包：把游标下标前移跳过空白字符，到源串末尾即停，不返回新下标也不报错 |  |
-| lib/run-code-static.js | isIdentifierChar | L56 | 判断字符是否可作标识符后续字符，字母数字下划线与美元符为真，未定义字符判假，用于边界判定 |  |
-| lib/run-code-static.js | parseString | L58-98 | 解析单双引号字符串字面量并还原常见转义，遇换行、未闭合或非法转义立即抛出失败，不返回半成品 |  |
-| lib/run-code-static.js | parseValue | L100-163 | 递归解析字面量值：对象、数组、字符串、布尔、空值与数字，并拦截原型污染键和重复键 |  |
-| lib/run-code-static.js | createRunCodeStatic | L175-583 | 装配 run_code 静态预审闭包：拆解、容错闸门、问询返回闸门与上限判定共用一套纯函数 |  |
-| lib/run-code-static.js | decomposeRunCode | L189-227 | 当前脚本只拆根级去重成员并标记动态访问；已识别但参数不可解析时保留原文，保留名不展开 |  |
-| lib/run-code-static.js | addMember | L196-205 | 按调用名称与参数序列化拼成去重键后追加成员，同名同参合并去重，同名不同参分别保留为两条 |  |
-| lib/run-code-static.js | markRange | L206-208 | 在占用位图上把已识别调用点覆盖的字符区间逐位标记为已占用，供后续裸写扫描跳过这些文本 |  |
-| lib/run-code-static.js | runCodeCatchGateReason | L232-280 | 只扫描当前脚本的容错闸门：根调用点达两个且未逐个独立 try/catch 时返回拒绝文案，单调用豁免 |  |
-| lib/run-code-static.js | within | L241 | 判断调用点起始位置是否落在给定起止区间内，供 try 块内调用点归属与保护计数使用，含两端 |  |
-| lib/run-code-static.js | askOrGateReturnGateReason | L284-548 | ask_user_question 与 extra_plan_gate 共用的返回链闸门：真实调用仍必须证明结果返回用户层；只排除已静态证明的同名数据位置，无法证明的裸名、工具访问或返回链仍拒绝。 |  |
-| lib/run-code-static.js | reasonFor | L289 | 按实际命中的工具名（ask_user_question 或 extra_plan_gate）拼出返回链拒绝文案。 |  |
-| lib/run-code-static.js | isIdChar | L291 | 判断字符是否为标识符字符，字母数字下划线与美元符为真，用于词边界判定且不抛错，只读纯函数 |  |
-| lib/run-code-static.js | skipWs | L292-296 | 从给定下标起跳过空白字符并返回新的下标，到串尾即停，供前缀匹配与表达式定位使用，不修改入参 |  |
-| lib/run-code-static.js | dataOffsets | L345-391 | （待补充） |  |
-| lib/run-code-static.js | accept | L349-376 | （待补充） |  |
-| lib/run-code-static.js | isTopLevel | L443 | 判断该位置是否处于花括号、圆括号、方括号三种深度都为 0 的顶层语句位置，用于语句切分 |  |
-| lib/run-code-static.js | candidateStarts | L444-451 | 收集调用点之前所有顶层语句的起始下标，供匹配 return 或赋值前缀时逐段尝试 |  |
-| lib/run-code-static.js | tokenAt | L452-453 | 判断位置处是否为独立关键字，要求前后都属于标识符边界，避免命中更长标识符或属性名的一部分 |  |
-| lib/run-code-static.js | expressionEnd | L454-463 | 取顶层表达式的结束下标：遇顶层分号或后接语句的换行即止，否则一直取到源串末尾，不解析语义 |  |
-| lib/run-code-static.js | references | L464-479 | 判断表达式是否按标识符边界实际引用了该变量，属性名与对象键名不算引用，不抛错也不建语法树 |  |
-| lib/run-code-static.js | hasReassignment | L480-497 | 判断表达式内是否对该变量重新赋值或自增自减，含前后置自增与复合赋值形态，不解析语义 |  |
-| lib/run-code-static.js | afterCall | L498-508 | 取调用点之后的非空白下标与是否带分号的标记，供判定该调用是否独立成句，不修改原文本 |  |
-| lib/run-code-static.js | escapeRegExpText | L512 | 把工具名中的非标识符字符转义后再拼进正则选择式，避免前缀同名工具被误配。 |  |
-| lib/run-code-static.js | runCodeSiteCount | L551-556 | 统计当前脚本文本的工具调用点数，不递归参数中的子脚本；能计数不代表工具可执行 |  |
-| lib/run-code-static.js | isRunCodeSubCall | L560-565 | 判定执行是否为子调用：带 sub 标记或有 parent 即为真，直呼与根调用为假 |  |
-| lib/run-code-static.js | runCodeDispatchCapText | L568-570 | 生成子调用超上限的固定告警文案，含实例 ID、实际计数与额度上限三项，供运行时与纯函数共用 |  |
+| lib/run-code-static.js | collectStaticRiskModules | L39-55 | 在遮蔽文本中定位原有模块引用形式，只在已定位的原始字面量位置读取模块名。 |  |
+| lib/run-code-static.js | readModule | L43-47 | 读取对应的原始带引号模块名；直接 require 还核验闭合括号。 |  |
+| lib/run-code-static.js | collectMutationHints | L57-60 | 合并遮蔽文本的方法名命中与模块来源命中，按既有 ID 顺序去重。 |  |
+| lib/run-code-static.js | codeMutationHints | L63-66 | 不执行脚本；识别既有方法名和静态模块来源特征，忽略普通说明文字并保持提示顺序。 |  |
+| lib/run-code-static.js | parseStaticLiteral | L70-196 | 一次解析并校验安全 JSON/JS 字面量子集；完整消费才返回值，失败保留原有失败形状。 |  |
+| lib/run-code-static.js | fail | L75 | 字面量解析失败时抛出固定的 not a static literal 错误，由外层统一收敛为解析失败结果 |  |
+| lib/run-code-static.js | skipWhitespace | L76-78 | 解析器内的辅助闭包：把游标下标前移跳过空白字符，到源串末尾即停，不返回新下标也不报错 |  |
+| lib/run-code-static.js | isIdentifierChar | L79 | 判断字符是否可作标识符后续字符，字母数字下划线与美元符为真，未定义字符判假，用于边界判定 |  |
+| lib/run-code-static.js | parseString | L81-121 | 解析单双引号字符串字面量并还原常见转义，遇换行、未闭合或非法转义立即抛出失败，不返回半成品 |  |
+| lib/run-code-static.js | parseValue | L123-186 | 递归解析字面量值：对象、数组、字符串、布尔、空值与数字，并拦截原型污染键和重复键 |  |
+| lib/run-code-static.js | createRunCodeStatic | L198-592 | 装配 run_code 静态预审闭包：拆解、容错闸门、问询返回闸门与上限判定共用一套纯函数 |  |
+| lib/run-code-static.js | decomposeRunCode | L212-250 | 当前脚本只拆根级去重成员并标记动态访问；已识别但参数不可解析时保留原文，保留名不展开 |  |
+| lib/run-code-static.js | addMember | L219-228 | 按调用名称与参数序列化拼成去重键后追加成员，同名同参合并去重，同名不同参分别保留为两条 |  |
+| lib/run-code-static.js | markRange | L229-231 | 在占用位图上把已识别调用点覆盖的字符区间逐位标记为已占用，供后续裸写扫描跳过这些文本 |  |
+| lib/run-code-static.js | runCodeCatchGateReason | L255-303 | 只扫描当前脚本的容错闸门：根调用点达两个且未逐个独立 try/catch 时返回拒绝文案，单调用豁免 |  |
+| lib/run-code-static.js | within | L264 | 判断调用点起始位置是否落在给定起止区间内，供 try 块内调用点归属与保护计数使用，含两端 |  |
+| lib/run-code-static.js | askOrGateReturnGateReason | L307-557 | 两个确认工具共用返回链闸门；普通静态方括号键复用扫描器的注释规则，闸门调用形态及返回判据保持原有口径。 |  |
+| lib/run-code-static.js | reasonFor | L312 | 按实际命中的工具名（ask_user_question 或 extra_plan_gate）拼出返回链拒绝文案。 |  |
+| lib/run-code-static.js | isIdChar | L314 | 判断字符是否为标识符字符，字母数字下划线与美元符为真，用于词边界判定且不抛错，只读纯函数 |  |
+| lib/run-code-static.js | skipWs | L315-319 | 从给定下标起跳过空白字符并返回新的下标，到串尾即停，供前缀匹配与表达式定位使用，不修改入参 |  |
+| lib/run-code-static.js | dataOffsets | L354-400 | （待补充） |  |
+| lib/run-code-static.js | accept | L358-385 | （待补充） |  |
+| lib/run-code-static.js | isTopLevel | L452 | 判断该位置是否处于花括号、圆括号、方括号三种深度都为 0 的顶层语句位置，用于语句切分 |  |
+| lib/run-code-static.js | candidateStarts | L453-460 | 收集调用点之前所有顶层语句的起始下标，供匹配 return 或赋值前缀时逐段尝试 |  |
+| lib/run-code-static.js | tokenAt | L461-462 | 判断位置处是否为独立关键字，要求前后都属于标识符边界，避免命中更长标识符或属性名的一部分 |  |
+| lib/run-code-static.js | expressionEnd | L463-472 | 取顶层表达式的结束下标：遇顶层分号或后接语句的换行即止，否则一直取到源串末尾，不解析语义 |  |
+| lib/run-code-static.js | references | L473-488 | 判断表达式是否按标识符边界实际引用了该变量，属性名与对象键名不算引用，不抛错也不建语法树 |  |
+| lib/run-code-static.js | hasReassignment | L489-506 | 判断表达式内是否对该变量重新赋值或自增自减，含前后置自增与复合赋值形态，不解析语义 |  |
+| lib/run-code-static.js | afterCall | L507-517 | 取调用点之后的非空白下标与是否带分号的标记，供判定该调用是否独立成句，不修改原文本 |  |
+| lib/run-code-static.js | escapeRegExpText | L521 | 把工具名中的非标识符字符转义后再拼进正则选择式，避免前缀同名工具被误配。 |  |
+| lib/run-code-static.js | runCodeSiteCount | L560-565 | 统计当前脚本文本的工具调用点数，不递归参数中的子脚本；能计数不代表工具可执行 |  |
+| lib/run-code-static.js | isRunCodeSubCall | L569-574 | 判定执行是否为子调用：带 sub 标记或有 parent 即为真，直呼与根调用为假 |  |
+| lib/run-code-static.js | runCodeDispatchCapText | L577-579 | 生成子调用超上限的固定告警文案，含实例 ID、实际计数与额度上限三项，供运行时与纯函数共用 |  |
 | lib/runtime-diagnostics.js | resolveAbsoluteLogTarget | L6-12 | 绝对诊断路径先按宿主根解析再按工作区根解析，两者皆失败时抛出首个错误 |  |
 | lib/runtime-diagnostics.js | createRuntimeDiagnostics | L15-89 | 经入口模块实例装配，显式注入路径事实和默认文件名；不缓存路径上下文，回合错误告警位随此实例共享 |  |
 | lib/runtime-diagnostics.js | diagnosticTargetOf | L27-42 | 选择诊断落点：裸文件名优先宿主根，只有宿主根缺失才考虑工作区回退；相对路径走工作区，绝对路径先宿主后工作区 |  |

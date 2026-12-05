@@ -53,7 +53,7 @@ const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
 const plugin = await import(pathToFileURL(PLUGIN_PATH).href)
 const { FREE_TOOLS } = await import('../../lib/gate-decisions.js')
 const { Config: SETTINGS_CONFIG } = await import('../../lib/settings.js')
-import { createRunCodeStatic } from '../../lib/run-code-static.js'
+import { createRunCodeStatic, parseStaticLiteral } from '../../lib/run-code-static.js'
 import * as runCodeScanner from '../../lib/run-code-scanner.js'
 import * as shellMutation from '../../lib/shell-mutation.js'
 import * as runtimeStatic from '../../lib/runtime-static.js'
@@ -377,8 +377,8 @@ checkTrue('RUNNER33 负数/非数值汇总不计、0不算一条未执行', (() 
 })())
 checkTrue('RUNNER34 INCOMPLETE+exit1先于非零退出、正HUMAN/NOT-RUN有PASS部分执行', runnerModule.classifyAuto({ timedOut: false, error: undefined, stats: { pass: 1, fail: 0, skip: 0, incomplete: 2 }, status: 1 }) === '部分执行' && runnerModule.classifyAuto({ timedOut: false, error: undefined, stats: { pass: 2, fail: 0, skip: 0, incomplete: 0 }, status: 0, humanLines: ['人工核验'], notRunLines: ['环境不可用'] }) === '部分执行')
 
-const scannerKeys = ['collectRunCodeSites', 'hasDynamicRunCodeAccess', 'maskCodeLiteralsAndComments', 'sliceBalancedArgs']
-checkTrue('SC1 run-code-scanner 命名空间精确四项且 facade 复用三项', JSON.stringify(Object.keys(runCodeScanner).sort()) === JSON.stringify(scannerKeys) && scannerKeys.every((name) => typeof runCodeScanner[name] === 'function') && maskCodeLiteralsAndComments === runCodeScanner.maskCodeLiteralsAndComments && sliceBalancedArgs === runCodeScanner.sliceBalancedArgs && staticRunCode.collectRunCodeSites === runCodeScanner.collectRunCodeSites)
+const scannerKeys = ['collectRunCodeSites', 'hasDynamicRunCodeAccess', 'maskCodeLiteralsAndComments', 'readRunCodeBracketLiteral', 'skipRunCodeTrivia', 'sliceBalancedArgs']
+checkTrue('SC1 run-code-scanner 保留四项并仅增加两项共享助手，facade 复用三项', JSON.stringify(Object.keys(runCodeScanner).sort()) === JSON.stringify(scannerKeys) && scannerKeys.every((name) => typeof runCodeScanner[name] === 'function') && maskCodeLiteralsAndComments === runCodeScanner.maskCodeLiteralsAndComments && sliceBalancedArgs === runCodeScanner.sliceBalancedArgs && staticRunCode.collectRunCodeSites === runCodeScanner.collectRunCodeSites && !Object.hasOwn(staticRunCode, 'readRunCodeBracketLiteral') && !Object.hasOwn(staticRunCode, 'skipRunCodeTrivia'))
 const scannerDynamicAccessMatrix = [
   ['顶层 tools[name]({...}) 动态下标调用', 'tools[name]({})', true],
   ['顶层 tools["read"]({...}) 静态字符串下标调用', 'tools["read"]({})', false],
@@ -5460,10 +5460,46 @@ const H = [
   ['H7 空串/非字符串 → 不命中', '', []],
   ['H8 node:fs 只读方法族（readFile/readdir/stat/access）→ 不命中（白名单例外）', "await readFile('x'); await readdir('d'); await stat('x')", []],
   ['H9 code 缺失（undefined）→ 不命中', undefined, []],
+  ["H10 进程模块只导入 → 保留提示","const moduleRef = require('node:child_process')",["child-process-import"]],
+  ["H11 模块位置允许块注释和行注释","const moduleRef = require(/* source */ 'node:net' // trailing )",["net-http-server"]],
+  ["H12 普通静态 import 来源","import net, { Socket } from 'node:net'",["net-http-server"]],
+  ["H13 export from 无需执行也可识别","export * as example from 'node:vm'",["node-vm"]],
+  ["H14 Unicode 绑定和原模块白名单","import 网络 from/*source*/ 'http'",["net-http-server"]],
+  ["H15 多族去重并按原先顺序而非位置","import cp from 'child_process'; import http from 'node:http'; const vm = require('node:vm'); import net from 'net'",["child-process-import","net-http-server","node-vm"]],
+  ["H16 注释提到模块不命中","// import x from 'node:net'\n/* require('node:vm') */",[]],
+  ["H17 字符串与正则中的普通文字不命中","const label = \"require('node:net')\"; const pattern = /import x from 'node:vm'/",[]],
+  ["H18 真实普通模块和同名对象方法不命中","import fs from 'node:fs'; catalog.require('node:net')",[]],
+  ["H19 对话里的 from 不是模块来源","const from = 'node:http'; const value = 'node:vm'",[]],
+  ["H20 模块与方法命中同一分类仍只记一次","import net from 'node:net'; net.createServer()",["net-http-server"]],
 ]
 for (const [name, code, expected] of H) {
   check(name, codeMutationHints(code), expected)
 }
+
+// 03-09：直接核对单次解析所得值及拒绝条件，不执行参数源码。
+const STATIC_LITERAL_VALUES = [
+  ["JSON 嵌套值","{\"file_path\":\"example.txt\",\"options\":[null,true,{\"limit\":2.5e1}]}",{"file_path":"example.txt","options":[null,true,{"limit":25}]}],
+  ["宽松字面量","{file_path:'example.txt', options:[null,true,{limit:25},],}",{"file_path":"example.txt","options":[null,true,{"limit":25}]}],
+  ["JSON 转义与 Unicode","\"line\\u0020break\\n\\t\"","line break\n\t"],
+  ["空数组和对象","[[],{}]",[[],{}]],
+  ["JSON 标量","false",false],
+]
+for (const [name, input, value] of STATIC_LITERAL_VALUES) {
+  check('SL 值 ' + name, parseStaticLiteral(input), { ok: true, value })
+}
+const STATIC_LITERAL_REJECTS = [
+  ["重复键","{\"limit\":1,\"limit\":2}"],
+  ["转义后重复键","{\"limit\":1,\"l\\u0069mit\":2}"],
+  ["禁止的原型键","{\"__proto__\":{}}"],
+  ["嵌套禁止键","[{\"constructor\":1}]"],
+  ["非有限数","1e999"],
+  ["完整消费","{\"limit\":1} extra"],
+  ["无输入",""],
+]
+for (const [name, input] of STATIC_LITERAL_REJECTS) {
+  check('SL 拒绝 ' + name, parseStaticLiteral(input), { ok: false, value: undefined })
+}
+checkTrue('SL JSON 负零原样保留', Object.is(parseStaticLiteral('-0').value, -0))
 
 // ── ASK 系列:ask/gate 返回链闸门纯函数（askOrGateReturnGateReason；ask_user_question 与 extra_plan_gate 同口径） ─────
 const ASK_RETURN = [
@@ -5494,6 +5530,14 @@ const ASK_RETURN = [
   ['AR24 不把裸标签位置当对象键', 'ask_user_question: { statement(); }', 'deny'],
   ['AR25 同名数据不影响另一个真实工具的拒绝', 'const extra_plan_gate = false; await tools.ask_user_question({})', 'deny'],
   ['AR26 return 后换行的块不被认作对象数据', 'return \n{ ask_user_question: 1 }', 'deny'],
+  ["AR27 单独普通静态引用夹注释 → 放行","const read = tools[/* leading */ 'read' /* trailing */]",null],
+  ["AR28 普通工具键前块注释 → 放行","return await tools[/* note */ 'read']({})",null],
+  ["AR29 普通工具键后块注释内有 ] → 放行","return await tools['read' /* ] */]({})",null],
+  ["AR30 普通工具键前后行注释 → 放行","return await tools[// leading\r\n'read' // trailing ]({})",null],
+  ["AR31 方括号变量夹注释仍拒","return await tools[/* note */ name]({})","deny"],
+  ["AR32 ask 方括号夹注释仍拒","return await tools[/* note */ 'ask_user_question']({})","deny"],
+  ["AR33 gate 方括号夹注释仍拒","return await tools['extra_plan_gate' /* note */]({})","deny"],
+  ["AR34 转义键仍拒","return await tools['r\\u0065ad' /* note */]({})","deny"],
 ]
 for (const [name, code, expected] of ASK_RETURN) {
   const got = askOrGateReturnGateReason(code)
@@ -5520,6 +5564,8 @@ const I = [
   ['I5 主会话 executor+裸写 → 聚合含 routeDenyReason(write/edit,{route:executor}) 全文（非 main 即拒）', writeCodeFx, executorStateFx, [routeDenyReason('write/edit', { route: 'executor' }, gateRuntime)]],
   ['I6 主会话 executor+tools.subagent(run_in_background:true) → 放行(null)', "await tools.subagent({ task: 'x', run_in_background: true })", executorStateFx, null],
   ['I7 主会话 none+裸写+subagent_plan → 聚合同时含两条子文案', "await writeFileSync('x', '1'); await tools.subagent_plan({ task: '规划', run_in_background: true })", noneStateFx, [routeDenyReason('write/edit', { route: 'none' }, gateRuntime), planDenyReason('subagent_plan', { route: 'none' }, gateRuntime)]],
+  ['I8 模块导入提示送入现有主会话写闸门', "const moduleRef = require('node:vm')", noneStateFx, [routeDenyReason('write/edit', { route: 'none' }, gateRuntime)]],
+  ['I9 普通模块与注释不触发主会话写闸门', "const fs = require('node:fs'); // require('node:vm')", noneStateFx, null],
 ]
 for (const [name, code, state, expected] of I) {
   const got = mainGroupReason(state, code)
@@ -5527,6 +5573,11 @@ for (const [name, code, state, expected] of I) {
   if (okResult) { pass += 1 } else { fail += 1 }
   output.assertion(okResult, name, expected, got)
 }
+
+const moduleHintMember = decomposeRunCode("await tools.read({}); const moduleRef = require('node:vm')")
+check('I10 模块提示伪成员排在普通工具之后', moduleHintMember.members.map(member => member.name), ['read', 'write'])
+check('I11 模块提示伪成员保留现有形状', moduleHintMember.members[1], { kind: 'bare-write', name: 'write', hints: ['node-vm'] })
+check('I12 注释提到模块时仍无组成员', decomposeRunCode("// require('node:vm')").members, [])
 
 // ── ASK-G 系列:主会话组判定硬闸门（与 runcodeCatchGate 解耦） ─────────────
 const ASK_GROUP = [
