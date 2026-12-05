@@ -867,8 +867,7 @@ for (const [name, agent, agents, expected] of D) {
 }
 
 
-// ── AR 系列:createAgentRuntime 角色上下文矩阵、缓存与快照 ─────────────────
-// 口径：main 与五类 child 分开记录精确 preset/role；root 只沿 live registry 追溯，最多 8 层并拒绝断链、循环与自指。
+// ── AR 系列:createAgentRuntime 角色判定、快照和工具 schema ─────────────────
 const runtimeDescriptor = { type: 'subagent/descriptor', data: { mode: 'continuable' } }
 const arAgent = ({ id, child = false, parentSession = '', preset = '', depth = 0, events = [] }) => {
   const header = { id }
@@ -878,28 +877,18 @@ const arAgent = ({ id, child = false, parentSession = '', preset = '', depth = 0
 }
 const arMain = arAgent({ id: 'ar-main', preset: '' })
 const arRoleCases = [
-  { label: 'main', agent: arMain, expected: { sessionId: 'ar-main', parentSessionId: '', rootSessionId: 'ar-main', agentPreset: '', delegationDepth: 0, role: 'main' } },
-  { label: 'planner', agent: arAgent({ id: 'ar-planner', child: true, parentSession: 'ar-main', preset: 'extra-plan-planner', depth: 1 }), expected: { sessionId: 'ar-planner', parentSessionId: 'ar-main', rootSessionId: 'ar-main', agentPreset: 'extra-plan-planner', delegationDepth: 1, role: 'planner' } },
-  { label: 'prober', agent: arAgent({ id: 'ar-prober', child: true, parentSession: 'ar-main', preset: 'extra-plan-prober', depth: 1 }), expected: { sessionId: 'ar-prober', parentSessionId: 'ar-main', rootSessionId: 'ar-main', agentPreset: 'extra-plan-prober', delegationDepth: 1, role: 'prober' } },
-  { label: 'executor', agent: arAgent({ id: 'ar-executor', child: true, parentSession: 'ar-main', preset: 'extra-plan-executor', depth: 1 }), expected: { sessionId: 'ar-executor', parentSessionId: 'ar-main', rootSessionId: 'ar-main', agentPreset: 'extra-plan-executor', delegationDepth: 1, role: 'executor' } },
-  { label: 'reviewer', agent: arAgent({ id: 'ar-reviewer', child: true, parentSession: 'ar-main', preset: 'extra-plan-reviewer', depth: 1 }), expected: { sessionId: 'ar-reviewer', parentSessionId: 'ar-main', rootSessionId: 'ar-main', agentPreset: 'extra-plan-reviewer', delegationDepth: 1, role: 'reviewer' } },
-  { label: 'unknown-child', agent: arAgent({ id: 'ar-unknown', child: true, parentSession: 'ar-main', preset: 'extra-plan-unknown', depth: 1 }), expected: { sessionId: 'ar-unknown', parentSessionId: 'ar-main', rootSessionId: 'ar-main', agentPreset: 'extra-plan-unknown', delegationDepth: 1, role: 'child' } },
+  { label: 'main', agent: arMain },
+  { label: 'planner', agent: arAgent({ id: 'ar-planner', child: true, parentSession: 'ar-main', preset: 'extra-plan-planner', depth: 1 }) },
+  { label: 'prober', agent: arAgent({ id: 'ar-prober', child: true, parentSession: 'ar-main', preset: 'extra-plan-prober', depth: 1 }) },
+  { label: 'executor', agent: arAgent({ id: 'ar-executor', child: true, parentSession: 'ar-main', preset: 'extra-plan-executor', depth: 1 }) },
+  { label: 'reviewer', agent: arAgent({ id: 'ar-reviewer', child: true, parentSession: 'ar-main', preset: 'extra-plan-reviewer', depth: 1 }) },
+  { label: 'unknown-child', agent: arAgent({ id: 'ar-unknown', child: true, parentSession: 'ar-main', preset: 'extra-plan-unknown', depth: 1 }) },
 ]
-const arRegistry = new Map([['ar-main', arMain], ...arRoleCases.slice(1).map((item) => [item.agent.session.header.id, item.agent])])
+const arRegistry = new Map([['ar-main', arMain]])
 const arRuntime = agentRuntime.createAgentRuntime({ getAgents: () => ({ get: (id) => arRegistry.get(id) }), warn: () => {} })
 for (const item of arRoleCases) {
-  const context = arRuntime.usageContextOf(item.agent, [])
-  checkTrue('AR-' + item.label + ' usage context 精确包含自身/父/根/preset/depth/role', isDeepStrictEqual(context, item.expected))
   check('AR-' + item.label + ' planner 身份只由精确 preset 判定', arRuntime.isPlannerChild(item.agent, []), item.label === 'planner')
 }
-const cachedPlannerContext = arRuntime.usageContextOf(arRoleCases[1].agent, [])
-arRegistry.delete('ar-main')
-const cachedPlannerAfterRegistryLoss = arRuntime.usageContextOf(arRoleCases[1].agent, [])
-checkTrue('AR-cache usageContextOf WeakMap 命中：registry 脱离后仍返回同一完整planner上下文', cachedPlannerContext === cachedPlannerAfterRegistryLoss && cachedPlannerAfterRegistryLoss.rootSessionId === 'ar-main' && cachedPlannerAfterRegistryLoss.role === 'planner')
-arRegistry.set('ar-main', arMain)
-const arDirectOrphan = arAgent({ id: 'ar-direct-orphan', child: true, parentSession: 'ar-unlisted-parent', preset: 'extra-plan-prober', depth: 1 })
-const arDirectOrphanContext = arRuntime.usageContextOf(arDirectOrphan, [])
-checkTrue('AR-direct 一级父registry缺席仍以真实parent为root', arDirectOrphanContext.sessionId === 'ar-direct-orphan' && arDirectOrphanContext.parentSessionId === 'ar-unlisted-parent' && arDirectOrphanContext.rootSessionId === 'ar-unlisted-parent' && arDirectOrphanContext.delegationDepth === 1)
 let explicitSnapshotCalls = 0
 const explicitSnapshotAgent = arAgent({ id: 'ar-explicit', child: true, parentSession: 'ar-main', preset: 'extra-plan-planner', depth: 1, events: [runtimeDescriptor] })
 explicitSnapshotAgent.session.snapshotEvents = () => { explicitSnapshotCalls += 1; return [runtimeDescriptor] }
@@ -912,37 +901,6 @@ const runtimeSchemaAgent = { ctx: { get: (name) => name === 'tools' ? { schemas:
 check('AR-tools 成功返回数组且不缓存', JSON.stringify(arRuntime.toolSchemasOf(runtimeSchemaAgent)), JSON.stringify([{ name: 'read' }]))
 arRuntime.toolSchemasOf(runtimeSchemaAgent)
 check('AR-tools 每次重新读取 schemas', schemaCalls, 2)
-
-// 完整父链最多 8 层；第 9 个父链节点必须因深度边界返回空根。
-const arChain = new Map()
-const arChainRoot = arAgent({ id: 'ar-chain-root', preset: '' })
-arChain.set('ar-chain-root', arChainRoot)
-let previousChainId = 'ar-chain-root'
-for (let depth = 1; depth <= 9; depth += 1) {
-  const id = 'ar-chain-' + depth
-  const node = arAgent({ id, child: true, parentSession: previousChainId, preset: 'extra-plan-executor', depth })
-  arChain.set(id, node)
-  previousChainId = id
-}
-const arChainRuntime = agentRuntime.createAgentRuntime({ getAgents: () => ({ get: (id) => arChain.get(id) }), warn: () => {} })
-const arChain8 = arChainRuntime.usageContextOf(arChain.get('ar-chain-8'), [])
-const arChain9 = arChainRuntime.usageContextOf(arChain.get('ar-chain-9'), [])
-checkTrue('AR-chain 完整 8 层：根为 ar-chain-root、父为 ar-chain-7、depth=8', arChain8.rootSessionId === 'ar-chain-root' && arChain8.parentSessionId === 'ar-chain-7' && arChain8.delegationDepth === 8)
-checkTrue('AR-chain 8 层边界外第9层：保留自身/父但根为空', arChain9.rootSessionId === '' && arChain9.parentSessionId === 'ar-chain-8' && arChain9.delegationDepth === 9)
-
-// 断链、自指、循环均不得伪造 root。
-const arBroken = arAgent({ id: 'ar-broken', child: true, parentSession: 'ar-missing', preset: 'extra-plan-prober', depth: 2 })
-const arSelf = arAgent({ id: 'ar-self', child: true, parentSession: 'ar-self', preset: 'extra-plan-executor', depth: 2 })
-const arCycleA = arAgent({ id: 'ar-cycle-a', child: true, parentSession: 'ar-cycle-b', preset: 'extra-plan-reviewer', depth: 2 })
-const arCycleB = arAgent({ id: 'ar-cycle-b', child: true, parentSession: 'ar-cycle-a', preset: 'extra-plan-reviewer', depth: 2 })
-const arBrokenRegistry = new Map([['ar-self', arSelf], ['ar-cycle-a', arCycleA], ['ar-cycle-b', arCycleB]])
-const arBrokenRuntime = agentRuntime.createAgentRuntime({ getAgents: () => ({ get: (id) => arBrokenRegistry.get(id) }), warn: () => {} })
-const arBrokenContext = arBrokenRuntime.usageContextOf(arBroken, [])
-const arSelfContext = arBrokenRuntime.usageContextOf(arSelf, [])
-const arCycleContext = arBrokenRuntime.usageContextOf(arCycleA, [])
-checkTrue('AR-chain 断链：自身/父保留，root 为空', arBrokenContext.sessionId === 'ar-broken' && arBrokenContext.parentSessionId === 'ar-missing' && arBrokenContext.rootSessionId === '')
-checkTrue('AR-chain 自身父链：不把自身伪造为root', arSelfContext.sessionId === 'ar-self' && arSelfContext.parentSessionId === 'ar-self' && arSelfContext.rootSessionId === '')
-checkTrue('AR-chain 循环父链：不把循环节点伪造为root', arCycleContext.sessionId === 'ar-cycle-a' && arCycleContext.parentSessionId === 'ar-cycle-b' && arCycleContext.rootSessionId === '')
 
 // ── 宿主 mode：独立四角色 oracle 与本 Session 五种代表场景（mock） ─────────
 const CHILD_MODE_ORACLE = Object.freeze([
@@ -1194,8 +1152,6 @@ const isolationExecutorRepeat = modeRuntimeA.childBaseline(modeIsolationExecutor
 const isolationPlannerRepeat = modeRuntimeB.childBaseline(modeIsolationPlanner, [])
 const isolationMainA = modeRuntimeA.childBaseline(modeIsolationMain, [])
 const isolationMainB = modeRuntimeB.childBaseline(modeIsolationMain, [])
-const isolationExecutorContextA = modeRuntimeA.usageContextOf(modeIsolationExecutor, [])
-const isolationExecutorContextB = modeRuntimeB.usageContextOf(modeIsolationExecutor, [])
 const modeIsolationEvidence = {
   input: {
     firstParentMode: 'read-only',
@@ -1237,13 +1193,6 @@ checkTrue(
     isDeepStrictEqual(modeIsolationPlannerSnapshot, [['sandbox/mode', { mode: 'read-only', source: 'delegation' }]]) &&
     modeIsolationWarningsA.length === 0 &&
     modeIsolationWarningsB.length === 0,
-)
-checkTrue(
-  'AR-mode 两runtime实例缓存/事件/状态互不影响',
-  modeRuntimeA !== modeRuntimeB &&
-    isolationExecutorContextA !== isolationExecutorContextB &&
-    modeIsolationExecutorSnapshot !== modeIsolationPlannerSnapshot &&
-    modeIsolationMainSnapshot.length === 0,
 )
 
 {
@@ -2173,10 +2122,11 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const sharedLogSnapshot = snapshotNamedFiles(ledgerDir, SHARED_LOG_NAMES)
     const keptSessionId = '6d2f4c8a-1f11-4b2c-8e5a-000000000001'
     const skippedSessionId = '6d2f4c8a-1f11-4b2c-8e5a-000000000002'
-    const writeSessionLog = (workspace, directoryName, logText) => {
-      const target = join(home, 'sessions', workspace, directoryName, 'session.v4.jsonl.zstd')
+    const writeSessionLog = (workspace, directoryName, logText, targetHome = home) => {
+      const target = join(targetHome, 'sessions', workspace, directoryName, 'session.v4.jsonl.zstd')
       mkdirSync(dirname(target), { recursive: true })
       writeFileSync(target, zstdCompressSync(Buffer.from(logText, 'utf8')))
+      return target
     }
     const jsonlOf = (events) => events.map((event) => JSON.stringify(event)).join('\n') + '\n'
     const sessionEventOf = (id, patch = {}) => ({ type: 'session', version: 4, id, cwd: dir, createdAt: Date.UTC(2026, 9, 22), agentPreset: '', delegationDepth: 0, parentSession: '', origin: '', ...patch })
@@ -2273,6 +2223,59 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const rowsAfterNewSession = decodeArchiveProduct(archiveBytesOf(archive)).rows
     checkTrue('M6-T2 新白名单会话仅增量扫描且既有行不变', appended.status === 'archived' && rowsAfterNewSession.length === rowsBeforeNewSession.length + 1 && rowsBeforeNewSession.every((row, index) => JSON.stringify(row) === JSON.stringify(rowsAfterNewSession[index])) && rowsAfterNewSession.some((row) => row.sessionId === newSessionId))
     checkTrue('M6-T2 新白名单会话仅解码新日志且识别统计完整', appended.scannedUsageSessions === 1 && appended.scannedSessions === 3)
+    // 走 Worker 使用的真实启动入口，验证日志归属而不是运行态对象。
+    {
+      const arHome = join(dir, 'ar-home')
+      mkdirSync(arHome, { recursive: true })
+      const arContext = createPathContext({ workspaceRoot: dir, hostDataRoot: arHome })
+      const sessionIdOf = (n) => n === null ? '' : (n === 0 ? 'session-' : '') + '7e47c181-4714-4a07-8000-' + String(n).padStart(12, '0')
+      const preset = 'extra-plan'
+      // 编号、父编号、预期根编号、预设、委派深度、预期角色。
+      const cases = [
+        [0, null, 0, preset, 0, 'main'],
+        [1, 0, 0, preset + '-planner', 1, 'planner'],
+        [2, 1, 0, preset + '-reviewer', 2, 'reviewer'],
+        [8, 7, 0, preset + '-executor', 8, 'executor'],
+        [9, 8, null, preset + '-executor', 9, 'executor'],
+        [10, 20, 20, preset + '-prober', 1, 'prober'],
+        [11, 0, 0, preset, 1, 'child'],
+        [12, 21, null, preset + '-prober', 2, 'prober'],
+        [13, 13, null, preset + '-executor', 2, 'executor'],
+        [14, 15, null, preset + '-reviewer', 2, 'reviewer'],
+      ]
+      const metadataOnly = [
+        ...[3, 4, 5, 6, 7].map((n) => [n, n - 1, null, preset + '-executor', n]),
+        [15, 14, null, preset + '-reviewer', 2],
+      ]
+      const tokenUsage = { inputTokens: 1, cacheReadTokens: 2, cacheWriteTokens: 3, outputTokens: 4 }
+      const model = 'ar-model'
+      const provider = 'ar-provider'
+      const seq = 7
+      const archiveCases = new Map()
+      for (const [n, parent, root, agentPreset, delegationDepth, role] of [...cases, ...metadataOnly, [16, 0, null, preset + '-unknown', 1]]) {
+        const sessionId = sessionIdOf(n)
+        const parentSessionId = sessionIdOf(parent)
+        const events = [sessionEventOf(sessionId, { agentPreset, delegationDepth, parentSession: parentSessionId, origin: n === 0 ? '' : 'subagent' })]
+        if (role !== undefined || n === 16) events.push(usageEventOf(seq, tokenUsage, model, provider))
+        const path = writeSessionLog('w-ar', sessionId, jsonlOf(events), arHome)
+        if (role !== undefined) {
+          archiveCases.set(sessionId, {
+            schemaVersion: 2, sessionId, parentSessionId, rootSessionId: sessionIdOf(root), agentPreset, delegationDepth, role,
+            model, provider, ...tokenUsage, seq, ts: new Date(statSync(path).mtimeMs).toISOString(),
+          })
+        }
+      }
+      const result = usageArchiveModule.startupArchive(arContext, { budgetMs: 5000 })
+      const product = decodeArchiveProduct(archiveBytesOf(join(arHome, 'logs', 'dsh-extra-plan', STEP00_ARCHIVE_FILE_NAME)))
+      const byId = new Map(product.rows.map((row) => [row.sessionId, row]))
+      checkTrue('M6-T2 用量归属：真实启动扫描 17 个会话、16 个白名单日志，产出 10 条唯一数据行', result.status === 'archived' && result.scannedSessions === 17 && result.scannedUsageSessions === 16 && result.scannedRows === 10 && result.rows === 10 && product.noticeLines === 1 && product.rows.length === 10 && byId.size === 10)
+      checkTrue('M6-T2 用量归属：纯元数据和未知预设无归档行', [...metadataOnly.map(([n]) => n), 16].every((n) => !byId.has(sessionIdOf(n))))
+      const labels = ['主会话', '规划者', '验收者', '执行者深度8', '执行者深度9', '探查者一级缺父', '白名单内默认child', '深层缺父', '自指', '成环']
+      for (const [index, [sessionId, expected]] of [...archiveCases].entries()) {
+        const actual = byId.get(sessionId)
+        checkTrue('M6-T2 用量归属：' + labels[index] + ' 的归档字段精确', isDeepStrictEqual(actual, expected))
+      }
+    }
     {
       const precisionDir = makeWTemp('dsh-startup-mtime-precision')
       try {

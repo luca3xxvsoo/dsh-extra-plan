@@ -501,7 +501,7 @@ export function apply(ctx, config) {
   // creativeMode=false 不再靠「不注册」，而由 assembly-presentation 的 CREATIVE_SKILL_NAMES 在
   // catalog 投影里隐藏（只去掉名字可见性：skill 仍注册，按名调用依旧可加载，不等于真隔离）。
 
-  // childBaseline/usageContextOf 与角色固定宿主模式由每次 apply 独立创建的 agent runtime 工厂提供；sandboxPolicy 仅复核当前 child 显式 override 的幂等性。
+  // 每次 apply 独立创建 agent runtime 工厂；childBaseline 按角色落定宿主模式，sandboxPolicy 仅复核当前 child 显式 override 的幂等性。
 
   // save_plan/save_probe 的合同、校验、渲染与单次落盘由 lib 工厂提供；此处仅保留注册与生命周期接线。
   const runtimeLifecycle = createRuntimeLifecycle({
