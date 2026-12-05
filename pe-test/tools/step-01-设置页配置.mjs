@@ -1667,26 +1667,99 @@ surface.unmount()
 failedSurface.unmount()
 
 
-// ── G5-NOREMOUNT：settings 值变更不重挂 adapter，register 保持 5、dispose 保持 0 ──
+// ── G5-NOREMOUNT：已保存的设置不提前改变当前 owner 的五份 definition ──
+const { mountPresetSync, editSettingsConfig } = await import('../../lib/preset-sync.js')
 {
-  const noRemountFixture = makeSyncFixture()
-  const noRemountEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, noRemountFixture.webPatch, { profileContext: noRemountFixture.webProfileContext })
-  const noRemountCounts = { register: 0, dispose: 0 }
-  const noRemountRun = await start(noRemountEditor, { mount: true, matrixStats: noRemountCounts })
+  const fixture = makeSyncFixture()
+  const editor = makeEditor({ ...syncValues, toolPresentationMode: 'native', gateWords: syncGateWords }, fixture.webPatch, { profileContext: fixture.webProfileContext })
+  const definitions = []
+  const counts = { register: 0, dispose: 0 }
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  const open = () => start(editor, { mount: true, matrixStats: counts, plugin: async (_adapter, definition) => {
+    definitions.push(definition)
+    return { dispose() {} }
+  } })
+  const allMode = (items, mode) => items.length === 5 && items.every((item) => presetSettings.findPluginsRow(item.plugins, 'tool-executor-' + mode) !== null)
+  const gateOf = (item) => presetSettings.findPluginsRow(item.plugins, 'extra-plan').config.gateWords
+  let oldOwner, nextOwner
   try {
-    await new Promise((resolve) => setImmediate(resolve))
-    await new Promise((resolve) => setImmediate(resolve))
-    const mountedRegister = noRemountCounts.register
-    noRemountEditor.state.rows[0].entry.options.config.modelProbeTimeoutSeconds = 7
-    if (typeof noRemountRun.lifecycle.update === 'function') noRemountRun.lifecycle.update()
-    await new Promise((resolve) => setImmediate(resolve))
-    await new Promise((resolve) => setImmediate(resolve))
-    check('SETTINGS_ONLY_SAVE_ADAPTER_MOUNT_COUNT_5', mountedRegister === 5 && noRemountCounts.register === 5)
-    check('SETTINGS_ONLY_SAVE_ADAPTER_REGISTER_0_DISPOSE_0', noRemountCounts.dispose === 0 && noRemountRun.proxy.applyError === undefined)
+    oldOwner = await open()
+    await tick()
+    check('SETTINGS_INITIAL_NATIVE_5', allMode(definitions, 'native'))
+    const row = editor.state.rows[0]
+    const nextGateWords = { ...syncGateWords, routeMain: '辛' }
+    await editSettingsConfig(editor, row.entry, { toolPresentationMode: 'ptc', modelProbeTimeoutSeconds: 7, gateWords: nextGateWords })
+    const saved = JSON.parse(readFileSync(fixture.webPatch, 'utf8'))[0].config
+    check('SETTINGS_SAVE_PTC_AND_HOT_VALUE_PERSISTED', editor.state.edits.length === 1 && saved.toolPresentationMode === 'ptc' && saved.modelProbeTimeoutSeconds === 7 && isDeepStrictEqual(saved.gateWords, nextGateWords))
+    const live = createLiveConfig({ resolveDocumentTarget: () => ({ kind: 'workspace', path: fixture.webPatch }), getPathContext: () => createPathContext({ workspaceRoot: fixture.root }), fallbackDefaults: syncValues })
+    check('SETTINGS_HOT_VALUE_VISIBLE_BEFORE_OWNER_RELOAD', live.get('modelProbeTimeoutSeconds', { session: { header: { cwd: fixture.root } } }) === 7)
+    oldOwner.lifecycle.update()
+    await tick()
+    check('SETTINGS_ONLY_SAVE_ADAPTER_MOUNT_COUNT_5', counts.register === 5)
+    check('SETTINGS_ONLY_SAVE_ADAPTER_REGISTER_0_DISPOSE_0', counts.dispose === 0 && oldOwner.proxy.applyError === undefined)
+    let notifyReads = 0
+    Object.defineProperty(row.entry.options.config, 'plannerModel', { enumerable: true, get() { notifyReads += 1; throw new Error('unexpected notification snapshot') } })
+    editor.state.rows.push({ id: 'fixture-structural', config: { version: 2 } })
+    oldOwner.lifecycle.update()
+    await tick()
+    check('SETTINGS_STRUCTURAL_EVENT_RETAINS_NATIVE_REGISTER_0_DISPOSE_0', counts.register === 5 && counts.dispose === 0 && allMode(definitions, 'native') && isDeepStrictEqual(gateOf(definitions[0]), syncGateWords))
+    check('SETTINGS_NO_SUBSCRIBER_DOES_NOT_READ_NOTIFICATION_CONFIG', notifyReads === 0)
+    row.entry.options.config = saved
+    await oldOwner.lifecycle.cleanup()
+    nextOwner = await open()
+    await tick()
+    check('SETTINGS_NEW_OWNER_APPLIES_PTC_AND_GATE_WORDS', counts.register === 10 && counts.dispose === 5 && allMode(definitions.slice(5), 'ptc') && isDeepStrictEqual(gateOf(definitions[5]), nextGateWords))
   } finally {
-    if (typeof noRemountRun.lifecycle.cleanup === 'function') await noRemountRun.lifecycle.cleanup()
-    await noRemountRun.disposeRoot()
-    rmSync(noRemountFixture.root, { recursive: true, force: true })
+    for (const owner of [nextOwner, oldOwner]) {
+      if (owner === undefined) continue
+      await owner.lifecycle.cleanup()
+      await owner.disposeRoot()
+    }
+    rmSync(fixture.root, { recursive: true, force: true })
+  }
+}
+
+// 直接测试可选订阅入口：保持逐次、串行、隔离；订阅等待不挡住预设登记。
+{
+  const config = { ...syncValues, gateWords: syncGateWords }
+  const rows = [{ entry: { options: { id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config } } }]
+  const barrier = Promise.withResolvers()
+  const snapshots = []
+  const notificationErrors = []
+  let update, registered = 0
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  const dispose = mountPresetSync({ configEditor: { configuration: () => rows }, on(event, callback) {
+    if (event === 'internal/update') update = callback
+  }, plugin: async () => { registered += 1; return { dispose() {} } } }, {
+    installAnchor: INSTALL_ANCHOR,
+    async onSettledSettings(snapshot) {
+      snapshots.push(structuredClone(snapshot))
+      const first = snapshots.length === 1
+      snapshot.values.modelProbeTimeoutSeconds = 29
+      snapshot.gateWords.routeMain = '不应外泄'
+      if (first) {
+        await barrier.promise
+        throw new Error('fixture subscriber rejection')
+      }
+    },
+    onSettledError: (error, snapshot) => notificationErrors.push({ error, snapshot }),
+  })
+  try {
+    await tick()
+    config.modelProbeTimeoutSeconds = 8
+    update()
+    config.modelProbeTimeoutSeconds = 9
+    update()
+    await tick()
+    check('SETTINGS_SUBSCRIBER_SERIAL_AND_MOUNT_INDEPENDENT', snapshots.length === 1 && registered === 5)
+    barrier.resolve()
+    await tick()
+    const expected = [5, 8, 9].map((modelProbeTimeoutSeconds) => ({ values: { ...syncValues, modelProbeTimeoutSeconds }, gateWords: syncGateWords }))
+    check('SETTINGS_SUBSCRIBER_ORDER_12_VALUES_6_WORDS_INDEPENDENT', isDeepStrictEqual(snapshots, expected) && isDeepStrictEqual(config.gateWords, syncGateWords))
+    check('SETTINGS_SUBSCRIBER_FAILURE_REPORTS_UNMODIFIED_SNAPSHOT', notificationErrors.length === 1 && notificationErrors[0].error.message === 'fixture subscriber rejection' && isDeepStrictEqual(notificationErrors[0].snapshot, expected[0]))
+  } finally {
+    barrier.resolve()
+    await dispose()
   }
 }
 
@@ -1749,16 +1822,14 @@ failedSurface.unmount()
       const definitions = []
       const released = []
       const ready = Promise.withResolvers()
-      const remounted = Promise.withResolvers()
       const run = await start(editor, { mount: true, plugin: async (_adapter, definition) => {
         definitions.push(definition)
         if (definitions.length === 5) ready.resolve()
-        if (definitions.length === 10) remounted.resolve()
         return { dispose: async () => { released.push(definition.id) } }
       } })
       opened.push(run)
       await until(ready.promise, scenario + ' 注册五份预设')
-      return { ...run, definitions, released, remounted: remounted.promise }
+      return { ...run, definitions, released }
     }
     const oldInfo = console.info
     const oldWarn = console.warn
@@ -1789,11 +1860,11 @@ failedSurface.unmount()
       await until(entered.promise, scenario + ' 到达锁前')
       if (scenario === 'save') notify(operation)
       if (scenario === 'retired') await until(owner.lifecycle.cleanup(), '锁内回调前卸载')
-      if (scenario === 'failure') {
+      if (scenario === 'failure' || scenario === 'save') {
         editor.state.rows.push({ id: 'fixture-structural', name: 'fixture-structural' })
         owner.lifecycle.update()
-        await until(owner.remounted, '后台 edit 未兑现时的结构交接')
-        check('G5-BACKFILL structuralHandoff 不等待补写且不发起第二次 edit', editCalls === 1 && isDeepStrictEqual(owner.definitions.slice(5).map((def) => def.id), ids))
+        await new Promise((resolve) => setImmediate(resolve))
+        check('G5-BACKFILL ' + scenario + ' 补写在途仍保留五项且只发起一次 edit', editCalls === 1 && isDeepStrictEqual(owner.definitions.map((def) => def.id), ids) && owner.released.length === 0)
       }
       enterLock.resolve()
       if (scenario === 'save') {
@@ -1810,7 +1881,7 @@ failedSurface.unmount()
       const status = scenario === 'save' ? 'saved' : scenario === 'failure' ? 'failed' : 'skipped'
       check('G5-BACKFILL ' + scenario + ' 只报告真实结局和耗时，不输出值', new RegExp('^\\[dsh-extra-plan\\] settings backfill status=' + status + ' elapsedMs=\\d+$').test(message) && diagnostics.length === 1 && editFulfilled === (status === 'saved'))
       if (status !== 'saved') check('G5-BACKFILL ' + scenario + ' 保持零实际写', editor.state.edits.length === 0 && readFileSync(fixture.webPatch).equals(expectedBytes))
-      if (scenario === 'failure') check('G5-BACKFILL 保存失败不释放已经注册的五份', owner.definitions.length === 10 && owner.released.length === 5 && editor.state.edits.length === 0)
+      if (scenario === 'failure') check('G5-BACKFILL 保存失败不释放已经注册的五份', owner.definitions.length === 5 && owner.released.length === 0 && editor.state.edits.length === 0)
       if (scenario === 'retired') {
         // 绕过 off 主动重放旧闭包，验证失效实例本身也拒绝启动。
         notify(operation)
@@ -1848,6 +1919,40 @@ failedSurface.unmount()
     rmSync(fixture.root, { recursive: true, force: true })
   }
 }
+// 预检异常可由下一次同结构通知触发；一旦开始注册，异常不允许自动再试。
+for (const preflightFailure of [true, false]) {
+  const config = { ...syncValues, gateWords: syncGateWords }
+  const rows = [{ entry: { options: { id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config } } }]
+  if (preflightFailure) Object.defineProperty(config, 'plannerModel', { configurable: true, enumerable: true, get() { throw new Error('fixture preflight failure') } })
+  const attempts = [], released = [], diagnostics = []
+  let update
+  let reads = 0
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  const dispose = mountPresetSync({ configEditor: { configuration: () => { reads += 1; return rows } }, on(event, callback) {
+    if (event === 'internal/update') update = callback
+  }, async plugin(_adapter, definition) {
+    attempts.push(definition.id)
+    if (!preflightFailure && attempts.length === 2) throw new Error('fixture register rejection')
+    return { dispose() { released.push(definition.id) } }
+  } }, { installAnchor: INSTALL_ANCHOR, onAdapterError: (diagnostic) => diagnostics.push(diagnostic) })
+  try {
+    await tick()
+    await tick()
+    if (preflightFailure) {
+      check('G5 首挂预检失败：零登记、零自循环、initialMount', attempts.length === 0 && reads === 1 && isDeepStrictEqual(diagnostics, [{ phase: 'initialMount', message: 'fixture preflight failure' }]))
+      Object.defineProperty(config, 'plannerModel', { value: syncValues.plannerModel, enumerable: true })
+    } else {
+      check('G5 第二项失败：仅释放已获句柄，initialMount 带失败 ID', isDeepStrictEqual(attempts, ['extra-plan', 'extra-plan-executor']) && isDeepStrictEqual(released, ['extra-plan']) && isDeepStrictEqual(diagnostics, [{ phase: 'initialMount', message: 'mount extra-plan-executor failed: fixture register rejection' }]))
+    }
+    update()
+    update()
+    await tick()
+    check(preflightFailure ? 'G5 同结构通知安全重试并合并在途请求' : 'G5 登记结果不确定：后续通知不再读配置或重试', attempts.length === (preflightFailure ? 5 : 2) && reads === (preflightFailure ? 2 : 1) && diagnostics.length === 1)
+    update()
+    await tick()
+    check('G5 ' + (preflightFailure ? '补挂完成' : '登记不确定') + ' 后续通知不新增登记或释放', attempts.length === (preflightFailure ? 5 : 2) && released.length === (preflightFailure ? 0 : 1))
+  } finally { await dispose() }
+}
 for (const cancelMount of [false, true]) {
   const fixture = makeSyncFixture()
   const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { profileContext: fixture.webProfileContext })
@@ -1871,6 +1976,13 @@ for (const cancelMount of [false, true]) {
   } })
   try {
     await started
+    if (cancelMount) {
+      run.lifecycle.update()
+      run.lifecycle.update()
+    } else {
+      // reached 只代表第五项 plugin 已进入；等句柄返回并交给 owner，才是真正的正常卸载。
+      await new Promise((resolve) => setImmediate(resolve))
+    }
     const closing = run.lifecycle.cleanup().catch((error) => error)
     resume()
     const outcome = await closing

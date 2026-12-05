@@ -48,7 +48,7 @@ if (typeof moduleHooks.registerHooks === 'function') {
 }
 const { Context } = await import('@deepseek-ai/cordis')
 const { assembleContextFor } = await import('@deepseek-ai/dsh-agent')
-const { default: Loader } = await import('@deepseek-ai/cordis-plugin-loader')
+const { default: Loader, Group } = await import('@deepseek-ai/cordis-plugin-loader')
 const { default: AgentPresetAdapter } = await import('@deepseek-ai/dsh-agent-preset')
 const { parsePresetYaml } = await import('../../lib/preset-settings.js')
 
@@ -86,7 +86,8 @@ function sectionTexts(assembly) {
   return Array.isArray(assembly.sections) ? assembly.sections.map((section) => typeof section.text === 'string' ? section.text : '').join('\n') : ''
 }
 
-const { assetDefinitions, assetDefinition, definitionWithProjection, roleDefinitionsWithPresentation } = await import('../../lib/preset-sync.js')
+const { assetDefinitions, assetDefinition, definitionWithProjection, roleDefinitionsWithPresentation, mountPresetSync, readDefinitionGateWords } = await import('../../lib/preset-sync.js')
+const { createDefaultSettings, findPluginsRow, SETTINGS_ROW_ID } = await import('../../lib/preset-settings.js')
 
 const EXPECTED_ROSTER = ['extra-plan', 'extra-plan-executor', 'extra-plan-planner', 'extra-plan-reviewer', 'extra-plan-prober']
 const EXPECTED_ROSTER_RECORDS = [
@@ -133,7 +134,13 @@ async function runMode(mode, defaultSandboxMode) {
     mkdirSync(join(loaderRoot, 'node_modules'), { recursive: true })
     try { symlinkSync(ROOT, join(loaderRoot, 'node_modules', 'dsh-extra-plan'), 'junction') } catch { /* 已存在 */ }
     await root.plugin(Loader, { baseUrl: resolutionBase })
+    // 正常 DSH 启动也在 Loader 登记官方 Group；否则主预设的三个组不会实例化。
+    root.loader.builtins.group = Group
     const rows = [
+      // dsh-base 的真实 Host 服务：主预设的 ask-user / compaction / compact 依赖这些提供方。
+      { id: 'user-questions', name: '@deepseek-ai/dsh-user-questions' },
+      { id: 'commands', name: '@deepseek-ai/dsh-commands' },
+      { id: 'token-meter', name: '@deepseek-ai/dsh-token-meter' },
       { id: 'session', name: '@deepseek-ai/dsh-session' },
       { id: 'session-projection', name: '@deepseek-ai/dsh-session-projection' },
       { id: 'session-persistence-jsonl', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: modeSessionRoot, compression: 'zstd' } },
@@ -181,7 +188,60 @@ async function runMode(mode, defaultSandboxMode) {
     check('组1 ' + mode + ' 主 definition 顶层 17 条、角色首两行为 persona/extra-plan', definitions[0].plugins.length === 17 && definitions.slice(1).every((item) => JSON.stringify(item.plugins.slice(0, 2).map((row) => row.id)) === JSON.stringify(['persona', 'extra-plan'])))
     check('组1 ' + mode + ' 仅内存切换全部 executor 行 id 且无 config', definitions.every((item) => { const ids = item.plugins.filter((row) => row.id === 'tool-executor-native' || row.id === 'tool-executor-ptc'); return ids.length === 1 && ids[0].id === (mode === 'native' ? 'tool-executor-native' : 'tool-executor-ptc') && ids[0].config === undefined }))
 
-    for (const definition of definitions) adapters.push(await root.plugin(AgentPresetAdapter, definition))
+    if (scenarioKey === 'native-read-only') {
+      const config = { ...createDefaultSettings(), toolPresentationMode: 'native', gateWords: readDefinitionGateWords() }
+      const rows = [{ entry: { options: { id: SETTINGS_ROW_ID, name: 'dsh-extra-plan/settings', config } }, inherited: {}, override: {} }]
+      const callbacks = new Map()
+      const ready = Promise.withResolvers()
+      const diagnostics = []
+      let registers = 0, releases = 0, writes = 0
+      const editor = { configuration: () => rows, async edit(entry, change) {
+        writes += 1
+        entry.options.config = change(entry.options.config, {})
+      } }
+      const stop = mountPresetSync({ configEditor: editor, profileContext: root.profileContext, on(event, callback) {
+        callbacks.set(event, callback)
+        return () => callbacks.delete(event)
+      }, async plugin(adapter, definition) {
+        registers += 1
+        const fiber = await root.plugin(adapter, definition)
+        if (registers === EXPECTED_ROSTER.length) ready.resolve()
+        return { async dispose() { releases += 1; await fiber.dispose() } }
+      } }, { onAdapterError(diagnostic) {
+        diagnostics.push(diagnostic)
+        ready.reject(new Error(diagnostic.phase + ': ' + diagnostic.message))
+      } })
+      adapters.push(stop)
+      let timer
+      try {
+        await Promise.race([ready.promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('sync owner did not register five presets')), 10000) })])
+      } finally { clearTimeout(timer) }
+      const snapshot = async () => ({
+        roster: (await root.agentPresets.list()).map(({ id, broken }) => ({ id, broken })),
+        resolved: await Promise.all(EXPECTED_ROSTER.map((id) => root.agentPresets.resolve(id))),
+        mode: await Promise.all(EXPECTED_ROSTER.map(async (id) => {
+          const plugins = parsePresetYaml((await root.agentPresets.readDocument(id)).content)
+          return findPluginsRow(plugins, 'tool-executor-native') !== null && findPluginsRow(plugins, 'tool-executor-ptc') === null
+        })),
+      })
+      const healthy = (state) => JSON.stringify(state.roster.map((row) => row.id)) === JSON.stringify(EXPECTED_ROSTER)
+        && state.roster.every((row) => row.broken === undefined)
+        && state.resolved.every((row, index) => row.id === EXPECTED_ROSTER[index] && row.broken === undefined) && state.mode.every(Boolean)
+      const before = await snapshot()
+      check('PRESET_SYNC_REAL_INITIAL five native presets resolve without broken; no startup write', healthy(before) && registers === 5 && releases === 0 && writes === 0, JSON.stringify(before))
+      const row = rows[0]
+      await editor.edit(row.entry, (current) => ({ ...current, toolPresentationMode: 'ptc' }))
+      callbacks.get('internal/update')()
+      rows.push({ entry: { options: { id: 'fixture-unrelated', name: 'fixture-unrelated', config: { version: 2 } } } })
+      callbacks.get('internal/update')()
+      await new Promise((resolve) => setImmediate(resolve))
+      const after = await snapshot()
+      const detail = { registers: registers - 5, releases, writes, savedMode: row.entry.options.config.toolPresentationMode, diagnostics, ...after }
+      check('PRESET_SYNC_REAL_NOTIFY five still resolve without broken, native retained; register=0 dispose=0', healthy(after) && detail.registers === 0 && releases === 0 && writes === 1 && detail.savedMode === 'ptc' && diagnostics.length === 0, JSON.stringify(detail))
+      console.log('PRESET_SYNC_REAL_EVIDENCE=' + JSON.stringify(detail))
+    } else {
+      for (const definition of definitions) adapters.push(await root.plugin(AgentPresetAdapter, definition))
+    }
     const roster = await root.agentPresets.list()
     const rosterIds = roster.map((item) => item.id)
     check('组1 ' + mode + ' roster 含原始 5 个 definition id（无 PTC 副本）', JSON.stringify(rosterIds) === JSON.stringify(EXPECTED_ROSTER), JSON.stringify(rosterIds))

@@ -107,8 +107,8 @@
 
 - **渲染层（实机唯一判据）**：`edit_plan_draft` 成功内容恰为 1 个 `text` ContentBlock，正文 = 返回值整体的 `JSON.stringify`（`render(_args, value)` 直接序列化返回值，裸字符串会崩宿主）；返回值固定五键 `status`/`paths`/`lineCount`/`diagnostics`/`error`（`additionalProperties:false`）。实机只照录这一层文本并逐键判读 `status`。
 - **structured 层（实机不计判据，与 render 同源）**：structured output 值即同一返回值对象，`render` 正文即该值的 `JSON.stringify`，两者由同一 value 派生、不得各写一份；宿主 v4 日志只持久化渲染后的 `message.content`、不记 structured 值（同 1.6），故实机记 `NOT-RUN`，一致性由自动断言层销账。
-- **落盘层（实机必须 read 复核）**：`promoted` 时核对成对正式文件与 `error`；如提示删除失败，另记草稿残留。`saved-with-errors` 不等于已写回：写回后校验失败可保留修改，缺稿或命中未探查标记则不写回。参数、白名单等部分前置错误直接抛出。按对应分支核对正式文件、草稿与原内容，不只凭状态判断。
-- **自动断言层（唯一销账入口）**：`step-00` DRAFT 系列断言两工具注册复用同一 `when` 引用（弱集独立、F/L 同进同出）、失败草稿两份且正文逐字、错误文本含两份草稿相对路径与 `edit_plan_draft` 提示、非白名单路径一律拒绝且零落盘、`promoted` 转正与草稿删除、`saved-with-errors` 诊断带行号；不得以该层结论冒充实机格。
+- **落盘层（实机必须 read 复核）**：`promoted` 时核对成对正式文件与 `error`；如提示删除失败，另记草稿残留。`saved-with-errors` 表示修改已写回草稿、未转正；如果是转正写入失败，`error` 只报失败原因并说明草稿已保留。`not-saved` 表示缺稿或命中未探查标记而未写回，标记诊断应注明所属方案。参数、白名单等前置错误可直接抛出。按对应分支核对正式文件、草稿与原内容，不只凭状态判断。
+- **自动断言层（唯一销账入口）**：`step-00` DRAFT 系列断言两工具注册复用同一 `when` 引用（弱集独立、F/L 同进同出）、失败草稿两份且正文逐字、错误文本含两份草稿相对路径与 `edit_plan_draft` 提示、非白名单路径一律拒绝且零落盘、`promoted` 转正与草稿删除、`saved-with-errors` 写回后定位诊断，`not-saved` 零写回及标记所属文本；不得以该层结论冒充实机格。
 - **与 1.6 的分层口径一致**：1.6 管 `save_plan`/`save_probe` 的拒绝与成功文案，本节只管 `edit_plan_draft` 的五键返回值；两者同属「实机只取渲染层 ＋ 落盘 `read` 复核」。PTC 轮经 run_code 成员调用时 structured 值仍在程序内部，必须显式 `return` 或 `console.log` 才可见（P2-3）。
 
 ## 二、A 表·闸门用例字典（A01-A63）

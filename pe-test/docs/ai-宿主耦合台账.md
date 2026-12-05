@@ -46,7 +46,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HS13 | `preset-yaml.js` `loadYaml`/`parsePresetYaml` | 预设 YAML 解析归 `preset-yaml`；核心包自有 js-yaml，失败返回 null | 【已核实·静态】 |
 | HS14 | `!!js` YAML 标签 | YAML_SCHEMA 对 `dshHomePath` 等表达式的解析 | 【已核实·静态】 |
 | HS15 | `settings-contract.js` `SETTING_DEFINITIONS` + `DEFAULT_SETTINGS` | 12 项 source/row/projection 定位与 11+1 分组；默认值来自生成对象，validator/合法性与 UI metadata 仍以合同手工声明 | 【已核实·静态】 |
-| HS16 | `tool-presentation` 行 → `tool-executor-native`/`-ptc` 行 | `tool-presentation` 行已退役为 `@deprecated` 兼容壳（内部 `ctx.plugin(执行器)`）；本预设改为按 `toolPresentationMode` 生成单行 `@deepseek-ai/dsh-tool-executor-native` 或 `-ptc`，mode 进入行身份而非 `config.mode`；同 scope 只允许一个 executor（重复 `setExecutor` 抛错） | 【已核实·静态+代码】 |
+| HS16 | `tool-presentation` 行 → `tool-executor-native`/`-ptc` 行 | `tool-presentation` 行已退役为 `@deprecated` 兼容壳（内部 `ctx.plugin(执行器)`）；本预设改为按 `toolPresentationMode` 生成单行 `@deepseek-ai/dsh-tool-executor-native` 或 `-ptc`，mode 进入行身份而非 `config.mode`；主预设和每个角色按展开后的实际行数合计恰一条，拒绝同模式重复与混合重复；同 scope 只允许一个 executor（重复 `setExecutor` 抛错） | 【已核实·静态+代码】 |
 | HS17 | `client.js` `__ModuleLoader__` | loader id 必须与包名/组合图一致 | 【已核实·静态】 |
 | HS18 | `client.js` `require("react")` | 共享 client module 提供 React | 【已核实·静态】 |
 | HS19 | locale bind/register（语言环境绑定/注册） | 包级与行级 locale 通道 | 【已核实·静态】 |
@@ -54,7 +54,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HS20a | 两个模型下拉的 Client 目录 | 每次展开经可选 Cordis 服务访问 `remote.session.modelCatalog()`，按浏览器端 `RemoteResult.ok/value` 解包并只取各成功组的模型 ID；没有目录仍能在同一字段手填，经 Enter、Tab 或 Shift+Tab 确认后原样保存；也可主动选「默认（跟随主会话）」；不注册新宿主接口、不改变 ConfigForms 保存合同 | 【rc.5 接口已核实·静态；真实 GUI HUMAN/NOT-RUN；其它版本接口待核实】 |
 | HS21 | `client.js` `esp-*` | 本插件自持样式；不依赖旧宿主 CSS hash | 【已核实·静态】 |
 | HS22 | 主题 token | 颜色/可读性依赖主题变量名 | 【已核实·静态】 |
-| HS23 | settings 内部 client-carrier | 官方 Loader Group 创建唯一 pathLike child，随 settings 生命周期同步移除并触发 client graph/HMR 更新。owner 卸载停止新补写和注册，等待快照与 adapter 队列后逆序释放，不等待后台 ConfigEditor 补写；已经进入宿主写盘/调和的工作由宿主终结 | 【已核实·静态+隔离生命周期/Loader 专项；Desktop HUMAN/NOT-RUN】 |
+| HS23 | settings 内部 client-carrier | 官方 Loader Group 创建唯一 pathLike child，随 settings 生命周期同步移除并触发 client graph/HMR 更新。owner 卸载停止新补写和注册，等待在途首挂与订阅队列后逆序释放，不等待后台 ConfigEditor 补写；已经进入宿主写盘/调和的工作由宿主终结 | 【已核实·静态+隔离生命周期/Loader 专项；Desktop HUMAN/NOT-RUN】 |
 | HS24 | extra-plan row config | 宿主 schema 将行 config 传入 apply | 【已核实·静态】 |
 | HS25 | `index.js` plugin contract | `name/inject/apply` 与 agent 预设组合 | 【已核实·静态】 |
 | HS26 | HP 首轮 `tool:read` | section 与手写 F 文案（工具名、tools.read 调用形态、file_path 必填）须同步核对；参数默认值与输出字段由宿主 read 契约单独核对（执行者角色 `tool-fs` 已配置 `readLimit=200`） | 【已核实·静态；行为待实机】 |
@@ -76,9 +76,9 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 |:--|:--|:--|:--|
 | 首次启动 | 读取唯一规范 settings 行，以合法值和默认值派生 17 条主 definition，按主 1 份 + 角色 4 份的顺序交给官方 AgentPreset | 不调用 `ConfigEditor.edit`，不依赖本地覆写或启用通知；同 ID 冲突仍可能导致挂载失败 | 【静态+隔离回归；Desktop HUMAN/NOT-RUN】 |
 | 启用后自动补写 | rc.5 `plugin-manager/operation` 的 `dsh-extra-plan` 成功启用通知（`settled` + `enable`，`bundle` 或 `install`，`enabled: true` 且 `applied`）在宿主管理事务和文件锁退出后送达；独立通过官方 ConfigEditor 写入，锁内重新核对 owner 与有效值 | 在途重复通知合并，完整或失效的变更在写前取消；`saved` 仅在 edit 兑现后报告，另有 `skipped`/`failed` 和耗时，不输出配置值。无通知、仅要求重启、提前退出或保存失败均不阻断预设注册，不自动重试 | 【rc.5 宿主契约静态+隔离回归；Desktop HUMAN/NOT-RUN】 |
-| settings-only | 显式保存仍经官方 ConfigEditor；同步器的 settled-only 路径只读取并交付完整 12 项 + `gateWords` 快照 | **no-remount**：设置监听不额外调用、等待或释放 AgentPreset；宿主仍可按字段的生命周期规则换代 settings owner | 【已核实·专项】 |
-| structuralHandoff | 仅非 settings 通用结构指纹变化才进结构队列；重新只读核对和装配，不识别历史 ID 为 owner，也不改写其他宿主行 | 与 settled-only 和后台补写分离。adapter 拒绝有诊断；未结算的 adapter 仍会占用结构队列，不影响显式保存 | 【已核实·专项】 |
-| 生效分组 | 11 项（含 `webFetch`）沿 live-config 热读；仅 `toolPresentationMode` 为 1 项需重启投影，`webFetch` 关断由运行期 `restrict` deny 在下一 step 生效；显式保存成功后完整 6 键 `gateWords` 已持久化 | 当前 apply 词表不原地换词；合法改词需重启，旧词不推进；持久值非法时以内存默认值装配，符合启用补写条件才自动保存，资产损坏严格失败且零写。真实重启与词表生效仍 HUMAN | 【已核实·专项/HUMAN】 |
+| 已注册 owner 收到通知 | 显式保存仍经官方 ConfigEditor；仅有订阅者时构造并串行交付完整 12 项 + 6 键 gateWords 快照 | Settings 与非 settings 通知都保留五份已登记预设；增量 0/0。宿主仍可经正规生命周期重载 owner | 【rc.5 真 adapter/registry 隔离专项通过；生产及其它版本未验证】 |
+| 安全首挂补试 | 缺活动规范行或注册调用前的失败待后续通知触发；在途只做一次，不依赖结构指纹，不等待后台补写或订阅回调 | 注册开始后异常只清理已获句柄，不自动再试、不按 ID 抢占；initialMount 诊断消息含出错 ID，补偿清理异常标 rollback:<presetId> | 【项目模拟；真实故障恢复和重载未执行】 |
+| 生效分组 | 11 项（含 `webFetch`）沿 live-config 热读；仅 `toolPresentationMode` 在 settings owner 真正重载时投影，`webFetch` 关断由运行期 `restrict` deny 在下一 step 生效；显式保存成功后完整 6 键 `gateWords` 已持久化 | 当前 apply 词表及已挂执行器不原地替换；合法改词需重启，旧词不推进；持久值非法时以内存默认值装配，符合启用补写条件才自动保存，资产损坏严格失败且零写。真实重启与词表生效仍 HUMAN | 【已核实·专项/HUMAN】 |
 
 ## ③ 当前 HK：钩子与文件组合契约
 
@@ -188,7 +188,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 ## ⑦ 版本声明下的风险与开放验证
 
 1. isolate 审计：`mountPreset/leakedServices` 对未隔离 root service 抛错；必要/保险名单必须保持 `isolate: true`。
-2. settings 换代：设置表单仅经 `plugins.detail.section` 渲染于当前插件包详情行列表之后（自绘标题），不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`，若本包 bundle.config 槽被任何一方注册条目则 detail.section 让位保持唯一表单；ConfigForms 订阅同一 namespace；切换内部 Tab 放弃旧草稿并读目标页当前快照，保存只 mutate 本页实际变更字段。当前 settings 行是唯一权威载体，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；12 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；settled-only 与 adapter/structural 队列隔离，settings-only adapter register/dispose=0/0；真实相遇效果仍 HUMAN。
+2. settings 换代：设置表单仅经 `plugins.detail.section` 渲染于当前插件包详情行列表之后（自绘标题），不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`，若本包 bundle.config 槽被任何一方注册条目则 detail.section 让位保持唯一表单；ConfigForms 订阅同一 namespace；切换内部 Tab 放弃旧草稿并读目标页当前快照，保存只 mutate 本页实际变更字段。当前 settings 行是唯一权威载体，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；12 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；订阅与首挂独立，已注册 owner 对两类配置通知的 adapter register/dispose=0/0；真实相遇效果仍 HUMAN。
 3. profile patch 载体：旧 `.agent-presets` 无读取方；`compatibility.json`/peer 门控可能使 bundle skipped、loader disabled。
 4. 包/服务换代：workflow-ptc/tool-workflow/tool-ralph 三段在作者源里整段删除、当前未挂载；`ptcRuntime` 服务名、tool:cordis 只注册两项只读工具、`bundledSkillDir`（配 `watch:false`；旧 `customSkillDirs` 已删）必须按当前真值核对。MCP `publicToolName` 只允许 `[A-Za-z0-9_-]`（当前前缀形如 `mcp__chrome-devtools-mcp__...`），不支持点或 Unicode；静态扫描器仅同步连字符与注释遮蔽合同。descriptor 属 child、catalog 属 parent；保留 header-first+descriptor，不新增运行时兼容分支。
 5. 版本声明不等于完整矩阵或实机通过：以[当前验证状态](#当前验证状态)为准。每版使用相符的只读依赖前缀和冻结报告，按双根约束取证；没有相符记录时记为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代整套或真实验收。真实宿主、Provider、GUI 和重启仍 HUMAN 或 `NOT-RUN`；技能与 send_message 的旧新口径按各版实际证据判定。旧版证据仅作历史导航。
@@ -257,7 +257,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 ## ⑫ 唯一 settings 行与可关联保存终态
 
 - canonical 权威行固定为 `id=dsh-extra-plan-settings`、`name=dsh-extra-plan/settings`；规范行校验同时报告 rawRowCount/canonicalNameCount 计数、选中 name；raw 或 effective 不唯一即拒绝本次写入，不改 `editor.edit`、不触发 settled 回调与 adapter handoff。
-- 每次设置保存经 `settledSettingsUpdate` → `snapshotOf` 生成 12 项 values 与 6 键 gateWords 快照，并按 `settledQueue` 串行执行；`onSettledSettings` 钩子可选，当前 settings.js 未挂接，失败只告警、不阻断 adapter。自建 GET 投影端点与终态缓存已随兼容插件下线删除。
+- 有 onSettledSettings 订阅才在通知时由 settledSettingsUpdate → snapshotOf 生成 12 项 values 与 6 键 gateWords 快照，并按 settledQueue 串行交付独立副本；当前 settings.js 未挂接，不构造快照。订阅失败只上报，不阻断 adapter。自建 GET 投影端点与终态缓存已随兼容插件下线删除。
 - 原同步链的字节/mtime/raw SHA、快照 hash 与备份路径指标随兼容插件下线删除；当前设置写入只落唯一权威行，不产生备份、hash 对拍或漂移状态。
 - `creativeMode` 自动验收只看 mutate 回执与权威行即时 patch 值；运行时重启、真实 profile 清理继续 `HUMAN`。
 

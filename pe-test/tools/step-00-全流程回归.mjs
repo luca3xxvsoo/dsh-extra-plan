@@ -69,8 +69,9 @@ import { DEFAULT_EXPLORE_BUDGET as GENERATED_DEFAULT_EXPLORE_BUDGET, DEFAULT_PLA
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, mkdirSync, mkdtempSync, writeFileSync, renameSync, unlinkSync, statSync, utimesSync } from 'node:fs'
 import { zstdCompressSync } from 'node:zlib'
 import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
-import { createPathContext } from '../../lib/path-policy.js'
-import { dirname, join, relative, sep } from 'node:path'
+import { createPathContext, prepareWriteTarget as prepareDraftPolicyWrite, resolveWorkspacePath, validateReadTarget } from '../../lib/path-policy.js'
+import { atomicCommit as commitDraftPair } from '../../lib/save-persistence.js'
+import { dirname, join, parse, relative, sep } from 'node:path'
 import { parsePresetYaml, createDefaultSettings, DEFAULT_SETTINGS } from '../../lib/preset-settings.js'
 import { ROLE_IDS, ROLE_ORDERS, PLANNER_PRESET_ID, PROBER_PRESET_ID } from '../../lib/role-contract.js'
 import { ROLE_IDS as PRESET_SYNC_ROLE_IDS, ROLE_DEFINITION_FILES } from '../../lib/preset-sync.js'
@@ -4880,7 +4881,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   }
   checkTrue('DRAFT14 非白名单路径全部被拒（根目录/空 base/非 draft 目录/缺 方案-验收- 前缀）且零落盘', draftRejectErrors.length === draftRejections.length && draftRejectErrors.every((message) => message.includes('edit_plan_draft') && message.includes('一律拒绝')) && JSON.stringify(draftTreeOf(draftEditRoot)) === JSON.stringify(draftBeforeReject))
   const draftMissing = await draftEditTools.draft.execute({ path: draftSavePlanDir + '/draft/方案-draft-missing.md_mid', edits: [{ line: 1, text: 'x' }] }, draftExecOf(draftEditRoot))
-  checkTrue('DRAFT15 白名单内但草稿不存在 → saved-with-errors 返回且不创建文件', draftMissing !== null && typeof draftMissing === 'object' && draftMissing.status === 'saved-with-errors' && Array.isArray(draftMissing.paths) && draftMissing.paths.length === 1 && draftMissing.lineCount === 0 && !existsSync(join(draftEditDir, '方案-draft-missing.md_mid')))
+  checkTrue('DRAFT15 白名单内但草稿不存在 → not-saved、返回请求路径且不创建文件', draftMissing !== null && typeof draftMissing === 'object' && draftMissing.status === 'not-saved' && Array.isArray(draftMissing.paths) && draftMissing.paths.length === 1 && draftSamePath(draftMissing.paths[0], join(draftEditDir, '方案-draft-missing.md_mid')) && draftMissing.lineCount === 0 && draftEditTools.io.length === 0 && !existsSync(join(draftEditDir, '方案-draft-missing.md_mid')) && !draftNamesOf(draftSavePlanRoot).some((name) => name.endsWith('.md')))
   // ⑦ edits 倒序应用（乱序入参）与越界整批拒绝。
   const draftEditOriginal = ['行一', '行二', '行三', '行四']
   const draftEditPlanName = '方案-' + draftEditBase + '.md_mid'
@@ -4974,7 +4975,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftMarkerPromotedPlan = join(draftMarkerEditRoot, draftSavePlanDir, '方案-' + draftMarkerEditBase + '.md')
   const draftMarkerPromotedCheck = join(draftMarkerEditRoot, draftSavePlanDir, '验收-' + draftMarkerEditBase + '.md')
   const draftMarkerEditDiagnostics = draftMarkerEditResult !== null && typeof draftMarkerEditResult === 'object' && Array.isArray(draftMarkerEditResult.diagnostics) ? draftMarkerEditResult.diagnostics : []
-  checkTrue('DRAFT21c edit_plan_draft 命中未探查标记 → saved-with-errors 拒绝转正且不写回草稿（零落盘调用）', draftMarkerOf(draftMarkerAttempted) === draftMarkerLine && draftMarkerEditResult !== null && typeof draftMarkerEditResult === 'object' && draftMarkerEditResult.status === 'saved-with-errors' && readFileSync(join(draftMarkerEditDir, draftMarkerEditPlanName), 'utf8') === draftMarkerEditBefore && readFileSync(join(draftMarkerEditDir, draftMarkerEditCheckName), 'utf8') === draftValidChecklistText && draftMarkerEditTools.io.length === 0 && !existsSync(draftMarkerPromotedPlan) && !existsSync(draftMarkerPromotedCheck) && draftMarkerEditDiagnostics.some((text) => String(text).includes(draftMarkerLine)) && typeof draftMarkerEditResult.error === 'string' && draftMarkerEditResult.error.includes('未探查/待确认标记'))
+  checkTrue('DRAFT21c edit_plan_draft 命中未探查标记 → not-saved，候选方案诊断和零写回', draftMarkerOf(draftMarkerAttempted) === draftMarkerLine && draftMarkerEditResult !== null && typeof draftMarkerEditResult === 'object' && draftMarkerEditResult.status === 'not-saved' && draftMarkerEditResult.lineCount === draftLinesOf(draftMarkerEditBefore).length && readFileSync(join(draftMarkerEditDir, draftMarkerEditPlanName), 'utf8') === draftMarkerEditBefore && readFileSync(join(draftMarkerEditDir, draftMarkerEditCheckName), 'utf8') === draftValidChecklistText && draftMarkerEditTools.io.length === 0 && !existsSync(draftMarkerPromotedPlan) && !existsSync(draftMarkerPromotedCheck) && draftMarkerEditDiagnostics.some((text) => text.includes(draftMarkerLine) && text.includes('本次候选方案（未写入）；位置：第 1 行')) && typeof draftMarkerEditResult.error === 'string' && draftMarkerEditResult.error.includes('未探查/待确认标记'))
   // ⑨-3 未覆盖分支补强（DRAFT23-DRAFT26）：四条各自新建工厂实例，不复用本块既有实例；新增临时根一并纳入 DRAFT22 清理。
   //      期望正文全部由既有合法夹具派生（只改一行正文），不写死项目绝对路径或行号。
   const draftReplaceLineOf = (text, lineIndex, nextText) => {
@@ -4984,6 +4985,12 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     return lines.join('\n') + (hasFinalNewline ? '\n' : '')
   }
   const draftActionLineIndex = (text) => draftLinesOf(text).findIndex((line) => line.startsWith('- 修改：'))
+  const pairedMarkerOnDisk = '第一行\r第二行\r' + draftMarkerLine
+  const pairedMarkerPlanPath = join(draftMarkerEditDir, draftMarkerEditPlanName)
+  const pairedMarkerCheckPath = join(draftMarkerEditDir, draftMarkerEditCheckName)
+  writeFileSync(pairedMarkerPlanPath, pairedMarkerOnDisk, 'utf8')
+  const pairedMarkerResult = await draftMarkerEditTools.draft.execute({ path: pairedMarkerCheckPath, edits: [{ line: 1, text: '不应写入的验收文本' }] }, draftExecOf(draftMarkerEditRoot))
+  checkTrue('DRAFT21d 编辑验收稿遇到配对方案 CR 第 3 行的标记 → not-saved、诊断定位实际方案、磁盘两份不变', pairedMarkerResult.status === 'not-saved' && pairedMarkerResult.lineCount === draftLinesOf(draftValidChecklistText).length && pairedMarkerResult.diagnostics.some((text) => text.includes('配对方案草稿（已存在）') && draftToPosix(text).includes(draftToPosix(pairedMarkerPlanPath)) && text.includes('位置：第 3 行')) && readFileSync(pairedMarkerPlanPath, 'utf8') === pairedMarkerOnDisk && readFileSync(pairedMarkerCheckPath, 'utf8') === draftValidChecklistText && draftMarkerEditTools.io.length === 0)
   // DRAFT23 配对草稿缺失：只放 方案- 草稿、不建配对 验收- 草稿 → 修改先写回草稿，再返回「配对草稿不存在」，不转正、不建正式工件。
   const draftPairMissingRoot = makeWTemp('dsh-plan-draft-pair-missing')
   const draftPairMissingTools = draftToolsFor(draftPairMissingRoot, draftSavePlanDir)
@@ -5065,7 +5072,25 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftPromoteFailNextLine = draftLinesOf(draftValidPlanText)[draftPromoteFailIndex] + '（转正落盘失败用例）'
   const draftPromoteFailEdited = draftReplaceLineOf(draftValidPlanText, draftPromoteFailIndex, draftPromoteFailNextLine)
   const draftPromoteFailResult = await draftPromoteFailTool.execute({ path: draftSavePlanDir + '/draft/' + draftPromoteFailName, edits: [{ line: draftPromoteFailIndex + 1, text: draftPromoteFailNextLine }] }, draftExecOf(draftPromoteFailRoot))
-  checkTrue('DRAFT26 转正落盘失败 → saved-with-errors 且错误含「转正落盘失败」「草稿保留」、两份草稿仍在、savePlanDir 根零正式工件', draftPromoteFailIndex >= 0 && draftPromoteFailResult !== null && typeof draftPromoteFailResult === 'object' && draftPromoteFailResult.status === 'saved-with-errors' && String(draftPromoteFailResult.error).includes('转正落盘失败') && String(draftPromoteFailResult.error).includes('草稿保留') && draftPromoteFailIo.length === 2 && draftPromoteFailIo[0].op === 'replace' && draftPromoteFailIo[1].op === 'commit' && draftSamePath(draftPromoteFailIo[1].dir, draftPromoteFailRootDir) && draftPromoteFailIo.filter((entry) => entry.op === 'commit').length === 1 && readFileSync(join(draftPromoteFailDir, draftPromoteFailName), 'utf8') === draftPromoteFailEdited && readFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), 'utf8') === draftValidChecklistText && !existsSync(join(draftPromoteFailRootDir, '方案-' + draftPromoteFailBase + '.md')) && !existsSync(join(draftPromoteFailRootDir, '验收-' + draftPromoteFailBase + '.md')) && draftNamesOf(draftPromoteFailRootDir).join('|') === 'draft')
+  checkTrue('DRAFT26 转正落盘失败 → saved-with-errors、精确失败提示、两份草稿保留且无正式工件', draftPromoteFailIndex >= 0 && draftPromoteFailResult !== null && typeof draftPromoteFailResult === 'object' && draftPromoteFailResult.status === 'saved-with-errors' && draftPromoteFailResult.error === '本次转正失败：注入的转正落盘失败。草稿已保留。' && draftPromoteFailIo.length === 2 && draftPromoteFailIo[0].op === 'replace' && draftPromoteFailIo[1].op === 'commit' && draftSamePath(draftPromoteFailIo[1].dir, draftPromoteFailRootDir) && draftPromoteFailIo.filter((entry) => entry.op === 'commit').length === 1 && readFileSync(join(draftPromoteFailDir, draftPromoteFailName), 'utf8') === draftPromoteFailEdited && readFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), 'utf8') === draftValidChecklistText && !existsSync(join(draftPromoteFailRootDir, '方案-' + draftPromoteFailBase + '.md')) && !existsSync(join(draftPromoteFailRootDir, '验收-' + draftPromoteFailBase + '.md')) && draftNamesOf(draftPromoteFailRootDir).join('|') === 'draft')
+  const blockedFormalCheck = join(draftPromoteFailRootDir, '验收-' + draftPromoteFailBase + '.md')
+  const blockedFormalPlan = join(draftPromoteFailRootDir, '方案-' + draftPromoteFailBase + '.md')
+  const blockedDraftPlan = join(draftPromoteFailDir, draftPromoteFailName)
+  const olderFormalText = '已经存在的旧验收，不是本次内容'
+  writeFileSync(blockedFormalCheck, olderFormalText, 'utf8')
+  const collisionDeps = {
+    savePlanDir: draftSavePlanDir,
+    atomicReplace: draftPromoteFailWriteFiles,
+    getPathContext: () => createPathContext({ workspaceRoot: draftPromoteFailRoot }),
+  }
+  const collisionTool = createPlanDraftToolFactories({ ...collisionDeps, atomicCommit: commitDraftPair }).defineEditPlanDraft()
+  const collisionText = draftPromoteFailNextLine + '（完整同名冲突）'
+  const collisionResult = await collisionTool.execute({ path: blockedDraftPlan, edits: [{ line: draftPromoteFailIndex + 1, text: collisionText }] }, draftExecOf(draftPromoteFailRoot))
+  const collisionReason = 'atomicCommit: 阶段=准备目标；原始失败=预存目标已存在：' + blockedFormalCheck
+  checkTrue('DRAFT26a 实际提交遇到单份旧正式验收：精确原因，正式不覆盖，最新方案仍在草稿', collisionResult.status === 'saved-with-errors' && collisionResult.error === '本次转正失败：' + collisionReason + '。草稿已保留。' && readFileSync(blockedFormalCheck, 'utf8') === olderFormalText && !existsSync(blockedFormalPlan) && readFileSync(blockedDraftPlan, 'utf8') === draftReplaceLineOf(draftValidPlanText, draftPromoteFailIndex, collisionText) && readFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), 'utf8') === draftValidChecklistText)
+  const missingCommitTool = createPlanDraftToolFactories(collisionDeps).defineEditPlanDraft()
+  const missingCommitResult = await missingCommitTool.execute({ path: blockedDraftPlan, edits: [] }, draftExecOf(draftPromoteFailRoot))
+  checkTrue('DRAFT26b 缺转正依赖只报原因和草稿保留，维持结构及已写回内容', missingCommitResult.status === 'saved-with-errors' && missingCommitResult.error === '本次转正失败：缺少 atomicCommit 依赖。草稿已保留。' && readFileSync(blockedDraftPlan, 'utf8') === draftReplaceLineOf(draftValidPlanText, draftPromoteFailIndex, collisionText) && readFileSync(blockedFormalCheck, 'utf8') === olderFormalText)
   // DRAFT27 真实 output 契约：DRAFT 系列其余用例都用只含 name/description/parameters 的手写桩，从不读 .output；
   // 这里用 createPlanDraftToolFactories 取真实定义（只断言定义、不调 execute，故不传 atomicCommit/atomicReplace/getPathContext）。
   // 断言照 AS4e/AS4f 范式：宿主按数组消费 content，裸字符串会崩 spill-policy/PTC；只锁结构与键集，不锁描述文案（沿用 SCHEMA1 纪律）。
@@ -5086,16 +5111,16 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftRealRequired = draftRealSchema !== null && Array.isArray(draftRealSchema.required) ? draftRealSchema.required.slice().sort() : null
   const draftRealExpectedKeys = ['status', 'paths', 'lineCount', 'diagnostics', 'error'].sort()
   checkTrue('DRAFT27b output.schema 结构契约：properties 键集恰为 status/paths/lineCount/diagnostics/error、required 为同五字段、additionalProperties 为 false（不锁描述文案）', draftRealSchema !== null && JSON.stringify(draftRealSchemaKeys) === JSON.stringify(draftRealExpectedKeys) && draftRealRequired !== null && JSON.stringify(draftRealRequired) === JSON.stringify(draftRealExpectedKeys) && draftRealSchema.additionalProperties === false)
-  // DRAFT27c 取值域与类型契约：status 的 enum 恰两值且顺序按源码 STATUS_PROMOTED → STATUS_SAVED_WITH_ERRORS；
+  // DRAFT27c 取值域与类型契约：status 的 enum 恰三值且顺序按源码 STATUS_PROMOTED → STATUS_SAVED_WITH_ERRORS → STATUS_NOT_SAVED；
   // 五字段 type 逐字段对齐源码；仍不锁 description 文案（沿用 SCHEMA1 纪律）。
   const draftRealPropOf = (name) => (draftRealSchema !== null && draftRealSchema.properties !== null && typeof draftRealSchema.properties === 'object' && draftRealSchema.properties[name] !== null && typeof draftRealSchema.properties[name] === 'object' ? draftRealSchema.properties[name] : null)
   const draftRealTypeOf = (name) => { const prop = draftRealPropOf(name); return prop === null || prop.type === undefined ? null : prop.type }
   const draftRealStatusProp = draftRealPropOf('status')
-  check('DRAFT27c output.schema 取值域与类型契约（status.enum 恰为 promoted→saved-with-errors 两值且顺序与源码一致；status/paths/lineCount/diagnostics/error 的 type 逐字段与源码一致；不锁 description 文案）', {
+  check('DRAFT27c output.schema 取值域与类型契约（status.enum 恰为 promoted→saved-with-errors→not-saved 三值且顺序与源码一致；status/paths/lineCount/diagnostics/error 的 type 逐字段与源码一致；不锁 description 文案）', {
     statusEnum: draftRealStatusProp !== null && Array.isArray(draftRealStatusProp.enum) ? draftRealStatusProp.enum : null,
     types: { status: draftRealTypeOf('status'), paths: draftRealTypeOf('paths'), lineCount: draftRealTypeOf('lineCount'), diagnostics: draftRealTypeOf('diagnostics'), error: draftRealTypeOf('error') },
   }, {
-    statusEnum: ['promoted', 'saved-with-errors'],
+    statusEnum: ['promoted', 'saved-with-errors', 'not-saved'],
     types: { status: 'string', paths: 'array', lineCount: 'integer', diagnostics: 'array', error: 'string' },
   })
   // DRAFT28 编辑「验收-」草稿（isPlanDraft=false）：与该块既有编辑用例（草稿名全为「方案-」前缀）互补的分支。
@@ -5199,6 +5224,72 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   let draftWriteBackFailError = ''
   try { await draftWriteBackFailTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftWriteBackFailPlanName, edits: [{ line: draftWriteBackFailIndex + 1, text: draftWriteBackFailNextLine }] }, draftExecOf(draftWriteBackFailRoot)) } catch (error) { draftWriteBackFailError = error instanceof Error ? error.message : String(error) }
   checkTrue('DRAFT32 草稿写回失败 → 抛出「edit_plan_draft: 草稿写回失败」且带注入错误、草稿磁盘内容零变化（两份草稿仍在且逐字未变）、无转正工件、零 commit', draftWriteBackFailIndex >= 0 && draftWriteBackFailError.startsWith('edit_plan_draft: 草稿写回失败：') && draftWriteBackFailError.includes(draftWriteBackFailFailure) && draftWriteBackFailTools.io.length === 1 && draftWriteBackFailTools.io[0].op === 'replace' && readFileSync(join(draftWriteBackFailDir, draftWriteBackFailPlanName), 'utf8') === draftValidPlanText && readFileSync(join(draftWriteBackFailDir, draftWriteBackFailCheckName), 'utf8') === draftValidChecklistText && draftNamesOf(draftWriteBackFailDir).length === 2 && draftNamesOf(join(draftWriteBackFailRoot, draftSavePlanDir)).filter((name) => name.endsWith('.md')).length === 0)
+  const lineEditName = '方案-line-semantics.md_mid'
+  const lineEditPath = join(draftEditDir, lineEditName)
+  const applyLineEdit = (edits) => draftEditTools.draft.execute({ path: lineEditPath, edits }, draftExecOf(draftEditRoot))
+  const lineEditBefore = '甲\r\n乙\r\n丙\r\n'
+  const rejectedBatches = [
+    ['同原行先删后改', [{ line: 2, drop: true }, { line: 2, text: '覆盖错行' }], '重复行号 2'],
+    ['同原行先改后删', [{ line: 2, text: '编辑冲突' }, { line: 2, drop: true }], '重复行号 2'],
+  ]
+  for (const [label, eol] of [['LF', '\n'], ['CRLF', '\r\n'], ['CR', '\r']]) {
+    for (const field of ['text', 'insert']) rejectedBatches.push([field + ' 夹带 ' + label, [{ line: 2, [field]: '甲' + eol + '乙' }], '不能包含换行'])
+  }
+  for (const [label, edits, fragment] of rejectedBatches) {
+    writeFileSync(lineEditPath, lineEditBefore, 'utf8')
+    const oldIoCount = draftEditTools.io.length
+    let message = ''
+    try { await applyLineEdit([{ line: 3, text: '本批合法项也不得写入' }, ...edits]) } catch (error) { message = error instanceof Error ? error.message : String(error) }
+    checkTrue('DRAFT33 ' + label + '：整批拒绝，逐字保留，零写回和转正', message.includes(fragment) && message.includes('整批不生效') && draftEditTools.io.length === oldIoCount && readFileSync(lineEditPath, 'utf8') === lineEditBefore)
+  }
+  const standardEdits = [{ line: 3, drop: true }, { line: 1, text: '换甲' }, { line: 2, insert: '前置' }]
+  const validLineEdits = [
+    ['LF 与终止换行', '甲\n乙\n丙\n', standardEdits, '换甲\n前置\n乙\n', 3],
+    ['CRLF 无终止换行、删末行', '甲\r\n乙\r\n丙', standardEdits, '换甲\r\n前置\r\n乙', 3],
+    ['纯 CR 和终止换行', '甲\r乙\r丙\r', standardEdits, '换甲\r前置\r乙\r', 3],
+    ['混合换行及末行插入格式', '甲\r\n乙\n丙\r丁', [{ line: 2, drop: true }, { line: 3, text: '换丙' }, { line: 4, insert: '前置' }], '甲\r\n换丙\r前置\r丁', 4],
+    ['混合换行空批不改字节', '甲\r\n乙\n丙\r丁', [], '甲\r\n乙\n丙\r丁', 4],
+    ['单行无换行的插入默认 LF', '原行', [{ line: 1, insert: '前置' }], '前置\n原行', 2],
+    ['删唯一行保留空文件', '原行\r\n', [{ line: 1, drop: true }], '', 0],
+  ]
+  for (const [label, original, edits, expected, count] of validLineEdits) {
+    writeFileSync(lineEditPath, original, 'utf8')
+    const oldIoCount = draftEditTools.io.length
+    const edited = await applyLineEdit(edits)
+    checkTrue('DRAFT34 ' + label + '：落盘字节及回报行数符合预期', edited.status === 'saved-with-errors' && edited.lineCount === count && draftEditTools.io.length === oldIoCount + 1 && draftEditTools.io.at(-1).op === 'replace' && Buffer.from(expected).equals(readFileSync(lineEditPath)))
+  }
+  const emptyIoCount = draftEditTools.io.length
+  let emptyDraftError = ''
+  try { await applyLineEdit([{ line: 1, insert: '不由 07-05 新增能力' }]) } catch (error) { emptyDraftError = error instanceof Error ? error.message : String(error) }
+  checkTrue('DRAFT35 07-05 暂缓：删空后的第 1 行插入依旧越界且无写入', emptyDraftError.includes('共 0 行') && readFileSync(lineEditPath).length === 0 && draftEditTools.io.length === emptyIoCount)
+
+  const policyRoot = join(draftEditRoot, 'policy-tail')
+  const policySibling = join(draftEditRoot, 'policy-tail-sibling')
+  mkdirSync(policyRoot)
+  mkdirSync(policySibling)
+  const policyFile = join(policyRoot, 'notes.md')
+  writeFileSync(policyFile, 'authorized', 'utf8')
+  for (const spelling of [policyRoot, policyRoot + sep]) {
+    const context = createPathContext({ workspaceRoot: spelling })
+    const rootRead = validateReadTarget(context, policyRoot, { kind: 'workspace', expectedType: 'directory' })
+    const fileRead = validateReadTarget(context, policyFile, { kind: 'workspace' })
+    const fileWrite = prepareDraftPolicyWrite(context, policyFile, { kind: 'workspace' })
+    const newWrite = prepareDraftPolicyWrite(context, join(policyRoot, 'new.md'), { kind: 'workspace' })
+    let rejectCode = ''
+    try { resolveWorkspacePath(context, join(policySibling, 'notes.md')) } catch (error) { rejectCode = error.code }
+    checkTrue('DRAFT36 授权根' + (spelling.endsWith(sep) ? '有' : '无') + '尾符：读根、读子文件、准备新旧文件，拒绝相似前缀兄弟目录', rootRead.isDirectory && fileRead.isFile && fileWrite.exists && !newWrite.exists && draftSamePath(fileRead.realPath, policyFile) && draftSamePath(newWrite.parentRealPath, policyRoot) && rejectCode === 'ROOT_ESCAPE')
+  }
+  const volumeRoot = parse(policyRoot).root
+  const volumeContext = createPathContext({ workspaceRoot: volumeRoot })
+  checkTrue('DRAFT37 保留本机卷根与根内路径的词法含义', resolveWorkspacePath(volumeContext, volumeRoot).path === volumeRoot && resolveWorkspacePath(volumeContext, policyFile).path === policyFile)
+  if (process.platform === 'win32') {
+    const uncRoot = sep.repeat(2) + ['fixture-server', 'fixture-share', ''].join(sep)
+    const uncContext = createPathContext({ workspaceRoot: uncRoot })
+    const uncChild = uncRoot + 'notes.md'
+    let rejectCode = ''
+    try { resolveWorkspacePath(uncContext, uncRoot.replace('fixture-share', 'other-share') + 'notes.md') } catch (error) { rejectCode = error.code }
+    checkTrue('DRAFT38 UNC 共享根保持原意并拒绝不同共享（仅词法，不访问网络）', resolveWorkspacePath(uncContext, uncRoot).path === uncRoot && resolveWorkspacePath(uncContext, uncChild).path === uncChild && rejectCode === 'ROOT_ESCAPE')
+  }
   // ⑩ 清理本块临时根。
   const draftRoots = [draftFailRoot, draftLimitRoot, draftEscapeRoot, draftNullRoot, draftEditRoot, draftMarkerRoot, draftMarkerEditRoot, draftPairMissingRoot, draftSourceFailRoot, draftEvidenceRoot, draftPromoteFailRoot, draftCheckEditRoot, ...draftXorRoots, draftEmptyEditsRoot, draftDumpFailRoot, draftWriteBackFailRoot]
   for (const root of draftRoots) rmSync(root, { recursive: true, force: true })

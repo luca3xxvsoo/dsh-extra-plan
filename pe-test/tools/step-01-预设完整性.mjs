@@ -20,6 +20,8 @@ import { DEFAULT_SETTINGS, DEFAULT_EXPLORE_BUDGET, DEFAULT_PLANNER_PROMPT_SUFFIX
 import { generateRuntimeDefaults, renderRuntimeDefaults, renderPresetDefinition, renderRoleDefinitions, secondDocumentOf, ROLE_IDS, roleDefinitionFile, ROLE_LAST_ROW_BY_MODE } from '../../scripts/generate-runtime-defaults.mjs'
 import { HOST_CORDIS_TOOLS } from '../../lib/assembly-presentation.js'
 import { HOST_ROW_IDS, EXECUTOR_TOOL_NAME_PREFIX, MODE_BY_ROW_ID } from '../../lib/settings-contract.js'
+import { parsePresetDefinition, pluginRows } from '../../lib/preset-sync.js'
+import { YAML_SCHEMA } from '../../lib/preset-yaml.js'
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const DSH_INSTALL_ROOT = typeof process.env.DSH_INSTALL_ROOT === 'string' && process.env.DSH_INSTALL_ROOT.trim() !== ''
@@ -727,6 +729,29 @@ if (executorRows.length === 1 && executorRows[0].config === undefined) {
 } else {
   fail += 1
   console.log('FAIL  T1 主 definition executor 行应无 config（期望 undefined），实际: ' + executorRowsActual)
+}
+
+// 四组负例走实际运行时 parser；替换非 group 行，保持 17 顶层、三组及 YAML 标签。
+const { dump } = createRequire(import.meta.url)('js-yaml')
+const healthyDefinition = parsePresetDefinition(definitionGeneratedText)
+const executorIds = HOST_ROW_IDS.toolPresentationMode
+const executorRowFor = (mode) => ({ id: executorIds[mode], name: executorRowNames[executorIds[mode]] })
+const originalIndex = healthyDefinition.plugins.findIndex((row) => row.id === executorIds.native)
+const otherIndex = healthyDefinition.plugins.findIndex((row) => row.id === 'tool-cordis')
+const parseFixture = (definition) => parsePresetDefinition(dump(definition, { schema: YAML_SCHEMA, noRefs: true }))
+const healthyPtc = structuredClone(healthyDefinition)
+healthyPtc.plugins[originalIndex] = executorRowFor('ptc')
+check('T1 runtime parser accepts healthy native and ptc', [healthyDefinition, parseFixture(healthyPtc)].every((definition, index) => {
+  const found = pluginRows(definition.plugins).filter((row) => Object.hasOwn(executorRowNames, row.id))
+  return found.length === 1 && isDeepStrictEqual(found[0], executorRowFor(index === 0 ? 'native' : 'ptc'))
+}))
+for (const [label, modes, native, ptc] of [['zero', [], 0, 0], ['native+native', ['native', 'native'], 2, 0], ['ptc+ptc', ['ptc', 'ptc'], 0, 2], ['native+ptc', ['native', 'ptc'], 1, 1]]) {
+  const fixture = structuredClone(healthyDefinition)
+  fixture.plugins[originalIndex] = modes.length === 0 ? { id: 'fixture-non-executor', name: '@deepseek-ai/dsh-persona' } : executorRowFor(modes[0])
+  if (modes.length === 2) fixture.plugins[otherIndex] = executorRowFor(modes[1])
+  let message
+  try { parseFixture(fixture) } catch (error) { message = error.message }
+  check('T1 runtime parser rejects ' + label + ' with actual executor count', fixture.plugins.length === 17 && fixture.plugins.filter((row) => row.group === true).length === 3 && message === 'preset definition extra-plan 必须恰有一条执行器行：实际 ' + modes.length + '（native=' + native + '，ptc=' + ptc + '）')
 }
 
 // S2：宿主 runtime 包不得进入 dependencies；只能由 peerDependencies 声明。

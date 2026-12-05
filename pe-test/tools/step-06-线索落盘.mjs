@@ -1582,7 +1582,7 @@ inScenario('f8-retry-new-args', (dir) => {
     const missing = await def.execute(edit, execFake(dir))
     checkTrue('PAIR-E1 配对确实缺失：仅写当前草稿、无转正', missing.status === 'saved-with-errors'
       && missing.error.includes('配对草稿不存在') && writes === 1 && promotes === 0
-      && readFileSync(plan, 'utf8') === 'after\n' && !existsSync(paired)
+      && readFileSync(plan, 'utf8') === 'after\r\n' && !existsSync(paired)
       && readdirSync(draft).join() === '方案-paired.md_mid')
     writeFileSync(plan, initial)
     mkdirSync(paired)
