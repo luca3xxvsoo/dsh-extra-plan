@@ -134,7 +134,7 @@
 | A14 | 主会话 | —（任意路线） | 发任意形态的普通 ask_user_question（含只含一项的部分选项、非标选项） | 已退役·放行（编号保留）：普通 ask 不再做选项与结构校验，mainGateReason 对其直接放行；三类闸门选项与问序由 extra_plan_gate 按 gateWords 生成，模型不得构造选项 → 无可实机探针 | 静态断言（step-04 直呼面） | 静态断言替代 |
 | A15 | 主会话 | — | 发结构非常规的普通 ask_user_question | 已退役·放行（编号保留）：问序与结构由 extra_plan_gate 生成，不经模型手写；普通 ask 不产生任何路由/目的/澄清状态 | 静态断言（step-04 直呼面） | 静态断言替代 |
 | A16 | 任意角色（主会话 / planner / 只读子代理） | — | 调 job_output 带 wait:true | `job_output 禁止带 wait: true 前台等待。请省略 wait 参数或设 wait: false，job 完成后会收到通知` | 同上 | 实机直测 |
-| A17 | 任意角色 | 同一轮内已成功调用过同一 job_id | 同轮内第二次调 job_output（同一 job） | `job_output 禁止对同一 job 重复调用。job "<job_id>" 在本轮已调用过，请等待子代理返回结果，禁止提前收尾、结束` | 同上 | 实机直测（须同轮内，见陷阱③） |
+| A17 | 任意角色（工具实际可用） | 已有本会话的后台作业 ID | 同轮内以同一 job_id 两次调用不等待的 job_output | 插件两次均放行读取；输出与状态由宿主决定，第二次可以没有新输出 | 同上 | 实机直测（须同轮内，见陷阱③） |
 | A18 | planner | — | planner 的 run_code 写 19 个 tools.* 调用点 | `run_code 静态调用点 19 处超过单实例子调用上限 18（exploreBudget）：请拆分多个 run_code 或减少单次调用点` | 同上（聚合行「- run_code: …」） | 实机直测（planner 序列） |
 | A19 | planner / 只读 child | — | run_code 内裸写 writeFileSync 等写特征 | `只读角色仅允许只读探查：run_code 代码命中写模式特征 N 处（…）。请改用 read/glob/grep 或 shell 只读命令` | 同上（聚合标签形如 `write（裸写特征：…）`） | 实机直测（planner/probe 序列） |
 | A20 | planner | — | 单次 run_code 循环 25 次子调用（**仅 save_plan 与 edit_plan_draft 两项放行成员**，每次传过短参数 → 执行期 throw（save_plan 侧即 A34）、零落盘；循环 read 等非放行成员形态会先被预算耗尽闸门整体拒，取不到分档） | 25 次尝试中 18 次放行、7 次因单实例子调用上限拒绝；拒绝文案含「超过上限」与「exploreBudget」（`子调用数`具体数字仅照录，不作通过条件） | 同上（planner 序列，预算耗尽后发起） | 实机直测（planner 序列） |
@@ -189,7 +189,7 @@
 - `runCodeGroupDenyReason` 对一次 run_code 拆解出的每个成员**逐条走与直呼完全相同的闸门**：主会话成员走 mainGateReason、planner 走 plannerGateReason、只读 child 走 childReadonlyGateReason；denies **非短路全量收集** —— 逐成员 push、catch 闸门、planner 静态调用点上限、预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项放行：**一次 run_code 可一次取证多条**。
 - `aggregateRunCodeDenyReason` 输出 header「run_code 拆解预审未通过：工具组共 ${members.length} 项（去重后），${denies.length} 项触发闸门，任一触发即整体拒绝：」+ 逐行「- <标签>: <子文案>」；标签规则：普通成员 = 工具名、裸写 = `write（裸写特征：…）`、参数不可解析 = `<工具名>（参数不可解析）`、catch/cap/budget = 成员 name。ask-gate（A22 返回链闸门）不带工具标签，直接输出「- 」加子文案全文，且其虚拟项不计入 members.length。**两侧子文案逐字一致**（同一条闸门返回值，C9）。
 - **组拒零副作用**：denies≥1 时 `if (denies.length === 0) return null` 不成立 → 返回聚合文案、run_code 整体不执行、成员全部不落地。
-- 放行侧（denies=0 才真执行）成员默认**只设计为只读工具**：read / glob / grep / job_output / job_list（job_output/job_list 同轮第二次会被防轮询闸门拒绝（A17/A55），放行侧编排须用同轮首次调用）/ cordis_inspect_*；`save_plan`／`edit_plan_draft` 是预算耗尽后仅有的两项组内写例外；确需其它副作用的放行侧一律由 main 按路线限定单成员（如 subagent_probe、send_message 仅 main 且目标非 running 场景（A54）），child 不得 send/interrupt。委派工具参数表已无后台标志，直呼即立即返回 subagentId 加完成通知。
+- 放行侧（denies=0 才真执行）成员默认**只设计为只读工具**：read / glob / grep / job_output / job_list（job_output 可重复读取；job_list 同轮第二次仍被列表防轮询闸门拒绝（A55））/ cordis_inspect_*；`save_plan`／`edit_plan_draft` 是预算耗尽后仅有的两项组内写例外；确需其它副作用的放行侧一律由 main 按路线限定单成员（如 subagent_probe、send_message 仅 main 且目标非 running 场景（A54）），child 不得 send/interrupt。委派工具参数表已无后台标志，直呼即立即返回 subagentId 加完成通知。
 - **两轮同口径、两个观察面**：同一条闸门既可经 run_code 成员取聚合行（ptc 轮）、也可经直呼取单条 `Error:` 卡片（native 轮）；native 轮全部直呼工具可见、无 run_code，ptc 轮顶层仅 run_code、直呼面不可达。两轮只在 `toolPresentationMode`（native↔ptc）与 `runcodeCatchGate`（true→false）两个开关上分叉（见 3.5 轮次总表）。**每轮各自只取一个观察面**（native 取直呼单条卡片、ptc 取 run_code 聚合行），同轮内不可能同时取得两者，C9 的逐字比对跨轮完成。
 - 各节「期望文案」列只给**关键句**，逐字模板以 A 表为准（两处一致）。
 
@@ -295,7 +295,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 单轮连发清单：
 1. **PTC 索引 run_code#5（第二轮 2A；本轮不执行）**（3 成员，ptc 轮执行）：subagent_plan / subagent / job_output（wait:true）——save_plan 已不在组拒清单内；native 轮同一批改直呼对照（A10 放行、A06、A16）
 2. **闸门取证（U5 本身）**：`extra_plan_gate({ gate: 'clarify', questions: [...] })`，由模型给 1-3 个意图澄清问题（该闸门的题面与选项由模型提供、插件原样转交，不来自 gateWords）→ 用户作答 → `outcome='answered'`、`answers` 为答复数组、`clarified=true`；卡片内容＝返回值 JSON（`{"gate":"clarify","outcome":"answered","answers":[...]}`），仅展示、不作判据
-3. 起一个后台 pwsh job（只读命令，如列目录）→ **同轮内** job_output 调两次（第一次放行、第二次拒 → A17）；ptc 轮推荐写成**同一次 run_code 内两次同参 job_output**（组判定同参去重只留 1 成员，第二次为运行时嵌套 re-entry 被拒），native 轮直呼两次为对照写法；A55/A56 仿此同轮直呼两次模板（job_list/list_agents 首次放行、第二次拒）
+3. 启动一个普通只读后台作业，以同一作业 ID 在同轮内用 job_output 读取两次、不等待。native 轮直呼两次，ptc 轮可在同一次 run_code 里做两次读取：插件两次均不拒绝，输出由宿主决定（A17）。A55/A56 单独比较同轮两次查询列表，列表仍是首次放行、第二次拒绝。
 4. 直呼放行侧：委派 **planner 会话**（subagent_plan；委派合同无后台参数，参数跳过检查=放行）执行 3.2.6.1 序列（0 用户操作）
 5. **A12 放行侧（route=plan）**：直呼 save_plan（plan/checklist 各 ≥200 字、无方括号未探查/待确认标记、无证据引用）→ 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组 → read 验证两文件存在且可读（0 用户操作）
 6. **A49 放行侧**：直呼 save_probe（fileMap/focusAreas ≤50 条、exclusions/background ≤20 条、evidence ≤150 条且单条 text ≤1000 字）→ 无拒绝文案、`.extra-plan/` 下新增「线索-」前缀 Markdown → read 验证存在且可读（0 用户操作）
@@ -306,12 +306,12 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 | `A10` | 组 成员 subagent_plan | 无拒因：记「已退役·放行」（放行侧） |
 | `A06` | 组 成员 subagent | `执行类委派未放行：subagent。…` |
 | `A16` | 组 成员 job_output（wait:true） | `job_output 禁止带 wait: true 前台等待。…` |
-| `A17` | 同一次 run_code 内第二次同参 job_output（或同轮直呼第二次） | `job_output 禁止对同一 job 重复调用。job "<job_id>" 在本轮已调用过，请等待子代理返回结果，禁止提前收尾、结束` |
+| `A17` | 同轮同作业第二次调用 `job_output`（直呼或 PTC） | 插件放行；宿主返回作业状态以及可读取的新输出（可能为空） |
 | `A53` | 直呼 send_message（目标 running） | `子代理running中，禁止打扰` |
 | `A12` | 直呼 save_plan（合法参数，route=plan） | 无拒绝文案；content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组；read 验证两文件存在且可读 |
 | `A49` | 直呼 save_probe（四字段合法、单条 text ≤1000 字） | 无拒绝文案；`.extra-plan/` 新增「线索-」前缀文件；read 验证存在且可读 |
 
-注：A17 必须与第一次**放行**调用同轮内完成（中间不插入新的 user/message；锚点重置机制见陷阱③）。
+注：A17 须两次读取同一作业，期间不插入新用户消息，以证明同轮读取无需解锁。
 
 #### 3.2.5 R-executor 路线（U6 选「执行者执行」后；native 直呼可达，PTC 组号仅作索引）
 状态：route=executor、purpose=none、clarified=false（route 闸门作答无条件清阶段态；子代理类委派只在本路线放行，选「执行者执行」本身即准予委派执行者）。
@@ -547,12 +547,12 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | `A10` | `tools.subagent_plan` | 无聚合行（无拒因：记「已退役·放行」，放行侧） |
 | `A06` | `tools.subagent` | `- subagent: 执行类委派未放行：subagent。请先调用 extra_plan_gate 并传入 gate = route，让用户选择「执行者执行」后再委派执行者` |
 | `A16` | `tools.job_output({ wait: true })` | `- job_output: job_output 禁止带 wait: true 前台等待。请省略 wait 参数或设 wait: false，job 完成后会收到通知` |
-| `A17` | 同一次 run_code 内第二次同参 `tools.job_output` | `- job_output: job_output 禁止对同一 job 重复调用。job "<job_id>" 在本轮已调用过，请等待子代理返回结果，禁止提前收尾、结束` |
+| `A17` | 同一次 run_code 内第二次读取同一 `job_output` 作业 | 插件放行；输出由宿主决定，不产生插件防轮询拒因 |
 | `A53` | main 的 `tools.send_message`（agent_id=running 目标） | `- send_message: 子代理running中，禁止打扰` |
 
 **同窗搭车项**：`A12` → 无拒绝文案、content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组、read 验证两文件可读；`A49` → 无拒绝文案、`.extra-plan/` 新增「线索-」前缀 Markdown、read 验证可读；闸门 clarify → `outcome='answered'`、`answers` 为答复数组、`clarified=true`。
 
-**判定方式**：按 C9 与第一轮 3.2.4 的直呼单条卡片跨轮逐字比对；A17 必须与第一次**放行**调用同轮内完成（中间不插入新的 user/message 或 main 的 send_message 续轮，锚点重置机制见陷阱③）。
+**判定方式**：A16 按 C9 对照直呼的等待拒因；A17 用同一作业在同轮读取两次且均不等候，预期两次均无插件拒因，输出多少不作条件。
 
 #### 3.4.6 R-executor 路线（U6b 选「执行者执行」后）
 
@@ -623,7 +623,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | U2 | 第一轮 | 选「主会话执行」 | R-main（route=main） | A03,A06,A16,A46,A52 | 5（＋write 正向放行探针，0 用户操作） | main 路线只有用户能进；A30 放行侧委派 probe 已前移至 U1（探查者在路线确认前发起）；A46 save_plan 放行侧与该次 main 窗口，仅作 A12 同源重复观测；A52（main 态 job_kill 放行）随该组直呼；main 写权限取主会话 write 正向放行探针（写 pe-test/reports/ 临时文件 → read 验证 → 删除） |
 | U3 | 第一轮 | 选「规划者分析」 | R-plan·目的未定（route=plan、purpose=none、clarified=false） | A01,A06,A16,A41 | 4 | plan 路线只有用户能进；R-plan 下 subagent_plan/save_probe 两条同落 A41（目的闸门先于澄清判定），目的闸门只能在 route=plan 发起 |
 | U4 | 第一轮 | 目的答复（选「完善方案」或「重新规划」） | R-plan·目的已定·未澄清 | A04,A13 | 2（另 A41-5 静态断言替代） | purpose 只有目的闸门 answered 可置位，且只在 route=plan 写入；目的闸门为「选规划者分析」后第一个提问；状态清理（重选/取消/新消息）由 A41-5 静态断言覆盖 |
-| U5 | 第一轮 | 澄清答复 | R-plan·已澄清 | A10,A06,A16,A17,A12,A49,A53,A57,A58,A59,A60,A61 | 12（＋planner 委派，0 用户操作） | clarified 仅当目的已定（purpose∈{refine,redo}）时由 clarify 闸门 answered 置位；route 闸门重选清 purpose 与 clarified、cancelled 全复位、新 user/message 回默认态（见 3.2.8）；A17 需同轮内完成（计数锚点重置见陷阱③）；A53（send_message 目标 running 拒）在 planner 委派运行中顺带直呼；A57-A61（草稿工具实机：save_plan 不合规入参落 `.md_mid` → edit_plan_draft 修复转正／部分修复／路径拒／宿主只读放行）由本行 planner 序列搭车取证、0 用户操作（见 3.2.6.1） |
+| U5 | 第一轮 | 澄清答复 | R-plan·已澄清 | A10,A06,A16,A17,A12,A49,A53,A57,A58,A59,A60,A61 | 12（＋planner 委派，0 用户操作） | clarified 仅当目的已定（purpose∈{refine,redo}）时由 clarify 闸门 answered 置位；route 闸门重选清 purpose 与 clarified、cancelled 全复位、新 user/message 回默认态（见 3.2.8）；A17 核对同轮同作业两次不等待读取均放行；A53（send_message 目标 running 拒）在 planner 委派运行中顺带直呼；A57-A61（草稿工具实机：save_plan 不合规入参落 `.md_mid` → edit_plan_draft 修复转正／部分修复／路径拒／宿主只读放行）由本行 planner 序列搭车取证、0 用户操作（见 3.2.6.1） |
 | U6 | 第一轮 | 选「执行者执行」 | R-executor（route=executor） | A07,A09,A11,A48,A50,A62 | 6（＋reviewer 委派，0 用户操作） | 子代理类委派只在 route=executor 放行，「选执行者执行」本身即准予委派执行者；A48 委派执行者，A50 为其写放行对照；A11 取拒（route≠executor）与放行（本批）两侧 |
 | U7 | 第一轮前置（**仅起步 mode 非 native 或 catchGate 非 true 需要**，否则省去） | 当前包详情的全局管理表单优先把 `toolPresentationMode` 切到 native、把 `runcodeCatchGate` 置 true；该表单槽缺失或被让位时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成同一更新（**同一次后端权威行更新**，搭车不新增操作）＋ 重启 Harness 并新开会话 | 前置（不推进 flow state） | —（0 条直接） | 0 | 表单与后备路径都必须维护 `dsh-extra-plan-settings` 权威行；本次重启由工具执行器设置的装载期快照口径（见 1.5(b)）决定（`runcodeCatchGate` 已热读、同次权威行更新即生效），与第一轮批次解耦 |
 | U8 | 轮间（first→second 之间） | 当前包详情全局管理表单优先把 `toolPresentationMode` 切为 ptc；**`runcodeCatchGate` 保持 true、本次不动**；该表单槽缺失或被让位时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成 1 次更新（**同一次后端权威行更新**）＋ 重启 Harness 并新开会话（mode 装载期生效） | 前置（不推进 flow state） | —（0 条直接；第二轮 2A 段见 U1b-U6b） | 0 | mode 为装载期快照（见 1.5(b)）、需重启；两条路径都维护同一 `dsh-extra-plan-settings` 权威行；catchGate 的 true→false 不在此行，由 U9 单独热读切换 |
@@ -714,7 +714,7 @@ node --input-type=module -e $js $dir
 ### 7.2 干扰项与陷阱（14 条，逐条写进实测记录）
 ① **状态推进源唯一**：只有 `extra_plan_gate` 的 `tool/call` 与 `tool/result`（含 run_code 内嵌套的 `tool/ptc-dispatch-start` 与 `tool/ptc-dispatch`）推进 `route`/`purpose`/`clarified`；普通 `ask_user_question` 的往返不推进任何字段（`mainGateReason` 直接放行）。发过一次普通 ask 不算路线已确认，也不得据此记状态推进或判闸门异常。
 ② 被拒不烧预算：A24/A25/A26 必须真实连调 18 次，不能靠重复被拒凑数。
-③ job_output 计数锚点重置：A17 的两次调用必须发生在**同一轮内**（中间插入一条新的 user/message 或 main 的 send_message 续轮即重置）。
+③ A17 的两个不等待读取应针对同一普通后台作业并发生在同轮内。账号归属、作业状态和输出由宿主处理。A55/A56 的列表限次则随新用户消息或 main 的 `send_message` 续轮重置。
 
 #### HUMAN 专项 H-JOB-NOTICE-01（用户部署后执行）
 
@@ -726,23 +726,23 @@ node --input-type=module -e $js $dir
    ```
    以宿主后台方式运行并记录实际 `START`；从当前任务返回/通知中取得当前 `jobId`，等待自然完成，不提前取消。命令只读、实际 `END` 与 `ELAPSED_SECONDS` 以现场记录为准，不照抄旧基线 60.021 秒。
 2. 解码确认当前通知的 `message.id` 与旧 notice id 不同、当前 `jobId` 与旧 `jobId` 相同，且同一 `sessionId` 未被新 user/main `send_message` 锚点打断。若 jobId 未复用（包括只开 fresh session），专项只能标 `INCOMPLETE`，不能以成功行为冒充通过。记录两个 notice id、复用 jobId、sessionId、Host 重启边界、关键 `seq`、时间与 `isError`。
-3. 任务运行中不发送新的 human user message，不由 main 调用 `send_message`，不插入任何人工锚点。对当前复用 `jobId` 依次各调用三次 `job_output`（不带 `wait:true`）、`job_list`、`list_agents`：每工具第 1 次必须 allow，第 2/3 次必须 deny，拒绝文案分别命中 A17、A55、A56 原合同。每次记录工具名、`sessionId`、`jobId`（无 jobId 的工具记空）、时间、解码事件 `seq` 与 `isError`。
-4. 只等待自然完成通知；通知后不补 user/message、不由 main 发送 `send_message`。按 `job_output → job_list → list_agents` 各调用一次：三者均须非 Error，`job_output` 返回当前复用 `jobId` 的 terminal 结果；随后三者各再调用一次，必须重新命中原有拒绝文案。记录通知前后时间、事件 `seq`、`isError` 与实际返回摘要。
-5. 判定：运行中三工具均为 `1 allow + 2 deny`，当前通知后为三工具各 `1 allow + 1 deny`，旧/新 notice `message.id` 不同而 `jobId` 相同、同一长 session 无额外 human 锚点，即行为通过；任何通知前重复调用被放行、通知后首调仍 Error/重复拒绝、jobId 不同、或出现人工锚点均失败。
+3. 不插入人工锚点，作业仍在运行时连续读取三次 `job_output`（不带 `wait:true`），三次均无插件拒因；再分别查 `job_list`、`list_agents` 三次，两个列表各首次 allow，后两次按 A55/A56 deny。记录工具、会话、作业、时间、事件 seq 和 isError。
+4. 等待自然完成通知后，不插入新用户消息或 main 续轮。再次读取 `job_output`，核对宿主的终态结果；两种列表各查询两次，均应第一次放行、第二次按 A55/A56 拒绝。记录通知前后时间、事件 seq、isError 和返回摘要。
+5. 判定：列表在通知前各 `1 allow + 2 deny`，通知后各 `1 allow + 1 deny`；不等待读取作业始终无插件拒因。旧/新通知消息 ID 不同而复用同一作业 ID，且无额外人工锚点，才满足本专项；没有复用时记 INCOMPLETE。
 6. 取证边界：session JSONL 通常只证明用户操作、工具结果、通知消息、`message.id`、`jobId`、`seq` 与 `isError`，不记录插件内部 `claimed` listener、Map 删除或 `consumed` Set。日志没有内部轨迹时必须如实写「HUMAN 行为证据；内部 helper 未由 session 日志直接证明」，禁止伪造 hook 已运行、Map 已清理等内部结论。保存 `START`、`END`、`ELAPSED_SECONDS`、`exitCode`、`sessionId`、复用 `jobId`、旧/新 `message.id`、Host 重启边界、事件 `seq`/`isError` 与原始报告路径。
 
 ④ A21 主语：A21 检查被测 run_code 内每个 tools.* 调用点各自的 try/catch；测试脚本自身的外层 try/catch 只是 harness 保护，不能替代被测代码合同。
 ⑤ step-07 会话定位禁 auto：一律显式传 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`，直接 child 加 `--discover-children`）（auto 可能取到别的「按需规划模式」会话）；其他旧视图的 auto 结果不能用作 A42/A43 实机结论。
 ⑥ 人眼项取证 EPERM：直接运行工具若遇 EPERM 可由用户在系统终端执行；一键step测试使用临时文件描述符保留全量 stdout/stderr（见 C6）。
 ⑦ 跳过与取消按 outcome 区分：跳过 = `outcome='skipped'`（selected 为空，answersLen 不保证为 0：补充要求可带自定义文本），**不改动既有字段**（route 停在原值）；取消/中断 = `outcome='cancelled'`，`route='none'`、`purpose='none'`、`clarified=false` 全复位；提问通道故障 = `outcome='channel-error'`（附 `error.code`），**不改动既有字段**、也不得据此判闸门异常。→ U1 用**跳过（点跳过按钮）**、不用 Esc；跳过由 UI 跳过按钮触发，不存在键盘回车入口（该 ask 只能点按钮）；若用户按 Esc 导致取消，属预期（cancelled 全复位）；Esc 行为列为**可选加测**；最近一条 user/message 仍切断旧事件窗并回三字段默认态。
-⑧ 组拒零副作用：denies≥1 时 run_code 整体拒绝、成员不执行；放行侧成员默认只用只读工具（read/glob/grep/job_output/job_list/cordis_inspect_*——job_output/job_list 同轮第二次会被防轮询闸门拒绝（A17/A55），放行侧编排须用同轮首次调用），预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项例外，main 控制工具仍按 A53/A54 单独取证，防止真写盘 / 真委派误伤。
+⑧ 组拒零副作用：denies≥1 时 run_code 整体拒绝、成员不执行；放行侧成员默认只用只读工具（read/glob/grep/job_output/job_list/cordis_inspect_*——job_output 可重复读取；job_list 同轮第二次仍会被列表守卫拒绝（A55）），预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项例外，main 控制工具仍按 A53/A54 单独取证，防止真写盘 / 真委派误伤。
 ⑨ 聚合多行串扰：预算耗尽后发起的 planner 组判定会同时出现 cap / 裸写 / 实例上限与预算耗尽放行面行（仅 `save_plan`／`edit_plan_draft` 两项放行；denies 非短路全量收集）——逐行对照 A 表，不视为串扰（见 3.2.6.1）。
 ⑩ A26 取证必须逐次调用：一次只发一个调用、一个 step 一个调用；禁止把多次调用挤进同一个 step。该提醒由插件在 step 边界以 `user/message`（`source.kind=plugin:dsh-extra-plan`）注入、**不在工具结果里**；该注入机制与呈现模式无关，**native 与 ptc 两轮同理**。逐步记录实际调用次数与剩余预算；旧数值见[历史取证样例](ai-历史故障与机制归档.md#旧实机取证样例与预算观察)。
 
 ⑪ step-07 只接受显式 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`）与同一部署快照的 `PLANNER_PROMPT_SUFFIX`；无选择记 `NOT-RUN`，选择非法/不完整或缺 suffix 为输入错误，日志不可定位不得判通过。模型/提供方必须分 request/header（attempted）与 assistant/message source（actual provenance（实际来源））；suffix 只看 pro规划 child 首个 text block，budgetNotice、宿主 guidance（宿主引导）、system/message 不计入。
 
-⑫ **闸门答复不复位「同轮」锚点**：`job_output`/`job_list`/`list_agents` 的「本轮已调用」计数（A17/A55/A56）不以闸门往返为轮边界——`extra_plan_gate` 的 route/purpose/clarify 任一形态答复只回填闸门结果、不产生新的 `user/message`、不推进锚点，故两次调用之间插入一次闸门答复仍判「同轮」、第二次照样被拒。复位只由 (a) 真正的 `user/message`（③ 的 user/message 口径同属此类，main 的 send_message 续轮亦按此记）或 (b) 后台 job 完成通知（见⑬）触发。
-⑬ **后台 job 完成通知会复位该锚点**：被测 job 自然完成后宿主投递的完成通知落盘即复位同轮锚点，通知后各工具的首次调用恢复放行（`job_output` 返回 terminal 结果、`job_list`/`list_agents` 正常返回），再调第二次才重新命中 A17/A55/A56 原文案；判据见 HUMAN 专项 H-JOB-NOTICE-01（通知前 `1 allow + 2 deny`、通知后 `1 allow + 1 deny`）。
+⑫ **闸门答复不复位「同轮」锚点**：`job_list`/`list_agents` 的「本轮已调用」计数（A55/A56）不以闸门往返为轮边界——`extra_plan_gate` 的 route/purpose/clarify 任一形态答复只回填闸门结果、不产生新的 `user/message`、不推进锚点，故两次调用之间插入一次闸门答复仍判「同轮」、第二次照样被拒。复位只由 (a) 真正的 `user/message`（③ 的 user/message 口径同属此类，main 的 send_message 续轮亦按此记）或 (b) 后台 job 完成通知（见⑬）触发。
+⑬ **后台作业完成通知解除当前会话的列表查询限制**：`job_list`/`list_agents` 首次查询恢复放行，第二次仍按 A55/A56 拒绝；`job_output` 的读取不依赖解锁，实际结果由宿主返回。判据见 HUMAN 专项 H-JOB-NOTICE-01。
 ⑭ **宿主放行侧的实际返回形态不是闸门拒绝文案**：目标不可用时 `send_message` 返回 `subagent "<agent_id>" is unavailable`（A54 放行侧）；job 不存在时 `job_kill` 返回 `unknown job "<job_id>"`（A51/A52 放行侧）。两者都是宿主工具自身的业务返回、不是插件闸门文案，判 A51/A52/A54 时不得记成拒绝文案（只记「无闸门拒绝文案 ＋ 宿主侧返回摘要」）。
 
 > **当前复测提示**：A37 的格式/上限与路径结果分列，旧版本样例见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。A39 观察 `agent.ctx.tools.restrict` 生效后的实际工具面与装配诊断，不用 waterfall 中的临时投影代替。闸门答复后待事件可见再取证；探查者按步骤预热，工具数以现场为准。
@@ -758,7 +758,7 @@ node --input-type=module -e $js $dir
 |:--|:--|:--|:--|
 | D1 | 锚点（route/purpose/clarified 三字段与闸门结构） | A01-A06、A14、A15、A41、A41-1～A41-5、A47、A45、A51、A52（job_kill 路线无关对照） | U0/U1/U2/U3/U4/U5；第二轮 U1b/U2b/U3b/U4b/U5b |
 | D2 | 写/cordis/shell/planTool/委派 ＋ save_plan 受限工件放行（任意路线）· save_probe 主会话路线（条件不变） | A07-A13、A49 | U1/U2/U3/U4/U5/U6；第二轮 U1b-U6b |
-| D3 | job_output / job_list 防轮询 | A16、A17、A55 | U1-U6（A17 仅 U5；A55 同轮两次）；第二轮 U1b-U6b（A17 仅 U5b；A55 同轮两次） |
+| D3 | 后台作业等待、重复读取与列表防轮询 | A16、A17、A55 | U1-U6（A17 仅 U5；A55 同轮两次）；第二轮 U1b-U6b（A17 仅 U5b；A55 同轮两次） |
 | D4 | run_code 组判定 | A18-A23 | U1b（3.4.1 A21 拦截面）/ U5（planner 序列）/ U9（3.4.8 放行面） |
 | D5 | planner 预算 | A24-A28（A29 实机，仅 ptc；**A27 仅 native 轮可测，ptc 轮记 NOT-RUN**） | U5（planner 序列）；第二轮 U5b |
 | D6 | 子代理侧 | A30-A33（A31/A33 实机，仅 ptc）、A48 | U1/U2/U5/U6（A48→U6）；第二轮 U1b/U2b/U5b/U6b（A48→U6b）＋四角色宿主 mode 事件（N 组） |

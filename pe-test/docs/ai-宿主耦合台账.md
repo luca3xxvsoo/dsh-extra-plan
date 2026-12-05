@@ -94,7 +94,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HK6b | `model-routing.js` prepareCall/stream | 候选使用正式候选档位，真实 OK probe 仍限额 1 并完整消费，超时/abort 独立；兜底不探测主会话，直接继承其模型及实际推理档位 | 【已核实·静态】 |
 | HK7 | `tools/pre-execute` | waterfall（瀑布式处理）；三锚点闸门（route/purpose/clarify）与组判定；next 默认 allow | 【已核实·静态】 |
 | HK8 | 七个钩子 `payload.agent` | agentEvents fused 形状 | 【已核实·静态】 |
-| HK9 | tool-jobs 通知 | `source.kind='tool-jobs'` 且 `form='notice'`；旧三元组已废；v0.4.0 起新增 job_list/list_agents 轮询守卫清整表消费方（consumed 标记与 job_output 跟踪命中解耦） | 【已核实·静态】 |
+| HK9 | tool-jobs 通知 | `source.kind='tool-jobs'` 且 `form='notice'`；插件只用有效完成通知解除当前会话的 job_list/list_agents 查询限制，去重按消息 ID | 【已核实·静态；本次变更实机待验证】 |
 | HK10 | step-06 事件夹具 | 事件负载必须与真实 subagent/ask/tool 形状一致 | 【已核实·静态】 |
 | HK11 | `cordis.patch.yml` 单条 insert | 核心 patch 仅一条 `dsh-extra-plan-settings` 全局行；carrier、同步、迁移与官方 adapter 均归同一 owner 内部 | 【已核实·静态】 |
 | HK12 | package `dsh.bundle.patch` | 核心包只指向单一 `./cordis.patch.yml`，为单 settings 行；不存在额外的 preset patch 文件，definition 由 settings owner 读取生成资产后交官方 adapter | 【已核实·静态】 |
@@ -109,7 +109,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HK22 | shell mutation | 已解析 `ToolExecution.arguments.command` 与 pwsh/bash 写判定 | 【已核实·静态】 |
 | HK24 | client bridge/package | 相对路径行须满足 pathLike 扫描规则 | 【已核实·静态】 |
 | HK25 | `tools/post-execute` | 仅替换失败结果 content；PostToolDecision 静态契约可核；真实 PTC 改写仍待部署 | 【已核实·静态；行为待实机】 |
-| HK26 | `developer/message` append | `surfaceOp:'append'`、正整数 turn/step、自有 source.kind；坐标非法仍 retry | 【已核实·静态】 |
+| HK26 | `developer/message` append | `surfaceOp:'append'`、正整数 turn/step、自有 source.kind；仅明确工具输入 JSON 解析失败时由插件兜底，坐标非法仍可 retry 但不注入提示 | 【已核实·静态】 |
 | HK27 | `agent/error` | 同步逐字错误链落盘；静态接线不等于宿主现场运行通过 | 【已核实·静态】 |
 | HK28 | 委派工具参数表（当前合同） | 已无后台标志：subagent/subagent_plan/subagent_review/subagent_probe 恒为立即返回 subagentId 加完成通知；本仓闸门不再判定该参数（后台约束上移宿主层） | 【已核实·静态+两轮矩阵】 |
 | HK29 | `agent/inbox/claimed` | `payload.agent` 与 `payload.message` 形状；与 `tools/pre-execute` 的 durable snapshot fallback 共用 `consumeToolJobsNotice` | 【已核实·静态】 |

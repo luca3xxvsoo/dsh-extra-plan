@@ -741,7 +741,7 @@ function mrStub(tag, patch) {
       output.detail('[MR-stub:' + tag + '] append ' + type + ' turn=' + payload.turn + ' step=' + payload.step)
     },
   }
-  return { appends, payload: Object.assign({ agent: { session }, failure: { code: 'MALFORMED_RESPONSE' } }, patch) }
+  return { appends, payload: Object.assign({ agent: { session }, failure: { code: 'MALFORMED_RESPONSE', message: 'DeepSeek Messages stream: tool input is invalid JSON' } }, patch) }
 }
 // MR1：合法坐标 → 注入一次且携带 ≥1 的 turn/step、source 为生产者自有 kind
 const mrLegal = mrStub('legal', { turn: 3, step: 2 })
@@ -789,6 +789,9 @@ const mrOtherCode = mrStub('other-code', { turn: 1, step: 1, failure: { code: 'C
 check('MR5 非 MALFORMED_RESPONSE → null 不干预', plugin.malformedRecovery(mrOtherCode.payload), null)
 const mrAborted = mrStub('aborted', { turn: 1, step: 1, signal: { aborted: true } })
 check('MR6 signal.aborted → null 不干预', plugin.malformedRecovery(mrAborted.payload), null)
+const mrGeneric = mrStub('ordinary-malformed', { failure: { code: 'MALFORMED_RESPONSE', message: 'DeepSeek Messages SSE contains invalid JSON' } })
+const mrGenericResult = plugin.malformedRecovery(mrGeneric.payload)
+check('MR7 普通响应畸形 → 不重试且无工具提示', [mrGenericResult, mrGeneric.appends.length], [null, 0])
 
 // ── DR 系列:deny 提示模板与闸门词表同源（词值一律从 gateRuntime 派生，不抄文案） ─────
 const DR = [

@@ -84,7 +84,6 @@ export const decisions = {
   mainGateReason,
   aggregateRunCodeDenyReason,
   jobOutputGateReason,
-  recordJobOutputCall,
   pollGuardGateReason,
   recordPollGuardCall,
   probeDisposalWarning,
@@ -122,7 +121,7 @@ import { causeChainOf } from './lib/runtime-static.js'
 import { createAgentRuntime, isLiveDelegation } from './lib/agent-runtime.js'
 import { sessionEvents, isSubagentChild, observeSessionLeaseOf } from './lib/agent-session.js'
 import { createModelRouting, isExplicitRoute, isExplicitEffort, resolveAgentRouteSources, decidePlannerModelUse, PLANNER_PROBE_TIMEOUT_MS, PLANNER_BLOCKED_REASON, NON_PLANNER_BLOCKED_REASON, sortPlannerCandidates } from './lib/model-routing.js'
-import { FREE_TOOLS, routeDenyReason, planDenyReason, executorDenyReason, applyGateOutcome, isBootstrapPhase, deriveFlowState, filterBootstrapContextDecision, dedupeProjectedContextDecision, catalogHasWriteTools, isReadOnlyChildByCatalog, schemasHasWriteTools, schemasHasTool, catalogIsCollapsed, subagentProbeGateReason, shellMutationReason, childControlGateReason, plannerGateReason, childReadonlyGateReason, jobOutputGateReason, recordJobOutputCall, pollGuardGateReason, recordPollGuardCall, probeDisposalWarning, mainGateReason, runCodeGroupDenyReason, aggregateRunCodeDenyReason, decomposeRunCode, runCodeCatchGateReason, collectRunCodeSites, askOrGateReturnGateReason, runCodeSiteCount, isRunCodeSubCall, runCodeDispatchCapText } from './lib/gate-decisions.js'
+import { FREE_TOOLS, routeDenyReason, planDenyReason, executorDenyReason, applyGateOutcome, isBootstrapPhase, deriveFlowState, filterBootstrapContextDecision, dedupeProjectedContextDecision, catalogHasWriteTools, isReadOnlyChildByCatalog, schemasHasWriteTools, schemasHasTool, catalogIsCollapsed, subagentProbeGateReason, shellMutationReason, childControlGateReason, plannerGateReason, childReadonlyGateReason, jobOutputGateReason, pollGuardGateReason, recordPollGuardCall, probeDisposalWarning, mainGateReason, runCodeGroupDenyReason, aggregateRunCodeDenyReason, decomposeRunCode, runCodeCatchGateReason, collectRunCodeSites, askOrGateReturnGateReason, runCodeSiteCount, isRunCodeSubCall, runCodeDispatchCapText } from './lib/gate-decisions.js'
 import { CORDIS_PRESENTATION_TOOLS, projectAssemblyForPresentation, renderFilteredToolsSdk, resolveToolsSdkRenderer, sdkSchemasForRendering, toolSdkSchemasOf, projectSkillCatalogDecision, PTC_SECTION_NAME, READ_SECTION_NAME, SDK_SECTION_NAME, sectionOf, hasSection, hasNonEmptySection } from './lib/assembly-presentation.js'
 import { createSdkTextCache } from './lib/sdk-text-cache.js'
 import { createRuntimeLifecycle } from './lib/runtime-lifecycle.js'
@@ -187,7 +186,7 @@ const MALFORMED_RETRY_HINT = '你上一次的某个工具调用参数在传输�
 // sessionId → Set('turn:step')：同一回合同一步只兜底 1 次（防重试死循环）。
 const malformedRetried = new Map()
 
-// 判定链：① 非 MALFORMED_RESPONSE 不干预；② signal.aborted 绝不干扰用户取消；
+// 判定链：① 仅明确的工具输入 JSON 解析失败才兜底；② signal.aborted 绝不干扰用户取消；
 // ③ agent.session.header.id 非字符串不干预；④ 同 (turn:step) 已兜底过则不重复；
 // ⑤ 首次命中：记账 + 注入中文 developer 提示（模型在重试请求中可见），注入失败只吞掉、
 // 不阻断自愈；⑥ 返回 { kind: 'retry' } → dsh-agent-loop 重试该步。任何意外异常一律
@@ -197,6 +196,7 @@ function malformedRecovery(payload) {
     if (payload === undefined || payload === null || typeof payload !== 'object') return null
     const failure = payload.failure
     if (failure === undefined || failure === null || failure.code !== 'MALFORMED_RESPONSE') return null
+    if (typeof failure.message !== 'string' || !/(?:^|:\s*)tool input is invalid JSON[.!]?$/i.test(failure.message)) return null
     if (payload.signal !== undefined && payload.signal !== null && payload.signal.aborted) return null
     const agent = payload.agent
     const sessionId = agent !== undefined && agent !== null && agent.session !== undefined && agent.session !== null && agent.session.header !== undefined && agent.session.header !== null
@@ -511,7 +511,7 @@ export function apply(ctx, config) {
   })
   const {
     registerSavePlan, registerSaveProbe, registerEditPlanDraft, probeClaimFor,
-    jobOutputCallCounters, jobOutputLastAnchors, pollGuardCounters,
+    lastSessionAnchors, pollGuardCounters,
     subCallCounters, toolJobsNoticesConsumed,
     recordRunCodeDeny, takeRunCodeDenyRecords, recordProbeClaim,
   } = runtimeLifecycle
@@ -534,9 +534,7 @@ export function apply(ctx, config) {
         break
       }
     }
-    const match = noticeText.match(/background job (\S+)/)
-    if (match === null) return false
-    const jobId = match[1]
+    if (!/background job \S+/.test(noticeText)) return false
     const noticeId = message.id
     let consumed = toolJobsNoticesConsumed.get(sessionId)
     if (consumed !== undefined && consumed.has(noticeId)) return false
@@ -544,8 +542,6 @@ export function apply(ctx, config) {
       consumed = new Set()
       toolJobsNoticesConsumed.set(sessionId, consumed)
     }
-    const perSession = jobOutputCallCounters.get(sessionId)
-    if (perSession !== undefined && perSession.has(jobId)) perSession.delete(jobId)
     pollGuardCounters.delete(sessionId)
     consumed.add(noticeId)
     return true
@@ -1197,9 +1193,9 @@ export function apply(ctx, config) {
     }
   })
 
-  // 2.5) 模型请求失败诊断 + MALFORMED_RESPONSE 限次自愈（v0.3.1）：把 failure 的完整
+  // 2.5) 模型请求失败诊断 + 工具输入 JSON 错误限次自愈：把 failure 的完整
   // cause 链逐行写进诊断文件，用于定位"save_plan 后请求流中断"的真实底层错误（TRANSPORT
-  // 只是包装码）；记账之外，对 MALFORMED_RESPONSE 做一次兜底自愈（malformedRecovery，
+  // 只是包装码）；记账之外，对明确的工具输入 JSON 错误做一次兜底（malformedRecovery，
   // 见模块级注释）：llm-retry 已返回 {kind:'retry'} 时原样透传（不与宿主重试叠加、不
   // 重复重试），否则交 malformedRecovery 判定——命中返回 retry 让 dsh-agent-loop 重试该
   // 步，未命中回退原 action 透传（其余失败码行为不变）。
@@ -1252,7 +1248,7 @@ export function apply(ctx, config) {
   //    lib/usage-ledger.js 单文件），本监听器不读事件、不写账本，也不再持有任何 usage cursor。
   //    顺序不可换：① 先释放 sdkTextCache；② 保留 pendingProbeClaims 的剩余数量告警语义，再删除
   //    该 session 的待认领计数（含 runCodeDenyRecords 的 PTC 拒绝记录桶）；③ 最后按
-  //    sessionId 依次回收 jobOutputCallCounters、jobOutputLastAnchors、toolJobsNoticesConsumed、
+  //    sessionId 依次回收 lastSessionAnchors、toolJobsNoticesConsumed、
   //    subCallCounters 与 malformedRetried（MALFORMED 自愈限次账本）。
   //    重复 disposed 幂等；其它 session 的同名 rootCallId 与计数均不受影响。
   ctx.on('agent/disposed', (payload) => {
@@ -1306,16 +1302,8 @@ export function apply(ctx, config) {
     }
 
     // 展示决策按 phase → creative → mode 分层；所有分支只返回模型可见副本。
-    // v4 D-A：phase 决策用与 arm 同源同步判据 isBootstrapPhase(agent)（同步 sessionEvents 通道）；租约只读求值仅用于 assemble-diag 取证对比（phaseLease 字段），不参与 anchoredFirst 决策；差异记录：同步快照可能滞后于租约不可变快照，但 arm 用同判据已在实机 arm-ok 生效，同源即对齐。
+    // 同步状态决定装配阶段；诊断快照不参与装配。
     const phase = isBootstrapPhase(agent) ? 'first' : 'later'
-    let phaseLease = null
-    try {
-      const lease = await observeSessionLeaseOf(agent)
-      phaseLease = isBootstrapPhase(agent, lease?.events) ? 'first' : 'later'
-      if (lease !== undefined && typeof lease[Symbol.dispose] === 'function') lease[Symbol.dispose]()
-    } catch (error) {
-      phaseLease = 'unavailable'
-    }
     const role = planner ? 'planner' : child ? 'executor' : 'main'
     // 呈现模式二值化：唯一来源是宿主装配结果里的 tools:ptc-only 段，由实际挂载的 ptc 执行器注入，其余 native。
     const mode = hasNonEmptySection(result.sections, PTC_SECTION_NAME) ? 'ptc' : 'native'
@@ -1391,9 +1379,18 @@ export function apply(ctx, config) {
     // anchoredPtc 且 tools 缺失：仍按 persona 与手写 read 文案投影，tools 维持宿主原样
     const diagState = anchoredDiagStateOf(agent)
     const diagKey = phase === 'first' ? 'first' : 'later'
-    if (diagState[diagKey] !== true) {
+    const assembled = !anchoredFirst || narrowed === null ? presented : { ...presented, ...narrowed }
+    if (diagState[diagKey] === false) {
+      diagState[diagKey] = 'pending'
       const keypoint = phase === 'first' ? 'first-assembly' : 'first-after-tool-call'
       try {
+        let phaseLease = 'unavailable'
+        const lease = await observeSessionLeaseOf(agent)
+        try {
+          if (Array.isArray(lease?.events)) phaseLease = isBootstrapPhase(agent, lease.events) ? 'first' : 'later'
+        } finally {
+          if (typeof lease?.[Symbol.dispose] === 'function') lease[Symbol.dispose]()
+        }
         if (appendDiagnostic(ctx, agent, 'extra-plan-anchored.jsonl', {
           ts: new Date().toISOString(),
           sessionId: typeof agent?.session?.header?.id === 'string' ? agent.session.header.id : '',
@@ -1408,19 +1405,19 @@ export function apply(ctx, config) {
           bootstrapOn: bootstrapOn(agent),
           role,
           toolsIn: Array.isArray(result.tools) ? result.tools.length : null,
-          toolsOut: Array.isArray(presented.tools) ? presented.tools.length : null,
+          toolsOut: Array.isArray(assembled.tools) ? assembled.tools.length : null,
           toolsPresent: hasTools,
           sectionsIn: Array.isArray(result.sections) ? result.sections.map((section) => (section !== null && typeof section === 'object' ? section.name : null)) : null,
           sectionsOut: narrowed === null ? (Array.isArray(presented.sections) ? presented.sections.map((section) => (section !== null && typeof section === 'object' ? section.name : null)) : null) : narrowed.sections.map((section) => section.name),
           restrictions: restrictionsSnapshotOf(agent, diagState),
         })) diagState[diagKey] = true
       } catch (error) {
+      } finally {
+        if (diagState[diagKey] === 'pending') diagState[diagKey] = false
       }
     }
 
-    if (!anchoredFirst) return presented
-    if (narrowed === null) return presented
-    return { ...presented, ...narrowed }
+    return assembled
   })
 
   // 正式请求不得再选路：只保留启动期失败屏障和原有的额度继承。
@@ -1467,7 +1464,7 @@ export function apply(ctx, config) {
     // 改造8：tools/pre-execute 是同步钩子；普通路径仍同步取一次 execEvents，只有名称解析按需返回 Promise，
     // 不新增 deprecated 读取，也不把监听器整体异步化。
     const execEvents = sessionEvents(agent.session)
-    // job_output 计数器锚点重置：新用户消息或 send_message 续轮转达时清空该 session 的计数器
+    // 新用户消息或 send_message 续轮时，仅重置当前会话的列表与 rootCall 计数。
     {
       const sessId = agent.session.header.id
       let currentAnchor = -1
@@ -1481,16 +1478,15 @@ export function apply(ctx, config) {
           break
         }
       }
-      const lastAnchor = jobOutputLastAnchors.get(sessId)
+      const lastAnchor = lastSessionAnchors.get(sessId)
       if (lastAnchor !== currentAnchor) {
-        // 只清当前 session：job_output 查重与本 session 的 rootCall 桶。已消费 notice-id 集合
+        // 只清当前 session：列表守卫与该会话的 rootCall 桶。已消费 notice-id 集合
         // 跨用户/agent-message 锚点保留，直到 agent/disposed 的 disposeSession 按 session 回收。
         // subCallCounters 已按 sessionId 分桶，故删除全局 clear()——它会把其它 session
         // 正在执行的 run_code 子调用计数一并清掉（跨会话锚点互不干扰）。
-        jobOutputCallCounters.delete(sessId)
         subCallCounters.delete(sessId)
         pollGuardCounters.delete(sessId)
-        jobOutputLastAnchors.set(sessId, currentAnchor)
+        lastSessionAnchors.set(sessId, currentAnchor)
       }
     }
     // tool-jobs 完成通知 durable fallback：仅扫描 user/message 事件；实时 claimed 主入口与此处
@@ -1530,7 +1526,7 @@ export function apply(ctx, config) {
     // subagent_probe 仅主会话可委派；放行时挂「待认领计数」，由探查子会话在 agent/created 或 pre-step
     // 按身份优先认领，无法精确匹配时按父会话计数回退；此处只记录放行，不改变探查资格。
     if (exec.name === 'subagent_probe') {
-      const reason = subagentProbeGateReason(exec, planner ? 'planner' : child ? 'child' : 'main')
+      const reason = subagentProbeGateReason(exec, planner ? 'planner' : subagentChild ? 'child' : 'main')
       if (reason !== null) {
         recordRunCodeDeny(agent, exec, reason)
         return { kind: 'deny', reason }
@@ -1540,7 +1536,7 @@ export function apply(ctx, config) {
       return next()
     }
     if (planner) {
-      let reason = plannerGateReason(exec, execEvents, exploreBudget(agent), jobOutputCallCounters)
+      let reason = plannerGateReason(exec, execEvents, exploreBudget(agent))
       // 预算耗尽时 run_code 不在此直拒：plannerGateReason 对 run_code 仅可能因预算耗尽返回非 null
       // （run_code 非 write/edit/pwsh/bash/job_output），置 null 让预算判定进入组判定——组判定内按白名单把关：
       // 成员组非空且全部 ∈ FREE_TOOLS 才放行；含非白名单成员或空组/动态访问 → 拒绝（动态拼接文案）。
@@ -1550,16 +1546,11 @@ export function apply(ctx, config) {
         return { kind: 'deny', reason }
       }
       if (exec.name === 'run_code') {
-        const runReason = runCodeGroupDenyReason(undefined, exec, { kind: 'planner' }, { events: execEvents, exploreBudget: exploreBudget(agent), jobOutputCallCounters, runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime })
+        const runReason = runCodeGroupDenyReason(undefined, exec, { kind: 'planner' }, { events: execEvents, exploreBudget: exploreBudget(agent), runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime })
         if (runReason !== null) {
           recordRunCodeDeny(agent, exec, runReason)
           return { kind: 'deny', reason: runReason }
         }
-      }
-      // job_output 的 wait 禁令与同 job 查重已由上方 plannerGateReason 首次判定完成
-      // （B3 收敛：不再二次调用 jobOutputGateReason）；此处只在全部闸门放行后记录计数器。
-      if (exec.name === 'job_output') {
-        recordJobOutputCall(agent, exec, jobOutputCallCounters)
       }
       if (planner && isRunCodeSubCall(exec)) {
         const rid = typeof exec.rootCallId === 'string' ? exec.rootCallId : ''
@@ -1576,23 +1567,19 @@ export function apply(ctx, config) {
       // 一律拒绝；文案按 save_probe 信号区分（probe 走「探查者只读」，reviewer 文案逐字保持）。
       if (readOnlyChildren.has(agent)) {
         const probe = schemasHasTool(toolSchemasOf(agent), 'save_probe')
-        const reason = childReadonlyGateReason(exec, probe, jobOutputCallCounters)
+        const reason = childReadonlyGateReason(exec, probe)
         if (reason !== null) {
           recordRunCodeDeny(agent, exec, reason)
           return { kind: 'deny', reason }
         }
         if (exec.name === 'run_code') {
-          const runReason = runCodeGroupDenyReason(undefined, exec, { kind: 'child', readOnly: true, probe }, { jobOutputCallCounters, runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime })
+          const runReason = runCodeGroupDenyReason(undefined, exec, { kind: 'child', readOnly: true, probe }, { runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime })
           if (runReason !== null) {
             recordRunCodeDeny(agent, exec, runReason)
             return { kind: 'deny', reason: runReason }
           }
         }
-        // job_output 的 wait 禁令与同 job 查重已由上方 childReadonlyGateReason 首次判定完成
-        // （B3 收敛：不再二次调用 jobOutputGateReason）；此处只在全部闸门放行后记录计数器。
-        if (exec.name === 'job_output') {
-          recordJobOutputCall(agent, exec, jobOutputCallCounters)
-        }
+
       }
       return next() // 执行者子代理豁免（目录含 write/edit，缓存未命中）
     }
@@ -1614,7 +1601,7 @@ export function apply(ctx, config) {
       }
       return args !== undefined && args !== null && typeof args === 'object' && typeof args.agent_id === 'string' ? args.agent_id : null
     }
-    const gateCtx = { events: execEvents, planToolName, jobOutputCallCounters, pollGuardCounters, runcodeCatchGate: runcodeCatchGateOn(agent), runCodeDepth: 0, gateRuntime, getAgents: () => ctx.get('agents'), messageTargetIdOf }
+    const gateCtx = { events: execEvents, planToolName, pollGuardCounters, runcodeCatchGate: runcodeCatchGateOn(agent), runCodeDepth: 0, gateRuntime, getAgents: () => ctx.get('agents'), messageTargetIdOf }
     let finished = false
     const finish = (reason) => {
       if (finished) return undefined
@@ -1623,9 +1610,7 @@ export function apply(ctx, config) {
         recordRunCodeDeny(agent, exec, reason)
         return { kind: 'deny', reason }
       }
-      // 放行副作用：job_output 计数器记录（B3 收敛：与 planner/只读 child 共用 recordJobOutputCall；
-      // 仅在全部闸门放行后执行，时序等价）
-      recordJobOutputCall(agent, exec, jobOutputCallCounters)
+      // 列表查询只在放行后记账。
       recordPollGuardCall(agent, exec, pollGuardCounters)
       return next()
     }

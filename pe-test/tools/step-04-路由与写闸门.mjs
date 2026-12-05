@@ -86,7 +86,7 @@ import { ASSET_DEFINITION_FILE as ASSET_DEFINITION_FILE_E, roleDefinitionOf } fr
 // 故 Config 的 volatile/默认值契约改用源码文本静态核对（机械可核对），不依赖本机 schemastery 版本。
 import { readFileSync as readFileSyncE } from 'node:fs'
 const decisions = plugin.decisions
-const { catalogHasWriteTools, isReadOnlyChildByCatalog, routeDenyReason, runCodeCatchGateReason, runCodeGroupDenyReason, askOrGateReturnGateReason, probeDisposalWarning, runCodeSiteCount, isRunCodeSubCall, CORDIS_PRESENTATION_TOOLS, projectAssemblyForPresentation, renderFilteredToolsSdk, projectSkillCatalogDecision, isBootstrapPhase, filterBootstrapContextDecision, dedupeProjectedContextDecision, shellMutationReason, recordJobOutputCall, deriveFlowState } = decisions
+const { catalogHasWriteTools, isReadOnlyChildByCatalog, routeDenyReason, runCodeCatchGateReason, runCodeGroupDenyReason, askOrGateReturnGateReason, probeDisposalWarning, runCodeSiteCount, isRunCodeSubCall, CORDIS_PRESENTATION_TOOLS, projectAssemblyForPresentation, renderFilteredToolsSdk, projectSkillCatalogDecision, isBootstrapPhase, filterBootstrapContextDecision, dedupeProjectedContextDecision, shellMutationReason, deriveFlowState } = decisions
 
 // ── F 段（HP 首轮）tool:read 文案（变量②）判据 ─────────────────────────
 // S4 降耦合：内置兜底文案 / 预设示例 / 宿主原文的三份副本不再落在测试里——文案正文契约统一由下方
@@ -1035,7 +1035,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
   const stressLRow = stressNormal.find((row) => row.keypoint === 'first-after-tool-call')
   checkTrue('G2 stress 50次并发F与50次并发L真实JSONL恰有F/L各一条', stressNormal.length === 2 && stressFRow !== undefined && stressLRow !== undefined && g2FailureRows(stressRows).length === 0 && stressRows.every((row) => row.event === 'assemble-diag'))
   checkTrue('G2 stress 真实fixture按sessionId/keypoint隔离且phaseLease对齐F/L', stressFRow?.sessionId === stressSessionId && stressLRow?.sessionId === stressSessionId && stressFRow?.phase === 'first' && stressFRow?.phaseLease === 'first' && stressLRow?.phase === 'later' && stressLRow?.phaseLease === 'later')
-  checkTrue('G2 stress phaseLease每次装配求值：F=50、L=50、租约dispose等量', stressAfterF - stressBeforeF === 50 && stressAfterL - stressBeforeL === 50 && stressQuery.gets === stressQuery.observes && stressQuery.observes === stressQuery.disposes)
+  checkTrue('G2 stress phaseLease每阶段只查一次：F=1、L=1、租约dispose等量', stressAfterF - stressBeforeF === 1 && stressAfterL - stressBeforeL === 1 && stressQuery.gets === stressQuery.observes && stressQuery.observes === stressQuery.disposes)
   checkTrue('G2 stress recovery next恰一次且restrict/disposer次数保持原业务', stressRelease.kind === 'allow' && stressNext === 1 && stressRecorder.calls.restrict.length === 2 && stressRecorder.calls.released === 1 && stressAfterRelease - stressAfterF >= 0)
   checkTrue('G2 stress tools/sections/persona/SDK重复装配业务等价', g2AllSame(stressF.map(g2AssemblySignature)) && g2AllSame(stressL.map(g2AssemblySignature)) && stressF.length === 50 && stressL.length === 50)
   checkTrue('G2 stress F/L restrictions体现arm与恢复而非伪计数', stressFRow?.restrictions?.['anchored-bootstrap']?.active !== null && stressLRow?.restrictions?.['anchored-bootstrap']?.active === null && stressFRow?.restrictions?.['cordis-presentation']?.active !== null)
@@ -1126,9 +1126,10 @@ function makeArmAgent(id, toolsStub, withAppend) {
           const expectedDiagRole = g2DiagnosticRoleOf(role)
           const expectedAnchoredFirst = anchoredBootstrap && (expectedDiagRole === 'main' || expectedDiagRole === 'planner')
           const lNames = Array.isArray(l?.sections) ? l.sections.map((section) => section?.name) : []
-          checkTrue('G2 matrix ' + label + ' 真实F/L各一次、无额外成功/skip且phaseLease每装配执行', normal.length === 2 && fRow !== undefined && lRow !== undefined && g2FailureRows(rows).length === 0 && rows.every((row) => row.event === 'assemble-diag') && query.observes === 4 && query.disposes === 4)
+          checkTrue('G2 matrix ' + label + ' 真实F/L各一次、无额外成功/skip且phaseLease每阶段一次', normal.length === 2 && fRow !== undefined && lRow !== undefined && g2FailureRows(rows).length === 0 && rows.every((row) => row.event === 'assemble-diag') && query.observes === 2 && query.disposes === 2)
           checkTrue('G2 matrix ' + label + ' 角色preset/A/M与原role语义保持', fRow?.role === expectedDiagRole && lRow?.role === expectedDiagRole && fRow?.bootstrapOn === anchoredBootstrap && lRow?.bootstrapOn === anchoredBootstrap && fRow?.mode === mode && lRow?.mode === mode && fRow?.anchoredFirst === expectedAnchoredFirst && lRow?.anchoredFirst === false && fRow?.phaseLease === 'first' && lRow?.phaseLease === 'later' && (role === 'main' ? agent.session.header.agentPreset === undefined : agent.session.header.agentPreset === G2_ROLE_PRESETS[role]))
           checkTrue('G2 matrix ' + label + ' tools/sections/persona/SDK重复装配等价且native L按原矩阵剥离Cordis', isDeepStrictEqual(g2AssemblySignature(f), g2AssemblySignature(fAgain)) && isDeepStrictEqual(g2AssemblySignature(l), g2AssemblySignature(lAgain)) && (mode !== 'native' || !lNames.includes('tool:cordis')))
+          checkTrue('G2 toolsOut 等于实际返回工具数量 ' + label, fRow?.toolsOut === (Array.isArray(f.tools) ? f.tools.length : null) && lRow?.toolsOut === (Array.isArray(l.tools) ? l.tools.length : null))
           matrixRows.push({ label, sessionId, role, anchoredBootstrap, creativeMode, mode, f, l, fRow, lRow })
         }
       }
@@ -1148,6 +1149,14 @@ function makeArmAgent(id, toolsStub, withAppend) {
   const noToolsRows = g2RowsFor(noToolsId)
   checkTrue('G2 无tools真实装配形态仍落F/L且不抛错', g2NormalRows(noToolsRows).length === 2 && g2NormalRows(noToolsRows).map((row) => row.keypoint).sort().join('|') === 'first-after-tool-call|first-assembly' && g2FailureRows(noToolsRows).length === 0 && noToolsF.tools === undefined && noToolsL.tools === undefined && noToolsQuery.observes === 2)
   checkTrue('G2 无tools的persona/sections仍按相位稳定投影', Array.isArray(noToolsF.sections) && Array.isArray(noToolsL.sections) && noToolsF.sections.length > 0 && noToolsL.sections.length > 0)
+
+  const unavailableId = G2_SESSION_PREFIX + 'no-observation'
+  const unavailableQuery = { gets: 0, observes: 0, disposes: 0 }
+  const unavailableAgent = makeG2Agent(unavailableId, 'main', noToolsRecorder, unavailableQuery)
+  const getUnavailable = unavailableAgent.ctx.get
+  unavailableAgent.ctx.get = (name) => name === 'sessionQuery' ? undefined : getUnavailable(name)
+  await assemble(noToolsHarness, unavailableAgent, undefined, g2SectionsFor('native'))
+  checkTrue('G2 缺少会话快照时明确记录 unavailable', g2NormalRows(g2RowsFor(unavailableId))[0]?.phaseLease === 'unavailable')
 
   const recomposeId = G2_SESSION_PREFIX + 'recompose'
   const recomposeQuery = { gets: 0, observes: 0, disposes: 0 }
@@ -1176,7 +1185,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
     const state = row?.restrictions?.[source]
     return state !== undefined && state.active !== null && state.arm?.event === 'arm-ok' && state.release === null && state.skip === null
   })
-  checkTrue('G2 recompose首次F两source arm/release/skip/active均null、补arm后状态可观测且phaseLease每装配一次', recomposeAfterF - recomposeBeforeF === 1 && recomposeAfterL - recomposeBeforeL === 1 && recomposeUnobserved(recomposeFRow) && recomposeObserved(recomposeLRow) && recomposeF.tools !== undefined && recomposeL.tools !== undefined)
+  checkTrue('G2 recompose首次F两source arm/release/skip/active均null、补arm后状态可观测且phaseLease每阶段一次', recomposeAfterF - recomposeBeforeF === 1 && recomposeAfterL - recomposeBeforeL === 1 && recomposeUnobserved(recomposeFRow) && recomposeObserved(recomposeLRow) && recomposeF.tools !== undefined && recomposeL.tools !== undefined)
 
   const g2FailureKeys = (row) => Object.keys(row).filter((key) => key !== 'ts' && key !== 'sessionId').sort().join('|')
   const g2NativeRestrictable = [...g2AllRestrictableNames(g2SchemasFor('native'))].sort()
@@ -1296,7 +1305,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
   await assemble(appendFailureHarness, appendFailureAgent, g2ToolsFor('native'), g2SectionsFor('native'))
   const appendRows = g2RowsFor(appendFailureId)
   checkTrue('G2 仅拦fixture目标的append失败不使装配失败且恢复后可重试', appendFailedAssembly !== undefined && appendRetryAssembly !== undefined && blockedFixtureWrites === 1 && g2NormalRows(appendRows).length === 2 && g2NormalRows(appendRows).map((row) => row.keypoint).sort().join('|') === 'first-after-tool-call|first-assembly' && g2FailureRows(appendRows).length === 0)
-  checkTrue('G2 append失败不吞配额：三次装配各自执行phaseLease、恢复行与业务投影可对拍', appendFailureQuery.observes === 3 && appendFailureQuery.disposes === 3 && isDeepStrictEqual(g2AssemblySignature(appendRetryAssembly), g2AssemblySignature(appendFailedAssembly)) && g2AssemblySignature(appendFailedAssembly).sections !== null)
+  checkTrue('G2 append失败不吞配额：失败F、补写F、首次L各取快照、恢复行与业务投影可对拍', appendFailureQuery.observes === 3 && appendFailureQuery.disposes === 3 && isDeepStrictEqual(g2AssemblySignature(appendRetryAssembly), g2AssemblySignature(appendFailedAssembly)) && g2AssemblySignature(appendFailedAssembly).sections !== null)
 
   const appendFalseId = G2_SESSION_PREFIX + 'append-false'
   const appendFalseQuery = { gets: 0, observes: 0, disposes: 0 }
@@ -1335,7 +1344,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
   await assemble(appendFalseHarness, appendFalseAgent, g2ToolsFor('native'), g2SectionsFor('native'))
   const appendFalseRows = g2RowsFor(appendFalseId)
   checkTrue('G2 prepareDiagnosticPath返回false路径仅阻断fixture父目录：装配成功、appendFileSync未调用且恢复后可重试', appendFalseAssembly !== undefined && blockedFixtureMkdirs === 1 && appendCallsWhileMkdirBlocked === 0 && g2NormalRows(appendFalseRowsAfterBlocked).length === 0 && g2FailureRows(appendFalseRows).length === 0 && g2NormalRows(appendFalseRows).length === 2 && g2NormalRows(appendFalseRows).map((row) => row.keypoint).sort().join('|') === 'first-after-tool-call|first-assembly')
-  checkTrue('G2 prepareDiagnosticPath false不吞配额：每次装配仍phaseLease、恢复F投影可对拍', appendFalseQuery.observes === 3 && appendFalseQuery.disposes === 3 && isDeepStrictEqual(g2AssemblySignature(appendFalseAssembly), g2AssemblySignature(appendFalseRetry)) && g2AssemblySignature(appendFalseAssembly).sections !== null)
+  checkTrue('G2 prepareDiagnosticPath false不吞配额：失败F、补写F、首次L各取快照、恢复F投影可对拍', appendFalseQuery.observes === 3 && appendFalseQuery.disposes === 3 && isDeepStrictEqual(g2AssemblySignature(appendFalseAssembly), g2AssemblySignature(appendFalseRetry)) && g2AssemblySignature(appendFalseAssembly).sections !== null)
 }
 
 
@@ -2061,7 +2070,7 @@ checkTrue('R63 job_output wait → deny 且含「job_output 禁止带 wait: true
 r = preExecute(harness, mainAgent, 'job_output', { job_id: 'j1' })
 checkTrue('R64 job_output 正常 → allow（并 set 计数器，供 R65 查重）', r.kind === 'allow')
 r = preExecute(harness, mainAgent, 'job_output', { job_id: 'j1' })
-checkTrue('R65 job_output 同 job 重复 → deny 且含「job_output 禁止对同一 job 重复调用」', r.kind === 'deny' && String(r.reason).includes('job_output 禁止对同一 job 重复调用'))
+checkTrue('R65 同一后台作业可再次读取', r.kind === 'allow')
 r = preExecute(harness, mainAgent, 'job_output', { job_id: 'j2' })
 checkTrue('R66 job_output 不同 job → allow', r.kind === 'allow')
 r = preExecute(harness, noneMain, 'save_probe', { fileMap: [], focusAreas: [], exclusions: [], background: [] })
@@ -2355,6 +2364,8 @@ const childProbeGate = childAgent('child-probe-gate', 'extra-plan-prober')
 await assemble(harness, childProbeGate, [{ name: 'read' }, { name: 'glob' }, { name: 'save_probe' }])
 r = preExecute(harness, childProbeGate, 'subagent_probe', { run_in_background: true })
 checkTrue('T5-7 非 planner child 直呼 subagent_probe → 第二道防线拒绝且保持只读角色文案', r.kind === 'deny' && String(r.reason).includes('只读子代理不得委派探查者'))
+r = preExecute(harness, unknownControlChild, 'subagent_probe', {})
+checkTrue('T5 持久子会话身份不能获主会话委派资格', r.kind === 'deny')
 r = preExecute(harness, childProbeGate, 'run_code', nestedProbeGroupCode)
 checkTrue('T5-8 非 planner child 经 run_code 调用 subagent_probe → 聚合拒绝', r.kind === 'deny' && String(r.reason).includes('只读子代理不得委派探查者'))
 const customPlanHarness = makeHarness({ planTool: 'custom_plan' })
@@ -2568,7 +2579,7 @@ checkTrue('R92 executor 多调用无容错 → allow（执行者豁免）', r.ki
 r = preExecute(harnessCatchOn, noneMain, 'run_code', { code: "await tools.run_code({ \"code\": \"await tools.read({ file_path: 'x' })\" })\nawait tools.read({ file_path: 'y' })", description: 'UC11 同款' })
 checkTrue('R93 runcodeCatchGate:true 主会话 none 态嵌套展平无容错 → deny 且含「未全部独立容错」', r.kind === 'deny' && String(r.reason).includes('未全部独立容错'))
 
-// ── ⑬ R94-R99：job_output 全角色 wait 禁令/查重（任务4/5） ──
+// ── ⑬ R94-R99：job_output 等待策略与重复读取 ──
 r = preExecute(harness, plannerAgent, 'job_output', { job_id: 'j1', wait: true })
 checkTrue('R94 planner job_output wait → deny 且含「job_output 禁止带 wait: true」', r.kind === 'deny' && String(r.reason).includes('job_output 禁止带 wait: true'))
 r = preExecute(harness, reviewer, 'job_output', { job_id: 'j1', wait: true })
@@ -2576,7 +2587,7 @@ checkTrue('R95 reviewer job_output wait → deny 且含「job_output 禁止带 w
 r = preExecute(harness, plannerAgent, 'job_output', { job_id: 'j1' })
 checkTrue('R96 planner job_output 正常 → allow', r.kind === 'allow')
 r = preExecute(harness, plannerAgent, 'job_output', { job_id: 'j1' })
-checkTrue('R96b planner 同 job 再调 → deny 且含「job_output 禁止对同一 job 重复调用」', r.kind === 'deny' && String(r.reason).includes('job_output 禁止对同一 job 重复调用'))
+checkTrue('R96b planner 同 job 再读允许', r.kind === 'allow')
 r = preExecute(harness, plannerAgent, 'job_output', { job_id: 'j2' })
 checkTrue('R96c planner 不同 job → allow', r.kind === 'allow')
 r = preExecute(harness, probeAgent, 'job_output', { job_id: 'j1' })
@@ -2595,7 +2606,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   checkTrue('job_kill ' + label + '：直呼与 run_code 均交宿主', direct.kind === 'allow' && group.kind === 'allow')
 }
 
-// ── ⑭d 可变事件流 tool-jobs 完成通知解锁（任务4） ──────────────────────
+// ── ⑭d 可变事件流 tool-jobs 作业输出重复读取 ──────────────────────
 {
   const sharedEvents = []
   const mutableMain = {
@@ -2606,9 +2617,9 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   // 首次 job_output j1 → allow
   r = preExecute(harness, mutableMain, 'job_output', { job_id: 'j1' })
   checkTrue('TJ1 可变事件流 job_output j1 首次 → allow', r.kind === 'allow')
-  // 无通知时同 job 再调 → deny（回归）
+  // 作业无须等待通知也可再次读取。
   r = preExecute(harness, mutableMain, 'job_output', { job_id: 'j1' })
-  checkTrue('TJ2 可变事件流 job_output j1 无通知再调 → deny', r.kind === 'deny' && String(r.reason).includes('job_output 禁止对同一 job 重复调用'))
+  checkTrue('TJ2 暂无通知也可再次读取', r.kind === 'allow')
   // 注入 tool-jobs 完成通知事件
   sharedEvents.push({
     type: 'user/message',
@@ -2620,23 +2631,9 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
       content: [{ type: 'text', text: 'background job j1 (subagent: test) finished [status: completed]. Read its output with job_output.' }],
     },
   })
-  // 通知注入后 job_output j1 → allow（修复生效）
+  // 通知到达不改变 job_output 的放行规则。
   r = preExecute(harness, mutableMain, 'job_output', { job_id: 'j1' })
-  checkTrue('TJ3 可变事件流 tool-jobs 通知后 job_output j1 → allow（修复生效）', r.kind === 'allow')
-
-   const multiNoticeEvents = []
-   const multiNoticeMain = { session: { header: { id: 'multi-notice-main', cwd: 'C:/work' }, snapshotEvents: () => multiNoticeEvents }, options: {}, ctx: undefined }
-   r = preExecute(harness, multiNoticeMain, 'job_output', { job_id: 'j1' })
-   const firstJ2 = preExecute(harness, multiNoticeMain, 'job_output', { job_id: 'j2' })
-   multiNoticeEvents.push(
-     { type: 'user/message', data: { id: 'tj-multi-j1', role: 'user', source: { kind: 'tool-jobs', form: 'notice' }, content: [{ type: 'text', text: 'background job j1 (subagent: test) finished [status: completed].' }] } },
-     { type: 'user/message', data: { id: 'tj-multi-j2', role: 'user', source: { kind: 'tool-jobs', form: 'notice' }, content: [{ type: 'text', text: 'background job j2 (subagent: test) finished [status: completed].' }] } },
-   )
-   const releasedJ1 = preExecute(harness, multiNoticeMain, 'job_output', { job_id: 'j1' })
-   const releasedJ2 = preExecute(harness, multiNoticeMain, 'job_output', { job_id: 'j2' })
-   const repeatedJ1 = preExecute(harness, multiNoticeMain, 'job_output', { job_id: 'j1' })
-   const repeatedJ2 = preExecute(harness, multiNoticeMain, 'job_output', { job_id: 'j2' })
-   checkTrue('TJ4 同一 execEvents 快照 j1+j2 通知均进入 consumed，双 job 同时解锁且再次扫描不重复', r.kind === 'allow' && firstJ2.kind === 'allow' && releasedJ1.kind === 'allow' && releasedJ2.kind === 'allow' && repeatedJ1.kind === 'deny' && repeatedJ2.kind === 'deny')
+  checkTrue('TJ3 可变事件流 tool-jobs 通知后 job_output j1 → allow', r.kind === 'allow')
 }
 
 // ── ⑭f 四工具治理：job_list/list_agents 同锚点防轮询 + 双通道重置（v0.4.0） ──
@@ -2661,10 +2658,10 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   // 同轮第二次再拒
   r = preExecute(harness, mutableMain2, 'job_list', {})
   checkTrue('PG7 锚点重置后同轮 job_list 第二次 → deny 且含同文案', r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知'))
-  // 重置通道②：注入 tool-jobs 完成通知（jobId 'jx' 不在 job_output 计数器中，也必须清 pollGuard——验证 consumed 解耦）
+  // tool-jobs 通知解锁两种列表，不要求读过该作业。
   sharedEvents.push({ type: 'user/message', data: { id: 'pg-jx-notice', role: 'user', source: { kind: 'tool-jobs', form: 'notice' }, content: [{ type: 'text', text: 'background job jx (subagent: test) finished [status: completed]. Read its output with job_output.' }] } })
   r = preExecute(harness, mutableMain2, 'job_list', {})
-  checkTrue('PG8 tool-jobs 通知（未跟踪 jobId jx）后 job_list → allow（consumed 解耦清 pollGuard）', r.kind === 'allow')
+  checkTrue('PG8 tool-jobs 通知后 job_list → allow（清 pollGuard）', r.kind === 'allow')
 }
 
 // ── ⑭g claimed 实时主入口：pre-durable 时序、幂等、隔离、坏输入与组拒副作用 ──
@@ -2683,9 +2680,9 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, claimedMain, 'job_output', { job_id: 'j3' })
   const claimedWarmOutputFirst = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_output', { job_id: 'j3' })
-  const claimedWarmOutputSecond = r.kind === 'deny' && String(r.reason).includes('job_output 禁止对同一 job 重复调用')
+  const claimedWarmOutputSecond = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_output', { job_id: 'j3' })
-  const claimedWarmOutputThird = r.kind === 'deny' && String(r.reason).includes('job_output 禁止对同一 job 重复调用')
+  const claimedWarmOutputThird = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_list', {})
   const claimedWarmListFirst = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_list', {})
@@ -2698,7 +2695,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   const claimedWarmAgentsSecond = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
   r = preExecute(harness, claimedMain, 'list_agents', {})
   const claimedWarmAgentsThird = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
-  checkTrue('CN1 claimed 前无 durable：job_output/job_list/list_agents 各首调 allow、后两调 deny', claimedWarmOutputFirst && claimedWarmOutputSecond && claimedWarmOutputThird && claimedWarmListFirst && claimedWarmListSecond && claimedWarmListThird && claimedWarmAgentsFirst && claimedWarmAgentsSecond && claimedWarmAgentsThird)
+  checkTrue('CN1 无 durable：作业可重复读，两种列表各允许一次', claimedWarmOutputFirst && claimedWarmOutputSecond && claimedWarmOutputThird && claimedWarmListFirst && claimedWarmListSecond && claimedWarmListThird && claimedWarmAgentsFirst && claimedWarmAgentsSecond && claimedWarmAgentsThird)
   checkTrue('CN2 claimed 前后 sharedEvents 始终为空（通知尚未落 durable）', sharedEvents.length === 0)
 
   // claimed 同步消费后立即解锁，未 await、未 append；每工具首调 allow，下一调恢复 deny。
@@ -2711,12 +2708,12 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, claimedMain, 'list_agents', {})
   const claimedPostAgentsFirst = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_output', { job_id: 'j3' })
-  const claimedPostOutputSecond = r.kind === 'deny' && String(r.reason).includes('job_output 禁止对同一 job 重复调用')
+  const claimedPostOutputSecond = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_list', {})
   const claimedPostListSecond = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
   r = preExecute(harness, claimedMain, 'list_agents', {})
   const claimedPostAgentsSecond = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
-  checkTrue('CN4 有效 claimed 后三工具首调 allow、各自第二调恢复原 deny', claimedPostOutputFirst && claimedPostListFirst && claimedPostAgentsFirst && claimedPostOutputSecond && claimedPostListSecond && claimedPostAgentsSecond)
+  checkTrue('CN4 实时通知后仍可重复读，列表各恢复一次', claimedPostOutputFirst && claimedPostListFirst && claimedPostAgentsFirst && claimedPostOutputSecond && claimedPostListSecond && claimedPostAgentsSecond)
 
   // 锚点变化后重复 claimed + durable：同一 message.id 仍只允许一次状态迁移。
   sharedEvents.push({ type: 'user/message', data: { id: 'claimed-user-anchor', role: 'user', source: { kind: 'user' }, content: [] } })
@@ -2731,35 +2728,14 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   emitClaimed(harness, claimedMain, currentNotice)
   sharedEvents.push({ type: 'user/message', data: currentNotice })
   r = preExecute(harness, claimedMain, 'job_output', { job_id: 'j3' })
-  const claimedDuplicateOutput = r.kind === 'deny' && String(r.reason).includes('job_output 禁止对同一 job 重复调用')
+  const claimedDuplicateOutput = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_list', {})
   const claimedDuplicateList = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
   r = preExecute(harness, claimedMain, 'list_agents', {})
   const claimedDuplicateAgents = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
-  checkTrue('CN5 同 id claimed+durable 幂等且跨锚点保留：不清理通知后重建的三类计数', claimedAnchorReset && claimedAnchorWarmOutput && claimedAnchorWarmList && claimedAnchorWarmAgents && claimedDuplicateOutput && claimedDuplicateList && claimedDuplicateAgents && sharedEvents.length === 2)
+  checkTrue('CN5 同 id 跨通道/锚点幂等，不重复清列表计数', claimedAnchorReset && claimedAnchorWarmOutput && claimedAnchorWarmList && claimedAnchorWarmAgents && claimedDuplicateOutput && claimedDuplicateList && claimedDuplicateAgents && sharedEvents.length === 2)
 
-  // 同 session 多 job：j1 通知只清 j1，不能提前放行 j2。
-  const multiJobEvents = []
-  const multiJobMain = { session: { header: { id: 'claimed-multi-job', cwd: 'C:/work' }, snapshotEvents: () => multiJobEvents }, options: {}, ctx: undefined }
-  r = preExecute(harness, multiJobMain, 'job_output', { job_id: 'j1' })
-  const multiJ1Warm = r.kind === 'allow'
-  r = preExecute(harness, multiJobMain, 'job_output', { job_id: 'j1' })
-  const multiJ1WarmDeny = r.kind === 'deny'
-  r = preExecute(harness, multiJobMain, 'job_output', { job_id: 'j2' })
-  const multiJ2Warm = r.kind === 'allow'
-  r = preExecute(harness, multiJobMain, 'job_output', { job_id: 'j2' })
-  const multiJ2WarmDeny = r.kind === 'deny'
-  emitClaimed(harness, multiJobMain, noticeOf('j1', 'multi-job-j1'))
-  r = preExecute(harness, multiJobMain, 'job_output', { job_id: 'j1' })
-  const multiJ1Released = r.kind === 'allow'
-  r = preExecute(harness, multiJobMain, 'job_output', { job_id: 'j2' })
-  const multiJ2StillDenied = r.kind === 'deny'
-  emitClaimed(harness, multiJobMain, noticeOf('j2', 'multi-job-j2'))
-  r = preExecute(harness, multiJobMain, 'job_output', { job_id: 'j2' })
-  const multiJ2Released = r.kind === 'allow'
-  checkTrue('CN6 同 session j1/j2 精确 jobId：j1 通知不放行 j2，随后 j2 独立解锁', multiJ1Warm && multiJ1WarmDeny && multiJ2Warm && multiJ2WarmDeny && multiJ1Released && multiJ2StillDenied && multiJ2Released && multiJobEvents.length === 0)
-
-  // 同 jobId 双 session：A 通知不清 B 的 job_output 与 pollGuard。
+  // A 的后台完成通知不解除 B 的列表限制。
   const sessionEventsA = []
   const sessionEventsB = []
   const sessionA = { session: { header: { id: 'claimed-session-a', cwd: 'C:/work' }, snapshotEvents: () => sessionEventsA }, options: {}, ctx: undefined }
@@ -2768,7 +2744,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
     r = preExecute(harness, agent, 'job_output', { job_id: 'shared-job' })
     const outputFirst = r.kind === 'allow'
     r = preExecute(harness, agent, 'job_output', { job_id: 'shared-job' })
-    const outputSecond = r.kind === 'deny'
+    const outputSecond = r.kind === 'allow'
     r = preExecute(harness, agent, 'job_list', {})
     const listFirst = r.kind === 'allow'
     r = preExecute(harness, agent, 'job_list', {})
@@ -2781,10 +2757,10 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, sessionA, 'job_list', {})
   const sessionAListReleased = r.kind === 'allow'
   r = preExecute(harness, sessionB, 'job_output', { job_id: 'shared-job' })
-  const sessionBOutputStillDenied = r.kind === 'deny'
+  const sessionBOutputReadable = r.kind === 'allow'
   r = preExecute(harness, sessionB, 'job_list', {})
   const sessionBListStillDenied = r.kind === 'deny'
-  checkTrue('CN7 session 隔离：A 通知不放行 B 的同 jobId 与 pollGuard', sessionAOutputReleased && sessionAListReleased && sessionBOutputStillDenied && sessionBListStillDenied && sessionEventsA.length === 0 && sessionEventsB.length === 0)
+  checkTrue('CN7 会话隔离：A 通知不解锁 B 列表', sessionAOutputReleased && sessionAListReleased && sessionBOutputReadable && sessionBListStillDenied && sessionEventsA.length === 0 && sessionEventsB.length === 0)
   emitClaimed(harness, sessionB, noticeOf('shared-job', 'session-b-shared-job'))
   r = preExecute(harness, sessionB, 'job_output', { job_id: 'shared-job' })
   const sessionBOutputReleased = r.kind === 'allow'
@@ -2798,7 +2774,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, badMain, 'job_output', { job_id: 'bad-job' })
   const badWarmOutput = r.kind === 'allow'
   r = preExecute(harness, badMain, 'job_output', { job_id: 'bad-job' })
-  const badWarmOutputDeny = r.kind === 'deny'
+  const badWarmOutputReadable = r.kind === 'allow'
   r = preExecute(harness, badMain, 'job_list', {})
   const badWarmList = r.kind === 'allow'
   r = preExecute(harness, badMain, 'job_list', {})
@@ -2828,12 +2804,12 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
     try { emitClaimed(harness, agent, noticeOf('bad-job', 'bad-agent-notice')) } catch (error) { invalidThrew = true }
   }
   r = preExecute(harness, badMain, 'job_output', { job_id: 'bad-job' })
-  const badOutputStillDenied = r.kind === 'deny'
+  const badOutputReadable = r.kind === 'allow'
   r = preExecute(harness, badMain, 'job_list', {})
   const badListStillDenied = r.kind === 'deny'
   r = preExecute(harness, badMain, 'list_agents', {})
   const badAgentsStillDenied = r.kind === 'deny'
-  checkTrue('CN9 坏输入零副作用且不抛：三类计数仍维持 deny', !invalidThrew && badWarmOutput && badWarmOutputDeny && badWarmList && badWarmListDeny && badWarmAgents && badWarmAgentsDeny && badOutputStillDenied && badListStillDenied && badAgentsStillDenied && badEvents.length === 0)
+  checkTrue('CN9 坏输入不解除列表限制且不影响读取作业', !invalidThrew && badWarmOutput && badWarmOutputReadable && badWarmList && badWarmListDeny && badWarmAgents && badWarmAgentsDeny && badOutputReadable && badListStillDenied && badAgentsStillDenied && badEvents.length === 0)
 
   // run_code 组内整体 deny 不得预写成员计数；随后三者直接首调仍 allow。
   const groupEvents = []
@@ -2866,7 +2842,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, collisionMain, 'list_agents', {})
   const collisionWarmAgents = r.kind === 'allow'
   r = preExecute(harness, collisionMain, 'job_output', { job_id: collisionJobId })
-  const collisionWarmOutputDeny = r.kind === 'deny'
+  const collisionWarmOutputReadable = r.kind === 'allow'
   r = preExecute(harness, collisionMain, 'job_list', {})
   const collisionWarmListDeny = r.kind === 'deny'
   r = preExecute(harness, collisionMain, 'list_agents', {})
@@ -2879,8 +2855,8 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   const collisionListSecond = preExecute(harness, collisionMain, 'job_list', {})
   const collisionAgentsFirst = preExecute(harness, collisionMain, 'list_agents', {})
   const collisionAgentsSecond = preExecute(harness, collisionMain, 'list_agents', {})
-  checkTrue('CN11 P0 旧 notice-id+新 user 锚点+同 subagent-1 新 notice-id：三类运行中计数先 deny', collisionHistoryBaseline && collisionAnchorAfterHistory && collisionWarmOutput && collisionWarmList && collisionWarmAgents && collisionWarmOutputDeny && collisionWarmListDeny && collisionWarmAgentsDeny && collisionOldNoticeId !== collisionNewNoticeId && collisionJobId === 'subagent-1')
-  checkTrue('CN12 P0 新 claimed 消费后同 jobId 三工具各首调 allow、各第二调 deny', collisionOutputFirst.kind === 'allow' && collisionOutputSecond.kind === 'deny' && collisionListFirst.kind === 'allow' && collisionListSecond.kind === 'deny' && collisionAgentsFirst.kind === 'allow' && collisionAgentsSecond.kind === 'deny')
+  checkTrue('CN11 旧通知与新锚点：列表仍受限，作业可重复读', collisionHistoryBaseline && collisionAnchorAfterHistory && collisionWarmOutput && collisionWarmList && collisionWarmAgents && collisionWarmOutputReadable && collisionWarmListDeny && collisionWarmAgentsDeny && collisionOldNoticeId !== collisionNewNoticeId && collisionJobId === 'subagent-1')
+  checkTrue('CN12 新通知只解除列表限制，作业仍可重复读', collisionOutputFirst.kind === 'allow' && collisionOutputSecond.kind === 'allow' && collisionListFirst.kind === 'allow' && collisionListSecond.kind === 'deny' && collisionAgentsFirst.kind === 'allow' && collisionAgentsSecond.kind === 'deny')
 
   // durable-only 对照：只追加新 notice-id，不经过 claimed，也必须解锁三类工具。
   const durableOnlyEvents = []
@@ -2897,7 +2873,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   const durableOnlyListSecond = preExecute(harness, durableOnlyMain, 'job_list', {})
   const durableOnlyAgentsFirst = preExecute(harness, durableOnlyMain, 'list_agents', {})
   const durableOnlyAgentsSecond = preExecute(harness, durableOnlyMain, 'list_agents', {})
-  checkTrue('CN13 durable-only 新 id 不经过 claimed 也解锁三类工具且随后恢复 deny', durableWarmOutput.kind === 'allow' && durableWarmList.kind === 'allow' && durableWarmAgents.kind === 'allow' && durableOnlyOutputFirst.kind === 'allow' && durableOnlyOutputSecond.kind === 'deny' && durableOnlyListFirst.kind === 'allow' && durableOnlyListSecond.kind === 'deny' && durableOnlyAgentsFirst.kind === 'allow' && durableOnlyAgentsSecond.kind === 'deny' && durableOnlyEvents.length === 1 && durableOnlyNotice.id === 'durable-only-notice-id' && durableOnlyNotice.role === 'user')
+  checkTrue('CN13 durable-only 通知只解除列表限制', durableWarmOutput.kind === 'allow' && durableWarmList.kind === 'allow' && durableWarmAgents.kind === 'allow' && durableOnlyOutputFirst.kind === 'allow' && durableOnlyOutputSecond.kind === 'allow' && durableOnlyListFirst.kind === 'allow' && durableOnlyListSecond.kind === 'deny' && durableOnlyAgentsFirst.kind === 'allow' && durableOnlyAgentsSecond.kind === 'deny' && durableOnlyEvents.length === 1 && durableOnlyNotice.id === 'durable-only-notice-id' && durableOnlyNotice.role === 'user')
 }
 
 // ── ⑭ R100-R105：runcodeCatchGate 开关 + safe 白名单 + 容器计费 + 实例上限 ──
@@ -2979,17 +2955,17 @@ const captureFilteredSdkWarnings = async (fn) => {
 
 // P4-0/P4-2：行为层不变量（源码级 includes 断言已于 S4 退役：账本无灌表/单计数入口等事实
 // 已由 P4-0、P4-2 disposed/fold 行为用例覆盖，不再读 .js 源码做文本匹配）。
-checkTrue('P4-0 通知行为：同 message.id 幂等、同 job 新 id 可解锁且 session 隔离', (() => {
+checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id 幂等', (() => {
   const behaviorHarness = makeHarness({ anchoredBootstrap: false })
   const events = []
   const agent = { session: { header: { id: 'p4-cn-behavior', cwd: 'C:/work' }, snapshotEvents: () => events }, options: {}, ctx: undefined }
   const notice = (id) => ({ id, role: 'user', source: { kind: 'tool-jobs', form: 'notice' }, content: [{ type: 'text', text: 'background job p4-cn-job (subagent: test) finished [status: completed]. Read its output with job_output.' }] })
-  const first = preExecute(behaviorHarness, agent, 'job_output', { job_id: 'p4-cn-job' })
-  const warmDeny = preExecute(behaviorHarness, agent, 'job_output', { job_id: 'p4-cn-job' })
+  const first = preExecute(behaviorHarness, agent, 'job_list', {})
+  const warmDeny = preExecute(behaviorHarness, agent, 'job_list', {})
   emitClaimed(behaviorHarness, agent, notice('p4-cn-notice'))
-  const released = preExecute(behaviorHarness, agent, 'job_output', { job_id: 'p4-cn-job' })
+  const released = preExecute(behaviorHarness, agent, 'job_list', {})
   emitClaimed(behaviorHarness, agent, notice('p4-cn-notice'))
-  const duplicate = preExecute(behaviorHarness, agent, 'job_output', { job_id: 'p4-cn-job' })
+  const duplicate = preExecute(behaviorHarness, agent, 'job_list', {})
   return first.kind === 'allow' && warmDeny.kind === 'deny' && released.kind === 'allow' && duplicate.kind === 'deny' && events.length === 0
 })())
 
@@ -3056,8 +3032,8 @@ checkTrue('P4-0 通知行为：同 message.id 幂等、同 job 新 id 可解锁�
   let a2Ok = true
   for (let i = 1; i <= dispCap; i += 1) { if (subCall(harness, dA2, 'rc-disp', 'dispA2').kind !== 'allow') a2Ok = false }
   const a2Deny = subCall(harness, dA2, 'rc-disp', 'dispA2')
-  checkTrue('P4-6 disposed A 后同 sessionId 新建 agent：job_output 查重从空开始（首调 allow，此前重复 deny）与 rootCall 从 0 计数（上限内 allow、上限+1 次 deny）',
-    aOk && bOk && jFirst.kind === 'allow' && jSecond.kind === 'deny' && jAfter.kind === 'allow' && a2Ok && a2Deny.kind === 'deny')
+  checkTrue('P4-6 disposed A 后同 sessionId 新建 agent：job_output 仍可重复读与 rootCall 从 0 计数（上限内 allow、上限+1 次 deny）',
+    aOk && bOk && jFirst.kind === 'allow' && jSecond.kind === 'allow' && jAfter.kind === 'allow' && a2Ok && a2Deny.kind === 'deny')
   let bKeepOk = true
   for (let i = 1; i <= 13; i += 1) { if (subCall(harness, dB, 'rc-disp', 'dispB').kind !== 'allow') bKeepOk = false }
   const b19 = subCall(harness, dB, 'rc-disp', 'dispB')
@@ -3612,57 +3588,11 @@ checkTrue('B3-6 未知角色与缺失入参 → null（无异常）',
   && shellMutationReason('planner', undefined) === null
   && shellMutationReason('planner', { name: 'pwsh' }) === null)
 
-// ② 记录函数状态迁移：惰性建表 / 同 session 多 job / 跨 session 隔离 / 同 job 幂等覆盖 / 非法输入零副作用。
+// shell 判定与组拒绝保持独立。
 {
-  const counters = new Map()
-  const snap = (m) => JSON.stringify([...m.entries()].map(([k, v]) => [k, [...v.entries()]]).sort())
-  const agentA = { session: { header: { id: 'b3-sess-A' }, snapshotEvents: () => [] }, options: {}, ctx: undefined }
-  const agentB = { session: { header: { id: 'b3-sess-B' }, snapshotEvents: () => [] }, options: {}, ctx: undefined }
-  const joExec = (jobId) => ({ name: 'job_output', arguments: { job_id: jobId } })
-  const emptyBefore = snap(counters)
-  checkTrue('B3-7 首次调用惰性建表（返回 true，表恰为 b3-sess-A → j1→1）',
-    recordJobOutputCall(agentA, joExec('j1'), counters) === true && counters.size === 1 && snap(counters) === '[["b3-sess-A",[["j1",1]]]]')
-  checkTrue('B3-8 同 session 多 job 累积（j1/j2 并存，值均为 1）',
-    recordJobOutputCall(agentA, joExec('j2'), counters) === true && counters.size === 1 && counters.get('b3-sess-A').size === 2 && counters.get('b3-sess-A').get('j1') === 1 && counters.get('b3-sess-A').get('j2') === 1)
-  checkTrue('B3-9 跨 session 隔离（B 建表不影响 A 的表项）',
-    recordJobOutputCall(agentB, joExec('j1'), counters) === true && counters.size === 2 && counters.get('b3-sess-B').size === 1 && counters.get('b3-sess-A').size === 2 && !counters.get('b3-sess-B').has('j2'))
-  checkTrue('B3-10 同 job 幂等覆盖（表项数与值不变）',
-    recordJobOutputCall(agentA, joExec('j1'), counters) === true && counters.get('b3-sess-A').size === 2 && counters.get('b3-sess-A').get('j1') === 1)
-  const before = snap(counters)
-  const noHeader = { session: { snapshotEvents: () => [] }, options: {}, ctx: undefined }
-  const badAgent = { session: { header: { id: 7 }, snapshotEvents: () => [] }, options: {}, ctx: undefined }
-  const badCalls = [
-    recordJobOutputCall(agentA, { name: 'job_output', arguments: {} }, counters),
-    recordJobOutputCall(agentA, { name: 'job_output', arguments: { job_id: 42 } }, counters),
-    recordJobOutputCall(agentA, { name: 'job_output', arguments: { job_id: null } }, counters),
-    recordJobOutputCall(agentA, { name: 'job_output', arguments: '{ bad json' }, counters),
-    recordJobOutputCall(agentA, { name: 'read', arguments: { job_id: 'j9' } }, counters),
-    recordJobOutputCall(agentA, undefined, counters),
-    recordJobOutputCall(undefined, joExec('j9'), counters),
-    recordJobOutputCall(noHeader, joExec('j9'), counters),
-    recordJobOutputCall(badAgent, joExec('j9'), counters),
-    recordJobOutputCall(agentA, joExec('j9'), undefined),
-    recordJobOutputCall(agentA, joExec('j9'), null),
-  ]
-  checkTrue('B3-11 非法输入（缺/非字符串 job_id、非 job_output、agent/sessionId/counters 缺失）→ 全部 false、Map 零副作用',
-    badCalls.every((v) => v === false) && snap(counters) === before && before !== emptyBefore)
-  checkTrue('B3-12 counters 缺失不建表（两 session 表项数与值保持）',
-    counters.size === 2 && counters.get('b3-sess-A').size === 2 && counters.get('b3-sess-B').size === 1 && !counters.has('undefined'))
-}
-
-// ③ B3 helper 行为：统一记录函数和 shell 文案通过实际调用结果覆盖正反边界。
-{
-  const behaviorCounters = new Map()
-  const behaviorAgent = { session: { header: { id: 'b3-behavior-session' } } }
-  const behaviorCall = (jobId) => ({ name: 'job_output', arguments: { job_id: jobId } })
-  const first = recordJobOutputCall(behaviorAgent, behaviorCall('b3-job'), behaviorCounters)
-  const second = recordJobOutputCall(behaviorAgent, behaviorCall('b3-job'), behaviorCounters)
-  const other = recordJobOutputCall(behaviorAgent, behaviorCall('b3-other'), behaviorCounters)
-  checkTrue('B3-13 helper 实际调用：首次/同job幂等/新job 三态可观察', first === true && second === true && other === true && behaviorCounters.get('b3-behavior-session')?.get('b3-job') === 1 && behaviorCounters.get('b3-behavior-session')?.get('b3-other') === 1)
-  checkTrue('B3-14 helper 非法入参零副作用', recordJobOutputCall(behaviorAgent, { name: 'job_output', arguments: {} }, behaviorCounters) === false && behaviorCounters.get('b3-behavior-session')?.size === 2)
   checkTrue('B3-15 shellMutationReason 实际矩阵正反识别', SHELL_MATRIX.every(([role, toolName, args, expected]) => shellMutationReason(role, { name: toolName, arguments: args }) === expected) && shellMutationReason('planner', { name: 'pwsh', arguments: { command: 'Get-ChildItem' } }) === null && shellMutationReason('executor', { name: 'pwsh', arguments: { command: 'New-Item x' } }) === null)
-  checkTrue('B3-16 helper 导出复用同一生产函数且角色未知安全返回', typeof decisions.shellMutationReason === 'function' && typeof decisions.recordJobOutputCall === 'function' && shellMutationReason(undefined, undefined) === null)
-  checkTrue('B3-17 组拒行为不提前记录 job_output（真实 re-entry 后首次仍可观察）', (() => {
+  checkTrue('B3-16 helper 导出复用同一生产函数且角色未知安全返回', typeof decisions.shellMutationReason === 'function' && shellMutationReason(undefined, undefined) === null)
+  checkTrue('B3-17 组拒不影响后续独立读取作业', (() => {
     const groupAgent = plannerWithId('b3-behavior-group', [DESC])
     const groupResult = preExecute(harness, groupAgent, 'run_code', { code: "await tools.job_output({ job_id: 'b3-group' })\nawait tools.write({})", description: 'B3 behavior group reject' })
     const directResult = preExecute(harness, groupAgent, 'job_output', { job_id: 'b3-group' })
@@ -3670,19 +3600,19 @@ checkTrue('B3-6 未知角色与缺失入参 → null（无异常）',
   })())
 }
 
-// ④ 监听器级：job_output 子调用真实 re-entry（首次放行后记录、同 job 第二次拒绝）与组拒零副作用。
+// 监听器级：作业重复读取与组拒保持独立。
 {
   const reEntryPlanner = plannerWithId('b3-reentry-planner', [DESC])
   const subExec = { rootCallId: 'b3-re-entry', parent: Symbol('b3-re-entry') }
   r = preExecute(harness, reEntryPlanner, 'job_output', { job_id: 'jr1' }, subExec)
   checkTrue('B3-20 planner run_code 内 job_output 子调用首次 re-entry → allow（容器计费口径不变）', r.kind === 'allow')
   r = preExecute(harness, reEntryPlanner, 'job_output', { job_id: 'jr1' }, subExec)
-  checkTrue('B3-21 同 job 第二次 re-entry → deny 且含「job_output 禁止对同一 job 重复调用」（首次放行已记录）', r.kind === 'deny' && String(r.reason).includes('job_output 禁止对同一 job 重复调用'))
+  checkTrue('B3-21 同一后台作业第二次 PTC re-entry 允许', r.kind === 'allow')
   const sideFxPlanner = plannerWithId('b3-group-deny-planner', [DESC])
   r = preExecute(harness, sideFxPlanner, 'run_code', { code: "await tools.job_output({ job_id: 'jg3' })\nawait tools.write({})", description: 'B3 组拒（write 成员）含 job_output 成员' })
   checkTrue('B3-22 组内含 job_output 成员的组拒 → deny（write 成员触发，文案不变）', r.kind === 'deny' && String(r.reason).includes('run_code 拆解预审未通过') && String(r.reason).includes('- write:'))
   r = preExecute(harness, sideFxPlanner, 'job_output', { job_id: 'jg3' })
-  checkTrue('B3-23 组拒零副作用：该 job 直呼仍首次放行（组判定未写入计数器）', r.kind === 'allow')
+  checkTrue('B3-23 组拒零副作用：该 job 直呼仍首次放行', r.kind === 'allow')
 }
 
 // ── ⑯ GW 系列：闸门词单源（资产 YAML config.gateWords）运行时贯通 ──────────
