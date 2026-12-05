@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-06 06:15:59（脚本自动更新时间戳行）
+> 上次同步：2026-12-06 06:54:48（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -117,9 +117,9 @@
 | lib/preset-defaults.generated.js | 18 | 由 YAML 模板生成的十一键 `DEFAULT_SETTINGS` 与兼容别名 runtime fallback（回退）常量；generated（生成）/do not edit（勿手改） |
 | lib/preset-settings.js | 3 | 12 项设置描述与 YAML 定位；settings 行是权威值，声明行只投影 1 项装载期项（toolPresentationMode，靠 executor 行身份）；capture/投影读取、plugins 行整体重述。 |
 | lib/preset-sync.js | 794 | 严格核对资产，从规范 settings 行合法值与默认值派生内存 definition 并顺序挂载官方 AgentPreset；settled 回调只交付快照；仅在宿主成功应用启用操作后独立通过 ConfigEditor 补写，卸载不等待。 |
-| lib/preset-yaml.js | 438 | 预设 YAML 纯职责模块：解析、当前行定位与歧义分类、权威设置捕获、canonical settings 行规划与规范文本定位。 |
+| lib/preset-yaml.js | 305 | 预设 YAML 纯职责模块：解析、当前行定位与歧义分类、权威设置捕获与模板值诊断、规范文本定位。 |
 | lib/role-contract.js | 11 | 冻结角色 ID/order 数组，并由同一 ROLE_IDS 数组派生 planner/reviewer/prober preset ID；只提供身份与装配顺序，不承载权限、沙箱或生命周期策略。 |
-| lib/run-code-scanner.js | 360 | run_code 无宿主状态词法扫描器：字符串/注释遮蔽、括号配平、tools 调用点收集与动态访问判定。 |
+| lib/run-code-scanner.js | 343 | run_code 无宿主状态词法扫描器：字符串/注释遮蔽、括号配平、tools 调用点收集与动态访问判定。 |
 | lib/run-code-static.js | 583 | run_code 纯静态解析/理由模块：安全 JSON/JS literal 解析、动态 argsText 瀑布兜底、写模式 hint、工具组拆解、ask 与闸门工具返回值白名单、调用点计数与当前 PTC dispatch cap；仅显式注入普通依赖，不持有宿主状态。 |
 | lib/runtime-diagnostics.js | 89 | 经显式注入的路径事实和授权上下文选择诊断目标、同步预检与追加 JSONL；保留回合错误取证及入口模块实例内的一次性告警，不注册 Hook。 |
 | lib/runtime-lifecycle.js | 160 | per-apply 运行时生命周期：save 工具注册、probe 名额认领与 run_code 子调用计数/拒绝记录，状态在闭包内并按会话清理 |
@@ -133,7 +133,7 @@
 | lib/save-source-verification.js | 195 | 保存与草稿共用的会话路径上下文、源文件/证据核实与未探查标记；只负责核实，不装配工具或落盘。 |
 | lib/save-tool-factories.js | 270 | 显式依赖工厂：save_plan 执行顺序固定——参数校验（plan/checklist 均为字符串且各 ≥200 字）→ 取一次 cwd → 容错解析上下文（目录/base/会话标识，解析失败只记原错误继续走、绝不替换合同诊断）→ 未探查标记 → 合同校验 → 源核实 → 证据核实 → 用 context 单次 atomicCommit 落盘；未探查标记、合同校验（派遣摘要超限除外，只能改写更短的方案，不落草稿）、源核实、证据核实四处失败出口统一先落成对 .md_mid 草稿再抛错，草稿提示追加在原报错末尾、上下文不可用或草稿写失败只降级为一句提示；合法正文逐字保存、structured output 仅 paths、render 仅将两个 paths 投影为唯一 text ContentBlock；save_probe 保留既有证据诊断与落盘；不缓存 ctx/agent/会话状态。 |
 | lib/sdk-text-cache.js | 161 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
-| lib/settings-contract.js | 197 | 服务端设置 descriptor 单一合同：12 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
+| lib/settings-contract.js | 185 | 服务端设置 descriptor 单一合同：12 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
 | lib/settings.js | 371 | 11 字段 volatile Config 与宿主行投影；settings apply 同时作为诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重调度且两者分离；启动即执行 startupPrune 与 startupArchive；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
 | lib/shell-mutation.js | 484 | 跨平台命令文本解码与 pwsh/bash 写形态判定；纯函数、不持有 apply 状态 |
 | lib/usage-ledger-background.js | 214 | 后台账本调度 controller：只快照可信 pathContext，按 owner 单飞与 hostDataRoot 串行创建固定 Worker，处理协议、协作取消和 exit 后终态；不复制扫描算法。 |
@@ -568,65 +568,48 @@
 | lib/preset-sync.js | initialMount | L740-750 | 读取唯一活动设置行，按合法配置或默认值准备 definition；订阅和后台补写都不阻塞挂载。 |  |
 | lib/preset-sync.js | requestMount | L751-757 | 未开始注册且无在途时才请求首挂；缺活动行或预检错误等待下一次通知，注册结果不确定不自动重试。 |  |
 | lib/preset-sync.js | dispose | L777-788 | 停止监听并等待在途首挂和订阅，逆序释放既有句柄且保留首错；不等待后台补写。 |  |
-| lib/preset-yaml.js | loadYaml | L5-8 | 按本模块地址创建 require 并加载 js-yaml，只在模块初始化时调用一次。 |  |
-| lib/preset-yaml.js | resolve | L13 | 作为 !!js 标量类型的 resolve 回调，只判断解析值是否为字符串，不做其它校验。 |  |
-| lib/preset-yaml.js | construct | L14 | 作为 !!js 标量类型的构造回调，把原文包成带 __jsExpr 的对象而不执行。 |  |
-| lib/preset-yaml.js | predicate | L15 | 作为 !!js 标量类型的判定回调，只认带字符串 __jsExpr 字段的对象。 |  |
-| lib/preset-yaml.js | represent | L16 | 作为 !!js 标量类型的序列化回调，输出 __jsExpr 原文而不额外加引号。 |  |
-| lib/preset-yaml.js | parsePresetYaml | L32-35 | 解析多文档 YAML 只取第一文档，空流返回 undefined，不抛错也不做结构校验。 |  |
-| lib/preset-yaml.js | hasOwn | L37-39 | 判断对象自身是否含有指定键，用与原型链无关的自有属性检查，非对象或空值入参一律返回假。 |  |
-| lib/preset-yaml.js | pathParts | L41-43 | 把点分路径拆成非空段数组，空段与连续的点被忽略，不解析转义符也不做数组下标扩展。 |  |
-| lib/preset-yaml.js | readPath | L45-52 | 逐段读取对象路径上的值，任一段缺失即返回 exists 为假，不抛错也不回退默认值。 |  |
-| lib/preset-yaml.js | collectRowsById | L54-69 | 深度优先收集同 id 的全部行及其数据路径，按对象身份去重，防止环引用导致无限递归。 |  |
-| lib/preset-yaml.js | visit | L57-66 | collectRowsById 的内部递归闭包，逐层遍历数组与对象并累积数据路径。 |  |
-| lib/preset-yaml.js | rowsById | L72-74 | 返回同 id 的全部行对象，不附带任何数据路径，直接沿用既有消费者所需的返回形状。 |  |
-| lib/preset-yaml.js | rowsByIdWithPath | L77-84 | 返回同 id 行的序号、行对象与点分数据路径，供唯一行诊断及 canonical settings 行规划复核。 |  |
-| lib/preset-yaml.js | resolveLocator | L86-113 | 按单个定位器解析行与叶值：零命中为 missing、多命中为 ambiguous、否则 ok。 |  |
-| lib/preset-yaml.js | locatorFor | L115-120 | 取描述符的 sourceLocator，无该字段时把入参当作裸定位器原样返回，不校验形状。 |  |
-| lib/preset-yaml.js | aliasesFor | L122-127 | 取描述符的别名定位器数组，缺该字段或不是数组时一律返回空数组，不回退到主定位器。 |  |
-| lib/preset-yaml.js | resolveSetting | L136-149 | 依次试主定位器与别名定位器，多命中或任一歧义即判 ambiguous，全空判 missing。 |  |
-| lib/preset-yaml.js | resolveTemplateSettingDefault | L151-166 | 从模板解析单项默认值并校验归一，描述符缺失、解析失败或值非法一律抛错，不回退默认。 |  |
-| lib/preset-yaml.js | captureRowSettings | L177-193 | 按权威 settings 行捕获各设置并附 rowPresent 标志，只认规范 name 的行。 |  |
-| lib/preset-yaml.js | migrationEntryName | L196-199 | 从迁移条目取插件名，兼容 entry.options.name 与顶层 name 两种形状。 |  |
-| lib/preset-yaml.js | migrationEntryConfig | L201-207 | 按继承、本条目与覆盖三层浅合并迁移条目的 config，非对象层直接忽略，不深合并。 |  |
-| lib/preset-yaml.js | migrationManagedConfig | L209-216 | 只取受管键并逐项校验归一，缺键、值非法或 gateWords 非法均返回 undefined。 |  |
-| lib/preset-yaml.js | migrationComparable | L218-221 | 把受管 config 归一为可比较快照，非法时返回 undefined 供上层判冲突。 |  |
-| lib/preset-yaml.js | migrationHash | L223 | 对文本按 UTF8 计算 sha256 十六进制摘要，不判空也不吞错，供迁移前后比对。 |  |
-| lib/preset-yaml.js | migrationIgnorable | L224 | 判断某行是否为空行或整行注释，只做去掉空白后的前缀判断，不看缩进也不看引号状态。 |  |
-| lib/preset-yaml.js | migrationScalarToken | L226-231 | 去掉行内注释后再解出引号标量，双引号转义失败时退化为直接删掉首尾字符，并不抛错。 |  |
-| lib/preset-yaml.js | migrationRowStarts | L233-239 | 找出各行起始下标，只认行首列表项的 id 或 override 键，跳过缩进不符的行。 |  |
-| lib/preset-yaml.js | migrationRowId | L241-247 | 在给定行区间内找首个 id 键并解出值，未找到返回 undefined 不抛错。 |  |
-| lib/preset-yaml.js | planCanonicalSettingsMigration | L250-313 | 只规划临时 fixture 的 canonical settings 行去重，回读校验后给出新文本与回滚快照，从不写文件。 |  |
-| lib/preset-yaml.js | findPluginsRow | L315-326 | 在插件行中按 id 深度优先查子行，含 group 行子行数组，未命中返回 null。 |  |
-| lib/preset-yaml.js | inlineCommentIndex | L329-347 | 在引号态之外找行内注释起点，引号内的井号不算注释，未找到时返回 -1 而不抛错。 |  |
-| lib/preset-yaml.js | lineIndent | L349-352 | 量出行首空格的个数作为缩进量，只认空格字符，制表符与其它空白字符一律不计入其中。 |  |
-| lib/preset-yaml.js | withoutCr | L354-356 | 只去掉行尾的一个回车符，没有回车时原样返回同一字符串，不处理行中间出现的回车符。 |  |
-| lib/preset-yaml.js | parseRowId | L358-370 | 从行里解出行 id 标量，支持单双引号与行内注释，非 id 行返回 null 不抛错。 |  |
-| lib/preset-yaml.js | parseMapKey | L372-376 | 解出映射行的键名与缩进，列表项行或非键行返回 null，遇到引号包裹的键也不展开。 |  |
-| lib/preset-yaml.js | rowEnd | L378-386 | 找出某个行块的结束下标，跳过空行与注释行，遇到首个同级或更浅缩进的非空行即停止。 |  |
-| lib/preset-yaml.js | findDirectKey | L388-406 | 在行块内找指定键的直接子行下标，层级不符或未命中均返回 null，不做模糊匹配。 |  |
-| lib/preset-yaml.js | textPathLine | L408-420 | 按点分路径逐层下钻查找文本行下标，任一层缺失即返回 null，不回头猜测近似行。 |  |
-| lib/preset-yaml.js | findTextLocatorMatches | L422-438 | 在原文里按定位器查找行匹配，返回每项的行起止与叶行下标，无匹配时返回空数组不抛错。 |  |
-| lib/run-code-scanner.js | maskCodeLiteralsAndComments | L3-196 | 把代码里的字符串、模板、正则与注释按原长度抹成空格，保留行号与字符偏移对齐，不改变其它字符 |  |
-| lib/run-code-scanner.js | isIdentifierStart | L12 | 判断单字符能否作为标识符首字符，仅接受 ASCII 字母、下划线、美元符，其余一律返回假 |  |
-| lib/run-code-scanner.js | isIdentifierPart | L13 | 判断单字符能否作为标识符后续字符，在首字符集基础上额外接受十进制数字，其它字符返回假 |  |
-| lib/run-code-scanner.js | blank | L14-18 | 把区间内字符抹为空格但跳过换行与回车，用于遮蔽字面量而不破坏原有行结构与行号对应 |  |
-| lib/run-code-scanner.js | scanString | L19-30 | 从起始引号扫到配对收尾引号，正确处理反斜杠转义，未闭合或到文本末尾则返回文本长度 |  |
-| lib/run-code-scanner.js | scanRegex | L31-51 | 扫描正则字面量：跳过字符类内的斜杠，遇换行即止，收尾一并吃掉后续修饰符字母与标志 |  |
-| lib/run-code-scanner.js | scanTemplate | L52-68 | 扫描模板字符串：遇反引号收尾，遇美元花括号插值则递归扫描内部代码块，返回结束位置 |  |
-| lib/run-code-scanner.js | scanCode | L69-193 | 主扫描循环：区分块与对象字面量、推断正则起点，遇字符串模板正则与注释即遮蔽后前进 |  |
-| lib/run-code-scanner.js | sliceBalancedArgs | L202-218 | 自调用左括号配平圆括号、方括号与花括号取参数切片，返回闭括号位置与未遮蔽的参数字面原文 |  |
-| lib/run-code-scanner.js | staticBracketKeyOf | L220-235 | 识别静态字符串下标中的合法键名，键非法或尾随非闭括号时返回空值，交给调用方按动态访问处理 |  |
-| lib/run-code-scanner.js | skipStaticKeyTrivia | L237-256 | 跳过空白与块行注释定位下一个有效字符，注释未闭合时直接退到文本末尾，不抛错也不回退 |  |
-| lib/run-code-scanner.js | hasDynamicRunCodeAccess | L260-297 | 判断代码里是否存在无法静态解析的工具下标访问，静态调用内的访问仍继续扫描不提前返回假 |  |
-| lib/run-code-scanner.js | isIdentifierPart | L263 | 动态访问判定内的标识符续字符判定，用于排除粘连在工具名前的非空边界，与顶层同名函数职责不同 |  |
-| lib/run-code-scanner.js | skipWhitespace | L264-268 | 动态访问判定内的局部空白跳过器，返回首个非空白字符下标，只用于定位不改动传入文本 |  |
-| lib/run-code-scanner.js | bracketEndOf | L269-279 | 动态访问判定内自左方括号配平到配对右括号，未闭合时返回负一表示失配，由调用方判为动态 |  |
-| lib/run-code-scanner.js | collectRunCodeSites | L299-359 | 收集全部工具取用调用点，输出调用起止、括号内参数原文与可静态解析的工具名，顺序按出现先后 |  |
-| lib/run-code-scanner.js | isIdentifierStart | L303 | 调用点收集内的标识符首字符判定，用于点号后工具名的起始位置校验，不接受数字或符号开头 |  |
-| lib/run-code-scanner.js | isIdentifierPart | L304 | 调用点收集内的标识符续字符判定，用于切出完整工具名并跳过其后的空白，遇到非标识符即止 |  |
-| lib/run-code-scanner.js | skipWhitespace | L305-309 | 调用点收集内的空白跳过器，用于定位点号、括号等语法符号的相对位置，不跳过字符串内容 |  |
-| lib/run-code-scanner.js | bracketEndOf | L310-320 | 调用点收集内自左方括号配平，供静态键识别与括号后是否紧跟调用的形态判断，未闭合返回负一 |  |
+| lib/preset-yaml.js | loadYaml | L4-7 | 按本模块地址创建 require 并加载 js-yaml，只在模块初始化时调用一次。 |  |
+| lib/preset-yaml.js | resolve | L12 | 作为 !!js 标量类型的 resolve 回调，只判断解析值是否为字符串，不做其它校验。 |  |
+| lib/preset-yaml.js | construct | L13 | 作为 !!js 标量类型的构造回调，把原文包成带 __jsExpr 的对象而不执行。 |  |
+| lib/preset-yaml.js | predicate | L14 | 作为 !!js 标量类型的判定回调，只认带字符串 __jsExpr 字段的对象。 |  |
+| lib/preset-yaml.js | represent | L15 | 作为 !!js 标量类型的序列化回调，输出 __jsExpr 原文而不额外加引号。 |  |
+| lib/preset-yaml.js | parsePresetYaml | L29-32 | 解析多文档 YAML 只取第一文档，空流返回 undefined，不抛错也不做结构校验。 |  |
+| lib/preset-yaml.js | hasOwn | L34-36 | 判断对象自身是否含有指定键，用与原型链无关的自有属性检查，非对象或空值入参一律返回假。 |  |
+| lib/preset-yaml.js | pathParts | L38-40 | 把点分路径拆成非空段数组，空段与连续的点被忽略，不解析转义符也不做数组下标扩展。 |  |
+| lib/preset-yaml.js | readPath | L42-49 | 逐段读取对象路径上的值，任一段缺失即返回 exists 为假，不抛错也不回退默认值。 |  |
+| lib/preset-yaml.js | rowsById | L52-63 | 深度优先收集指定 ID 的行对象，按对象身份去重，不生成数据路径。 |  |
+| lib/preset-yaml.js | visit | L55-60 | 递归遍历数组及对象值，跳过已经访问的对象，按原顺序收集匹配行。 |  |
+| lib/preset-yaml.js | resolveLocator | L65-92 | 按单个定位器解析行与叶值：零命中为 missing、多命中为 ambiguous、否则 ok。 |  |
+| lib/preset-yaml.js | locatorFor | L94-99 | 取描述符的 sourceLocator，无该字段时把入参当作裸定位器原样返回，不校验形状。 |  |
+| lib/preset-yaml.js | aliasesFor | L101-106 | 取描述符的别名定位器数组，缺该字段或不是数组时一律返回空数组，不回退到主定位器。 |  |
+| lib/preset-yaml.js | resolveSetting | L115-128 | 依次试主定位器与别名定位器，多命中或任一歧义即判 ambiguous，全空判 missing。 |  |
+| lib/preset-yaml.js | resolveTemplateSettingDefault | L130-152 | 从模板解析单项默认值并校验归一，缺描述符、YAML 解析失败、定位或校验失败均抛错；非法值提示实际类型或整数范围，不回退默认。 |  |
+| lib/preset-yaml.js | captureRowSettings | L163-179 | 按权威 settings 行捕获各设置并附 rowPresent 标志，只认规范 name 的行。 |  |
+| lib/preset-yaml.js | findPluginsRow | L182-193 | 在插件行中按 id 深度优先查子行，含 group 行子行数组，未命中返回 null。 |  |
+| lib/preset-yaml.js | inlineCommentIndex | L196-214 | 在引号态之外找行内注释起点，引号内的井号不算注释，未找到时返回 -1 而不抛错。 |  |
+| lib/preset-yaml.js | lineIndent | L216-219 | 量出行首空格的个数作为缩进量，只认空格字符，制表符与其它空白字符一律不计入其中。 |  |
+| lib/preset-yaml.js | withoutCr | L221-223 | 只去掉行尾的一个回车符，没有回车时原样返回同一字符串，不处理行中间出现的回车符。 |  |
+| lib/preset-yaml.js | parseRowId | L225-237 | 从行里解出行 id 标量，支持单双引号与行内注释，非 id 行返回 null 不抛错。 |  |
+| lib/preset-yaml.js | parseMapKey | L239-243 | 解出映射行的键名与缩进，列表项行或非键行返回 null，遇到引号包裹的键也不展开。 |  |
+| lib/preset-yaml.js | rowEnd | L245-253 | 找出某个行块的结束下标，跳过空行与注释行，遇到首个同级或更浅缩进的非空行即停止。 |  |
+| lib/preset-yaml.js | findDirectKey | L255-273 | 在行块内找指定键的直接子行下标，层级不符或未命中均返回 null，不做模糊匹配。 |  |
+| lib/preset-yaml.js | textPathLine | L275-287 | 按点分路径逐层下钻查找文本行下标，任一层缺失即返回 null，不回头猜测近似行。 |  |
+| lib/preset-yaml.js | findTextLocatorMatches | L289-305 | 在原文里按定位器查找行匹配，返回每项的行起止与叶行下标，无匹配时返回空数组不抛错。 |  |
+| lib/run-code-scanner.js | isIdentifierStart | L4 | 判断单字符能否作为标识符首字符，仅接受 ASCII 字母、下划线、美元符，其余一律返回假 |  |
+| lib/run-code-scanner.js | isIdentifierPart | L5 | 判断单字符能否作为标识符后续字符，在首字符集基础上额外接受十进制数字，其它字符返回假 |  |
+| lib/run-code-scanner.js | maskCodeLiteralsAndComments | L7-198 | 把代码里的字符串、模板、正则与注释按原长度抹成空格，保留全部 JavaScript 行结束字符及 UTF-16 偏移，不改变其它字符 |  |
+| lib/run-code-scanner.js | blank | L16-20 | 把区间内字符抹为空格但跳过换行与回车，用于遮蔽字面量而不破坏原有行结构与行号对应 |  |
+| lib/run-code-scanner.js | scanString | L21-32 | 从起始引号扫到配对收尾引号，正确处理反斜杠转义，未闭合或到文本末尾则返回文本长度 |  |
+| lib/run-code-scanner.js | scanRegex | L33-53 | 扫描正则字面量：跳过字符类内的斜杠，遇换行即止，收尾一并吃掉后续修饰符字母与标志 |  |
+| lib/run-code-scanner.js | scanTemplate | L54-70 | 扫描模板字符串：遇反引号收尾，遇美元花括号插值则递归扫描内部代码块，返回结束位置 |  |
+| lib/run-code-scanner.js | scanCode | L71-195 | 主扫描循环：区分块与对象字面量、推断正则起点，遇字符串模板正则与注释即遮蔽后前进 |  |
+| lib/run-code-scanner.js | sliceBalancedArgs | L204-220 | 自调用左括号配平圆括号、方括号与花括号取参数切片，返回闭括号位置与未遮蔽的参数字面原文 |  |
+| lib/run-code-scanner.js | skipWhitespace | L222-226 | 两个扫描入口及工具名解析共用的空白跳过器，返回首个非空白字符下标，只用于定位不改动传入文本 |  |
+| lib/run-code-scanner.js | bracketEndOf | L228-238 | 两个扫描入口共用的方括号配平，返回配对右括号下标；未闭合返回 -1 |  |
+| lib/run-code-scanner.js | staticBracketKeyOf | L240-255 | 识别静态字符串下标中的合法键名，键非法或尾随非闭括号时返回空值，交给调用方按动态访问处理 |  |
+| lib/run-code-scanner.js | skipStaticKeyTrivia | L257-275 | 跳过空白与块行注释定位下一个有效字符，注释未闭合时直接退到文本末尾，不抛错也不回退 |  |
+| lib/run-code-scanner.js | hasDynamicRunCodeAccess | L278-298 | 判断代码里是否存在无法静态解析的工具下标访问，静态调用内的访问仍继续扫描不提前返回假 |  |
+| lib/run-code-scanner.js | collectRunCodeSites | L300-342 | 收集全部工具取用调用点，输出调用起止、括号内参数原文与可静态解析的工具名，顺序按出现先后 |  |
 | lib/run-code-static.js | runCodeTextOf | L22-26 | 从执行参数里取 run_code 的 code 文本，非字符串一律返回空串而不抛错 |  |
 | lib/run-code-static.js | codeMutationHints | L29-37 | 静态扫描 code 是否命中写模式黑名单，返回去重的 hint id 列表并保持黑名单顺序 |  |
 | lib/run-code-static.js | parseStaticLiteral | L41-173 | 解析安全的静态字面量子集：先走 JSON 快路径再走无执行解析器，不合法返回失败标记 |  |
@@ -819,7 +802,6 @@
 | lib/settings-contract.js | getSettingDefinition | L175-177 | 按键查设置 descriptor，未注册的键返回 undefined，不做默认值兜底。 |  |
 | lib/settings-contract.js | validateSettingValue | L179-181 | 用 descriptor 校验器判定设置入参，descriptor 缺失或校验器非函数时返回 false，不抛错。 |  |
 | lib/settings-contract.js | normalizeSettingValue | L183-185 | 有 normalize 就调用它归一，否则原值返回，不做类型转换、校验与默认值兜底。 |  |
-| lib/settings-contract.js | checkManagedValues | L188-196 | 逐项 hasOwn + validate + normalize 的 12 项内核：成功返回 { ok, values }，缺键/非法返回 { ok:false, key, reason }；不处理 gateWords、不抛错，由三处消费者各自映射失败通道（undefined / throw）。 |  |
 | lib/settings.js | safeContextGet | L19-21 | 安全读取上下文服务，取值抛错或 ctx 未提供 get 方法时返回 undefined，不向外抛异常。 |  |
 | lib/settings.js | absoluteRoot | L23-30 | 把配置里的根目录规范成绝对根路径，非字符串或空值返回 null，创建上下文失败也返回 null。 |  |
 | lib/settings.js | rootFact | L32-36 | 把根目录值归类为缺失、非法或有效三种事实，未标记为存在时直接判缺失而不再看原值。 |  |

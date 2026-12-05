@@ -401,6 +401,15 @@ try {
     ['yaml-syntax', replaceLine(validMini, '    plannerModel: deepseek-v4-pro', '    plannerModel: [broken')],
     ['duplicate-executor', validMini.replace('- id: tool-executor-native\n', '- id: tool-executor-native\n- id: tool-executor-ptc\n')],
   ]
+  const invalidTemplateMessages = {
+    'wrong-anchoredBootstrap': 'template default anchoredBootstrap: value invalid (expected boolean)',
+    'wrong-plannerPromptSuffix': 'template default plannerPromptSuffix: value invalid (expected string)',
+    'budget-zero': 'template default exploreBudget: value invalid (expected positive integer)',
+    'timeout-31': 'template default modelProbeTimeoutSeconds: value invalid (expected integer in [1, 30])',
+    'missing-toolPresentationMode': 'template default toolPresentationMode: locator missing',
+    'wrong-toolPresentationMode': 'template default toolPresentationMode: locator missing',
+    'duplicate-executor': 'template default toolPresentationMode: locator ambiguous',
+  }
   for (const [label, sourceText] of invalidTemplates) {
     const sourcePath = join(generatorFixture, label + '.yml')
     const outputPath = join(generatorFixture, label + '.generated.js')
@@ -408,8 +417,20 @@ try {
     writeFileSync(sourcePath, sourceText, 'utf8')
     writeFileSync(outputPath, sentinel, 'utf8')
     let failed = false
-    try { generatorDefaults({ sourcePath, outputPath }) } catch { failed = true }
+    let diagnostic
+    try { generatorDefaults({ sourcePath, outputPath }) } catch (error) {
+      failed = true
+      diagnostic = error.message
+    }
     check('B2 非法模板 ' + label + ' 失败且不覆盖 sentinel', failed && readFileSync(outputPath, 'utf8') === sentinel, true)
+    if (Object.hasOwn(invalidTemplateMessages, label)) {
+      check('B2 模板错误诊断 ' + label, diagnostic === invalidTemplateMessages[label])
+    }
+  }
+  check('B2 超时整数上界 30 合法', resolveTemplateSettingDefault(replaceLine(validMini, '    modelProbeTimeoutSeconds: 3', '    modelProbeTimeoutSeconds: 30'), 'modelProbeTimeoutSeconds') === 30)
+  for (const mode of ['native', 'ptc']) {
+    const modeTemplate = validMini.replaceAll('tool-executor-native', 'tool-executor-' + mode)
+    check('B2 作者模板由单一行身份推断 ' + mode, resolveTemplateSettingDefault(modeTemplate, 'toolPresentationMode') === mode)
   }
 } finally {
   rmSync(generatorFixture, { recursive: true, force: true })

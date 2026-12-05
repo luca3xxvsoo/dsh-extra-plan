@@ -389,8 +389,7 @@ const scannerDynamicAccessMatrix = [
 ]
 for (const [label, text, expected] of scannerDynamicAccessMatrix) {
   const masked = runCodeScanner.maskCodeLiteralsAndComments(text)
-  const sites = runCodeScanner.collectRunCodeSites(text, masked)
-  check('SC1 动态访问矩阵 ' + label, runCodeScanner.hasDynamicRunCodeAccess(text, masked, sites), expected)
+  check('SC1 动态访问矩阵 ' + label, runCodeScanner.hasDynamicRunCodeAccess(text, masked), expected)
 }
 // G5 共享回归：直接调用修复后的扫描器，锁定嵌套/动态下标/正则以及对象字面量后的除法。
 const scannerG5Cases = [
@@ -416,7 +415,7 @@ for (const [label, text, expectedNames, expectedDynamic] of scannerG5Cases) {
   const masked = runCodeScanner.maskCodeLiteralsAndComments(text)
   const sites = runCodeScanner.collectRunCodeSites(text, masked)
   check('SC1-G5 ' + label + '（站点）', sites.map((site) => site.name), expectedNames)
-  check('SC1-G5 ' + label + '（动态判定）', runCodeScanner.hasDynamicRunCodeAccess(text, masked, sites), expectedDynamic)
+  check('SC1-G5 ' + label + '（动态判定）', runCodeScanner.hasDynamicRunCodeAccess(text, masked), expectedDynamic)
 }
 
 for (const [index, code] of ["const value = data.return / tools.edit({}) / 2","const value = 12 // expression continues\n / tools.edit({}) / 2","const value = function() {} / tools.edit({}) / 2"].entries()) {
@@ -5654,6 +5653,19 @@ const rcL2UnclosedString = "const s = 'tools.write({})\r\ntools.read({})"
 const rcL2UnclosedBlock = "/* tools.edit({})\r\ntools.read({})"
 checkTrue('RC-L2 行/块注释与 CRLF 保留且遮蔽区不产生成员', rcL2Masked.length === rcL2Code.length && rcL2Masked.includes('\r\n') && rcL2Result.members.length === 1 && rcL2Result.members[0].name === 'read')
 checkTrue('RC-L2 未闭合字符串/块注释等长遮蔽并保留换行', maskCodeLiteralsAndComments(rcL2UnclosedString).length === rcL2UnclosedString.length && maskCodeLiteralsAndComments(rcL2UnclosedString).includes('\r\n') && decomposeRunCode(rcL2UnclosedString).members.length === 0 && maskCodeLiteralsAndComments(rcL2UnclosedBlock).length === rcL2UnclosedBlock.length && maskCodeLiteralsAndComments(rcL2UnclosedBlock).includes('\r\n') && decomposeRunCode(rcL2UnclosedBlock).members.length === 0)
+for (const [label, units] of [['LF', [10]], ['CRLF', [13, 10]], ['CR', [13]], ['LS', [0x2028]], ['PS', [0x2029]]]) {
+  const ending = String.fromCharCode(...units)
+  const declaration = 'const value = 7;'
+  const lineComment = '//'
+  const blockBefore = '/* '
+  const blockAfter = ' */'
+  for (const [kind, source, expected] of [
+    ['line', lineComment + ending + declaration, ' '.repeat(lineComment.length) + ending + declaration],
+    ['block', blockBefore + ending + blockAfter + declaration, ' '.repeat(blockBefore.length) + ending + ' '.repeat(blockAfter.length) + declaration],
+  ]) {
+    check('RC-L2 ' + label + '/' + kind + ' 保留行结束和普通声明的精确偏移', maskCodeLiteralsAndComments(source), expected)
+  }
+}
 
 const rcL3Text = "tools.read({ nested: [1, { ok: (true) }] }) tail"
 const rcL3Paren = rcL3Text.indexOf('(')
@@ -5853,7 +5865,7 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
             : 'tools[' + key + '// key-after' + eol + ']({})'
           const m8KeyMasked = maskCodeLiteralsAndComments(m8KeyCode)
           const m8KeySites = runCodeScanner.collectRunCodeSites(m8KeyCode, m8KeyMasked)
-          const m8KeyDynamic = runCodeScanner.hasDynamicRunCodeAccess(m8KeyCode, m8KeyMasked, m8KeySites)
+          const m8KeyDynamic = runCodeScanner.hasDynamicRunCodeAccess(m8KeyCode, m8KeyMasked)
           const m8KeyDecomposed = decomposeRunCode(m8KeyCode)
           const m8KeySite = m8KeySites[0]
           const m8KeyMember = m8KeyDecomposed.members[0]
@@ -5868,7 +5880,7 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
   ].join(String.fromCharCode(13, 10))
   const m8MixedCommentsMasked = maskCodeLiteralsAndComments(m8MixedCommentsCode)
   const m8MixedCommentsSites = runCodeScanner.collectRunCodeSites(m8MixedCommentsCode, m8MixedCommentsMasked)
-  const m8MixedCommentsDynamic = runCodeScanner.hasDynamicRunCodeAccess(m8MixedCommentsCode, m8MixedCommentsMasked, m8MixedCommentsSites)
+  const m8MixedCommentsDynamic = runCodeScanner.hasDynamicRunCodeAccess(m8MixedCommentsCode, m8MixedCommentsMasked)
   const m8MixedCommentsDecomposed = decomposeRunCode(m8MixedCommentsCode)
   checkTrue('M8 M13 混合块注释/右括号后注释仍保留两个真实静态站点与区间', m8MixedCommentsMasked.length === m8MixedCommentsCode.length && m8MixedCommentsMasked.includes(String.fromCharCode(13, 10)) && m8MixedCommentsSites.map((site) => site.name).join('|') === 'read|mcp__chrome-devtools-mcp__list_pages' && m8MixedCommentsSites.every((site) => site.calleeEnd === m8MixedCommentsCode.indexOf('(', site.start) && site.end === m8MixedCommentsCode.indexOf(')', site.calleeEnd)) && m8MixedCommentsDynamic === false && m8MixedCommentsDecomposed.dynamic === false && m8MixedCommentsDecomposed.members.map((member) => member.name).join('|') === 'read|mcp__chrome-devtools-mcp__list_pages')
   const m8ConservativeCases = [
@@ -5882,7 +5894,7 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
   for (const [label, code, expectedDynamic] of m8ConservativeCases) {
     const masked = maskCodeLiteralsAndComments(code)
     const sites = runCodeScanner.collectRunCodeSites(code, masked)
-    const dynamic = runCodeScanner.hasDynamicRunCodeAccess(code, masked, sites)
+    const dynamic = runCodeScanner.hasDynamicRunCodeAccess(code, masked)
     const decomposed = decomposeRunCode(code)
     checkTrue('M8 M13 保守反例 ' + label + ' 不伪造静态成员', sites.every((site) => site.name === undefined) && dynamic === expectedDynamic && decomposed.dynamic === expectedDynamic && decomposed.members.length === 0)
   }

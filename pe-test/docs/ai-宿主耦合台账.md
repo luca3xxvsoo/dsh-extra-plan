@@ -96,7 +96,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HK8 | 七个钩子 `payload.agent` | agentEvents fused 形状 | 【已核实·静态】 |
 | HK9 | tool-jobs 通知 | `source.kind='tool-jobs'` 且 `form='notice'`；插件只用有效完成通知解除当前会话的 job_list/list_agents 查询限制，去重按消息 ID | 【已核实·静态；本次变更实机待验证】 |
 | HK10 | step-06 事件夹具 | 事件负载必须与真实 subagent/ask/tool 形状一致 | 【已核实·静态】 |
-| HK11 | `cordis.patch.yml` 单条 insert | 核心 patch 仅一条 `dsh-extra-plan-settings` 全局行；carrier、同步、迁移与官方 adapter 均归同一 owner 内部 | 【已核实·静态】 |
+| HK11 | `cordis.patch.yml` 单条 insert | 核心 patch 仅一条 `dsh-extra-plan-settings` 全局行；carrier、同步与官方 adapter 均归同一 owner 内部 | 【已核实·静态】 |
 | HK12 | package `dsh.bundle.patch` | 核心包只指向单一 `./cordis.patch.yml`，为单 settings 行；不存在额外的 preset patch 文件，definition 由 settings owner 读取生成资产后交官方 adapter | 【已核实·静态】 |
 | HK13 | package exports | 根包、settings/client、根 locale/settings locale 当前子路径必须可解析；`./preset-sync` 根与 locale 子路径必须解析失败 | 【已核实·静态】 |
 | HK14 | package `dsh.client` | platform=web、inject 顺序与 `./client` export | 【已核实·静态】 |
@@ -256,7 +256,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 
 ## ⑫ 唯一 settings 行与可关联保存终态
 
-- canonical 权威行固定为 `id=dsh-extra-plan-settings`、`name=dsh-extra-plan/settings`；规范行校验同时报告 rawRowCount/canonicalNameCount 计数、选中 name；raw 或 effective 不唯一即拒绝本次写入，不改 `editor.edit`、不触发 settled 回调与 adapter handoff。
+- canonical 权威行固定为 `id=dsh-extra-plan-settings`、`name=dsh-extra-plan/settings`；原始 YAML 读取按 ID 与规范名称捕获；显式保存通过 ConfigEditor，在写锁内核对唯一且活动的 Loader 设置行及本地覆写。两个检查作用于不同数据层，不执行旧配置迁移。
 - 有 onSettledSettings 订阅才在通知时由 settledSettingsUpdate → snapshotOf 生成 12 项 values 与 6 键 gateWords 快照，并按 settledQueue 串行交付独立副本；当前 settings.js 未挂接，不构造快照。订阅失败只上报，不阻断 adapter。自建 GET 投影端点与终态缓存已随兼容插件下线删除。
 - 原同步链的字节/mtime/raw SHA、快照 hash 与备份路径指标随兼容插件下线删除；当前设置写入只落唯一权威行，不产生备份、hash 对拍或漂移状态。
 - `creativeMode` 自动验收只看 mutate 回执与权威行即时 patch 值；运行时重启、真实 profile 清理继续 `HUMAN`。
