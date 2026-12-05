@@ -120,7 +120,7 @@ import { toolCallCount, toolCallsSinceUser, withPlannerPromptSuffix, BUDGET_REMI
 import { causeChainOf } from './lib/runtime-static.js'
 import { createAgentRuntime, isLiveDelegation } from './lib/agent-runtime.js'
 import { sessionEvents, isSubagentChild, observeSessionLeaseOf } from './lib/agent-session.js'
-import { createModelRouting, isExplicitRoute, isExplicitEffort, resolveAgentRouteSources, decidePlannerModelUse, PLANNER_PROBE_TIMEOUT_MS, PLANNER_BLOCKED_REASON, NON_PLANNER_BLOCKED_REASON, sortPlannerCandidates } from './lib/model-routing.js'
+import { createModelRouting, resolveCachedRoute, throwIfRouteAborted, isExplicitRoute, isExplicitEffort, resolveAgentRouteSources, decidePlannerModelUse, PLANNER_PROBE_TIMEOUT_MS, PLANNER_BLOCKED_REASON, NON_PLANNER_BLOCKED_REASON, sortPlannerCandidates } from './lib/model-routing.js'
 import { FREE_TOOLS, routeDenyReason, planDenyReason, executorDenyReason, applyGateOutcome, isBootstrapPhase, deriveFlowState, filterBootstrapContextDecision, dedupeProjectedContextDecision, catalogHasWriteTools, isReadOnlyChildByCatalog, schemasHasWriteTools, schemasHasTool, catalogIsCollapsed, subagentProbeGateReason, shellMutationReason, childControlGateReason, plannerGateReason, childReadonlyGateReason, jobOutputGateReason, pollGuardGateReason, recordPollGuardCall, probeDisposalWarning, mainGateReason, runCodeGroupDenyReason, aggregateRunCodeDenyReason, decomposeRunCode, runCodeCatchGateReason, collectRunCodeSites, askOrGateReturnGateReason, runCodeSiteCount, isRunCodeSubCall, runCodeDispatchCapText } from './lib/gate-decisions.js'
 import { CORDIS_PRESENTATION_TOOLS, projectAssemblyForPresentation, renderFilteredToolsSdk, resolveToolsSdkRenderer, sdkSchemasForRendering, toolSdkSchemasOf, projectSkillCatalogDecision, PTC_SECTION_NAME, READ_SECTION_NAME, SDK_SECTION_NAME, sectionOf, hasSection, hasNonEmptySection } from './lib/assembly-presentation.js'
 import { createSdkTextCache } from './lib/sdk-text-cache.js'
@@ -134,7 +134,7 @@ import z from '@deepseek-ai/schemastery'
 const DEFAULT_DIAG_FILE = 'extra-plan-request-errors.jsonl'
 
 // 主插件 Config 对应 id=extra-plan；lib/settings.js 的 Config 对应 id=dsh-extra-plan-settings。
-// 二者不复用、不互相导入；settings Config 仍独立维护 11 个 volatile 字段。
+// 二者不复用、不互相导入；settings Config 仍独立维护 12 个 volatile 字段。
 export const Config = z.object({
   gateWords: z.dict(z.string()).required(),
   planTool: z.string().default('subagent_plan'),
@@ -143,6 +143,7 @@ export const Config = z.object({
   otherAgentModel: z.string().default(DEFAULT_SETTINGS.otherAgentModel),
   reviewerUsesPlannerModel: z.boolean().default(DEFAULT_SETTINGS.reviewerUsesPlannerModel),
   exploreBudget: z.number().step(1).min(1).default(DEFAULT_SETTINGS.exploreBudget),
+  modelProbeTimeoutSeconds: z.number().step(1).min(1).max(30).default(DEFAULT_SETTINGS.modelProbeTimeoutSeconds),
   plannerPromptSuffix: z.string().default(DEFAULT_SETTINGS.plannerPromptSuffix),
   anchoredBootstrap: z.boolean().default(DEFAULT_SETTINGS.anchoredBootstrap),
   creativeMode: z.boolean().default(DEFAULT_SETTINGS.creativeMode),
@@ -419,7 +420,7 @@ export function apply(ctx, config) {
     atomicReplace,
     getPathContext: (cwd) => pathContextFor(ctx, cwd),
   })
-  // ── 配置热读：10 项设置从「apply 期一次性常量」改为「消费点现场取值」 ──────
+  // ── 配置热读：11 项设置从「apply 期一次性常量」改为「消费点现场取值」 ──────
   // 设置页改 YAML 后同会话即时生效（无需重启）；取值经 mtime+size 变更检测缓存，
   // 文件未变时零读盘零解析，详见 lib/live-config.js。fallbackDefaults = apply 期
   // cfg 快照：既是磁盘不可用/解析失败时的兜底，也是本实例初始值（生产上与该
@@ -434,6 +435,7 @@ export function apply(ctx, config) {
       otherAgentModel: typeof cfg.otherAgentModel === 'string' ? cfg.otherAgentModel.trim() : DEFAULT_SETTINGS.otherAgentModel,
       reviewerUsesPlannerModel: typeof cfg.reviewerUsesPlannerModel === 'boolean' ? cfg.reviewerUsesPlannerModel : DEFAULT_SETTINGS.reviewerUsesPlannerModel,
       exploreBudget: Number.isInteger(cfg.exploreBudget) && cfg.exploreBudget > 0 ? cfg.exploreBudget : DEFAULT_SETTINGS.exploreBudget,
+      modelProbeTimeoutSeconds: DEFAULT_SETTINGS.modelProbeTimeoutSeconds,
       plannerPromptSuffix: typeof cfg.plannerPromptSuffix === 'string' ? cfg.plannerPromptSuffix : DEFAULT_SETTINGS.plannerPromptSuffix,
       anchoredBootstrap: typeof cfg.anchoredBootstrap === 'boolean' ? cfg.anchoredBootstrap : DEFAULT_SETTINGS.anchoredBootstrap,
       creativeMode: typeof cfg.creativeMode === 'boolean' ? cfg.creativeMode : DEFAULT_SETTINGS.creativeMode,
@@ -442,7 +444,7 @@ export function apply(ctx, config) {
       crossProviderPlannerModel: typeof cfg.crossProviderPlannerModel === 'boolean' ? cfg.crossProviderPlannerModel : DEFAULT_SETTINGS.crossProviderPlannerModel,
     },
   })
-  // ── 10 项热读：消费点现场取值（全部加括号调用） ──
+  // ── 11 项热读：消费点现场取值（全部加括号调用） ──
   const plannerModel = (agent) => liveConfig.get('plannerModel', agent)
   const otherAgentModel = (agent) => liveConfig.get('otherAgentModel', agent)
   const reviewerUsesPlannerModel = (agent) => liveConfig.get('reviewerUsesPlannerModel', agent)
@@ -451,6 +453,7 @@ export function apply(ctx, config) {
   const bootstrapOn = (agent) => liveConfig.get('anchoredBootstrap', agent)
   const runcodeCatchGateOn = (agent) => liveConfig.get('runcodeCatchGate', agent)
   const crossProviderPlannerModel = (agent) => liveConfig.get('crossProviderPlannerModel', agent)
+  const modelProbeTimeoutSeconds = (agent) => liveConfig.get('modelProbeTimeoutSeconds', agent)
   // creativeMode 三消费点全部改走 live-config getter（T5-5）：C 隐藏集合（shouldHideCreativeCatalog）
   // 与装配投影 hideCordis 两处现场取值，链 = settings 行 override → cfg 快照 → BUILTIN_DEFAULTS。
   const creativeModeOn = (agent) => liveConfig.get('creativeMode', agent)
@@ -485,6 +488,7 @@ export function apply(ctx, config) {
     getPlannerModel: (agent) => plannerModel(agent),
     getOtherAgentModel: (agent) => otherAgentModel(agent),
     getCrossProviderPlannerModel: (agent) => crossProviderPlannerModel(agent),
+    getModelProbeTimeoutSeconds: modelProbeTimeoutSeconds,
     getLlm: () => ctx.get('llm'),
     getAgents: () => ctx.get('agents'),
     getDiagPath: (agent) => prepareDiagnosticPath(ctx, agent, diagPath),
@@ -627,20 +631,16 @@ export function apply(ctx, config) {
   // console.warn 留痕，绝不放任传播（gateRuntime 已在 apply 期求值，此处不再抛）。
   // 0.2.2-rc.1 修复（BUG-2）：宿主已禁止在 agent/request 改 provider/model/reasoningEffort，
   // 改在创建期用 agent.model.select 完成（agent/created 为 serial 且被宿主 await，
-  // 早于首个 step 的 selection 捕获）。解析失败只留痕、不阻断会话创建。
+  // 早于首个 step 的 selection 捕获）。非取消的解析失败只留痕，由请求阶段按原合同处理。
   const childStartupRoutes = new WeakMap()
 
   function selectChildModelOnCreate(agent, signal) {
     if (!isSubagentChild(agent)) return
-    let pending = childStartupRoutes.get(agent)
-    if (pending === undefined) {
-      pending = Promise.resolve().then(() => resolveChildModelOnCreate(agent, signal))
-      childStartupRoutes.set(agent, pending)
-    }
-    return pending
+    return resolveCachedRoute(childStartupRoutes, agent, signal, () => resolveChildModelOnCreate(agent, signal))
   }
 
   async function resolveChildModelOnCreate(agent, signal) {
+    throwIfRouteAborted(signal)
     const startupRoute = {}
     try {
       const planner = isPlannerChild(agent)
@@ -682,6 +682,7 @@ export function apply(ctx, config) {
         else if (reviewerRoute) entry = await resolveReviewerEntry(agent, signal, selectedEffort)
         else entry = await resolveOtherAgentEntry(agent, signal, probe, selectedEffort)
       } catch (error) {
+        throwIfRouteAborted(signal)
         startupRoute.failure = error
         throw error
       }
@@ -693,8 +694,10 @@ export function apply(ctx, config) {
       const selection = { provider, model }
       const effort = Object.hasOwn(entry, 'reasoningEffort') ? entry.reasoningEffort : selectedEffort
       if (effort !== '') selection.reasoningEffort = effort
+      throwIfRouteAborted(signal)
       agent.model.select(selection)
     } catch (error) {
+      throwIfRouteAborted(signal)
       console.warn('extra-plan: agent/created 模型选择失败（不阻断会话创建）：' + (error instanceof Error ? error.message : String(error)))
     }
     return startupRoute
@@ -1034,7 +1037,7 @@ export function apply(ctx, config) {
     } catch (error) {
       console.warn('extra-plan: agent/created 初始化失败（不阻断会话创建）：' + (error instanceof Error ? error.message : String(error)))
     }
-    // 模型选择与引导期工具面收窄各自独立吞错：注册/基线失败不得连坐这两步。
+    // 注册/基线失败独立处理；创建期路由取消交还宿主，不继续初始化。
     if (payload.source === 'startup') await selectChildModelOnCreate(agent, payload.signal)
     else if (payload.source === 'resume' && isSubagentChild(agent)) {
       try {
@@ -1046,7 +1049,7 @@ export function apply(ctx, config) {
           const error = event.data.reason.error
           const message = typeof error === 'string' ? error : error?.message
           if (message === PLANNER_BLOCKED_REASON || message === NON_PLANNER_BLOCKED_REASON) {
-            childStartupRoutes.set(agent, { failure: new Error(message) })
+            childStartupRoutes.set(agent, { promise: Promise.resolve({ failure: new Error(message) }) })
             break
           }
         }
@@ -1425,7 +1428,7 @@ export function apply(ctx, config) {
     const resolved = await next()
     const agent = payload.agent
     if (agent === undefined || !isSubagentChild(agent)) return resolved
-    const startupRoute = await childStartupRoutes.get(agent)
+    const startupRoute = await childStartupRoutes.get(agent)?.promise
     if (startupRoute?.failure !== undefined) throw startupRoute.failure
     if (startupRoute === undefined) {
       // 冷恢复已有正式 header 时，由宿主沿用保存的请求控制项。

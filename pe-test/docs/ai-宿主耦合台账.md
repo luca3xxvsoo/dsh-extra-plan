@@ -36,16 +36,16 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 
 | 编号 | 本仓位置 | 当前契约/升级敏感点 | 状态 |
 |:--|:--|:--|:--|
-| HS1 | `lib/settings.js` Config + `settings.configure` | 11 项（10 项热读 + 1 项宿主值）`.volatile()`；全局 owner 由 ConfigForms 管理 describe/update/replace/mutate，并统一拥有同步与 adapter；`settings.configure({ auto: false }, ctx.fiber)` 以宿主 fiber 为第二参绑定生命周期，`auto:false` 表示不参与自动表单投影；此第二参与 fiber 语义属升级敏感面 | 【已核实·静态】 |
+| HS1 | `lib/settings.js` Config + `settings.configure` | 12 项（11 项热读 + 1 项宿主值）`.volatile()`；全局 owner 由 ConfigForms 管理 describe/update/replace/mutate，并统一拥有同步与 adapter；`settings.configure({ auto: false }, ctx.fiber)` 以宿主 fiber 为第二参绑定生命周期，`auto:false` 表示不参与自动表单投影；此第二参与 fiber 语义属升级敏感面 | 【已核实·静态】 |
 | HS2 | settings 行 `dsh-extra-plan-settings` | 行 id 同时是命名空间、configForms key、插件行详情 key | 【已核实·静态】 |
 | HS3 | （已下线）原 `lib/settings.js` webServer prefix | 自建 `/api/dsh-extra-plan-settings` prefix 路由已随兼容插件下线删除；settings.js 不再申请 webServer 能力，设置页数据改由宿主注入 `props.configForm` | 【已核实·静态】 |
 | HS4 | `live-config.js` 路径决议 | `configPath → DSH_EXTRA_PLAN_CONFIG_PATH → configEditor.documentPath`；不读旧预设目录 | 【已核实·静态】 |
-| HS5 | `settings.js` owner → `preset-sync.js` `configEditor.edit` | 当前规范 settings 行缺项补齐/保存只 edit 唯一全局行；合法 11 项与 6 键 gateWords 重述不丢键；规范行持久化的 gateWords 缺失或非法时整组回落当前资产默认并补齐；资产损坏严格失败且零写。设置写入统一走宿主 ConfigForms `form.mutate`；自建写入端点已随兼容插件下线删除；插件不直写 patch | 【已核实·静态+专项】 |
+| HS5 | `settings.js` owner → `preset-sync.js` `configEditor.edit` | 当前规范 settings 行缺项补齐/保存只 edit 唯一全局行；合法 12 项与 6 键 gateWords 重述不丢键；规范行持久化的 gateWords 缺失或非法时整组回落当前资产默认并补齐；资产损坏严格失败且零写。设置写入统一走宿主 ConfigForms `form.mutate`；自建写入端点已随兼容插件下线删除；插件不直写 patch | 【已核实·静态+专项】 |
 | HS6 | `preset-definition.generated.yml` | 纯 definition 的 id/name/description/order/plugins；由生成器维护，preset-sync 交官方 adapter | 【已核实·静态】 |
 | HS12 | 官方 spawn／四类 tool-subagent | 父路由继承；显式 `agentOptions` 覆盖；`agentPreset` 选择子角色组合 | 【已核实·静态】 |
 | HS13 | `preset-yaml.js` `loadYaml`/`parsePresetYaml` | 预设 YAML 解析归 `preset-yaml`；核心包自有 js-yaml，失败返回 null | 【已核实·静态】 |
 | HS14 | `!!js` YAML 标签 | YAML_SCHEMA 对 `dshHomePath` 等表达式的解析 | 【已核实·静态】 |
-| HS15 | `settings-contract.js` `SETTING_DEFINITIONS` + `DEFAULT_SETTINGS` | 11 项 source/row/projection 定位与 10+1 分组；默认值来自生成对象，validator/合法性与 UI metadata 仍以合同手工声明 | 【已核实·静态】 |
+| HS15 | `settings-contract.js` `SETTING_DEFINITIONS` + `DEFAULT_SETTINGS` | 12 项 source/row/projection 定位与 11+1 分组；默认值来自生成对象，validator/合法性与 UI metadata 仍以合同手工声明 | 【已核实·静态】 |
 | HS16 | `tool-presentation` 行 → `tool-executor-native`/`-ptc` 行 | `tool-presentation` 行已退役为 `@deprecated` 兼容壳（内部 `ctx.plugin(执行器)`）；本预设改为按 `toolPresentationMode` 生成单行 `@deepseek-ai/dsh-tool-executor-native` 或 `-ptc`，mode 进入行身份而非 `config.mode`；同 scope 只允许一个 executor（重复 `setExecutor` 抛错） | 【已核实·静态+代码】 |
 | HS17 | `client.js` `__ModuleLoader__` | loader id 必须与包名/组合图一致 | 【已核实·静态】 |
 | HS18 | `client.js` `require("react")` | 共享 client module 提供 React | 【已核实·静态】 |
@@ -76,9 +76,9 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 |:--|:--|:--|:--|
 | 首次启动 | 读取唯一规范 settings 行，以合法值和默认值派生 17 条主 definition，按主 1 份 + 角色 4 份的顺序交给官方 AgentPreset | 不调用 `ConfigEditor.edit`，不依赖本地覆写或启用通知；同 ID 冲突仍可能导致挂载失败 | 【静态+隔离回归；Desktop HUMAN/NOT-RUN】 |
 | 启用后自动补写 | rc.5 `plugin-manager/operation` 的 `dsh-extra-plan` 成功启用通知（`settled` + `enable`，`bundle` 或 `install`，`enabled: true` 且 `applied`）在宿主管理事务和文件锁退出后送达；独立通过官方 ConfigEditor 写入，锁内重新核对 owner 与有效值 | 在途重复通知合并，完整或失效的变更在写前取消；`saved` 仅在 edit 兑现后报告，另有 `skipped`/`failed` 和耗时，不输出配置值。无通知、仅要求重启、提前退出或保存失败均不阻断预设注册，不自动重试 | 【rc.5 宿主契约静态+隔离回归；Desktop HUMAN/NOT-RUN】 |
-| settings-only | 显式保存仍经官方 ConfigEditor；同步器的 settled-only 路径只读取并交付完整 11 项 + `gateWords` 快照 | **no-remount**：设置监听不额外调用、等待或释放 AgentPreset；宿主仍可按字段的生命周期规则换代 settings owner | 【已核实·专项】 |
+| settings-only | 显式保存仍经官方 ConfigEditor；同步器的 settled-only 路径只读取并交付完整 12 项 + `gateWords` 快照 | **no-remount**：设置监听不额外调用、等待或释放 AgentPreset；宿主仍可按字段的生命周期规则换代 settings owner | 【已核实·专项】 |
 | structuralHandoff | 仅非 settings 通用结构指纹变化才进结构队列；重新只读核对和装配，不识别历史 ID 为 owner，也不改写其他宿主行 | 与 settled-only 和后台补写分离。adapter 拒绝有诊断；未结算的 adapter 仍会占用结构队列，不影响显式保存 | 【已核实·专项】 |
-| 生效分组 | 10 项（含 `webFetch`）沿 live-config 热读；仅 `toolPresentationMode` 为 1 项需重启投影，`webFetch` 关断由运行期 `restrict` deny 在下一 step 生效；显式保存成功后完整 6 键 `gateWords` 已持久化 | 当前 apply 词表不原地换词；合法改词需重启，旧词不推进；持久值非法时以内存默认值装配，符合启用补写条件才自动保存，资产损坏严格失败且零写。真实重启与词表生效仍 HUMAN | 【已核实·专项/HUMAN】 |
+| 生效分组 | 11 项（含 `webFetch`）沿 live-config 热读；仅 `toolPresentationMode` 为 1 项需重启投影，`webFetch` 关断由运行期 `restrict` deny 在下一 step 生效；显式保存成功后完整 6 键 `gateWords` 已持久化 | 当前 apply 词表不原地换词；合法改词需重启，旧词不推进；持久值非法时以内存默认值装配，符合启用补写条件才自动保存，资产损坏严格失败且零写。真实重启与词表生效仍 HUMAN | 【已核实·专项/HUMAN】 |
 
 ## ③ 当前 HK：钩子与文件组合契约
 
@@ -188,7 +188,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 ## ⑦ 版本声明下的风险与开放验证
 
 1. isolate 审计：`mountPreset/leakedServices` 对未隔离 root service 抛错；必要/保险名单必须保持 `isolate: true`。
-2. settings 换代：设置表单仅经 `plugins.detail.section` 渲染于当前插件包详情行列表之后（自绘标题），不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`，若本包 bundle.config 槽被任何一方注册条目则 detail.section 让位保持唯一表单；ConfigForms 订阅同一 namespace；切换内部 Tab 放弃旧草稿并读目标页当前快照，保存只 mutate 本页实际变更字段。当前 settings 行是唯一权威载体，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；11 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；settled-only 与 adapter/structural 队列隔离，settings-only adapter register/dispose=0/0；真实相遇效果仍 HUMAN。
+2. settings 换代：设置表单仅经 `plugins.detail.section` 渲染于当前插件包详情行列表之后（自绘标题），不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`，若本包 bundle.config 槽被任何一方注册条目则 detail.section 让位保持唯一表单；ConfigForms 订阅同一 namespace；切换内部 Tab 放弃旧草稿并读目标页当前快照，保存只 mutate 本页实际变更字段。当前 settings 行是唯一权威载体，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；12 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；settled-only 与 adapter/structural 队列隔离，settings-only adapter register/dispose=0/0；真实相遇效果仍 HUMAN。
 3. profile patch 载体：旧 `.agent-presets` 无读取方；`compatibility.json`/peer 门控可能使 bundle skipped、loader disabled。
 4. 包/服务换代：workflow-ptc/tool-workflow/tool-ralph 三段在作者源里整段删除、当前未挂载；`ptcRuntime` 服务名、tool:cordis 只注册两项只读工具、`bundledSkillDir`（配 `watch:false`；旧 `customSkillDirs` 已删）必须按当前真值核对。MCP `publicToolName` 只允许 `[A-Za-z0-9_-]`（当前前缀形如 `mcp__chrome-devtools-mcp__...`），不支持点或 Unicode；静态扫描器仅同步连字符与注释遮蔽合同。descriptor 属 child、catalog 属 parent；保留 header-first+descriptor，不新增运行时兼容分支。
 5. 版本声明不等于完整矩阵或实机通过：以[当前验证状态](#当前验证状态)为准。每版使用相符的只读依赖前缀和冻结报告，按双根约束取证；没有相符记录时记为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代整套或真实验收。真实宿主、Provider、GUI 和重启仍 HUMAN 或 `NOT-RUN`；技能与 send_message 的旧新口径按各版实际证据判定。旧版证据仅作历史导航。
@@ -257,13 +257,13 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 ## ⑫ 唯一 settings 行与可关联保存终态
 
 - canonical 权威行固定为 `id=dsh-extra-plan-settings`、`name=dsh-extra-plan/settings`；规范行校验同时报告 rawRowCount/canonicalNameCount 计数、选中 name；raw 或 effective 不唯一即拒绝本次写入，不改 `editor.edit`、不触发 settled 回调与 adapter handoff。
-- 每次设置保存经 `settledSettingsUpdate` → `snapshotOf` 生成 11 项 values 与 6 键 gateWords 快照，并按 `settledQueue` 串行执行；`onSettledSettings` 钩子可选，当前 settings.js 未挂接，失败只告警、不阻断 adapter。自建 GET 投影端点与终态缓存已随兼容插件下线删除。
+- 每次设置保存经 `settledSettingsUpdate` → `snapshotOf` 生成 12 项 values 与 6 键 gateWords 快照，并按 `settledQueue` 串行执行；`onSettledSettings` 钩子可选，当前 settings.js 未挂接，失败只告警、不阻断 adapter。自建 GET 投影端点与终态缓存已随兼容插件下线删除。
 - 原同步链的字节/mtime/raw SHA、快照 hash 与备份路径指标随兼容插件下线删除；当前设置写入只落唯一权威行，不产生备份、hash 对拍或漂移状态。
 - `creativeMode` 自动验收只看 mutate 回执与权威行即时 patch 值；运行时重启、真实 profile 清理继续 `HUMAN`。
 
 ## ⑬ UI 保存与 Loader 的 volatile-only 分支
 
-- UI 保存经宿主 ConfigForms 的 `form.mutate`；11 项设置均声明 `.volatile()`。已安装 rc.5 的 Cordis 4.1.0 Loader 命中 `equalExceptVolatile` 等条件时替换 `fiber.rawConfig`；`_commitVolatile()` 成功使 `pending` 为空且未强制更新时才提前返回，不进入常规更新链。
+- UI 保存经宿主 ConfigForms 的 `form.mutate`；12 项设置均声明 `.volatile()`。已安装 rc.5 的 Cordis 4.1.0 Loader 命中 `equalExceptVolatile` 等条件时替换 `fiber.rawConfig`；`_commitVolatile()` 成功使 `pending` 为空且未强制更新时才提前返回，不进入常规更新链。
 - `preset-sync.js` 的监听器装在注入的 child 上。不能仅凭保存操作推定会收到事件，也不把任意更新路径一概写成不触发。
 - 插件不直写 UI patch；真实 GUI、生产保存与重启仍按 HUMAN 取证。旧版 Loader 核对见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。
 
@@ -273,7 +273,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 
 - 切换 `toolPresentationMode` 后重启 Harness 并**新开会话**；不把切换前的会话作为当前验收对象。
 - 旧会话上游错误、切回工具数及 wire 样本只见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。现版真实会话行为仍须 HUMAN 复测。
-- 边界：本条只约束 `toolPresentationMode` 切换；`creativeMode` 与 `webFetch` 均属 10 项热读；`runcodeCatchGate`（U9）继续热读、无需重启/新开会话，`gateWords` 则在 apply 时捕获，改词需重启 Harness（不因词表切换要求新开会话），均不改变本契约。
+- 边界：本条只约束 `toolPresentationMode` 切换；`creativeMode` 与 `webFetch` 均属 11 项热读；`runcodeCatchGate`（U9）继续热读、无需重启/新开会话，`gateWords` 则在 apply 时捕获，改词需重启 Harness（不因词表切换要求新开会话），均不改变本契约。
 
 **二、机制链**
 

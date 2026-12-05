@@ -181,7 +181,7 @@ plugins:
           # 校验（JS 侧只有 schema 没有默认值）：单次入参整组严格——插件 apply 对本行 config 同步校验，
           # 非法即抛错、阻止该预设被使用；非法具体条件=非对象/数组、键集合不等于 6 键、非字符串、空串、
           # 首尾空白、含 CR/LF、6 值重复、以 (Recommended)/（Recommended）/(推荐)/（推荐）结尾。
-          # 持久值（settings 行）与 11 项普通设置同口径：属性缺失或显式对象非法都回落本资产默认并整组补齐，
+          # 持久值（settings 行）与 12 项普通设置同口径：属性缺失或显式对象非法都回落本资产默认并整组补齐，
           # 旧的键随写盘删除；只有本资产自身损坏（本行缺失/本值非法）才严格失败且零写。
           # 字段 ↔ prompt variable：routeMain=extra_plan_route_main、
           # routeExecutor=extra_plan_route_executor、routePlan=extra_plan_route_plan、
@@ -202,6 +202,7 @@ plugins:
           crossProviderPlannerModel: false
           planTool: subagent_plan
           exploreBudget: 18
+          modelProbeTimeoutSeconds: 3
           otherAgentModel: ''
           # 非 planner child（executor/reviewer/probe/workflow/ralph worker）优先使用该模型；空/未匹配/真实探针失败回退主会话。
           # 验收者模型开关：开启时验收者复用规划者模型与跨提供方解析（优先 plannerModel）；

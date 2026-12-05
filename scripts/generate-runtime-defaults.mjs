@@ -80,7 +80,7 @@ export function renderRuntimeDefaults(defaultText) {
 
 export const CLIENT_FIELDS_BEGIN = '// BEGIN GENERATED SETTINGS FIELDS'
 export const CLIENT_FIELDS_END = '// END GENERATED SETTINGS FIELDS'
-const CLIENT_FIELD_METADATA_KEYS = Object.freeze(['options', 'optionLocale', 'locale', 'section', 'min', 'step', 'hint'])
+const CLIENT_FIELD_METADATA_KEYS = Object.freeze(['options', 'optionLocale', 'locale', 'section', 'min', 'max', 'step', 'hint'])
 
 function clientFieldMetadata(definition) {
   if (definition === null || typeof definition !== 'object' || definition.ui === null || typeof definition.ui !== 'object') {
@@ -109,7 +109,7 @@ export function renderClientFieldBlock(definitions = SETTING_DEFINITIONS) {
   const list = Array.isArray(definitions) ? definitions : SETTING_DEFINITIONS
   const extra = list.filter((definition) => definition.group === 'extra-plan')
   const host = list.filter((definition) => definition.group === 'host-rows')
-  if (extra.length !== 10 || host.length !== 1) throw new Error('客户端字段分组必须为 10 项 extra-plan + 1 项 host-rows')
+  if (extra.length !== 11 || host.length !== 1) throw new Error('客户端字段分组必须为 11 项 extra-plan + 1 项 host-rows')
   return [
     ...clientFieldLines('EXTRA_FIELDS', extra),
     '',

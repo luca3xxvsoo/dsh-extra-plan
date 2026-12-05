@@ -60,7 +60,7 @@ const INSTALL_ANCHOR = OFFICIAL_ROOT === undefined ? undefined : (existsSync(joi
 
 const patchText = readFileSync(join(REPO_ROOT, 'cordis.patch.yml'), 'utf8')
 const clientText = readFileSync(join(REPO_ROOT, 'lib/client.js'), 'utf8')
-const keys = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel']
+const keys = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
 
 let pass = 0
 let fail = 0
@@ -109,11 +109,17 @@ delete process.env.DSH_HOME
 const descriptorKeys = SETTING_DEFINITIONS.map((definition) => definition.key)
 const configDict = Config !== undefined && Config !== null && Config.dict !== undefined && Config.dict !== null ? Config.dict : {}
 const configKeys = Object.keys(configDict)
+check('全局 Config 超时时长缺省 3，接受 1 和 30', Config({}).modelProbeTimeoutSeconds.get() === 3 && [1, 30].every(value => Config({ modelProbeTimeoutSeconds: value }).modelProbeTimeoutSeconds.get() === value))
+for (const value of [0, 31, 1.5, '3']) {
+  let refused = false
+  try { Config({ modelProbeTimeoutSeconds: value }) } catch { refused = true }
+  check('全局 Config 超时时长拒绝 ' + JSON.stringify(value), refused)
+}
 const configKeySetMatches = JSON.stringify([...configKeys].sort()) === JSON.stringify([...descriptorKeys].sort())
 check('V03 patch 顶层公开 insert 恰一行且稳定 id=dsh-extra-plan-settings', Array.isArray(patch) && patch.length === 1 && Array.isArray(patch[0].insert) && patch[0].insert.length === 1 && patch[0].insert[0].id === 'dsh-extra-plan-settings')
 
 
-check('V03 descriptor 与 Config 实际字段集合均恰11项且包含十项热读与一项宿主值', descriptorKeys.length === 11 && configKeys.length === 11 && configKeySetMatches && JSON.stringify([...configKeys].sort()) === JSON.stringify(keys.slice().sort()) && descriptorKeys.includes('webFetch') && descriptorKeys.includes('toolPresentationMode'))
+check('V03 descriptor 与 Config 实际字段集合均恰12项且包含十一项热读与一项宿主值', descriptorKeys.length === 12 && configKeys.length === 12 && configKeySetMatches && JSON.stringify([...configKeys].sort()) === JSON.stringify(keys.slice().sort()) && descriptorKeys.includes('webFetch') && descriptorKeys.includes('toolPresentationMode'))
 
 
 
@@ -161,7 +167,7 @@ if (TARGET_INSTALL_ROOT === undefined) {
 }
 
 const gateWords = { routeMain: '甲', routeExecutor: '丁', routePlan: '乙', routeDisagree: '丙', purposeRefine: '己', purposeRedo: '庚' }
-const initial = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'stable-model', plannerPromptSuffix: 'suffix', exploreBudget: 19, otherAgentModel: '', reviewerUsesPlannerModel: false, gateWords }
+const initial = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'stable-model', plannerPromptSuffix: 'suffix', exploreBudget: 19, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false, gateWords }
 function makeEditor(config = initial, documentPath = '', options = {}) {
   const layers = options.layers
   const inherited = structuredClone(layers?.inherited ?? {})
@@ -468,7 +474,7 @@ function createFsAccessProbe(entries) {
   }
   return { install, restore, count: (name) => counts[name] || 0 }
 }
-const syncValues = { anchoredBootstrap: false, creativeMode: true, webFetch: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'planner-sync-test', plannerPromptSuffix: 'sync-suffix-test', exploreBudget: 37, otherAgentModel: 'other-sync-test', reviewerUsesPlannerModel: true }
+const syncValues = { anchoredBootstrap: false, creativeMode: true, webFetch: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'planner-sync-test', plannerPromptSuffix: 'sync-suffix-test', exploreBudget: 37, modelProbeTimeoutSeconds: 5, otherAgentModel: 'other-sync-test', reviewerUsesPlannerModel: true }
 const syncGateWords = { routeMain: '甲', routeExecutor: '丁', routePlan: '乙', routeDisagree: '丙', purposeRefine: '己', purposeRedo: '庚' }
 
 
@@ -480,9 +486,9 @@ const liveDir = join(liveRoot, 'profiles', 'web')
 mkdirSync(liveDir, { recursive: true })
 const livePath = join(liveDir, 'cordis.patch.yml')
 const liveCapability = (name) => ({ name, path: livePath, type: 'file', purpose: 'config-editor', access: 'read' })
-const hotKeys = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel']
-const hotGetters = { anchoredBootstrap: 'anchoredBootstrap', creativeMode: 'creativeMode', webFetch: 'webFetch', runcodeCatchGate: 'runcodeCatchGate', crossProviderPlannerModel: 'crossProviderPlannerModel', plannerModel: 'plannerModel', plannerPromptSuffix: 'plannerPromptSuffix', exploreBudget: 'exploreBudget', otherAgentModel: 'otherAgentModel', reviewerUsesPlannerModel: 'reviewerUsesPlannerModel' }
-const hotNext = { anchoredBootstrap: true, creativeMode: false, webFetch: false, runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'hot-model', plannerPromptSuffix: 'hot-suffix', exploreBudget: 47, otherAgentModel: 'hot-other', reviewerUsesPlannerModel: false }
+const hotKeys = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
+const hotGetters = { anchoredBootstrap: 'anchoredBootstrap', creativeMode: 'creativeMode', webFetch: 'webFetch', runcodeCatchGate: 'runcodeCatchGate', crossProviderPlannerModel: 'crossProviderPlannerModel', plannerModel: 'plannerModel', plannerPromptSuffix: 'plannerPromptSuffix', exploreBudget: 'exploreBudget', modelProbeTimeoutSeconds: 'modelProbeTimeoutSeconds', otherAgentModel: 'otherAgentModel', reviewerUsesPlannerModel: 'reviewerUsesPlannerModel' }
+const hotNext = { anchoredBootstrap: true, creativeMode: false, webFetch: false, runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'hot-model', plannerPromptSuffix: 'hot-suffix', exploreBudget: 47, modelProbeTimeoutSeconds: 7, otherAgentModel: 'hot-other', reviewerUsesPlannerModel: false }
 const liveMatrixRoot = makeWRoot('settings-live-config-matrix')
 const liveMatrixWarnings = []
 const liveMatrixWarn = console.warn
@@ -509,7 +515,7 @@ try {
   writeFileSync(liveMatrixPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: { ...syncValues, ...hotNext } }]), 'utf8')
   const matrixRecovered = Object.fromEntries(hotKeys.map((key) => [key, liveMatrixConfig.get(hotGetters[key], { session: { header: { cwd: liveMatrixRoot } } })]))
   const matrixRecoveredOk = hotKeys.every((key) => Object.is(matrixRecovered[key], hotNext[key]))
-  check('G5 A可读→B缺失→B可读：10项回退/恢复且缺失最多一次告警', matrixHotReadOk && matrixFallbackOk && matrixRecoveredOk && matrixWarningsAfterMissing === 1 && liveMatrixWarnings.length === 1)
+  check('G5 A可读→B缺失→B可读：11项回退/恢复且缺失最多一次告警', matrixHotReadOk && matrixFallbackOk && matrixRecoveredOk && matrixWarningsAfterMissing === 1 && liveMatrixWarnings.length === 1)
 } finally {
   console.warn = liveMatrixWarn
   rmSync(liveMatrixRoot, { recursive: true, force: true })
@@ -579,15 +585,18 @@ mkdirSync(g6Dir, { recursive: true })
 const g6MissingPath = join(g6Dir, 'cordis.patch.yml')
 const g6Config = { ...syncValues }
 delete g6Config.reviewerUsesPlannerModel
+delete g6Config.modelProbeTimeoutSeconds
 writeFileSync(g6MissingPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: g6Config }]), 'utf8')
 const g6Warnings = []
 const g6Warn = console.warn
 console.warn = (...args) => g6Warnings.push(args.map(String).join(' '))
 let g6BootError = ''
 let g6Reviewer = undefined
+let g6Timeout
 try {
-  const g6Live = createLiveConfig({ resolveDocumentTarget: () => ({ kind: 'workspace', path: g6MissingPath }), getPathContext: () => g6PathContext, fallbackDefaults: syncValues })
+  const g6Live = createLiveConfig({ resolveDocumentTarget: () => ({ kind: 'workspace', path: g6MissingPath }), getPathContext: () => g6PathContext, fallbackDefaults: { ...syncValues, modelProbeTimeoutSeconds: undefined } })
   g6Reviewer = g6Live.reviewerUsesPlannerModel
+  g6Timeout = g6Live.modelProbeTimeoutSeconds
 } catch (error) {
   g6BootError = String(error !== null && error !== undefined && error.message !== undefined ? error.message : error)
 }
@@ -595,22 +604,99 @@ const g6WarnCountAfterBoot = g6Warnings.length
 let g6InvalidError = ''
 try {
   const g6InvalidPath = join(g6Dir, 'cordis.patch.invalid.yml')
-  writeFileSync(g6InvalidPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: { ...syncValues, plannerModel: 12345 } }]), 'utf8')
+  writeFileSync(g6InvalidPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: { ...syncValues, plannerModel: 12345, modelProbeTimeoutSeconds: 31 } }]), 'utf8')
   createLiveConfig({ resolveDocumentTarget: () => ({ kind: 'workspace', path: g6InvalidPath }), getPathContext: () => g6PathContext, fallbackDefaults: syncValues })
 } catch (error) {
   g6InvalidError = String(error !== null && error !== undefined && error.message !== undefined ? error.message : error)
 }
 console.warn = g6Warn
-check('G6 settings 行缺新键仍能装载并回填、非法键值仍抛错', g6BootError === '' && g6Reviewer === true && g6WarnCountAfterBoot === 1 && g6InvalidError.includes('settings 行校验失败'))
+check('G6 settings 行缺新键仍能装载并回填、非法键值仍抛错', g6BootError === '' && g6Reviewer === true && g6Timeout === 3 && g6WarnCountAfterBoot === 1 && g6InvalidError.includes('settings 行校验失败') && g6InvalidError.includes('modelProbeTimeoutSeconds'))
 rmSync(g6Root, { recursive: true, force: true })
+
+function checkLiveReadRetry(phase) {
+  const root = makeWRoot('settings-read-retry-' + phase)
+  const file = join(root, 'cordis.patch.yml')
+  const filePath = resolve(file)
+  const context = createPathContext({ workspaceRoot: root })
+  const saveBudget = (exploreBudget) => writeFileSync(file, JSON.stringify([
+    { id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: { ...syncValues, exploreBudget } },
+  ]), 'utf8')
+  const fileVersion = () => {
+    const { dev, ino, size, mtimeNs, ctimeNs } = statSync(file, { bigint: true })
+    return { dev, ino, size, mtimeNs, ctimeNs }
+  }
+  const originalRead = fs.readFileSync
+  const originalUptime = process.uptime
+  const originalWarn = console.warn
+  let time = 100
+  let reads = 0
+  let failures = phase === 'boot' ? 2 : 0
+  const warnings = []
+  try {
+    saveBudget(phase === 'boot' ? 9 : 60)
+    fs.readFileSync = (...args) => {
+      if (typeof args[0] === 'string' && resolve(args[0]) === filePath) {
+        reads += 1
+        if (failures > 0) {
+          failures -= 1
+          throw Object.assign(new Error('fixture transient read failure'), { code: 'EBUSY' })
+        }
+      }
+      return originalRead(...args)
+    }
+    syncBuiltinESMExports()
+    process.uptime = () => time
+    console.warn = (...args) => warnings.push(args.map(String).join(' '))
+    const live = createLiveConfig({ configPath: file, pathContext: context, fallbackDefaults: syncValues })
+    if (phase === 'refresh') {
+      check('G7 refresh first caches the old on-disk value', live.exploreBudget === 60 && reads === 1)
+      saveBudget(9)
+      failures = 2
+    }
+    const observedVersion = fileVersion()
+    const observedBytes = originalRead(file)
+    const record = (seconds) => {
+      time = seconds
+      return [live.exploreBudget, reads]
+    }
+    const offset = phase === 'boot' ? 0 : 1
+    const fallback = syncValues.exploreBudget
+    const actual = [100, 100.5, 101, 101.5, 102, 110].map(record)
+    const expected = [[fallback, 1], [fallback, 1], [fallback, 2], [fallback, 2], [9, 3], [9, 3]]
+      .map(([value, count]) => [value, count + offset])
+    const fixtureUnchanged = isDeepStrictEqual(observedVersion, fileVersion()) && observedBytes.equals(originalRead(file))
+    const retryOk = isDeepStrictEqual(actual, expected) && fixtureUnchanged && warnings.length === 1
+    const evidence = { phase, expected, actual, fixtureUnchanged, warnings: warnings.length }
+    output.structured('G7_LIVE_READ_RETRY_EVIDENCE', evidence, evidence, { failure: !retryOk })
+    check('G7 ' + phase + ' failed read cools down and retries same bytes/stamp; success is cached', retryOk)
+    if (phase === 'refresh') {
+      saveBudget(222)
+      failures = 1
+      const readsBefore = reads
+      const failed = record(120)
+      saveBudget(5)
+      const newVersion = record(120)
+      check('G7 newer file version bypasses obsolete cooldown',
+        isDeepStrictEqual([failed, newVersion], [[fallback, readsBefore + 1], [5, readsBefore + 2]]))
+    }
+  } finally {
+    fs.readFileSync = originalRead
+    syncBuiltinESMExports()
+    process.uptime = originalUptime
+    console.warn = originalWarn
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+checkLiveReadRetry('boot')
+checkLiveReadRetry('refresh')
 const generatedDefinition = parsePresetYaml(readFileSync(join(REPO_ROOT, 'assets/presets/extra-plan/preset-definition.generated.yml'), 'utf8'))
 const restartRows = generatedDefinition.plugins || []
 const restartWeb = restartRows.find((row) => row && row.id === 'tool-web')
 const restartPresentation = restartRows.find((row) => row && (row.id === 'tool-executor-native' || row.id === 'tool-executor-ptc'))
-// 热读键集合取 settings contract 的 EXTRA_PLAN 组（10 项，含 webFetch）；toolPresentationMode 属装载期宿主行投影。
+// 热读键集合取 settings contract 的 EXTRA_PLAN 组（11 项，含 webFetch）；toolPresentationMode 属装载期宿主行投影。
 const restartHotKeys = presetSettings.EXTRA_PLAN_SETTING_DEFINITIONS.map((item) => item.key)
 const restartOk = restartWeb !== undefined && restartWeb.config !== undefined && restartWeb.config.fetch === true && restartPresentation !== undefined && restartPresentation.config === undefined &&
-  restartHotKeys.length === 10 && restartHotKeys.includes('webFetch') && !restartHotKeys.includes('toolPresentationMode')
+  restartHotKeys.length === 11 && restartHotKeys.includes('webFetch') && !restartHotKeys.includes('toolPresentationMode')
 check('RESTART_1_DEFINITION_PROJECTION_REMAINS_LOAD_TIME', restartOk)
 const oldRuntime = createGateRuntime(syncGateWords)
 const restartGate = Object.fromEntries(GATE_WORD_FIELDS.map((item, index) => [item.field, '重词' + index]))
@@ -966,7 +1052,7 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
   Object.defineProperty(result, 'recoveryReadAttempts', { get: () => recoveryReadAttempts })
   return result
 }
-const values = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'm', plannerPromptSuffix: 's', exploreBudget: 18, otherAgentModel: '', reviewerUsesPlannerModel: false }
+const values = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'm', plannerPromptSuffix: 's', exploreBudget: 18, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false }
 function walkTree(node, output = []) {
   if (node === null || node === undefined) return output
   if (Array.isArray(node)) { for (const child of node) walkTree(child, output); return output }
@@ -983,7 +1069,7 @@ function fieldRowsOf(view) {
 }
 const UI_FIELD_ORDER = {
   generalSection: ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate'],
-  proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel'],
+  proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel'],
 }
 function showTab(harness, label) {
   const view = harness.renderDetail()
@@ -1068,14 +1154,15 @@ function uiFieldContractOk(rows, label) {
       if (trigger?.type !== 'button' || trigger.props['aria-expanded'] !== false || modelInput(row)?.type !== 'input' || walkTree(row.control).filter((node) => node?.type === 'input').length !== 1) return false
     } else if (row.key === 'plannerPromptSuffix') {
       if (row.control?.type !== 'textarea') return false
-    } else if (row.key === 'exploreBudget') {
+    } else if (row.key === 'exploreBudget' || row.key === 'modelProbeTimeoutSeconds') {
+      if (row.control?.props?.max !== (row.key === 'modelProbeTimeoutSeconds' ? '30' : undefined)) return false
       if (row.control?.type !== 'input' || row.control.props?.type !== 'number' || row.control.props?.min !== '1' || row.control.props?.step !== '1') return false
     } else if (row.control?.type !== 'input' || row.control.props?.type !== 'text') return false
   }
   return isDeepStrictEqual(restartScopeKeys, label === 'generalSection' ? RESTART_SCOPE_KEYS : [])
 }
 async function exerciseInteractiveControls(snapshot, label, options = {}) {
-  const target = options.target === undefined ? { anchoredBootstrap: false, creativeMode: true, webFetch: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'interactive-model', plannerPromptSuffix: 'changed\n"suffix\\path', exploreBudget: 27, otherAgentModel: 'child-model', reviewerUsesPlannerModel: true } : options.target
+  const target = options.target === undefined ? { anchoredBootstrap: false, creativeMode: true, webFetch: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'interactive-model', plannerPromptSuffix: 'changed\n"suffix\\path', exploreBudget: 27, modelProbeTimeoutSeconds: 7, otherAgentModel: 'child-model', reviewerUsesPlannerModel: true } : options.target
   const harness = makeClientHarness(snapshot, true, false, false, { ...options, modelCatalog: () => remoteOk(catalog(['interactive-model', 'child-model'])) })
   const rows = fieldRowsOf(showTab(harness, label))
   for (const row of rows) {
@@ -1104,6 +1191,17 @@ async function exerciseClient(snapshot, outcome, expectedKind, label, savingInit
 const readySnapshot = { status: 'ready', writable: true, revision: 42, value: values }
 const interactive = await exerciseInteractiveControls(readySnapshot, 'generalSection')
 const interactivePro = await exerciseInteractiveControls(readySnapshot, 'proSection')
+{
+  const h = makeClientHarness(readySnapshot)
+  showTab(h, 'proSection')
+  for (const bad of ['', 0, 31, 1.5]) {
+    await saveEdit(h, 'modelProbeTimeoutSeconds', bad)
+    check('超时时长拒绝非法草稿 ' + JSON.stringify(bad), h.calls.length === 0 && messageKind(h) === 'error')
+  }
+  await saveEdit(h, 'modelProbeTimeoutSeconds', 7)
+  check('超时时长只提交一个数值叶', h.calls.length === 1 && h.calls[0].revision === 42 && isDeepStrictEqual(h.calls[0].ops, [{ op: 'set', path: ['modelProbeTimeoutSeconds'], value: 7 }]))
+  h.unmount()
+}
 const settingRules = [...interactive.harness.injectedCss.matchAll(/([^{}]+)\{([^{}]+)\}/g)]
 const declarationsFor = (selector) => settingRules.filter((rule) => rule[1].split(',').map((part) => part.trim()).includes(selector)).map((rule) => rule[2])
 check('原生下拉焦点有且只有旧的品牌色边框与外描边', isDeepStrictEqual(declarationsFor('.esp-select:focus-visible'), ['border-color:var(--dsw-alias-brand-primary);outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px']))
@@ -1537,6 +1635,7 @@ const localeRegistration = surface.localeRegisters.find((item) => item.namespace
 const localeDictionaries = localeRegistration === undefined ? {} : localeRegistration.dictionaries
 const localeZhKeys = Object.keys(localeDictionaries.zh || {}).sort()
 const localeEnKeys = Object.keys(localeDictionaries.en || {}).sort()
+check('超时时长中英文标签保留单位提示', localeDictionaries.zh?.modelProbeTimeoutSeconds === '超时时长' && localeDictionaries.en?.modelProbeTimeoutSeconds === 'Timeout (seconds)')
 const localeDictionaryOk = localeZhKeys.length > 0 && JSON.stringify(localeZhKeys) === JSON.stringify(localeEnKeys) && [localeDictionaries.zh, localeDictionaries.en].every((dict) => dict !== null && typeof dict === 'object' && Object.keys(dict).length === localeZhKeys.length && Object.values(dict).every((value) => typeof value === 'string' && value.trim() !== ''))
 check('V03/V05 locale.register 与 ConfigForms/slot 实际 trace 输入正确', localeRegistration !== undefined && localeDictionaryOk && surface.configFormGets.includes('dsh-extra-plan-settings') && surface.configFormServes.some((names) => names.length === 1 && names[0] === 'dsh-extra-plan-settings') && surface.slotInjectCalls.includes('plugins.detail.section') && surface.slotRegisterCalls.some((item) => item.name === 'plugins.detail.section' && item.id === 'dsh-extra-plan-settings-global'))
 check('V05 Q05 detail 表单自绘区块标题、描述与定位属性', (() => { const chrome = surface.detailChrome(); return chrome !== null && chrome !== undefined && chrome.settingsCard.type === 'section' && chrome.settingsCard.props['data-plugin-section'] === 'dsh-extra-plan-settings-global' && chrome.settingsCard.children[0].type === 'h4' && chrome.settingsCard.children[0].children[0] === 'cardTitle' && chrome.settingsCard.children[1].type === 'p' && chrome.settingsCard.children[1].children[0] === 'cardDescription' })())
@@ -1578,7 +1677,7 @@ failedSurface.unmount()
     await new Promise((resolve) => setImmediate(resolve))
     await new Promise((resolve) => setImmediate(resolve))
     const mountedRegister = noRemountCounts.register
-    noRemountEditor.state.rows[0].entry.options.config.plannerModel = 'no-remount-model'
+    noRemountEditor.state.rows[0].entry.options.config.modelProbeTimeoutSeconds = 7
     if (typeof noRemountRun.lifecycle.update === 'function') noRemountRun.lifecycle.update()
     await new Promise((resolve) => setImmediate(resolve))
     await new Promise((resolve) => setImmediate(resolve))

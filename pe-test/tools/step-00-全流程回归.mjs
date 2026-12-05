@@ -451,7 +451,7 @@ check('runtime-static causeChainOf 按显式 depth 截断', runtimeStatic.causeC
 
 // ── CFG 系列：主插件 loader Config 真实导入、默认值与边界 ────────────────
 const CONFIG_KEYS = [
-  'gateWords', 'planTool', 'savePlanDir', 'plannerModel', 'otherAgentModel', 'exploreBudget',
+  'gateWords', 'planTool', 'savePlanDir', 'plannerModel', 'otherAgentModel', 'exploreBudget', 'modelProbeTimeoutSeconds',
   'plannerPromptSuffix', 'anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate',
   'crossProviderPlannerModel', 'bootstrapPersona', 'bootstrapReadHint', 'bootstrapShellTools',
   'bootstrapCommonTools', 'usageLedger', 'diagFile', 'reviewerUsesPlannerModel',
@@ -468,13 +468,14 @@ check('CFG6 Config 标量默认值与 apply fallback 相同', [
   configWithAssetGateWords.plannerModel,
   configWithAssetGateWords.otherAgentModel,
   configWithAssetGateWords.exploreBudget,
+  configWithAssetGateWords.modelProbeTimeoutSeconds,
   configWithAssetGateWords.anchoredBootstrap,
   configWithAssetGateWords.creativeMode,
   configWithAssetGateWords.runcodeCatchGate,
   configWithAssetGateWords.crossProviderPlannerModel,
   configWithAssetGateWords.bootstrapPersona,
 ], [
-  'subagent_plan', '.extra-plan', '', '', 18,
+  'subagent_plan', '.extra-plan', '', '', 18, 3,
   true, false, false, false, 'You are a helpful software engineer assistant.',
 ])
 check('CFG7 plannerPromptSuffix 使用生成默认值', configWithAssetGateWords.plannerPromptSuffix, GENERATED_DEFAULT_PLANNER_PROMPT_SUFFIX)
@@ -512,6 +513,8 @@ function expectConfigFailure(label, input) {
   checkTrue(label, message !== null)
 }
 expectConfigFailure('CFG14 缺失 gateWords 在 schema 边界失败', {})
+for (const value of [0, 31, 1.5, '3']) expectConfigFailure('CFG 超时时长非法：' + JSON.stringify(value), { gateWords: assetGateWords, modelProbeTimeoutSeconds: value })
+check('CFG 超时时长接受边界', [1, 30].map(modelProbeTimeoutSeconds => plugin.Config({ gateWords: assetGateWords, modelProbeTimeoutSeconds }).modelProbeTimeoutSeconds), [1, 30])
 expectConfigFailure('CFG15 exploreBudget=0 失败', { gateWords: assetGateWords, exploreBudget: 0 })
 expectConfigFailure('CFG16 exploreBudget 负数失败', { gateWords: assetGateWords, exploreBudget: -1 })
 expectConfigFailure('CFG17 exploreBudget 非整数失败', { gateWords: assetGateWords, exploreBudget: 1.5 })
@@ -1703,6 +1706,138 @@ checkTrue(
   } finally {
     g4AuthFixture.cleanup()
   }
+
+  const g4Prefix = Buffer.from('{"ts":"2026-11-14T00:00:00.000Z"}\n')
+  const g4Kept = Buffer.from('{"ts":"2026-11-16T01:00:00.000Z","event":"保留"}\n')
+  const g4PruneFixture = async (label, bytes, run) => {
+    const fixture = makeFixtureDir({ label })
+    const directory = join(fixture.home, 'logs', 'dsh-extra-plan')
+    const log = join(directory, g4LargeLog)
+    const execute = () => g4LogRetention.pruneDiagnosticLogs(
+      createPathContext({ workspaceRoot: fixture.root, hostDataRoot: fixture.home }), { now: g4MatrixNow },
+    )
+    try {
+      mkdirSync(directory, { recursive: true })
+      writeFileSync(log, bytes)
+      await run({ fixture, directory, log, execute })
+    } finally {
+      fixture.cleanup()
+    }
+  }
+  const g4NoPruneTemp = (directory) => !readdirSync(directory).some((name) => name.includes('.prune-tmp-'))
+  const g4OpenWrite = g4ReadFs.createWriteStream
+  const g4ObservePruneStreams = async ({ log, execute }, onRead, onWrite) => {
+    try {
+      if (onRead) g4ReadFs.createReadStream = (file, opts) => file === log ? onRead(file, opts) : g4OpenRead(file, opts)
+      if (onWrite) g4ReadFs.createWriteStream = (file, opts) => typeof file === 'string' && file.startsWith(log + '.prune-tmp-')
+        ? onWrite(file, opts) : g4OpenWrite(file, opts)
+      syncG4ReadExports()
+      return await execute()
+    } finally {
+      g4ReadFs.createReadStream = g4OpenRead
+      g4ReadFs.createWriteStream = g4OpenWrite
+      syncG4ReadExports()
+    }
+  }
+  const g4MixedHead = Buffer.from('x\r\n先删\r')
+  const g4MixedTail = Buffer.concat([g4Kept.subarray(0, -1), Buffer.from('\r\n'), Buffer.from([255, 13, 10]), Buffer.from('末行无换行')])
+  await g4PruneFixture('g4-byte-tail', Buffer.concat([g4MixedHead, g4MixedTail]), async (f) => {
+    const opened = []
+    const result = await g4ObservePruneStreams(f, (file, opts) => {
+      const stream = g4OpenRead(file, { ...opts, highWaterMark: 2 })
+      opened.push({ start: opts?.start, stream })
+      return stream
+    })
+    const actual = readFileSync(f.log)
+    console.log('MARKER G4 byte tail ' + JSON.stringify({ actual: actual.toString('hex'), expected: g4MixedTail.toString('hex'), starts: opened.map(r => r.start ?? null) }))
+    checkTrue('G4 09-06 跨块换行、多字节、非法 UTF-8 与无末尾换行的尾部逐字节一致', actual.equals(g4MixedTail) && result.removedRows === 2 && g4NoPruneTemp(f.directory))
+    checkTrue('G4 09-06 第二次读流从保留行字节位置开始且句柄已关闭', opened.length === 2 && opened[1].start === g4MixedHead.length && opened.every(r => r.stream.closed))
+  })
+  await g4PruneFixture('g4-byte-empty', Buffer.from('老\r\n\r坏'), async (f) => {
+    const result = await f.execute()
+    checkTrue('G4 混合换行的全坏行文件清空且正确计数', result.pruned === 1 && result.removedRows === 3 && readFileSync(f.log).length === 0 && g4NoPruneTemp(f.directory))
+  })
+  const g4OldLog = Buffer.concat([g4Prefix, g4Kept])
+  const g4Appended = Buffer.from('{"ts":"2026-11-16T01:00:00.000Z","event":"just-appended"}\n')
+  await g4PruneFixture('g4-after-eof-append', g4OldLog, async (f) => {
+    let reads = 0
+    let appended = false
+    const result = await g4ObservePruneStreams(f, (file, opts) => {
+      const stream = g4OpenRead(file, opts)
+      if (++reads === 2) stream.once('end', () => {
+        g4ReadFs.appendFileSync(f.log, g4Appended)
+        appended = true
+      })
+      return stream
+    })
+    const unchangedPlusAppend = readFileSync(f.log).equals(Buffer.concat([g4OldLog, g4Appended]))
+    console.log('MARKER G4 copy EOF append ' + JSON.stringify({ reads, appended, unchangedPlusAppend, result }))
+    checkTrue('G4 09-04 源尾部到 EOF 后追加不丢，放弃替换且不计清理', appended && unchangedPlusAppend && result.pruned === 0 && result.removedRows === 0 && g4NoPruneTemp(f.directory))
+  })
+  const g4SlowTail = Buffer.from(g4Kept.toString('utf8').repeat(2048))
+  await g4PruneFixture('g4-slow-tail-writer', Buffer.concat([g4Prefix, g4SlowTail]), async (f) => {
+    const highWaterMark = 128
+    let maxQueued = 0
+    let maxChunk = 0
+    let backpressured = 0
+    let delayed = 0
+    const defer = (write) => (...args) => {
+      delayed += 1
+      setImmediate(() => write(...args))
+    }
+    await g4ObservePruneStreams(f, (file, opts) => g4OpenRead(file, { ...opts, highWaterMark: 4096 }), (file, opts) => {
+      const stream = g4OpenWrite(file, { ...opts, highWaterMark, fs: { ...g4ReadFs, write: defer(g4ReadFs.write), writev: defer(g4ReadFs.writev) } })
+      const originalWrite = stream.write
+      stream.write = function (data, ...args) {
+        const accepted = originalWrite.call(this, data, ...args)
+        if (!accepted) backpressured += 1
+        maxChunk = Math.max(maxChunk, Buffer.byteLength(data))
+        maxQueued = Math.max(maxQueued, this.writableLength)
+        return accepted
+      }
+      return stream
+    })
+    console.log('MARKER G4 slow writer ' + JSON.stringify({ highWaterMark, maxQueued, maxChunk, backpressured, delayed }))
+    checkTrue('G4 09-05 慢写施加背压，待写数据不超过阈值加一个输入块', backpressured > 0 && delayed > 0 && maxQueued <= highWaterMark + maxChunk && readFileSync(f.log).equals(g4SlowTail) && g4NoPruneTemp(f.directory))
+  })
+  await g4PruneFixture('g4-early-write-error', g4OldLog, async (f) => {
+    const { spawnSync } = await import('node:child_process')
+    const script = join(f.fixture.root, 'early-write-error.mjs')
+    const markerPath = join(f.fixture.root, 'caught.txt')
+    const errorPath = join(f.fixture.root, 'stderr.txt')
+    writeFileSync(script, [
+      "import fs from 'node:fs'",
+      "import { syncBuiltinESMExports } from 'node:module'",
+      'import { createPathContext } from ' + JSON.stringify(new URL('../../lib/path-policy.js', import.meta.url).href),
+      'import { pruneDiagnosticLogs } from ' + JSON.stringify(new URL('../../lib/log-retention.js', import.meta.url).href),
+      'const [root, home, now, marker, log] = process.argv.slice(2)',
+      'const openWriter = fs.createWriteStream',
+      'fs.createWriteStream = (file, opts) => file.startsWith(log + ".prune-tmp-")',
+      '  ? openWriter(file, { ...opts, fs: { ...fs, open(...args) {',
+      '    args.at(-1)(Object.assign(new Error("fixture early open error"), { code: "EACCES" }))',
+      '  } } }) : openWriter(file, opts)',
+      'syncBuiltinESMExports()',
+      'try {',
+      '  await pruneDiagnosticLogs(createPathContext({ workspaceRoot: root, hostDataRoot: home }), { now: Number(now) })',
+      '} catch (error) {',
+      '  fs.writeFileSync(marker, error.code + ":" + error.message)',
+      '} finally {',
+      '  fs.createWriteStream = openWriter',
+      '  syncBuiltinESMExports()',
+      '}',
+    ].join('\n'), 'utf8')
+    const errorFd = g4ReadFs.openSync(errorPath, 'w')
+    let child
+    try {
+      child = spawnSync(process.execPath, [script, f.fixture.root, f.fixture.home, String(g4MatrixNow), markerPath, f.log], { stdio: ['ignore', 'ignore', errorFd], timeout: 15000 })
+    } finally {
+      g4ReadFs.closeSync(errorFd)
+    }
+    const caught = existsSync(markerPath) ? readFileSync(markerPath, 'utf8') : null
+    const stderr = readFileSync(errorPath, 'utf8')
+    console.log('MARKER G4 early writer error ' + JSON.stringify({ exit: child.status, signal: child.signal, launchError: child.error?.code, caught, stderr }))
+    checkTrue('G4 09-05 早期写流打开失败由裁剪拒绝处理，原文件未被替换', child.status === 0 && caught === 'EACCES:fixture early open error' && stderr === '' && readFileSync(f.log).equals(g4OldLog) && g4NoPruneTemp(f.directory))
+  })
 }
 
 // ── M6 系列：step-99 导入、临时双文件统计/真实归档拒绝与事务回滚 ───────
@@ -3740,6 +3875,7 @@ function markActualPlanner(harness) {
   harness.timeline.push('actual-stream')
 }
 
+check('模型选路默认毫秒兼容导出', PLANNER_PROBE_TIMEOUT_MS, 3000)
 async function withFastPlannerDeadline(task) {
   const originalSetTimeout = globalThis.setTimeout
   const originalClearTimeout = globalThis.clearTimeout
@@ -4294,6 +4430,48 @@ const NON_PLANNER = [
       strictReject: { message: failureMessage, listProviders: failureFake.state.listProviders, listModels: failureFake.state.listModels.join('|'), prepareRoutes: failureFake.state.prepareCalls.map((call) => call.provider + '/' + call.model), actual: failureTimeline.filter((item) => item === 'actual-prepare' || item === 'actual-stream').length },
     }
   }), { fallbackSuccess: { route: { provider: 'p-main', model: 'main-model', maxTokens: 512, reasoningEffort: 'low' }, listProviders: 1, listModels: 'p-list-reject|p-list-timeout|p-prepare|p-stream|p-error|p-aborted|p-none|p-timeout', prepareRoutes: ['p-prepare/other-model', 'p-stream/other-model', 'p-error/other-model', 'p-aborted/other-model', 'p-none/other-model', 'p-timeout/other-model'], streamRoutes: ['p-stream/other-model', 'p-error/other-model', 'p-aborted/other-model', 'p-none/other-model', 'p-timeout/other-model'], timeoutAttempted: true, timerClean: true, allProbeBeforeActual: true }, strictReject: { message: NON_PLANNER_BLOCKED_REASON, listProviders: 1, listModels: '', prepareRoutes: [], actual: 0 } }],
+  ['NP startup 同一 apply 只在新选路时读磁盘上的新超时', async () => {
+    const root = makeWTemp('np-timeout-hot')
+    const file = join(root, 'cordis.patch.yml')
+    const { DEFAULT_SETTINGS } = await import('../../lib/preset-defaults.generated.js')
+    const config = { ...DEFAULT_SETTINGS, plannerModel: 'planner-model', crossProviderPlannerModel: true }
+    const save = () => writeFileSync(file, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config }]), 'utf8')
+    const original = process.env.DSH_EXTRA_PLAN_CONFIG_PATH
+    const set = globalThis.setTimeout
+    const timers = []
+    let nextSelection
+    try {
+      process.env.DSH_EXTRA_PLAN_CONFIG_PATH = file
+      save()
+      globalThis.setTimeout = (fn, ms, ...args) => {
+        if (ms === 3000 || ms === 7000) timers.push(ms)
+        return set(fn, ms, ...args)
+      }
+      const fake = makePlannerFake({ providers: [{ id: 'p-target' }], catalogs: { 'p-target': [{ id: 'planner-model' }] } }, [])
+      const h = makePlannerHarness({ llm: fake.llm, crossProviderPlannerModel: true })
+      h.agent.session.header.cwd = root
+      const first = await invokePlanner(h, plannerSignal())
+      const initial = timers.slice()
+      config.modelProbeTimeoutSeconds = 7
+      save()
+      await fireAgentCreated(h, h.agent, plannerSignal())
+      await requestPlanner(h, plannerSignal())
+      const reused = timers.slice()
+      const child = {
+        ...h.agent,
+        session: { ...h.agent.session, header: { ...h.agent.session.header, id: 'planner-id-next' } },
+        model: { select(value) { nextSelection = value } },
+      }
+      await fireAgentCreated(h, child, plannerSignal())
+      const evidence = { first: first.model, initial, reused, newTimers: timers.slice(initial.length), next: nextSelection?.model, prepares: fake.state.prepareCalls.length }
+      console.log('MARKER NP hot timeout ' + JSON.stringify(evidence))
+      return evidence
+    } finally {
+      globalThis.setTimeout = set
+      if (original === undefined) delete process.env.DSH_EXTRA_PLAN_CONFIG_PATH
+      else process.env.DSH_EXTRA_PLAN_CONFIG_PATH = original
+    }
+  }, { first: 'planner-model', initial: [3000, 3000], reused: [3000, 3000], newTimers: [7000, 7000], next: 'planner-model', prepares: 2 }],
   ['NP startup 候选按 xhigh 验证，回退继承主档，续聊与恢复不重新选路', async () => {
     const fake = makePlannerFake({ providers: [{ id: 'p-target' }], catalogs: { 'p-target': [{ id: 'planner-model' }] }, behaviors: { 'p-target': { rejectEffort: 'xhigh' } } }, [])
     const parentConfig = { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' }
@@ -5110,10 +5288,10 @@ check('F-MATRIX 坏形状/未配对 PTC事件忽略', deriveFlowState(badPtc, ga
 
 // ── CFG-DEFAULT：十一项默认、显式 false/空串与角色边界独立期望 ──
 // 默认值不在测试内落第二份：插件配置类键与资产 YAML（真源）对拍，设置页独有键与 settings 生成真源对拍；键集合仍显式锁定。
-const EXPECTED_SETTINGS_KEYS = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel']
+const EXPECTED_SETTINGS_KEYS = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
 const defaultSettingsValues = createDefaultSettings()
 checkTrue('CFG-DEFAULT createDefaultSettings 恰十一键且默认值与资产 YAML/settings 真源对拍', isDeepStrictEqual(Object.keys(defaultSettingsValues).sort(), EXPECTED_SETTINGS_KEYS.slice().sort()) && EXPECTED_SETTINGS_KEYS.every((key) => isDeepStrictEqual(defaultSettingsValues[key], Object.hasOwn(assetExtraPlanConfig, key) ? assetExtraPlanConfig[key] : DEFAULT_SETTINGS[key])))
-const explicitSettings = { anchoredBootstrap: false, creativeMode: false, webFetch: false, toolPresentationMode: 'ptc', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '', exploreBudget: 1, otherAgentModel: '', reviewerUsesPlannerModel: false }
+const explicitSettings = { anchoredBootstrap: false, creativeMode: false, webFetch: false, toolPresentationMode: 'ptc', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '', exploreBudget: 1, modelProbeTimeoutSeconds: 7, otherAgentModel: '', reviewerUsesPlannerModel: false }
 let explicitResolved = null
 try { explicitResolved = SETTINGS_CONFIG(explicitSettings) } catch {}
 const explicitResolvedValues = explicitResolved === null ? null : Object.fromEntries(Object.entries(explicitResolved).map(([key, reference]) => [key, typeof reference?.get === 'function' ? reference.get() : reference]))

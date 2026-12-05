@@ -274,6 +274,175 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
   try { await blockedRouting.resolvePlannerEntry({ session: { header: { id: 'planner-blocked', origin: 'subagent', delegationDepth: 1, parentSession: 'missing', agentPreset: PLANNER_PRESET } } }) } catch (error) { plannerBlocked = String(error.message) }
   try { await blockedRouting.resolveOtherAgentEntry({ session: { header: { id: 'child-blocked', origin: 'subagent', delegationDepth: 1, parentSession: 'missing' } } }, undefined, false) } catch (error) { childBlocked = String(error.message) }
   checkTrue('MR5 planner/non-planner strict blocked reason 分离且逐字保持', plannerBlocked === PLANNER_BLOCKED_REASON && childBlocked === NON_PLANNER_BLOCKED_REASON)
+
+  function deferredRoute() {
+    let resolve, reject
+    const promise = new Promise((yes, no) => { resolve = yes; reject = no })
+    return { promise, resolve, reject }
+  }
+  const flushRoute = () => new Promise(resolve => setImmediate(resolve))
+  const makeRouting = (llm, cross = false, registry = agents, getModelProbeTimeoutSeconds) => createModelRouting({
+    getModelProbeTimeoutSeconds,
+    getPlannerModel: () => 'target', getOtherAgentModel: () => 'target', getCrossProviderPlannerModel: () => cross,
+    getLlm: () => llm, getAgents: () => registry, getDiagPath: () => undefined,
+  })
+  const roles = [
+    ['planner', (r, a, s) => r.resolvePlannerEntry(a, s), 'target'],
+    ['ordinary', (r, a, s) => r.resolveOtherAgentEntry(a, s, false), 'parent-model'],
+    ['reviewer', (r, a, s) => r.resolveReviewerEntry(a, s), 'target'],
+  ]
+  const { getEventListeners } = await import('node:events')
+  const usualSetTimeout = globalThis.setTimeout
+  const usualClearTimeout = globalThis.clearTimeout
+  for (const [role, resolveRoute, expected, seconds] of [...roles, ...roles.map(role => [...role, 7])]) {
+    const timeoutMs = (seconds ?? 3) * 1000
+    const directory = deferredRoute()
+    const timers = new Map()
+    const delays = []
+    const args = []
+    const signal = new AbortController().signal
+    let observed
+    try {
+      globalThis.setTimeout = (fn, ms, ...rest) => {
+        if (ms !== timeoutMs) return usualSetTimeout(fn, ms, ...rest)
+        const token = {}
+        timers.set(token, () => fn(...rest))
+        delays.push(ms)
+        return token
+      }
+      globalThis.clearTimeout = token => timers.has(token) ? timers.delete(token) : usualClearTimeout(token)
+      const r = makeRouting({ listModels: (...values) => { args.push(values); return directory.promise } }, false, agents, seconds === undefined ? undefined : () => seconds)
+      const done = resolveRoute(r, { session: planner.session }, signal).then(entry => { observed = entry; return entry })
+      await flushRoute()
+      for (const fire of timers.values()) fire()
+      await flushRoute()
+      const beforeRelease = observed
+      if (beforeRelease) directory.reject(new Error('late directory rejection'))
+      else directory.resolve([{ id: 'unmatched' }])
+      const entry = await done
+      await flushRoute()
+      const listeners = getEventListeners(signal, 'abort').length
+      console.log('MARKER MR11 deadline ' + JSON.stringify({ role, delays, args, beforeRelease, model: entry.model, timers: timers.size, listeners }))
+      checkTrue('MR11 04-01 ' + role + ' 限时 ' + timeoutMs + 'ms 到期走既有回退且清除等待', beforeRelease === entry && entry.model === expected && entry.provider === 'parent-provider' && entry.maxTokens === 512 && isDeepStrictEqual(delays, [timeoutMs]) && timers.size === 0 && listeners === 0 && isDeepStrictEqual(args, [['parent-provider']]))
+    } finally {
+      directory.resolve([])
+      globalThis.setTimeout = usualSetTimeout
+      globalThis.clearTimeout = usualClearTimeout
+    }
+  }
+
+  for (const [role, resolveRoute] of roles.slice(0, 2)) {
+    for (const cross of [false, true]) {
+      const wait = deferredRoute()
+      let calls = 0
+      const service = cross ? {
+        listProviders: () => ++calls === 1 ? wait.promise : [{ id: 'parent-provider' }],
+        listModels: () => [{ id: 'target' }],
+        prepareCall: async config => ({ config, stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } } }),
+      } : { listModels: () => ++calls === 1 ? wait.promise : [{ id: 'target' }] }
+      const r = makeRouting(service, cross)
+      const child = { session: planner.session }
+      const owner = new AbortController()
+      const follower = new AbortController()
+      const pre = new AbortController()
+      const reason = new Error('route cancellation ' + role + ' ' + cross)
+      const call = (agent, signal) => Promise.resolve().then(() => resolveRoute(r, agent, signal)).catch(error => error)
+      const first = call(child, owner.signal)
+      await flushRoute()
+      const shared = call(child, follower.signal)
+      await flushRoute()
+      follower.abort(reason)
+      await flushRoute()
+      owner.abort(reason)
+      const retry = call(child, new AbortController().signal)
+      await flushRoute()
+      wait.resolve([])
+      const [cancelledOwner, cancelledFollower, entry] = await Promise.all([first, shared, retry])
+      pre.abort(reason)
+      const hotPre = await call(child, pre.signal)
+      const coldPre = await call({ session: planner.session }, pre.signal)
+      const settled = await call(child)
+      console.log('MARKER MR12 retry ' + JSON.stringify({ role, cross, calls, owner: cancelledOwner === reason, follower: cancelledFollower === reason, model: entry.model }))
+      checkTrue('MR12 04-02 ' + role + ' cross=' + cross + ' 同实例取消重试', cancelledOwner === reason && cancelledFollower === reason && hotPre === reason && coldPre === reason && entry.model === 'target' && settled === entry && calls === 2)
+    }
+  }
+  let blockedCalls = 0
+  const noParent = makeRouting({ listProviders: () => { blockedCalls += 1; return [] } }, true, { get: () => undefined })
+  const blockedAgent = { session: planner.session }
+  const denied = await noParent.resolvePlannerEntry(blockedAgent).catch(error => error)
+  const deniedAgain = await noParent.resolvePlannerEntry(blockedAgent).catch(error => error)
+  checkTrue('MR13 真正严格失败仍复用原错误', denied.message === PLANNER_BLOCKED_REASON && deniedAgain === denied && blockedCalls === 1)
+
+  {
+    let seconds = 4
+    let reads = 0
+    let newAttempt = false
+    const directoryStarted = []
+    const prepared = []
+    const providers = Array.from({ length: 6 }, (_, i) => ({ id: 'p' + i }))
+    const directories = new Map(providers.map(p => [p.id, deferredRoute()]))
+    const enumeration = deferredRoute()
+    const afterFinish = deferredRoute()
+    const timers = new Map()
+    const samples = []
+    let emittedFinish = false
+    let firstAborted = false
+    try {
+      globalThis.setTimeout = (callback, delay, ...args) => {
+        const token = {}
+        samples.push(delay)
+        timers.set(token, () => callback(...args))
+        return token
+      }
+      globalThis.clearTimeout = token => timers.delete(token)
+      const service = {
+        listProviders: () => newAttempt ? [] : enumeration.promise,
+        listModels: (id) => { directoryStarted.push(id); return directories.get(id).promise },
+        prepareCall: async (config, signal) => {
+          prepared.push([config.provider, config.model, config.maxTokens])
+          return { config, stream: async function* () {
+            if (config.model === 'target') {
+              signal.addEventListener('abort', () => { firstAborted = true }, { once: true })
+              emittedFinish = true
+              yield { type: 'finish', reason: { kind: 'stop' } }
+              await afterFinish.promise
+            } else yield { type: 'finish', reason: { kind: 'stop' } }
+          } }
+        },
+      }
+      const r = makeRouting(service, true, agents, () => { reads += 1; return seconds })
+      const agent = { session: planner.session }
+      const pending = r.resolvePlannerEntry(agent)
+      await flushRoute()
+      const enumAlone = isDeepStrictEqual(samples, [4000]) && timers.size === 1 && directoryStarted.length === 0
+      seconds = 7
+      enumeration.resolve(providers)
+      await flushRoute()
+      const initialFive = timers.size === 5 && isDeepStrictEqual(directoryStarted, ['p0', 'p1', 'p2', 'p3', 'p4'])
+      const firstDeadline = timers.values().next().value
+      directories.get('p0').resolve([{ id: 'target' }, { id: 'TARGET' }])
+      await flushRoute()
+      const sharedThroughFinish = emittedFinish && timers.size === 5 && samples.length === 6 && !directoryStarted.includes('p5')
+      firstDeadline?.()
+      await flushRoute()
+      const sixthStarted = firstAborted && directoryStarted[5] === 'p5' && samples[6] === 4000
+      afterFinish.resolve()
+      for (const [id, dir] of directories) if (id !== 'p0') dir.resolve([{ id: 'TARGET' }])
+      const selected = await pending
+      const sameAgent = await r.resolvePlannerEntry(agent)
+      const frozen = selected.model === 'TARGET' && sameAgent === selected && reads === 1 && samples.length === 13 && samples.every(n => n === 4000) && timers.size === 0 && prepared.length === 7 && prepared.every(x => x[2] === 1) && directoryStarted.length === 6
+      newAttempt = true
+      const next = await r.resolvePlannerEntry({ session: planner.session })
+      const newValue = reads === 2 && samples.at(-1) === 7000 && timers.size === 0 && next.model === 'parent-model'
+      console.log('MARKER MR15 deadline snapshot ' + JSON.stringify({ enumAlone, initialFive, sharedThroughFinish, sixthStarted, frozen, newValue, samples, reads }))
+      checkTrue('MR15 枚举独立、候选全流共用、出队和第二轮冻结旧时长，新选路才变化', enumAlone && initialFive && sharedThroughFinish && sixthStarted && frozen && newValue)
+    } finally {
+      globalThis.setTimeout = usualSetTimeout
+      globalThis.clearTimeout = usualClearTimeout
+    }
+  }
+
+
 }
 
 // ── ② 预设静态断言（[任务4]，读文件核对，不跑装配） ────────────────────
@@ -393,6 +562,7 @@ function makeHarness(config = {}) {
       // createAgentRuntime/isLiveDelegation 的 agents 缺席豁免路径不破坏 child 判定）；
       // 用例经 config.agents 显式注入 registry（如 { get: (id) => ({ status: 'running' }) }）。
       if (name === 'agents') return config.agents
+      if (name === 'llm') return config.llm
       // DSH_CURRENT_RC2：新 agent 名称/路径解析能力只由用例显式注入；删除边界仅限最新路径
       // subagents.resolveName 适配（rc.2 与 rc.3 共用），不改变默认缺席语义或共享安全判定。
       if (name === 'subagents') return config.subagents
@@ -649,6 +819,66 @@ async function fireAgentCreatedForArm(listeners, agent) {
   if (!Array.isArray(created) || created.length === 0) throw new Error('agent/created 监听器未注册')
   for (const listener of created) await listener({ agent, source: 'delegation' })
 }
+
+{
+  const routeParent = { session: { header: { id: 'parent-1' }, requestHeader: () => ({ config: { provider: 'parent-provider', model: 'parent-model', maxTokens: 512 } }) } }
+  const registry = { get: (id) => id === 'parent-1' ? routeParent : undefined }
+  let release
+  const firstList = new Promise(resolve => { release = resolve })
+  let calls = 0
+  const selected = []
+  const routeHarness = makeHarness({ anchoredBootstrap: false, crossProviderPlannerModel: false, plannerModel: 'target', otherAgentModel: 'target', agents: registry,
+    llm: { listModels: () => ++calls === 1 ? firstList : [{ id: 'target' }] },
+  })
+  const dispatch = async (h, agent, source, signal) => {
+    for (const listener of h['agent/created']) await listener({ agent, source, signal })
+  }
+  const requestRoute = { provider: 'parent-provider', model: 'target' }
+  const request = (h, agent) => h['agent/request'][0]({ agent }, () => requestRoute)
+  const agent = childAgent('mr14-startup', PLANNER_PRESET)
+  agent.model = { select: value => selected.push(value) }
+  const controller = new AbortController()
+  const reason = new Error('mr14 cancelled startup')
+  const first = dispatch(routeHarness, agent, 'startup', controller.signal).catch(error => error)
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort(reason)
+  const retry = dispatch(routeHarness, agent, 'startup', new AbortController().signal)
+  await new Promise(resolve => setImmediate(resolve))
+  release([{ id: 'TARGET' }])
+  const firstError = await first
+  await retry
+  const resolved = await request(routeHarness, agent).catch(error => error)
+  await dispatch(routeHarness, agent, 'startup')
+  for (const source of ['resume', 'clear', 'compact']) await dispatch(routeHarness, agent, source)
+  console.log('MARKER MR14 startup retry ' + JSON.stringify({ calls, selected, cancelled: firstError === reason, resolved }))
+  checkTrue('MR14 04-02 生产启动同实例取消后仅提交第二条路由', firstError === reason && calls === 2 && selected.length === 1 && selected[0].model === 'target' && resolved.maxTokens === 512)
+
+  const explicit = childAgent('mr14-explicit')
+  explicit.options = { provider: 'explicit-provider', model: 'explicit-model' }
+  explicit.model = agent.model
+  const beforeExplicit = calls
+  const beforeSelection = selected.length
+  await dispatch(routeHarness, explicit, 'startup')
+  checkTrue('MR14 显式启动仍不查询或重选', calls === beforeExplicit && selected.length === beforeSelection)
+
+  let strictCalls = 0
+  const strictHarness = makeHarness({ anchoredBootstrap: false, crossProviderPlannerModel: true, plannerModel: 'target', llm: { listProviders: () => { strictCalls += 1; return [] } } })
+  const failed = childAgent('mr14-blocked', PLANNER_PRESET)
+  failed.model = agent.model
+  const warn = console.warn
+  try {
+    console.warn = () => {}
+    await dispatch(strictHarness, failed, 'startup')
+    await dispatch(strictHarness, failed, 'startup')
+  } finally { console.warn = warn }
+  const firstFailure = await request(strictHarness, failed).catch(error => error)
+  const restored = childAgent('mr14-resume', PLANNER_PRESET, [{ type: 'turn/end', data: { reason: { kind: 'error', error: PLANNER_BLOCKED_REASON } } }])
+  restored.model = agent.model
+  await dispatch(strictHarness, restored, 'resume')
+  const restoredFailure = await request(strictHarness, restored).catch(error => error)
+  checkTrue('MR14 稳定严格失败和冷恢复仍阻断请求且不重复查询', firstFailure.message === PLANNER_BLOCKED_REASON && restoredFailure.message === PLANNER_BLOCKED_REASON && strictCalls === 1 && selected.length === beforeSelection)
+}
+
 function makeArmRecorder(schemas) {
   const calls = { restrict: [], released: 0 }
   const tools = {
@@ -3807,7 +4037,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   // 夹具 = profile patch 内的 settings 行（当前载体：captureRowSettings 按
   // id='dsh-extra-plan-settings' + config.<key> 定位），exploreBudget 取与内置默认 18
   // 不同的值，确保「读到文件」与「回退 fallback」可区分。
-  const lcFixture = (anchored, creative, budget) => '- id: dsh-extra-plan-settings\n  name: dsh-extra-plan/settings\n  config:\n    anchoredBootstrap: ' + anchored + '\n    creativeMode: ' + creative + '\n    runcodeCatchGate: true\n    crossProviderPlannerModel: false\n    plannerModel: deepseek-v4-pro\n    plannerPromptSuffix: probe\n    exploreBudget: ' + budget + '\n    otherAgentModel: ""\n    reviewerUsesPlannerModel: false\n'
+  const lcFixture = (anchored, creative, budget) => '- id: dsh-extra-plan-settings\n  name: dsh-extra-plan/settings\n  config:\n    anchoredBootstrap: ' + anchored + '\n    creativeMode: ' + creative + '\n    runcodeCatchGate: true\n    crossProviderPlannerModel: false\n    plannerModel: deepseek-v4-pro\n    plannerPromptSuffix: probe\n    exploreBudget: ' + budget + '\n    webFetch: false\n    modelProbeTimeoutSeconds: 7\n    otherAgentModel: ""\n    reviewerUsesPlannerModel: false\n'
   const lcOffFile = join(lcDir, 'agent-off.cordis.yml')
   const lcOnFile = join(lcDir, 'agent-on.cordis.yml')
   const lcFlipFile = join(lcDir, 'agent-creative-flip.cordis.yml')
@@ -3877,8 +4107,8 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   // ⑤ 读盘失败（文件不存在）→ 构造期回退 fallbackDefaults 且不抛（自带一次 console.warn 防抖）
   const lcMissing = createLiveConfig({ configPath: join(lcDir, 'missing.cordis.yml'), getPathContext: () => lcPathContext, fallbackDefaults: { exploreBudget: 18 } })
   check('LC5 文件不存在 → 构造期回退 fallback exploreBudget=18（不抛）', lcMissing.exploreBudget, 18)
-   const liveGetterNames = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel']
-   checkTrue('LC6 live-config 暴露十项热读 getter 含 webFetch，toolPresentationMode 不作运行时 getter', liveGetterNames.length === 10 && liveGetterNames.every((key) => key in lcExplicit) && !('toolPresentationMode' in lcExplicit))
+   const liveGetterNames = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
+   checkTrue('LC6 live-config 暴露十一项热读 getter 含 webFetch，toolPresentationMode 不作运行时 getter', liveGetterNames.length === 11 && liveGetterNames.every((key) => key in lcExplicit) && !('toolPresentationMode' in lcExplicit))
 
   rmSync(lcDir, { recursive: true, force: true })
 }
@@ -3932,7 +4162,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
 
 // ── ⑰ T9-3 契约硬门槛：isolate / volatile / 写链 / 声明行覆盖 ────────
 // 四组断言全部机械可核对：isolate 名单（预设挂载必过审计）、settings 行 Config 11 字段
-// 全 volatile（10 项 extra-plan + 1 项装载期宿主行）、1 项装载期宿主行写链（声明行 plugins 整体重述）、
+// 全 volatile（11 项 extra-plan + 1 项装载期宿主行）、1 项装载期宿主行写链（声明行 plugins 整体重述）、
 // 声明行与生成产物一致性。
 {
   // ① isolate：三组名单 ⊇ {subagentModelSelection, toolResultPruner} 且值全 true。
@@ -3968,21 +4198,21 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const genPluginsText = generatedDefinitionText.slice(generatedDefinitionText.indexOf('plugins:\n') + 9).replace(/\n+$/, '')
   const stripped = genPluginsText.split('\n').map((line) => (line.startsWith('  ') ? line.slice(2) : line)).join('\n')
   checkTrue('T9-3k definition plugins 文本逐字保留作者源注释/缩进语义', stripped === assetTop)
-  // ③ settings 行 Config：11 字段全 volatile（源码文本静态核对，10 项 extra-plan + 1 项装载期宿主行）+ 1 项装载期宿主行 descriptor 分组
+  // ③ settings 行 Config：12 字段全 volatile（源码文本静态核对，10 项 extra-plan + 1 项装载期宿主行）+ 1 项装载期宿主行 descriptor 分组
   const settingsText = readFileSyncE(fileURLToPath(new URL('../../lib/settings.js', import.meta.url)), 'utf8')
   // 只取代码行（剥注释），避免注释里的示例（如官方 maxParallelToolCalls 习语）混进字段集合。
   const settingsCodeOnly = settingsText.split('\n').filter((line) => !line.trim().startsWith('//')).join('\n')
   const extraDefinitions = SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.EXTRA_PLAN)
   const exploreDefinition = SETTING_DEFINITIONS_E.find((item) => item.key === 'exploreBudget')
-  checkTrue('T9-3l settings 行 Config 由 11 项 descriptor 映射构造，extra-plan 10 项均经 schemaField volatile',
-    extraDefinitions.length === 10 && settingsCodeOnly.includes('function schemaField(definition)') && settingsCodeOnly.includes('SETTING_DEFINITIONS.map') && settingsCodeOnly.includes('return field.default(definition.defaultValue).volatile()'))
+  checkTrue('T9-3l settings 行 Config 由 12 项 descriptor 映射构造，extra-plan 11 项均经 schemaField volatile',
+    extraDefinitions.length === 11 && settingsCodeOnly.includes('function schemaField(definition)') && settingsCodeOnly.includes('SETTING_DEFINITIONS.map') && settingsCodeOnly.includes('return field.default(definition.defaultValue).volatile()'))
   checkTrue('T9-3m exploreBudget descriptor 为整数字段默认 18，settings schema 统一使用 z.number().step(1).min(1)',
     exploreDefinition !== undefined && exploreDefinition.scalarType === 'integer' && exploreDefinition.defaultValue === 18 && exploreDefinition.ui.min === 1 && exploreDefinition.ui.step === 1 && settingsCodeOnly.includes('field = z.number().step(1).min(1)'))
   const settingsCode = settingsCodeOnly
   checkTrue('T9-3n settings.js 代码段无 settings.register / ExtraPlanSettingsSchema / 旧预设目录写入',
     !settingsCode.includes('settings.register') && !settingsCode.includes('ExtraPlanSettingsSchema') &&
     !settingsCode.includes('.agent-presets') && settingsCode.includes("child.settings.configure({ auto: false }, ctx.fiber)"))
-  check('T9-3o descriptor 分组：extra-plan 恰 10 项、host-rows 恰 1 项', EXTRA_PLAN_SETTING_DEFINITIONS_E.length + '|' + SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.HOST_ROWS).length, '10|1')
+  check('T9-3o descriptor 分组：extra-plan 恰 11 项、host-rows 恰 1 项', EXTRA_PLAN_SETTING_DEFINITIONS_E.length + '|' + SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.HOST_ROWS).length, '11|1')
   checkTrue('T9-3p 新载体行 id/name 常量与当前规范一致', SETTINGS_ROW_ID_E === 'dsh-extra-plan-settings' && SETTINGS_ROW_NAME_E === 'dsh-extra-plan/settings')
   // ④ 读取 preset-sync 源码，供下方官方 adapter 接线核对。
   const presetSyncSource = readFileSyncE(fileURLToPath(new URL('../../lib/preset-sync.js', import.meta.url)), 'utf8')
@@ -4113,7 +4343,8 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const m9Parent = { session: { header: { id: 'm9-parent' }, requestHeader: () => ({ config: { provider: 'm9-parent-provider', model: 'm9-parent-model', maxTokens: 4096 } }) } }
   const m9Child = (id) => ({ session: { header: { id, origin: 'subagent', delegationDepth: 1, parentSession: 'm9-parent', agentPreset: 'extra-plan-reviewer' } } })
   const m9Agents = { get: (id) => id === 'm9-parent' ? m9Parent : undefined }
-  const m9Routing = (plannerModel, llm) => createModelRouting({
+  const m9Routing = (plannerModel, llm, getModelProbeTimeoutSeconds) => createModelRouting({
+    getModelProbeTimeoutSeconds,
     getPlannerModel: () => plannerModel,
     getOtherAgentModel: () => '',
     getCrossProviderPlannerModel: () => true,
@@ -4123,6 +4354,8 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   })
   let m9CancelRelease
   let m9CancelModelCalls = 0
+  let m9TimeoutSeconds = 3
+  const m9TimeoutReads = []
   const m9CancelRouting = m9Routing('m9-cancel-target', {
     listProviders: () => Promise.resolve([{ id: 'm9-cancel-provider', name: 'cancel' }]),
     listModels: () => {
@@ -4131,9 +4364,10 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
       return Promise.resolve([{ id: 'm9-cancel-target' }])
     },
     prepareCall: async (config) => ({ config, stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } } }),
-  })
+  }, () => { m9TimeoutReads.push(m9TimeoutSeconds); return m9TimeoutSeconds })
+  const m9CancelAgent = m9Child('m9-reviewer-cancel')
   const m9CancelController = new AbortController()
-  const m9CancelPending = m9CancelRouting.resolveReviewerEntry(m9Child('m9-reviewer-cancel'), m9CancelController.signal)
+  const m9CancelPending = m9CancelRouting.resolveReviewerEntry(m9CancelAgent, m9CancelController.signal)
   await new Promise((resolve) => setImmediate(resolve))
   const m9CancelReason = new Error('m9 reviewer cancel')
   m9CancelController.abort(m9CancelReason)
@@ -4141,7 +4375,10 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   let m9CancelError = ''
   let m9CancelObserved
   try { await m9CancelPending } catch (error) { m9CancelObserved = error; m9CancelError = String(error && error.message || error) }
-  const m9RetryEntry = await m9CancelRouting.resolveReviewerEntry(m9Child('m9-reviewer-retry'), undefined)
+  m9TimeoutSeconds = 7
+  const m9RetryEntry = await m9CancelRouting.resolveReviewerEntry(m9CancelAgent, new AbortController().signal)
+  const m9CachedEntry = await m9CancelRouting.resolveReviewerEntry(m9CancelAgent, undefined)
+  checkTrue('M9 reviewer 同实例取消重读 7、稳定缓存不重新读取', m9RetryEntry === m9CachedEntry && isDeepStrictEqual(m9TimeoutReads, [3, 7]))
   checkTrue('M9 reviewer 取消原样传播、取消条目可重试且不复用半成品', m9CancelObserved === m9CancelReason && m9CancelError.includes('m9 reviewer cancel') && m9RetryEntry.provider === 'm9-cancel-provider' && m9RetryEntry.model === 'm9-cancel-target' && m9RetryEntry.maxTokens === 4096 && m9CancelModelCalls === 2)
   const m9PreCancelCounts = { providers: 0, models: 0, prepare: 0 }
   const m9PreCancelRouting = m9Routing('m9-pre-cancel-target', {
@@ -4155,13 +4392,14 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   let m9PreCancelMissObserved
   try { await m9PreCancelRouting.resolveReviewerEntry(m9Child('m9-reviewer-pre-cancel-miss'), m9PreCancelMissController.signal) } catch (error) { m9PreCancelMissObserved = error }
   const m9PreCancelMissZero = m9PreCancelCounts.providers === 0 && m9PreCancelCounts.models === 0 && m9PreCancelCounts.prepare === 0
-  const m9PreCancelWarm = await m9PreCancelRouting.resolveReviewerEntry(m9Child('m9-reviewer-pre-cancel-warm'), undefined)
+  const m9PreCancelWarmAgent = m9Child('m9-reviewer-pre-cancel-warm')
+  const m9PreCancelWarm = await m9PreCancelRouting.resolveReviewerEntry(m9PreCancelWarmAgent, undefined)
   const m9PreCancelHitCounts = { ...m9PreCancelCounts }
   const m9PreCancelHitController = new AbortController()
   const m9PreCancelHitReason = new Error('m9 pre-cancel hit')
   m9PreCancelHitController.abort(m9PreCancelHitReason)
   let m9PreCancelHitObserved
-  try { await m9PreCancelRouting.resolveReviewerEntry(m9Child('m9-reviewer-pre-cancel-hit'), m9PreCancelHitController.signal) } catch (error) { m9PreCancelHitObserved = error }
+  try { await m9PreCancelRouting.resolveReviewerEntry(m9PreCancelWarmAgent, m9PreCancelHitController.signal) } catch (error) { m9PreCancelHitObserved = error }
   checkTrue('M9 reviewer cache miss/hit 预取消：Error原对象传播且零枚举/prepare', m9PreCancelMissObserved === m9PreCancelMissReason && m9PreCancelMissZero && m9PreCancelWarm.provider === 'm9-pre-cancel-provider' && m9PreCancelHitObserved === m9PreCancelHitReason && m9PreCancelCounts.providers === m9PreCancelHitCounts.providers && m9PreCancelCounts.models === m9PreCancelHitCounts.models && m9PreCancelCounts.prepare === m9PreCancelHitCounts.prepare)
   const m9DoubleCounts = { providers: 0, models: 0, prepare: 0 }
   const m9DoubleRouting = m9Routing('m9-double-target', {
@@ -4187,7 +4425,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const m9LateControllerA = new AbortController()
   const m9LateControllerB = new AbortController()
   const m9LateAgentB = m9Child('m9-reviewer-late-b')
-  const m9LatePendingA = m9LateRouting.resolveReviewerEntry(m9Child('m9-reviewer-late-a'), m9LateControllerA.signal)
+  const m9LatePendingA = m9LateRouting.resolveReviewerEntry(m9LateAgentB, m9LateControllerA.signal)
   const m9LatePendingB = m9LateRouting.resolveReviewerEntry(m9LateAgentB, m9LateControllerB.signal)
   let m9LateError = ''
   let m9LateObservedError
