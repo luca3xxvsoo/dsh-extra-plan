@@ -1601,7 +1601,7 @@ export function apply(ctx, config) {
       }
       return args !== undefined && args !== null && typeof args === 'object' && typeof args.agent_id === 'string' ? args.agent_id : null
     }
-    const gateCtx = { events: execEvents, planToolName, pollGuardCounters, runcodeCatchGate: runcodeCatchGateOn(agent), runCodeDepth: 0, gateRuntime, getAgents: () => ctx.get('agents'), messageTargetIdOf }
+    const gateCtx = { events: execEvents, planToolName, pollGuardCounters, runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime, getAgents: () => ctx.get('agents'), messageTargetIdOf }
     let finished = false
     const finish = (reason) => {
       if (finished) return undefined

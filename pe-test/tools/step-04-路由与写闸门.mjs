@@ -510,8 +510,11 @@ function emitClaimed(listeners, agent, message) {
 const reviewer = childAgent('reviewer-1', 'extra-plan-reviewer')
 await assemble(harness, reviewer, [{ name: 'read' }, { name: 'glob' }, { name: 'grep' }, { name: 'pwsh' }])
 // 拒句不复制文案：14 个只读角色格按各断言点的实际入参由 shellMutationReason 派生；
-// 5 个主会话格按 none/main/plan/executor 四态由 mainGateReason 派生（shell 写命令只在 route=main 或带字符串 sandbox_permissions 时放行）。
-const h3MainReason = (route, args) => decisions.mainGateReason({ route, clarified: true, purpose: 'refine' }, { name: 'pwsh', arguments: args }, { gateRuntime })
+// H3 主会话拒因 oracle 由路线与静态依据分别构造，不调用被测入口。
+const h3MainReason = (route, args) => {
+  const evidence = shellMutationModule.pwshMutationEvidence({ arguments: args })
+  return decisions.routeDenyReason('pwsh', { route }, gateRuntime) + '；触发依据：pwsh ' + evidence.rule + (evidence.value === '' ? '' : ' 命中 ' + evidence.value)
+}
 const H3_REASONS = Object.freeze({
   reviewerPwshNewItem: shellMutationReason('reviewer', { name: 'pwsh', arguments: { command: 'New-Item x.txt' } }),
   reviewerPwshSetContent: shellMutationReason('reviewer', { name: 'pwsh', arguments: { command: 'Set-Content a.txt x' } }),
@@ -1432,9 +1435,7 @@ checkTrue('R18f 主会话 executor 态 extra_plan_gate(gate=route) → allow', r
 r = preExecute(harness, gateChannelErrorMain, 'extra_plan_gate', { gate: 'route' })
 checkTrue('R18g 通道故障（channel-error）后 extra_plan_gate → 仍 allow（不形成死锁）', r.kind === 'allow')
 
-// ── R18h-R18k 写闸门四路线矩阵：route=main 放行主会话直做（write/edit/写 shell），
-// ── route=executor 只放行执行类委派（write/edit 仍拒；shell 写按 sandbox_permissions 的二级判定单独锁两种情形），
-// ── route=plan/none 在「不带 sandbox_permissions」时 write/edit 与 shell 写一律拒绝；越界指引只追加给已确认路线（plan 拒句含指引、none 拒句不含指引）。
+// R18：主会话所有已识别写入只认 main；以下只调用插件监听器，next 是无副作用 spy。
 const writeGateRoutes = ['main', 'executor', 'plan', 'none']
 for (const route of writeGateRoutes) {
   const agent = mainWithEvents([umE(), ...routeGateE(route, 'wg-' + route)])
@@ -1443,36 +1444,23 @@ for (const route of writeGateRoutes) {
   checkTrue('R18h route=' + route + ' write → ' + expectedKind + '，deny 拒句不含 sandbox_permissions 越界指引', r.kind === expectedKind && (expectedKind === 'allow' || !String(r.reason).includes('sandbox_permissions')))
   r = preExecute(harness, agent, 'edit', { file_path: 'x', old_string: 'a', new_string: 'b' })
   checkTrue('R18i route=' + route + ' edit → ' + expectedKind + '，deny 拒句不含 sandbox_permissions 越界指引', r.kind === expectedKind && (expectedKind === 'allow' || !String(r.reason).includes('sandbox_permissions')))
-  if (route === 'executor') {
-    // shell 写命令二级判定（write/edit 不享受此特例）：无 sandbox_permissions → 拒；
-    // sandbox_permissions 为字符串 → 放行（工作区外写入）；非字符串 → 仍拒并提示可带该参数重试。
-    r = preExecute(harness, agent, 'pwsh', { command: 'New-Item x.txt' })
-    checkTrue('R18j route=executor pwsh 写（无 sandbox_permissions）→ deny 且拒句提示可带 sandbox_permissions 重试', r.kind === 'deny' && String(r.reason).includes('sandbox_permissions'))
-    r = preExecute(harness, agent, 'pwsh', { command: 'New-Item x.txt', sandbox_permissions: 'workspace-write' })
-    checkTrue('R18j-1 route=executor pwsh 写 + sandbox_permissions 字符串 → allow（工作区外写入放行）', r.kind === 'allow')
-    r = preExecute(harness, agent, 'pwsh', { command: 'New-Item x.txt', sandbox_permissions: true })
-    checkTrue('R18j-2 route=executor pwsh 写 + sandbox_permissions 非字符串 → deny 且拒句含越界指引', r.kind === 'deny' && String(r.reason).includes('sandbox_permissions'))
-    r = preExecute(harness, agent, 'bash', { command: 'rm -rf x', sandbox_permissions: 'workspace-write' })
-    checkTrue('R18j-3 route=executor bash 写 + sandbox_permissions 字符串 → allow（bash 与 pwsh 同口径）', r.kind === 'allow')
-    r = preExecute(harness, agent, 'write', { file_path: 'x', content: '1', sandbox_permissions: 'workspace-write' })
-    checkTrue('R18j-4 route=executor write + sandbox_permissions 字符串 → 仍 deny 且拒句不含 shell 越界指引（write/edit 不享受该特例）', r.kind === 'deny' && !String(r.reason).includes('sandbox_permissions'))
-    r = preExecute(harness, agent, 'edit', { file_path: 'x', old_string: 'a', new_string: 'b', sandbox_permissions: 'workspace-write' })
-    checkTrue('R18j-4b route=executor edit + sandbox_permissions 字符串 → 仍 deny 且拒句不含 shell 越界指引（edit 与 write 同口径）', r.kind === 'deny' && !String(r.reason).includes('sandbox_permissions'))
-  } else if (route === 'plan') {
-    r = preExecute(harness, agent, 'pwsh', { command: 'New-Item x.txt' })
-    checkTrue('R18j route=plan pwsh 写 → deny', r.kind === 'deny')
-    // 已确认路线（plan）不带参被拒时，拒句必须追加越界指引（提示可带 sandbox_permissions 重试）。
-    checkTrue('R18j-5 plan pwsh 写（无 sandbox_permissions）→ 拒句含越界指引（含 sandbox_permissions 提示）', r.kind === 'deny' && String(r.reason).includes('sandbox_permissions'))
-    r = preExecute(harness, agent, 'pwsh', { command: 'New-Item x.txt', sandbox_permissions: 'workspace-write' })
-    checkTrue('R18j-6 route=plan pwsh 写 + sandbox_permissions 字符串 → allow（工作区外写入放行）', r.kind === 'allow')
-  } else if (route === 'none') {
-    // route=main 迭代由 expectedKind=allow 处理（R18h/R18i 已断言 allow），不进入本分支；本分支只覆盖 route=none。
-    // route=none（未确认）：带参数与不带参数都拒，且拒句一律不得含越界指引——未确认路线不接受「越界重试」。
-    r = preExecute(harness, agent, 'pwsh', { command: 'New-Item x.txt' })
-    checkTrue('R18j route=none pwsh 写 → deny', r.kind === 'deny')
-    checkTrue('R18j-5 route=none pwsh 写（无 sandbox_permissions）→ 拒句不含越界指引（不得出现 sandbox_permissions）', r.kind === 'deny' && !String(r.reason).includes('sandbox_permissions'))
-    r = preExecute(harness, agent, 'pwsh', { command: 'New-Item x.txt', sandbox_permissions: 'workspace-write' })
-    checkTrue('R18j-6 route=none pwsh 写 + sandbox_permissions 字符串 → deny 且拒句不含越界指引（sandbox_permissions 不是未确认路线的绕过）', r.kind === 'deny' && !String(r.reason).includes('sandbox_permissions'))
+  for (const [shell, command, readOnly] of [['pwsh', 'New-Item x.txt', 'Get-Location'], ['bash', 'mkdir x', 'pwd']]) {
+    for (const [shape, metadata] of [['未给', {}], ['字符串', { sandbox_permissions: 'fixture-mode' }], ['非字符串', { sandbox_permissions: true }]]) {
+      const args = { command, ...metadata }
+      const shapes = [
+        ['直呼', shell, args, undefined],
+        ['普通组成员', 'run_code', { code: 'await tools.' + shell + '(' + JSON.stringify(args) + ')', description: 'mock shell' }, undefined],
+        ['合成实际成员', shell, args, { parent: Symbol('r18-shell') }],
+      ]
+      for (const [path, name, params, extras] of shapes) {
+        let nextCalls = 0
+        const result = preExecute(harness, agent, name, params, extras, () => { nextCalls += 1 })
+        const reason = result.reason ?? ''
+        const rejectedCorrectly = expectedKind === 'allow' || (reason.includes(decisions.routeDenyReason(shell, { route }, gateRuntime)) && reason.includes('触发依据：' + shell) && !reason.includes('sandbox_permissions'))
+        checkTrue('R18j ' + [route, shell, shape, path].join('/') + ' 单一写路线与 next', result.kind === expectedKind && nextCalls === Number(expectedKind === 'allow') && rejectedCorrectly)
+      }
+    }
+    checkTrue('R18j ' + route + ' ' + shell + ' 只读命令不受写路线限制', preExecute(harness, agent, shell, { command: readOnly }).kind === 'allow')
   }
   r = preExecute(harness, agent, 'subagent', { task: '执行' })
   const expectedDelegateKind = route === 'executor' ? 'allow' : 'deny'
@@ -1905,7 +1893,7 @@ checkTrue('A09 executor 态 + sandbox_permissions 非字符串 → deny + H3 完
 r = preExecute(harness, executorReadyMain, 'pwsh', pwshRedirect)
 checkTrue('A09 executor 态缺 sandbox_permissions → deny + H3 完整依据', r.kind === 'deny' && String(r.reason) === H3_REASONS.mainExecutorPwshRedirect)
 r = preExecute(harness, executorReadyMain, 'pwsh', { command: 'Write-Output x > out.txt', sandbox_permissions: 'workspace-write' })
-checkTrue('A09 executor 态 + sandbox_permissions 字符串 → allow（非 main 路线的 shell 写二级判定，供工作区外写入）', r.kind === 'allow')
+checkTrue('A09 executor 态字符串权限元数据不能替代路线', r.kind === 'deny' && String(r.reason) === H3_REASONS.mainExecutorPwshRedirect)
 r = preExecute(harness, noneMain, 'run_code', pwshRedirectGroup)
 checkTrue('A09 none 态 run_code 重定向组成员 → deny + H3 子句同源', r.kind === 'deny' && String(r.reason).includes('- pwsh: ' + H3_REASONS.mainNonePwshRedirect))
 r = preExecute(harness, executorReadyMain, 'run_code', pwshRedirectGroup)
@@ -2094,6 +2082,9 @@ r = preExecute(harness, budgetPlanner, 'run_code', dynamicMemberCode)
 checkTrue('R74b planner 预算耗尽 动态访问成员（tools[var]）→ deny 且含 budgetExhaustedReason 派生拒句与「仅可调用 save_plan/edit_plan_draft」', r.kind === 'deny' && String(r.reason).includes(budgetExhaustedText) && String(r.reason).includes('仅可调用 save_plan/edit_plan_draft'))
 r = preExecute(harness, budgetPlanner, 'run_code', spOnlyCode)
 checkTrue('R75 planner 预算耗尽 仅 save_plan 单成员 → allow', r.kind === 'allow')
+const freePlusNested = { code: freeCode.code + '\nawait tools.run_code({ code: ' + JSON.stringify(freeCode.code) + ' })', description: '免计与保留名混组只作判定' }
+const freePlusNestedDecision = decisions.runCodeGroupDenyReason(undefined, { arguments: freePlusNested }, { kind: 'planner' }, { events: budgetEvents, exploreBudget: DEFAULT_EXPLORE_BUDGET, gateRuntime })
+checkTrue('R75b 满额混入内层保留名不是全免计，保留根白名单拒因', typeof freePlusNestedDecision === 'string' && freePlusNestedDecision.includes('run_code 不支持脚本套脚本') && freePlusNestedDecision.includes('仅可调用 save_plan/edit_plan_draft'))
 r = preExecute(harness, plannerAgent, 'pwsh', { command: 'New-Item x.txt' })
 checkTrue('R76 planner pwsh 写 → deny + H3 完整依据', r.kind === 'deny' && String(r.reason) === H3_REASONS.plannerPwshNewItem)
 r = preExecute(harness, plannerAgent, 'bash', { command: 'rm -rf x' })
@@ -2118,10 +2109,14 @@ for (const [roleName, agent, caseHarness] of controlChildCases) {
   try { r = preExecute(caseHarness, agent, 'send_message', args) } finally { if (captureUnknownWarning) console.warn = previousWarn }
   checkTrue('R79 ' + roleName + ' send_message 直呼 → deny（childControlGateReason）', r.kind === 'deny' && String(r.reason).includes('子代理禁止调用 send_message'))
   if (captureUnknownWarning) checkTrue('R79 unknown-child live parent 缺失 → 恰一次 live without its parent 警告且仍按原始 child deny', unknownWarnings.filter((message) => message.includes('live without its parent')).length === 1 && r.kind === 'deny')
-  const nestedControlCode = { code: 'await tools.run_code({ "code": ' + JSON.stringify('await tools.send_message({})') + ' })', description: '一层嵌套控制工具组' }
   let nextCalls = 0
+  r = preExecute(caseHarness, agent, 'run_code', { code: 'await tools.send_message({})' }, undefined, () => { nextCalls += 1 })
+  checkTrue('R83 ' + roleName + ' 普通根控制组拒绝且 next=0', r.kind === 'deny' && String(r.reason).includes('子代理禁止调用 send_message') && nextCalls === 0)
+  r = preExecute(caseHarness, agent, 'send_message', args, { parent: Symbol('r83-member'), rootCallId: 'r83' }, () => { nextCalls += 1 })
+  checkTrue('R83b ' + roleName + ' 合成普通实际成员仍过控制闸', r.kind === 'deny' && String(r.reason).includes('子代理禁止调用 send_message') && nextCalls === 0)
+  const nestedControlCode = { code: 'await tools.run_code({ "code": ' + JSON.stringify('await tools.send_message({})') + ' })', description: '一层嵌套控制工具组' }
   r = preExecute(caseHarness, agent, 'run_code', nestedControlCode, undefined, () => { nextCalls += 1 })
-  checkTrue('R83 ' + roleName + ' send_message 一层嵌套 run_code → 整组 deny 且 next=0', r.kind === 'deny' && String(r.reason).includes('send_message') && nextCalls === 0)
+  checkTrue('R83c ' + roleName + ' 内层不支持，且无内层控制误报', r.kind === 'deny' && String(r.reason).includes('run_code 不支持脚本套脚本') && !String(r.reason).includes('子代理禁止调用 send_message') && nextCalls === 0)
 }
 // DSH_COMPAT_RC1：下方 args.agent_id 只标示旧 send_message 输入。
 for (const target of ['running', 'idle', 'unresident']) {
@@ -2524,14 +2519,15 @@ for (const [label, code, expectedKind] of askReturnRunCases) {
   checkTrue(label + '（默认 harness，闸门不依赖 runcodeCatchGate）', r.kind === expectedKind && hasExamples)
 }
 
-// 外层静态展开达到既有 depth 边界时先放行；实际内层带 parent 重新进入主会话 pre-execute，必须拒绝裸 await ask。
+// 两条输入只测试静态闸门和合成重入，不提交嵌套脚本。
 const nestedAskInnerCode = 'await tools.ask_user_question({})'
 const nestedAskLevelOneCode = 'await tools.run_code({ "code": ' + JSON.stringify(nestedAskInnerCode) + ' })'
 const nestedAskOuterCode = 'await tools.run_code({ "code": ' + JSON.stringify(nestedAskLevelOneCode) + ' })'
-r = preExecute(harness, noneMain, 'run_code', { code: nestedAskOuterCode, description: '嵌套 ask 外层容器' })
-checkTrue('R-ASK9 外层嵌套容器沿用 depth 边界 → allow', r.kind === 'allow')
+let rAskOuterNext = 0
+r = preExecute(harness, noneMain, 'run_code', { code: nestedAskOuterCode, description: '退役嵌套输入' }, undefined, () => { rAskOuterNext += 1 })
+checkTrue('R-ASK9 静态内层不支持且不派发', r.kind === 'deny' && String(r.reason).includes('run_code 不支持脚本套脚本') && !String(r.reason).includes('结果未正确返回用户层') && rAskOuterNext === 0)
 r = preExecute(harness, noneMain, 'run_code', { code: nestedAskInnerCode, description: '嵌套 ask 实际内层' }, { rootCallId: 'nested-ask-root', parent: Symbol('nested-ask-parent') })
-checkTrue('R-ASK10 带 parent 的实际内层裸 await ask 重入 → deny', r.kind === 'deny' && String(r.reason).includes('结果未正确返回用户层'))
+checkTrue('R-ASK10 合成带 parent 的裸 await ask 重入 → deny', r.kind === 'deny' && String(r.reason).includes('结果未正确返回用户层'))
 
 // ── ⑪ UC 系列:runCodeCatchGateReason 纯函数（多调用容错硬闸门，任务1/3） ──
 checkTrue('UC1 ≥2 无保护→拒', (() => { const got = runCodeCatchGateReason("await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })"); return typeof got === 'string' && got.includes('run_code 内 2 个工具调用未全部独立容错') && got.includes('已保护 0 个') })())
@@ -2544,8 +2540,10 @@ checkTrue('UC7 裸写+单调用→null', runCodeCatchGateReason("await writeFile
 checkTrue('UC8 动态 tools[var] 计数→触发', (() => { const got = runCodeCatchGateReason("await tools.read({ file_path: 'x' })\nconst fn = 'glob'\nawait tools[fn]({ pattern: '**/*.md' })"); return typeof got === 'string' && got.includes('run_code 内 2 个工具调用未全部独立容错') })())
 checkTrue('UC9 单 try 包 2 调用→拒', (() => { const got = runCodeCatchGateReason("try { await tools.read({ file_path: 'x' }); await tools.read({ file_path: 'y' }) } catch (e) {}"); return typeof got === 'string' && got.includes('已保护 0 个') })())
 checkTrue('UC10 动态+.catch→拒（只认逐点 try/catch）', (() => { const got = runCodeCatchGateReason("await tools.read({ file_path: 'x' }).catch(() => {})\nconst fn = 'glob'\nawait tools[fn]({ pattern: '**/*.md' }).catch(() => {})"); return typeof got === 'string' && got.includes('未全部独立容错') && got.includes('已保护 0 个') })())
-checkTrue('UC11 嵌套展平无保护→触发', (() => { const got = runCodeCatchGateReason("await tools.run_code({ \"code\": \"await tools.read({ file_path: 'x' })\" })\nawait tools.read({ file_path: 'y' })"); return typeof got === 'string' && got.includes('run_code 内 2 个工具调用未全部独立容错') })())
-checkTrue('UC12 嵌套各自 try→null', runCodeCatchGateReason("await tools.run_code({ \"code\": \"try { await tools.read({ file_path: 'x' }) } catch (e) {}\" })\ntry { await tools.read({ file_path: 'y' }) } catch (e) {}") === null)
+const uc11Inner = JSON.stringify({ code: 'await tools.read({}); await tools.glob({})' })
+const uc11Root = 'await tools.run_code(' + uc11Inner + ')'
+checkTrue('UC11 仅扫根，不把参数源码列入容错', runCodeCatchGateReason(uc11Root) === null)
+checkTrue('UC12 同根两点仍必须逐点保护', runCodeCatchGateReason(uc11Root + '\nawait tools.read({})')?.includes('run_code 内 2 个工具调用未全部独立容错') && runCodeCatchGateReason('try { ' + uc11Root + ' } catch (e) {}\ntry { await tools.read({}) } catch (e) {}') === null)
 checkTrue('UC13 注释/字符串内 tools.x 不计数→null', runCodeCatchGateReason("const s = 'tools.read({ file_path: 1 })'\n// tools.write({})\nawait tools.glob({ pattern: '**/*.md' })") === null)
 checkTrue("UC14 tools['read'] 字面量方括号计数→触发", (() => { const got = runCodeCatchGateReason("await tools['read']({ file_path: 'x' })\nawait tools['read']({ file_path: 'y' })"); return typeof got === 'string' && got.includes('run_code 内 2 个') })())
 checkTrue('UC14b MCP同名同参两调用计数→触发且真实name不丢', (() => { const got = runCodeCatchGateReason("await tools['mcp__chrome-devtools-mcp__list_pages']({})\nawait tools['mcp__chrome-devtools-mcp__list_pages']({})"); return typeof got === 'string' && got.includes('run_code 内 2 个') })())
@@ -2559,7 +2557,7 @@ checkTrue('UC21 非白名单包装（花括号 body）→ 拒且含「已保护 
 checkTrue('UC22 命名任意→拒（只认逐点 try/catch）', (() => { const got = runCodeCatchGateReason("const guard = (p) => p.catch((e) => ({ _error: String(e).slice(0, 200) }))\nawait guard(tools.read({ file_path: 'x' }))\ntry { await tools.read({ file_path: 'y' }) } catch (e) {}"); return typeof got === 'string' && got.includes('已保护 1 个') })())
 checkTrue('UC23 嵌套 safe→拒（只认逐点 try/catch）', (() => { const got = runCodeCatchGateReason("const safe = (p) => p.catch((e) => ({ _error: String(e).slice(0, 200) }))\nawait safe(safe(tools.read({ file_path: 'x' })))\ntry { await tools.read({ file_path: 'y' }) } catch (e) {}"); return typeof got === 'string' && got.includes('已保护 1 个') })())
 checkTrue('UC24 教学文案只讲逐点 try/catch', (() => { const got = runCodeCatchGateReason("await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })"); return typeof got === 'string' && got.includes('请给每个调用点各写一个独立 try/catch') && got.includes('写法示例：try { await tools.read({ file_path: "x" }) } catch (e) {}') })())
-checkTrue('UC25 runCodeSiteCount：2 调用→2 / 嵌套展平→3', runCodeSiteCount("await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })") === 2 && runCodeSiteCount(String.raw`await tools.run_code({ "code": "await tools.read({ file_path: 'a' })\nawait tools.read({ file_path: 'b' })" })\nawait tools.read({ file_path: 'c' })`) === 3)
+checkTrue('UC25 runCodeSiteCount：2 调用→2 / 只计根站点→2', runCodeSiteCount("await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })") === 2 && runCodeSiteCount(String.raw`await tools.run_code({ "code": "await tools.read({ file_path: 'a' })\nawait tools.read({ file_path: 'b' })" })\nawait tools.read({ file_path: 'c' })`) === 2)
 checkTrue('UC26 isRunCodeSubCall：parent→true / sub:true→true / 普通→false', isRunCodeSubCall({ parent: Symbol('p') }) === true && isRunCodeSubCall({ sub: true }) === true && isRunCodeSubCall({ name: 'read' }) === false)
 
 // ── ⑫ R87-R93：多调用容错硬闸门监听器级（任务3） ──
@@ -2577,7 +2575,7 @@ checkTrue('R91 R50 改造后 → allow（去重后全过语义保持）', r.kind
 r = preExecute(harness, executor, 'run_code', { code: "await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })", description: 'UC1 同款' })
 checkTrue('R92 executor 多调用无容错 → allow（执行者豁免）', r.kind === 'allow')
 r = preExecute(harnessCatchOn, noneMain, 'run_code', { code: "await tools.run_code({ \"code\": \"await tools.read({ file_path: 'x' })\" })\nawait tools.read({ file_path: 'y' })", description: 'UC11 同款' })
-checkTrue('R93 runcodeCatchGate:true 主会话 none 态嵌套展平无容错 → deny 且含「未全部独立容错」', r.kind === 'deny' && String(r.reason).includes('未全部独立容错'))
+checkTrue('R93 容错开启仍明确拒绝静态内层，不展开为内部诊断', r.kind === 'deny' && String(r.reason).includes('run_code 不支持脚本套脚本') && String(r.reason).includes('run_code 内 2 个工具调用未全部独立容错'))
 
 // ── ⑬ R94-R99：job_output 等待策略与重复读取 ──
 r = preExecute(harness, plannerAgent, 'job_output', { job_id: 'j1', wait: true })
@@ -2596,6 +2594,35 @@ r = preExecute(harness, executor, 'job_output', { job_id: 'j1', wait: true })
 checkTrue('R98 executor job_output wait → allow（执行者豁免保持）', r.kind === 'allow')
 r = preExecute(harness, plannerAgent, 'run_code', joCode)
 checkTrue('R99 planner run_code 组内 job_output wait → deny 且含「job_output 禁止带 wait: true」', r.kind === 'deny' && String(r.reason).includes('job_output 禁止带 wait: true'))
+{
+  const budgetBeforeLast = [umE(), ...budgetEvents.slice(0, -2)]
+  const current = [...budgetBeforeLast]
+  const boundaryPlanner = childAgent('planner-job-budget-boundary', PLANNER_PRESET, () => current)
+  const job = { job_id: 'fixture-job-budget' }
+  const jobGroup = { code: 'await tools.job_output(' + JSON.stringify(job) + ')', description: 'mock job output' }
+  const grouped = (agent, extras) => preExecute(harness, agent, 'run_code', jobGroup, extras)
+  checkTrue('R96d 额度 B-1：省略等待、显式 false 及外层脚本均通过', [preExecute(harness, boundaryPlanner, 'job_output', job), preExecute(harness, boundaryPlanner, 'job_output', { ...job, wait: false }), grouped(boundaryPlanner)].every(x => x.kind === 'allow'))
+  current.push(callE('job_output', 'jo-last'), okE('jo-last', 'mock'))
+  const limited = preExecute(harness, boundaryPlanner, 'job_output', job)
+  const limitedRead = preExecute(harness, boundaryPlanner, 'read', {})
+  const limitedGroup = grouped(boundaryPlanner)
+  checkTrue('R96e 同一作业成功配对达 B：job_output 与 read 共用通用拒因，普通脚本满额拒', limited.kind === 'deny' && limited.reason === budgetExhaustedText && limitedRead.kind === 'deny' && limitedRead.reason === limited.reason && limitedGroup.kind === 'deny' && String(limitedGroup.reason).includes(budgetExhaustedText))
+  const wait = preExecute(harness, boundaryPlanner, 'job_output', { ...job, wait: true })
+  checkTrue('R96f 满额等待优先；白名单两项仍可调用', wait.kind === 'deny' && String(wait.reason).includes('禁止带 wait: true') && !String(wait.reason).includes(budgetExhaustedText) && ['save_plan', 'edit_plan_draft'].every(name => preExecute(harness, boundaryPlanner, name, {}).kind === 'allow'))
+  const realMember = preExecute(harness, boundaryPlanner, 'job_output', job, { parent: Symbol('fixture-member'), rootCallId: 'fixture-job-root' })
+  const missingMemberRoot = preExecute(harness, boundaryPlanner, 'job_output', job, { parent: Symbol('fixture-member') })
+  checkTrue('R96g 已准入成员不再扣轮级额度，仍要求实例身份', realMember.kind === 'allow' && missingMemberRoot.kind === 'deny')
+  const systemNotice = { type: 'user/message', data: { source: { kind: 'plugin:fixture' } } }
+  current.push(systemNotice)
+  checkTrue('R96h 系统事件不重置额度，新用户或续轮锚点重置', preExecute(harness, boundaryPlanner, 'job_output', job).kind === 'deny' && ['user', 'agent-message'].every(kind => {
+    const restart = childAgent('planner-budget-anchor-' + kind, PLANNER_PRESET, () => [...current, { type: 'user/message', data: { source: { kind } } }])
+    return preExecute(harness, restart, 'job_output', job).kind === 'allow'
+  }))
+  const failed = okE('jo-failed', 'mock')
+  failed.data.message.isError = true
+  const onlyContainer = [...budgetBeforeLast, systemNotice, callE('job_output', 'jo-failed'), failed, callE('read', 'unpaired'), callE('run_code', 'root-success'), okE('root-success', 'mock')]
+  checkTrue('R103b 只计成功外层一次，不计失败、未配对或通知', decisions.toolCallsSinceUser(onlyContainer, decisions.FREE_TOOLS) === DEFAULT_EXPLORE_BUDGET)
+}
 
 // ── ⑬b job_kill 保留给宿主取消后台作业，不受本插件路线限制 ──────────────
 const jkArgs = { job_id: 'fixture-job', reason: '模拟授权透传，不停止真实作业' }
@@ -2903,7 +2930,7 @@ checkTrue('R103 planner 子调用（语义）预算 → allow（容器计费）'
   const overCapSites = DEFAULT_EXPLORE_BUDGET + 1
   const longCode = Array.from({ length: overCapSites }, (_, i) => "await tools.read({ file_path: 'x" + i + "' })").join('\n')
   r = preExecute(harness, plannerMock, 'run_code', { code: longCode, description: overCapSites + ' 行 read 调用' })
-  checkTrue('R105 planner 静态调用点超过 DEFAULT_EXPLORE_BUDGET（上限+1）→ deny（只断 kind）', r.kind === 'deny')
+  checkTrue('R105 planner 静态调用点超过 DEFAULT_EXPLORE_BUDGET（上限+1）→ deny且保留点数及原拒因', r.kind === 'deny' && String(r.reason).includes('静态调用点 ' + overCapSites + ' 处超过单实例子调用上限 ' + DEFAULT_EXPLORE_BUDGET))
 }
 
 
@@ -2911,6 +2938,13 @@ const rcBridgePlannerCode = 'await tools.write({})\nawait tools.subagent_probe({
 r = preExecute(harness, plannerAgent, 'run_code', { code: rcBridgePlannerCode, description: 'R106 planner 组判定桥接' })
 const rcBridgeReason = r.kind === 'deny' ? String(r.reason) : ''
 checkTrue('R106 planner run_code write+subagent_probe → 聚合两项拒绝且成员顺序 write→subagent_probe', r.kind === 'deny' && rcBridgeReason.includes('工具组共 2 项（去重后），2 项触发闸门') && rcBridgeReason.includes('规划子代理只读') && rcBridgeReason.includes('仅主会话可用') && rcBridgeReason.indexOf('- write:') < rcBridgeReason.indexOf('- subagent_probe:'))
+{
+  const long = Array.from({ length: DEFAULT_EXPLORE_BUDGET }, () => 'await tools.read({})').join('\n')
+  const order = preExecute(harnessCatchOn, budgetPlanner, 'run_code', { code: rcBridgePlannerCode + '\n' + long })
+  const denyLines = String(order.reason).split('\n').slice(1)
+  const budget = budgetExhaustedText + ' 预算耗尽后 run_code 仅可调用 save_plan/edit_plan_draft，其他工具均不放行'
+  checkTrue('R106b 普通组保留成员、容错、点数、预算四阶段原文顺序', order.kind === 'deny' && denyLines.length === 5 && denyLines[0] === '- write: 规划子代理只读：方案经 save_plan 落盘，其余写入一律禁止（toolFilter 之外的第二道防线）' && denyLines[1].startsWith('- subagent_probe:') && denyLines[1].includes('仅主会话可用') && denyLines[2].startsWith('- run_code: run_code 内 ' + (DEFAULT_EXPLORE_BUDGET + 2) + ' 个工具调用未全部独立容错') && denyLines[3] === '- run_code: run_code 静态调用点 ' + (DEFAULT_EXPLORE_BUDGET + 2) + ' 处超过单实例子调用上限 ' + DEFAULT_EXPLORE_BUDGET + '（exploreBudget）：请拆分多个 run_code 或减少单次调用点' && denyLines[4] === '- run_code: ' + budget)
+}
 r = preExecute(harness, noneMain, 'run_code', { code: 'await tools.save_plan({})\nawait tools.write({})', description: 'R107 noneMain 组判定：save_plan 放行 + write 仍拒' })
 const rc107Reason = r.kind === 'deny' ? String(r.reason) : ''
 checkTrue('R107 noneMain run_code save_plan+write → 组内 save_plan 放行、write 仍拒 → 聚合 deny（2 项 1 项触发，不含 save_plan 行）', r.kind === 'deny' && rc107Reason.includes('工具组共 2 项（去重后），1 项触发闸门') && rc107Reason.includes(routeDenyReason('write/edit', { route: 'none' }, gateRuntime)) && rc107Reason.includes('- write:') && rc107Reason.includes('save_plan') === false)

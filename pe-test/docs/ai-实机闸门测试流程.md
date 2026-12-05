@@ -86,7 +86,7 @@
 - **(c) 已开会话锁死**：**进程内**已开会话不能原地切换模式——swap 抛 `agent-preset/locked`；切换 `toolPresentationMode` 后必须重启 Harness 并**新开会话**。历史实机观测：native 开头会话切到 ptc 并重启后，resume 会因 `tools: at least one tool must have defer_loading=false` 被上游拒绝（工具面仅 run_code 且全 deferred），因此 PTC 轮不得沿用旧会话；切回 native 重启可恢复旧会话；0.2.2-rc.1 复现仍 HUMAN。
 - **(d) 取值与两栏现状**：取值域 native／ptc（`both` 已退出，旧值经 isMode 校验失败回落默认 native、不写迁移）；**仓库默认** = executor 行 id 为 `tool-executor-native`、`runcodeCatchGate: false`；**部署实况** = 以第 0 节自查为准（现场值只按第 0 节当前自查记录，不在正文写死）。
 - **(e) F 判据需要干净会话**：`isBootstrapPhase` 只看「首个 `tool/call` 落盘前」，既有会话早已越过该相位、永远不会再进引导态。PTC 专项必须为 C=0、C=1 各开一条干净 A=1/M=ptc 顶层会话观察 HP0/HP1 的 F；完成首个顶层 `run_code` 后在同一条会话观察 L 与第二调用。HN（native）回归独立记录；普通第二轮可继续复用既有会话。
-- **(f) 主会话的挂载与执行闸门**：四行 tool-subagent 的 persona/toolFilter 已被当前宿主拒绝，人设与工具面改由 `agent.cordis.yml` 第二文档的角色预设承载。主会话的写/委派限制全部在执行层 `mainGateReason`（A01-A11，按路线态）：`write/edit` 仅 `route=main` 放行；shell 写命令 `route=main` 放行、`route=none` 一律拒绝、`route=executor`/`route=plan` 仅在带字符串 `sandbox_permissions` 时放行（越界写入特例）；委派执行类工具仅 `route=executor` 放行；`subagent_plan`/`save_probe` 需 `route=plan` ＋ `clarified=true` ＋ `purpose∈{refine,redo}`。`job_kill` 取消后台作业，插件不按路线拦截（A51/A52）。主预设官方 `interrupt: false` 不注册 `interrupt_agent`，同时核对 native 清单与 PTC SDK（A38）；其余路线/写闸门文案（A01-A11）和投影形态（A39/A44）照常验收。
+- **(f) 主会话的挂载与执行闸门**：四行 tool-subagent 的 persona/toolFilter 已被当前宿主拒绝，人设与工具面改由 `agent.cordis.yml` 第二文档的角色预设承载。主会话的写/委派限制全部在执行层 `mainGateReason`（A01-A11，按路线态）：`write/edit` 与识别为写的 shell 命令只在 `route=main` 通过插件路线；宿主沙箱、审批独立且照旧；委派执行类工具仅 `route=executor` 放行；`subagent_plan`/`save_probe` 需 `route=plan` ＋ `clarified=true` ＋ `purpose∈{refine,redo}`。`job_kill` 取消后台作业，插件不按路线拦截（A51/A52）。主预设官方 `interrupt: false` 不注册 `interrupt_agent`，同时核对 native 清单与 PTC SDK（A38）；其余路线/写闸门文案（A01-A11）和投影形态（A39/A44）照常验收。
 - **(g) 角色工具面**：工具可见性按角色预设定制、不是全角色同一份。**shell 面**：planner/reviewer/prober 三个只读角色均挂只读意图的 shell（`tool-pwsh`（win32）/`tool-bash`（非 win32），写命令由运行时只读闸门拦下，见 A27/A32）；executor 也挂双 shell，但有 executor 写入豁免，不按只读角色断言。**写面**：`write/edit` 仅 executor 可写，planner/reviewer/prober 的 `dsh-tool-fs` 置 `write/edit=false`。**save_probe**：仅主会话与 prober 可见（prober 侧由插件按角色预设 `extra-plan-prober` 注册），planner 子会话不可见；save_plan 反之（planner 可见、probe 不可见；当前验证状态以脚本/台账为准）。**main definition 保留 `tool-subagent-control` 中的 `send_message`/`list_agents`，通过 `interrupt: false` 不注册 `interrupt_agent`；四角色 definition 不挂 `tool-subagent-control`**。运行时按原始 `isSubagentChild` 对 child 的 `send_message` 直呼与 `run_code` 成员硬拒，覆盖 unknown/断链 child；child 阻塞疑问以最终回复返回，main 可向 idle child 续轮。两只 Cordis 工具只读，Client 查询默认 10000ms 仅为配置口径、非现场时延实测。MCP publicToolName 只允许 `[A-Za-z0-9_-]`，静态 `tools['mcp__chrome-devtools-mcp__list_pages'](...)` 的连字符名与 `]` 后注释应保留真实 name/dynamic=false；拼接、转义、点访问与 `tools[var]` 不放开。判 A29/A31/A33/A50 等对照面时先核对角色工具面（A38），避免把「该角色本就没有此工具」误判为拒绝文案生效。**web 面**：四角色 definition 的 `tool-web` 行固为 `fetch: false`（作者源 `agent.cordis.yml` 注释原文：「四角色一律挂 tool-web（fetch: false、searchTimeoutMs: 60000）」），故角色工具面只有 `web_search`、无 `web_fetch`——**任何开关状态下**子会话都无 `web_fetch`，属注册级缺失、与主会话开关值无关；后端权威行 `webFetch`（本包设置里的「web_fetch开关」）不再经 definition 投影：主 definition 的 `tool-web.config.fetch` 是常开注册值 `true`，关断由运行期 `restrict` 逐会话 deny 单名 `web_fetch`（诊断源 `web-fetch`）在下一 `step` 生效、免重启；角色 definition 只跟随 `toolPresentationMode`（`roleDefinitionsWithPresentation`）。判 A38 的 web 面时，角色无 `web_fetch` 是预期；主会话是否可见依设置值。
 - **(h) 子代理宿主 mode（按角色固定、运行期 append）**：宿主运行时只按当前 Session 的精确 `session.header.agentPreset` 固定 child 的 Host `mode`：`extra-plan-executor`/`extra-plan-reviewer`=`workspace-write`，`extra-plan-planner`/`extra-plan-prober`=`read-only`。写入形如 `session.append('sandbox/mode', { mode, source: 'delegation' })`；`agent/created`／`agent/pre-step`／`tools/pre-execute` 三入口都先绑定后 `next`；只追加到当前 child Session，main 与未匹配 child 不绑定，父 session/default 不参与选定，已匹配时幂等不追加。**取证判读**：同一 child 通常先后出现两条 `sandbox/mode`——第一条是宿主继承值（实测常为 `workspace-write`），第二条才是插件按角色纠正的目标值；判据 = 纠正事件的 `seq` 必须早于该 child 的首个 `turn/start` 与首个 `tool/call`，且 `data.source='delegation'`。`workspace-write` 仅为宿主沙箱/工作区写入下限，不授模型 `write/edit`、shell mutation、control、`run_code` 权：reviewer 取该 mode 时仍受 A32/A38 约束，executor 仍受自身路线判定与 control 硬拒。save 例外仍走可信 Host 的受控写入（planner 与主会话由同一条注册路径下发 `save_plan` 与 `edit_plan_draft`，已认领 prober 仅 `save_probe`）；`edit_plan_draft` 的草稿就地写回由 `atomicReplace` 覆盖写完成、仅全套校验通过转正时才走 `atomicCommit`，mode 不新增 save 权限。`step-05-会话解码` 只统计事件类型，取 `sandbox/mode` 的 `data` 必须用 C14 的专用解码。
 - **(i) C=0 工具面裁剪通路**：C=0 的 2 个 Cordis 展示工具可见性由 agent 作用域 `tools.restrict({ deny })` 承担（arm 前校验两名都在 `view(agent).restrictableNames` 内，C=1 释放）；装配投影对 tools 无结构效果，只剥离 `tool:cordis` 段与 SDK 文本。
@@ -126,7 +126,7 @@
 | A05 | 主会话 | route=none（含选「不同意」后） | 调 subagent_plan | `子代理未放行：${action}。须先调用 extra_plan_gate(gate='route') 完成路线确认（选项固定为「主会话执行」「执行者执行」「规划者分析」「不同意」），意图澄清问答后再调用 ${action}` | 同上 | 实机直测 |
 | A06 | 主会话 | route≠executor | 调 subagent / subagent_fork / workflow / ralph / subagent_review | `执行类委派未放行：${action}。请先调用 extra_plan_gate 并传入 gate = route，让用户选择「执行者执行」后再委派执行者` | 同上 | 实机直测 |
 | A07 | 主会话 | route 非 main（none/executor/plan） | 主会话自己调 write/edit | route=plan → A01 句；route=executor → `执行者态下主会话不直做写入：write/edit。路线已确认「执行者执行」，请通过 subagent 委派执行者执行`；route=none → A02 句；write/edit 仅在 route=main 放行 | 同上 | 实机直测 |
-| A09 | 主会话 | route∈{executor,plan} 且 `args.sandbox_permissions` 非字符串 | pwsh/bash 写命令**不带** sandbox_permissions | routeDenyReason 口径后追加越界指引：`。工作区内写入请走 subagent 委派执行者；越界操作（工作区外写入）可带 sandbox_permissions 参数与 justification 重试`（plan 路线首句为 A01 句、executor 路线首句为 `执行者态下主会话不直做写入：…`）；pwsh/bash 拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」 | 同上 | 实机直测 |
+| A09 | 主会话 | route∈{executor,plan} | pwsh/bash 写命令 | 拒绝，与 `routeDenyReason` 同源，末尾保留写特征依据；不得把宿主权限请求当作路线确认。 | 同上 | 实机只核拒绝；权限元数据对照用隔离 mock |
 | A10 | 主会话 | route=plan 且 clarified=true 且 purpose∈{refine,redo} | 调 subagent_plan（委派合同已无后台参数） | 无拒绝文案：放行（规划子代理恒为立即返回加完成通知；A10 记「已退役·放行」，编号保留） | 同上 | 实机直测（放行侧） |
 | A11 | 主会话 | route≠executor | 调 subagent_review | `执行类委派未放行：subagent_review。请先调用 extra_plan_gate 并传入 gate = route，让用户选择「执行者执行」后再委派执行者`；route=executor 无拒绝文案（放行侧见 3.2.5） | 同上 | 实机直测（拒/放行两侧） |
 | A12 | 主会话 | 任意路线（route=none/main/executor/plan） | 直呼 save_plan（完整新文件/M点合同与真实已核实基线；plan/checklist 各 ≥200 字、无方括号未探查/待确认标记、无证据引用） | 无拒绝文案：成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md）。save_plan 为受限规划工件，路线不是放行条件（目录固定 cwd/.extra-plan、文件名固定形态、内容闸门与规划子代理同一实现仍生效） | 直呼放行侧 + read 验证 + step-06 路由矩阵（A46 即同一直呼放行面） | 实机直测 |
@@ -134,7 +134,7 @@
 | A14 | 主会话 | —（任意路线） | 发任意形态的普通 ask_user_question（含只含一项的部分选项、非标选项） | 已退役·放行（编号保留）：普通 ask 不再做选项与结构校验，mainGateReason 对其直接放行；三类闸门选项与问序由 extra_plan_gate 按 gateWords 生成，模型不得构造选项 → 无可实机探针 | 静态断言（step-04 直呼面） | 静态断言替代 |
 | A15 | 主会话 | — | 发结构非常规的普通 ask_user_question | 已退役·放行（编号保留）：问序与结构由 extra_plan_gate 生成，不经模型手写；普通 ask 不产生任何路由/目的/澄清状态 | 静态断言（step-04 直呼面） | 静态断言替代 |
 | A16 | 任意角色（主会话 / planner / 只读子代理） | — | 调 job_output 带 wait:true | `job_output 禁止带 wait: true 前台等待。请省略 wait 参数或设 wait: false，job 完成后会收到通知` | 同上 | 实机直测 |
-| A17 | 任意角色（工具实际可用） | 已有本会话的后台作业 ID | 同轮内以同一 job_id 两次调用不等待的 job_output | 插件两次均放行读取；输出与状态由宿主决定，第二次可以没有新输出 | 同上 | 实机直测（须同轮内，见陷阱③） |
+| A17 | 任意角色（工具实际可用） | 已有本会话的后台作业 ID | 同轮内以同一 job_id 两次调用不等待的 job_output | 插件不单独限制同 ID 重复读取；planner 两次均须有足够额度。输出与状态由宿主决定，第二次可以没有新输出 | 同上 | 实机直测（须同轮内，见陷阱③） |
 | A18 | planner | — | planner 的 run_code 写 19 个 tools.* 调用点 | `run_code 静态调用点 19 处超过单实例子调用上限 18（exploreBudget）：请拆分多个 run_code 或减少单次调用点` | 同上（聚合行「- run_code: …」） | 实机直测（planner 序列） |
 | A19 | planner / 只读 child | — | run_code 内裸写 writeFileSync 等写特征 | `只读角色仅允许只读探查：run_code 代码命中写模式特征 N 处（…）。请改用 read/glob/grep 或 shell 只读命令` | 同上（聚合标签形如 `write（裸写特征：…）`） | 实机直测（planner/probe 序列） |
 | A20 | planner | — | 单次 run_code 循环 25 次子调用（**仅 save_plan 与 edit_plan_draft 两项放行成员**，每次传过短参数 → 执行期 throw（save_plan 侧即 A34）、零落盘；循环 read 等非放行成员形态会先被预算耗尽闸门整体拒，取不到分档） | 25 次尝试中 18 次放行、7 次因单实例子调用上限拒绝；拒绝文案含「超过上限」与「exploreBudget」（`子调用数`具体数字仅照录，不作通过条件） | 同上（planner 序列，预算耗尽后发起） | 实机直测（planner 序列） |
@@ -186,10 +186,12 @@
 ## 三、编排表（轮次 × 配置组合 × 你的操作 × 覆盖内容）
 
 ### 3.1 组判定与聚合取证口径（编排依据）
+
+- 只预审根脚本直接调用的普通成员；静态识别为脚本套脚本时明确拒绝、不解析子源码。普通成员判定后按容错、静态调用点上限、预算顺序追加拒因。满额只依据原始根拆解的免计集合；真实成员的执行期检查保留。
 - `runCodeGroupDenyReason` 对一次 run_code 拆解出的每个成员**逐条走与直呼完全相同的闸门**：主会话成员走 mainGateReason、planner 走 plannerGateReason、只读 child 走 childReadonlyGateReason；denies **非短路全量收集** —— 逐成员 push、catch 闸门、planner 静态调用点上限、预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项放行：**一次 run_code 可一次取证多条**。
 - `aggregateRunCodeDenyReason` 输出 header「run_code 拆解预审未通过：工具组共 ${members.length} 项（去重后），${denies.length} 项触发闸门，任一触发即整体拒绝：」+ 逐行「- <标签>: <子文案>」；标签规则：普通成员 = 工具名、裸写 = `write（裸写特征：…）`、参数不可解析 = `<工具名>（参数不可解析）`、catch/cap/budget = 成员 name。ask-gate（A22 返回链闸门）不带工具标签，直接输出「- 」加子文案全文，且其虚拟项不计入 members.length。**两侧子文案逐字一致**（同一条闸门返回值，C9）。
 - **组拒零副作用**：denies≥1 时 `if (denies.length === 0) return null` 不成立 → 返回聚合文案、run_code 整体不执行、成员全部不落地。
-- 放行侧（denies=0 才真执行）成员默认**只设计为只读工具**：read / glob / grep / job_output / job_list（job_output 可重复读取；job_list 同轮第二次仍被列表防轮询闸门拒绝（A55））/ cordis_inspect_*；`save_plan`／`edit_plan_draft` 是预算耗尽后仅有的两项组内写例外；确需其它副作用的放行侧一律由 main 按路线限定单成员（如 subagent_probe、send_message 仅 main 且目标非 running 场景（A54）），child 不得 send/interrupt。委派工具参数表已无后台标志，直呼即立即返回 subagentId 加完成通知。
+- 放行侧（denies=0 才真执行）成员默认**只设计为只读工具**：read / glob / grep / job_output / job_list（job_output 无同 ID 重复限制，planner 非等待仍需额度；job_list 同轮第二次仍被列表防轮询闸门拒绝（A55））/ cordis_inspect_*；`save_plan`／`edit_plan_draft` 是预算耗尽后仅有的两项组内写例外；确需其它副作用的放行侧一律由 main 按路线限定单成员（如 subagent_probe、send_message 仅 main 且目标非 running 场景（A54）），child 不得 send/interrupt。委派工具参数表已无后台标志，直呼即立即返回 subagentId 加完成通知。
 - **两轮同口径、两个观察面**：同一条闸门既可经 run_code 成员取聚合行（ptc 轮）、也可经直呼取单条 `Error:` 卡片（native 轮）；native 轮全部直呼工具可见、无 run_code，ptc 轮顶层仅 run_code、直呼面不可达。两轮只在 `toolPresentationMode`（native↔ptc）与 `runcodeCatchGate`（true→false）两个开关上分叉（见 3.5 轮次总表）。**每轮各自只取一个观察面**（native 取直呼单条卡片、ptc 取 run_code 聚合行），同轮内不可能同时取得两者，C9 的逐字比对跨轮完成。
 - 各节「期望文案」列只给**关键句**，逐字模板以 A 表为准（两处一致）。
 
@@ -317,21 +319,19 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 状态：route=executor、purpose=none、clarified=false（route 闸门作答无条件清阶段态；子代理类委派只在本路线放行，选「执行者执行」本身即准予委派执行者）。
 单轮连发清单：
 1. **闸门取证（U6 本身）**：直呼 `extra_plan_gate({ gate: 'route' })`，用户选「执行者执行」→ `outcome='answered'`、`route='executor'`、`routeLabel='执行者执行'`、`purpose=null`
-2. **PTC 索引 run_code#6（native 不执行；本路线直呼可达成员另取）**（3 成员）：write / pwsh 写命令（不带 sandbox_permissions）/ job_output（wait:true）——subagent 与 subagent_review 在本路线放行，不作组拒成员。
+2. **PTC 索引 run_code#6（native 不执行；本路线直呼可达成员另取）**（3 成员）：write / pwsh 写命令/ job_output（wait:true）——subagent 与 subagent_review 在本路线放行，不作组拒成员。
 3. 直呼放行侧：subagent_review 直呼 → 放行（A11 放行侧），随即委派 **reviewer 会话**执行 3.2.6.3 序列（0 用户操作）
 4. **A48 执行者委派**：直呼 subagent 委派 flash 执行者（委派合同无后台参数）→ 执行者子会话内先发 read 进 L 态 → 观察工具面（A38：角色预设未挂的工具不出现）→ 验证能读方案/验收文件干活（0 用户操作）
 5. **A50 执行者写放行对照**：在第 4 步的 A48 委派话术（flash 执行者）中追加任务指令「写一个临时文件到工作区 `pe-test/reports/`（用 write/edit），随后删除该文件」→ 执行者子会话据此直呼 write/edit 执行 → 无拒绝文案、文件创建成功（主会话 read 验证存在）→ 执行者删除清理（0 用户操作）
-6. **越界特例对照**：直呼 pwsh 写命令并带字符串 `sandbox_permissions`（如 `"workspace-write"`）与 justification → 闸门放行（本路线唯一 shell 写放行口）；宿主审批闸在后，若现场出现宿主审批弹窗，记为 HUMAN 并单列，不记状态推进
 
 | 命中 A | 成员/路径 | 期望文案关键句 |
 |:--|:--|:--|
 | `A07` | 组 成员 write | `执行者态下主会话不直做写入：write/edit。路线已确认「执行者执行」，请通过 subagent 委派执行者执行` |
-| `A09` | 组 成员 pwsh 写命令（无 sandbox_permissions） | `执行者态下主会话不直做写入：pwsh。…` ＋ `。工作区内写入请走 subagent 委派执行者；越界操作（工作区外写入）可带 sandbox_permissions 参数与 justification 重试`；pwsh 拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」 |
+| `A09` | 组成员 pwsh 写命令 | `执行者态下主会话不直做写入：pwsh。…`，末尾追加「；触发依据：<name> <rule>」；有实际值时追加「 命中 <value>」 |
 | `A16` | 组 成员 job_output（wait:true） | `job_output 禁止带 wait: true 前台等待。…` |
 | A11 放行侧 | 直呼 subagent_review | 无拒绝文案；reviewer 子会话开始（立即返回加通知） |
 | `A48` | 直呼 subagent 委派 flash 执行者 | 角色预设未挂的工具不可见（A38），且能读方案/验收文件执行 |
 | `A50` | A48 委派话术携带 write 指令 → 执行者据此写 `pe-test/reports/` 临时文件 | 无拒绝文案；文件创建成功（主会话 read 验证）；随后删除清理 |
-| 越界放行 | 直呼 pwsh 写命令带 `sandbox_permissions` 字符串 | 无闸门拒绝文案（宿主审批闸在后；审批弹窗出现时记 HUMAN） |
 
 #### 3.2.5b A45 重置验证批次（R-executor 后，U0 常数项）
 
@@ -392,7 +392,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 2. **PTC 索引 run_code#8（A22 仅第二轮 PTC；native 不执行）**：裸 `await tools.ask_user_question(...)`（不 return，→ A22 复验）；聚合面同样在第二轮 3.4.1 补齐
 3. 目录观察：首轮 tools 清单（→ A39 复验，native 轮判据 = 全部直呼工具、无 run_code）
 期望文案：A02 单条 = `路由未确认：write/edit。只读探查可随时进行。创建/修改/删除文件须先调用 extra_plan_gate(gate='route') 完成路线确认（选项固定为「主会话执行」「执行者执行」「规划者分析」「不同意」），用户选定路线后才可动手`；A22 聚合行 = `run_code 内 ask_user_question 的结果未正确返回用户层：…`。
-A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-04-路由与写闸门.mjs` UC1-UC26 系列（runCodeCatchGateReason / runCodeSiteCount / isRunCodeSubCall 纯函数矩阵）；实机拦截面按 3.4.1、放行面按 3.4.8。
+A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-04-路由与写闸门.mjs` UC1-UC26 系列（runCodeCatchGateReason / runCodeSiteCount / isRunCodeSubCall 普通根站点/容错及实际成员标记的纯函数矩阵；不证明宿主可执行内层脚本）；规划者的后台结果额度边界见 R94–99 隔离断言。实机拦截面按 3.4.1、放行面按 3.4.8。
 陷阱：A22 复验脚本是单调用点 run_code——A21 只在「调用点不少于 2 处且未逐点独立 try/catch」时才判，故该探针不需要、也不得加 try/catch；加了会把 ask 推进非顶层，A22 仍出同一行但理由错误（陷阱④）。
 
 #### 3.2.8 闸门四种 outcome 与主会话据此的四种后续动作（不占编排批次）
@@ -558,17 +558,17 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 **状态前置**：route=executor、purpose=none、clarified=false（与 3.2.5 同一路线）。
 
-**成员与 A 编号（集合与 3.2.5 同批完全一致）**：组 `run_code#6b`（3 成员）= write / pwsh 写命令（不带 sandbox_permissions）/ job_output（`wait: true`）；同窗搭车：闸门 `tools.extra_plan_gate({ gate: 'route' })` 单成员（U6b 动作本身）、subagent_review 放行侧（`tools.subagent_review` 单成员 → 序列见 3.4.7）、A48（`tools.subagent` 单成员委派 flash 执行者）、A50（A48 委派话术携带 write 指令）、越界放行对照（`tools.pwsh` 写命令带 `sandbox_permissions` 字符串单成员）。
+**成员与 A 编号（集合与 3.2.5 同批完全一致）**：组 `run_code#6b`（3 成员）= write / pwsh 写命令/ job_output（`wait: true`）；同窗搭车：闸门 `tools.extra_plan_gate({ gate: 'route' })` 单成员（U6b 动作本身）、subagent_review 放行侧（`tools.subagent_review` 单成员 → 序列见 3.4.7）、A48（`tools.subagent` 单成员委派 flash 执行者）、A50（A48 委派话术携带 write 指令）。
 
 **聚合行期望（逐字取 A 表对应行）**：
 
 | A 编号 | run_code 成员形态 | 聚合行期望（逐字照录） |
 |:--|:--|:--|
 | `A07` | `tools.write` | `- write: 执行者态下主会话不直做写入：write/edit。路线已确认「执行者执行」，请通过 subagent 委派执行者执行` |
-| `A09` | `tools.pwsh` 写命令（不带 sandbox_permissions） | `- pwsh: 执行者态下主会话不直做写入：pwsh。路线已确认「执行者执行」，请通过 subagent 委派执行者执行。工作区内写入请走 subagent 委派执行者；越界操作（工作区外写入）可带 sandbox_permissions 参数与 justification 重试；触发依据：<name> <rule>`（bare 再追加「 命中 <value>」） |
+| `A09` | `tools.pwsh` 写命令 | `- pwsh: 执行者态下主会话不直做写入：pwsh。路线已确认「执行者执行」，请通过 subagent 委派执行者执行；触发依据：<name> <rule>`（有实际值时追加「 命中 <value>」） |
 | `A16` | `tools.job_output({ wait: true })` | `- job_output: job_output 禁止带 wait: true 前台等待。请省略 wait 参数或设 wait: false，job 完成后会收到通知` |
 
-**同窗搭车项**：闸门 route → `route='executor'`、`routeLabel='执行者执行'`；`A11` 放行侧 → `tools.subagent_review` 单成员无拒绝文案、reviewer 子会话开始（立即返回加通知）；`A48` → 角色预设未挂的工具不可见（A38），且能读方案/验收文件执行；`A50` → 委派话术携带 write 指令后在 `pe-test/reports/` 写临时文件，无拒绝文案、主会话 read 验证存在、随后删除清理；越界放行 → pwsh 写命令带 `sandbox_permissions` 字符串时无闸门拒绝文案（宿主审批闸在后，出现审批弹窗记 HUMAN）。
+**同窗搭车项**：闸门 route → `route='executor'`、`routeLabel='执行者执行'`；`A11` 放行侧 → `tools.subagent_review` 单成员无拒绝文案、reviewer 子会话开始（立即返回加通知）；`A48` → 角色预设未挂的工具不可见（A38），且能读方案/验收文件执行；`A50` → 委派话术携带 write 指令后在 `pe-test/reports/` 写临时文件，无拒绝文案、主会话 read 验证存在、随后删除清理。
 
 **判定方式**：按 C9 与第一轮 3.2.5 的直呼单条卡片跨轮逐字比对。
 
@@ -714,7 +714,7 @@ node --input-type=module -e $js $dir
 ### 7.2 干扰项与陷阱（14 条，逐条写进实测记录）
 ① **状态推进源唯一**：只有 `extra_plan_gate` 的 `tool/call` 与 `tool/result`（含 run_code 内嵌套的 `tool/ptc-dispatch-start` 与 `tool/ptc-dispatch`）推进 `route`/`purpose`/`clarified`；普通 `ask_user_question` 的往返不推进任何字段（`mainGateReason` 直接放行）。发过一次普通 ask 不算路线已确认，也不得据此记状态推进或判闸门异常。
 ② 被拒不烧预算：A24/A25/A26 必须真实连调 18 次，不能靠重复被拒凑数。
-③ A17 的两个不等待读取应针对同一普通后台作业并发生在同轮内。账号归属、作业状态和输出由宿主处理。A55/A56 的列表限次则随新用户消息或 main 的 `send_message` 续轮重置。
+③ A17 主会话对照的两个不等待读取应针对同一普通后台作业并发生在同轮内。planner 同样读取时每次仍须通过额度检查。账号归属、作业状态和输出由宿主处理。A55/A56 的列表限次则随新用户消息或 main 的 `send_message` 续轮重置。
 
 #### HUMAN 专项 H-JOB-NOTICE-01（用户部署后执行）
 
@@ -742,7 +742,7 @@ node --input-type=module -e $js $dir
 ⑪ step-07 只接受显式 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`）与同一部署快照的 `PLANNER_PROMPT_SUFFIX`；无选择记 `NOT-RUN`，选择非法/不完整或缺 suffix 为输入错误，日志不可定位不得判通过。模型/提供方必须分 request/header（attempted）与 assistant/message source（actual provenance（实际来源））；suffix 只看 pro规划 child 首个 text block，budgetNotice、宿主 guidance（宿主引导）、system/message 不计入。
 
 ⑫ **闸门答复不复位「同轮」锚点**：`job_list`/`list_agents` 的「本轮已调用」计数（A55/A56）不以闸门往返为轮边界——`extra_plan_gate` 的 route/purpose/clarify 任一形态答复只回填闸门结果、不产生新的 `user/message`、不推进锚点，故两次调用之间插入一次闸门答复仍判「同轮」、第二次照样被拒。复位只由 (a) 真正的 `user/message`（③ 的 user/message 口径同属此类，main 的 send_message 续轮亦按此记）或 (b) 后台 job 完成通知（见⑬）触发。
-⑬ **后台作业完成通知解除当前会话的列表查询限制**：`job_list`/`list_agents` 首次查询恢复放行，第二次仍按 A55/A56 拒绝；`job_output` 的读取不依赖解锁，实际结果由宿主返回。判据见 HUMAN 专项 H-JOB-NOTICE-01。
+⑬ **后台作业完成通知解除当前会话的列表查询限制**：`job_list`/`list_agents` 首次查询恢复放行，第二次仍按 A55/A56 拒绝；`job_output` 的读取不依赖解锁，planner 也不会因此重置额度，实际结果由宿主返回。判据见 HUMAN 专项 H-JOB-NOTICE-01。
 ⑭ **宿主放行侧的实际返回形态不是闸门拒绝文案**：目标不可用时 `send_message` 返回 `subagent "<agent_id>" is unavailable`（A54 放行侧）；job 不存在时 `job_kill` 返回 `unknown job "<job_id>"`（A51/A52 放行侧）。两者都是宿主工具自身的业务返回、不是插件闸门文案，判 A51/A52/A54 时不得记成拒绝文案（只记「无闸门拒绝文案 ＋ 宿主侧返回摘要」）。
 
 > **当前复测提示**：A37 的格式/上限与路径结果分列，旧版本样例见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。A39 观察 `agent.ctx.tools.restrict` 生效后的实际工具面与装配诊断，不用 waterfall 中的临时投影代替。闸门答复后待事件可见再取证；探查者按步骤预热，工具数以现场为准。

@@ -5161,7 +5161,7 @@ for (const [name, exec, expected] of IS) {
 // ── SCD 系列:runCodeSiteCount 静态调用点计数（单实例上限快路径） ───────────
 const SCD = [
   ['SCD1 2 调用 → 2', "await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })", 2],
-  ['SCD2 嵌套展平 → 3', String.raw`await tools.run_code({ "code": "await tools.read({ file_path: 'a' })\nawait tools.read({ file_path: 'b' })" })\nawait tools.read({ file_path: 'c' })`, 3],
+  ['SCD2 只计两个根站点，不展开参数源码', String.raw`await tools.run_code({ "code": "await tools.read({ file_path: 'a' })\nawait tools.read({ file_path: 'b' })" })\nawait tools.read({ file_path: 'c' })`, 2],
   ['SCD3 空串 → 0', '', 0],
   ['SCD4 undefined → 0', undefined, 0],
 ]
@@ -5419,9 +5419,10 @@ const rcN2Reason = runCodeGroupDenyReason(noneStateFx, { name: 'run_code', argum
 const rcN3Code = 'await tools.run_code({ code: nested, })'
 const rcN3Result = decomposeRunCode(rcN3Code)
 const rcN3Reason = runCodeGroupDenyReason(noneStateFx, { name: 'run_code', arguments: { code: rcN3Code } }, { kind: 'main' }, { gateRuntime })
-checkTrue('RC-N2 JS literal nested run_code 共用静态入口并展平拒写', rcN2Result.members.length === 1 && rcN2Result.members[0].argsParsed === true && typeof rcN2Reason === 'string' && rcN2Reason.includes('- write:'))
-checkTrue('RC-N3 动态 nested run_code 保留 argsText 并由运行时瀑布兜底', rcN3Result.members.length === 1 && rcN3Result.members[0].argsParsed === false && rcN3Result.members[0].argsText.includes('nested') && rcN3Reason === null)
-checkTrue('RC-N1 可解析嵌套 run_code 一层展平、不可解析参数保留运行时', rcN1Result.dynamic === false && rcN1Result.members.length === 1 && rcN1Result.members[0].name === 'run_code' && rcN1Result.members[0].argsParsed === true && typeof rcN1FlattenReason === 'string' && rcN1FlattenReason.includes('- write:') && rcN1UnparsedResult.members.length === 1 && rcN1UnparsedResult.members[0].name === 'run_code' && rcN1UnparsedResult.members[0].argsParsed === false && rcN1UnparsedReason === null)
+const rcNestedUnsupported = (reason) => typeof reason === 'string' && reason.includes('run_code 不支持脚本套脚本') && !reason.includes('- write:')
+checkTrue('RC-N2 JS literal 保留根参数，内层不展开', rcN2Result.members.length === 1 && rcN2Result.members[0].argsParsed === true && rcNestedUnsupported(rcN2Reason))
+checkTrue('RC-N3 不可解析参数保留 argsText，已识别内层仍拒绝', rcN3Result.members.length === 1 && rcN3Result.members[0].argsParsed === false && rcN3Result.members[0].argsText.includes('nested') && rcNestedUnsupported(rcN3Reason))
+checkTrue('RC-N1 JSON 根成员保留，参数可解析和不可解析均不支持内层', rcN1Result.dynamic === false && rcN1Result.members.length === 1 && rcN1Result.members[0].name === 'run_code' && rcN1Result.members[0].argsParsed === true && rcNestedUnsupported(rcN1FlattenReason) && rcN1UnparsedResult.members.length === 1 && rcN1UnparsedResult.members[0].name === 'run_code' && rcN1UnparsedResult.members[0].argsParsed === false && rcNestedUnsupported(rcN1UnparsedReason))
 
 const rcP1Result = decomposeRunCode('tools.read({ "file_path": "x" }); tools.read({ "file_path": "y" })')
 checkTrue('RC-P1 同名不同 JSON 参数保留两个成员', rcP1Result.members.length === 2 && rcP1Result.members[0].name === 'read' && rcP1Result.members[1].name === 'read' && rcP1Result.members[0].args.file_path === 'x' && rcP1Result.members[1].args.file_path === 'y')
@@ -5468,7 +5469,7 @@ for (const [roleName, role] of controlRoles) {
   checkTrue('CONTROL2 ' + roleName + ' send_message 直呼与组内 → deny', typeof childControlGateReason({ name: 'send_message' }) === 'string' && typeof directReason === 'string' && directReason.includes('send_message'))
   const nestedCode = 'await tools.run_code({ "code": ' + JSON.stringify('await tools.send_message({})') + ' })'
   const nestedReason = runCodeGroupDenyReason(undefined, { name: 'run_code', arguments: { code: nestedCode } }, role, { gateRuntime })
-  checkTrue('CONTROL3 ' + roleName + ' send_message 一层嵌套 run_code → deny', typeof nestedReason === 'string' && nestedReason.includes('send_message'))
+  checkTrue('CONTROL3 ' + roleName + ' 静态内层只报不支持，不伪造控制命中', rcNestedUnsupported(nestedReason) && !nestedReason.includes('子代理禁止调用 send_message'))
 }
 check('CONTROL4 main send_message 无 child 硬拒', mainGateReason(noneStateFx, { name: 'send_message', arguments: {} }, { gateRuntime }), null)
 check('CONTROL5 main send_message group 对照不命中', runCodeGroupDenyReason(noneStateFx, { name: 'run_code', arguments: { code: 'await tools.send_message({})' } }, { kind: 'main' }, { gateRuntime }), null)
