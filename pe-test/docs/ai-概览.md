@@ -18,7 +18,7 @@
 |:--|:--|:--|
 | 主会话 | 接收需求、入口判定、复杂度评估、route 闸门、分派、汇总 | 只读探查可随时做；主会话写入只在 route=main 时放行；main 保留 `send_message`/`list_agents`，不注册 `interrupt_agent`；保留轮询闸门，`job_kill` 不受路线限制 |
 | 探查者 | 后台只读批量探查、`save_probe` 证据落盘 | 仅主会话可委派；回传路径与短摘要 |
-| 规划子代理 | 读取线索、补充只读核对、`save_plan` 双文件、`edit_plan_draft` 修草稿 | 不得委派探查者；预算耗尽走继续探查往返 |
+| 规划子代理 | 读取线索、补充只读核对、提交结构化 `spec` 交 `save_plan` 渲染并双写方案/验收、`edit_plan_draft` 修草稿 | 不得委派探查者；预算耗尽走继续探查往返 |
 | 执行者 | 按方案与验收文件改工作区 | 不重新规划；逐项自验证；禁止越界写入 |
 | 验收者 | 只读验收文件逐条复核（每个执行者返回后按组派遣，主会话汇总） | 输出逐项通过/不通过与证据；不改文件 |
 
@@ -28,7 +28,8 @@ main 保留 `send_message`、`list_agents`，通过官方开关不注册 `interr
 
 ## save_plan 派遣与验收职责
 
-- 规划子代理写入成对的方案/验收工件；每份工件自行携带模式、任务/文件/依赖/执行组、检查/验收组、证据方式、收尾/全局和交接规则。它只保存合同，不自动创建、启动、监听或重试代理。
+- 规划子代理提交一份结构化 `spec`，插件规范化后渲染成对的方案/验收工件；任务编号、主/关联文件、`M` 编号、执行组、`[检查N]` 序号与验收骨架都由插件派生，规划者只写内容不手写镜像结构。每份工件自行携带模式、任务/文件/依赖/执行组、检查/验收组、证据方式、收尾/全局和交接规则。它只保存合同，不自动创建、启动、监听或重试代理。
+- 失败出口分两类：`spec` 结构不合规与 `taskName` 超 32 字在取上下文之前拒绝，零草稿零工件、报错结尾要求「请修正 spec 后重新提交」；锚点反查、未探查标记、合同校验、源核实、证据核实五类失败先落这次渲染产物草稿，报错末尾追加「可用 edit_plan_draft 修改草稿」与两份草稿的工作区相对路径；派遣摘要超限只能改写更短的方案、不落草稿。
 - 主会话读取两份工件后按任务 ID、完整执行组和依赖交付派遣，维护领取/回报并汇总全覆盖；各组产出稳定后即可组织对应组级验收，全部任务与收尾完成后再冻结源状态并做最终全局收口。工具 render 不是交接真源；同轮共享证据仅在相关源与条件未变化时复用。
 - 执行者只修改获批任务和文件，先读两份工件，完成修改与快速自检；获明确授权时由执行者或直行主会话运行声明的执行取证并保存原始结果。执行者自检不等于正式验收。
 - reviewer 按指定任务/检查范围只读复核期望、禁止和原始证据；只读复核由 reviewer 完成，需要写临时证据的执行取证由获批执行者或直行主会话完成，reviewer 读取结果后独立下结论。
@@ -44,7 +45,7 @@ main 保留 `send_message`、`list_agents`，通过官方开关不注册 `interr
 | 角色标识与顺序 | `lib/role-contract.js`、`lib/agent-runtime.js`、`lib/runtime-lifecycle.js`、`lib/preset-sync.js` | `ROLE_IDS`/`ROLE_ORDERS` 是冻结身份与顺序合同，`PLANNER_PRESET_ID`/`REVIEWER_PRESET_ID`/`PROBER_PRESET_ID` 从同一数组派生；只描述身份与装配顺序，不承载权限策略。 |
 | gateWords | `assets/presets/extra-plan/agent.cordis.yml` + `lib/gate-words.js` | YAML 六键是唯一值源，apply 先整组校验，再注册六个变量；选项文案由闸门工具消费，旧词不推进状态。详见 [机制设计](ai-机制设计.md)。 |
 | run_code 组判定 | `lib/run-code-static.js` + 根入口 | 仅对根级脚本成员逐点判定、组拒零副作用；静态识别脚本套脚本即拒绝，不展开参数源码；安全静态 literal 子集覆盖对象/数组/尾逗号，动态参数保留 argsText 走运行时瀑布；多调用需独立容错，planner 单实例受调用点和实际次数上限。 |
-| save_plan/save_probe | `lib/save-contract.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js` | 合同、校验、与草稿工具共享的源/证据核实、单次临时写入/顺序发布与有限清理、工具工厂分层；失败明确报错，由 AI 主动重试，不跨调用恢复旧事务。限制值以源码为准，详见机制设计与 step-06。 |
+| save_plan/save_probe | `lib/save-plan-spec.js`、`lib/save-plan-render.js`、`lib/save-contract.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js` | `save_plan` 入参只有结构化 `spec`：`spec` 规范化与派生（字段真源 `lib/save-plan-spec.js`）→ 锚点反查回填修改位置 → 渲染两份 Markdown（`lib/save-plan-render.js`）→ 沿用文本合同校验 → 源/证据核实 → `atomicCommit` 双写；失败草稿即渲染产物。合同、探查校验、与草稿工具共享的源/证据核实、单次临时写入/顺序发布与有限清理、工具工厂分层；失败明确报错，由 AI 主动重试，不跨调用恢复旧事务。限制值以源码为准，详见机制设计与 step-06。 |
 | planner 预算 | `lib/planner-budget.js` | 非免计的 planner 直呼（含不等待的 job_output）先查额度；脚本按外层容器计，不重复扣普通成员；按锚点计数，提醒/耗尽后申请继续探查；`exploreBudget` 不等于历史 evidence 数。 |
 | 模型路由 | `lib/model-routing.js` | planner 与非 planner 分离；legacy（兼容）/strict（严格）由开关分流，共用「超时时长」的配置值（默认 3 秒）；strict 选择新候选须通过真实探针，继承路由不表示通过本次探针。详见 [机制设计](ai-机制设计.md)。 |
 | A/C/M 投影 | `lib/assembly-presentation.js` + 根入口 | 只改模型可见 assembly/schema/catalog，不替代 runtime deny；PTC 首轮手写 `tool:read`，L 段回宿主原文。A 验收保留合法 raw/history，只抑制新增发布重复，不以清历史达标。 |

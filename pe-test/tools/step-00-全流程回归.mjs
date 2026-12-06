@@ -80,6 +80,11 @@ import { probePathOf } from '../../lib/save-probe-validation.js'
 import { validateSavePlanContract as validateRealSavePlanContract } from '../../lib/save-plan-validation.js'
 import { SAVE_PLAN_LIMITS as REAL_SAVE_PLAN_LIMITS, formatSavePlanSummary as formatRealSavePlanSummary, renderSavePlan as renderRealSavePlan } from '../../lib/save-contract.js'
 import { createSaveToolFactories } from '../../lib/save-tool-factories.js'
+// save_plan 新契约：spec 规范化/渲染/解析/锚点反查是公开纯函数，测试按真实执行口径复用而不复制实现。
+import { normalizeSpec as normalizeSavePlanSpec } from '../../lib/save-plan-spec.js'
+import { renderPlanMarkdown as renderSavePlanPlanMarkdown, renderChecklistMarkdown as renderSavePlanChecklistMarkdown } from '../../lib/save-plan-render.js'
+import { parseTaskDocument as parseSavePlanTaskDocument } from '../../lib/save-plan-markdown-parser.js'
+import { anchorLookupPoint as lookupSavePlanAnchor, createSourceEntryResolver as createSavePlanSourceResolver } from '../../lib/save-source-verification.js'
 const {
   routeDenyReason,
   planDenyReason,
@@ -3329,7 +3334,23 @@ schemaRegistration.listeners['agent/created'][0]({ agent: schemaAgent, source: '
 const schemaSaveProbe = schemaRegistration.registered.find((definition) => definition.name === 'save_probe')
 const schemaSavePlan = schemaRegistration.registered.find((definition) => definition.name === 'save_plan')
 const schemaPlanDescription = schemaSavePlan === undefined ? '' : String(schemaSavePlan.description || ''); const schemaPlanParameters = schemaSavePlan === undefined || schemaSavePlan.parameters === undefined ? {} : schemaSavePlan.parameters; const schemaDescription = schemaSaveProbe === undefined ? '' : String(schemaSaveProbe.description || ''); const planProperties = schemaPlanParameters.properties || {}; const probeParameters = schemaSaveProbe === undefined || schemaSaveProbe.parameters === undefined ? {} : schemaSaveProbe.parameters; const probeProperties = probeParameters.properties || {}; const planText = JSON.stringify(schemaPlanParameters); const probeText = JSON.stringify(probeParameters); const forbiddenPlan = ['原子双写', '插件将校验', '插件会净化', '不得编造内容、数值或行号']; const forbiddenProbe = ['pro 规划子代理', 'subagent_plan', '委派', '主会话线索模式', '超限会拒绝', '不静默截断', '插件会净化']
-check('SCHEMA1 save_plan schema 结构契约（不锁描述文案）', schemaSavePlan !== undefined && schemaPlanParameters.type === 'object' && JSON.stringify(schemaPlanParameters.required) === JSON.stringify(['plan', 'checklist']) && schemaPlanParameters.additionalProperties === false && Object.keys(planProperties).length === 3 && ['plan', 'checklist'].every((key) => planProperties[key] !== undefined && typeof planProperties[key].description === 'string' && planProperties[key].description.trim().length > 0) && schemaSavePlan.output !== undefined && schemaSavePlan.output.schema !== undefined && Object.keys(schemaSavePlan.output.schema.properties || {}).length === 1 && schemaSavePlan.output.schema.properties.paths !== undefined && JSON.stringify(schemaSavePlan.output.schema.required) === JSON.stringify(['paths']) && schemaSavePlan.output.schema.additionalProperties === false && schemaPlanDescription.trim().length > 0 && JSON.stringify(schemaPlanParameters).length > 0 && forbiddenPlan.every((word) => !planText.includes(word)), true)
+// schema 关键字白名单：save_plan 只允许宿主白名单关键字；出现校验约束类关键字（pattern/minItems/.../oneOf）即失败。
+const SCHEMA1_ALLOWED_KEYWORDS = ['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'description']
+const SCHEMA1_FORBIDDEN_KEYWORDS = ['pattern', 'minItems', 'maxItems', 'minLength', 'maxLength', 'oneOf']
+const schemaKeywordScanOf = (schema, scan = { keywords: new Set(), forbidden: new Set() }) => {
+  if (schema === null || typeof schema !== 'object') return scan
+  for (const key of Object.keys(schema)) {
+    scan.keywords.add(key)
+    if (SCHEMA1_FORBIDDEN_KEYWORDS.includes(key)) scan.forbidden.add(key)
+  }
+  const schemaProperties = schema.properties !== null && typeof schema.properties === 'object' ? schema.properties : {}
+  for (const name of Object.keys(schemaProperties)) schemaKeywordScanOf(schemaProperties[name], scan)
+  if (schema.items !== undefined) schemaKeywordScanOf(schema.items, scan)
+  return scan
+}
+const schema1KeywordScan = schemaKeywordScanOf(schemaPlanParameters)
+check('SCHEMA1 save_plan schema 结构契约（不锁描述文案）', schemaSavePlan !== undefined && schemaPlanParameters.type === 'object' && JSON.stringify(schemaPlanParameters.required) === JSON.stringify(['spec']) && schemaPlanParameters.additionalProperties === false && JSON.stringify(Object.keys(planProperties).sort()) === JSON.stringify(['spec', 'taskName']) && ['spec', 'taskName'].every((key) => planProperties[key] !== undefined && typeof planProperties[key].description === 'string' && planProperties[key].description.trim().length > 0) && planProperties.spec.type === 'object' && planProperties.spec.additionalProperties === false && JSON.stringify(planProperties.spec.required) === JSON.stringify(['dispatchNote', 'reviewNote', 'tasks', 'checks']) && schemaSavePlan.output !== undefined && schemaSavePlan.output.schema !== undefined && JSON.stringify(Object.keys(schemaSavePlan.output.schema.properties || {})) === JSON.stringify(['paths']) && JSON.stringify(schemaSavePlan.output.schema.required) === JSON.stringify(['paths']) && schemaSavePlan.output.schema.additionalProperties === false && schemaPlanDescription.trim().length > 0 && JSON.stringify(schemaPlanParameters).length > 0 && forbiddenPlan.every((word) => !planText.includes(word)), true)
+check('SCHEMA1b save_plan schema 只用宿主白名单关键字', schema1KeywordScan.keywords.size === SCHEMA1_ALLOWED_KEYWORDS.length && JSON.stringify(Array.from(schema1KeywordScan.keywords).sort()) === JSON.stringify(SCHEMA1_ALLOWED_KEYWORDS.slice().sort()) && schema1KeywordScan.forbidden.size === 0 && schema1KeywordScan.keywords.has('enum') && schema1KeywordScan.keywords.has('items'), true)
 check('SCHEMA2 save_probe schema 结构契约（不锁描述文案与长度）', schemaDescription.trim().length > 0 && Object.keys(probeProperties).length === 6 && JSON.stringify(probeParameters.required) === JSON.stringify(['fileMap', 'focusAreas', 'exclusions', 'background']) && probeParameters.additionalProperties === false && ['fileMap', 'focusAreas', 'exclusions', 'background', 'evidence'].every((key) => probeProperties[key] !== undefined && typeof probeProperties[key].description === 'string' && probeProperties[key].description.trim().length > 0) && ['fileMap', 'focusAreas', 'exclusions', 'background'].every((key) => probeProperties[key].items !== undefined && probeProperties[key].items.properties !== undefined) && probeProperties.evidence.items.properties.line !== undefined && probeProperties.evidence.items.properties.value !== undefined && probeProperties.evidence.items.properties.text !== undefined && ['20000', '32000', '50', '20', '150', '1024', '400', '120', '1000', '240', '32'].every((value) => (schemaDescription + probeText).includes(value)) && forbiddenProbe.every((word) => !probeText.includes(word)), true)
 
 // ── SAVE-CONTRACT/G2 系列：真实生产合同结构、交接、摘要与工厂接线 ────────
@@ -3788,10 +3809,48 @@ try {
   const g2FactoryCwd = join(g2FactoryEvidenceRoot, 'work')
   mkdirSync(join(g2FactoryCwd, 'g2-fixture'), { recursive: true })
   writeFileSync(join(g2FactoryCwd, 'g2-fixture', 'minimal.js'), 'fixture\n', 'utf8')
+  // spec 是唯一入参真源；下面这份手写文本降级为「渲染对照常量」，只用于字段前缀比对与解析诊断对照。
   const g2MinimalPair = {
     plan: '- 派遣说明：x\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 修改点：M1\n- 修改位置：L1\n- 定位锚点：fixture\n- 修改：x\n- 执行组：G1\n- 依赖：无\n- 依赖理由：无\n- 分组理由：无\n- 自检：x',
     checklist: '- 验收说明：x\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 对应修改点：M1\n- 验收定位：minimal.js exists\n- 期望：x\n- 禁止：x\n- 正式验收：[检查1]\n[检查1] x\n- 验收组：R1\n- 取证方式：只读复核\n- 工作目录：.\n- 检查：x\n- 验收证据：x',
   }
+  // g2MinimalSpec：plan.dispatch 一句话、1 任务、g2-fixture/minimal.js 修改、1 点 anchor='fixture'、checklist.note、1 验收任务、1 检查 id='check-1'。
+  const g2MinimalSpec = {
+    dispatchNote: '按 g2-fixture/minimal.js 完成最小改动',
+    reviewNote: '按最小改动逐项复核',
+    tasks: [{
+      title: '最小改动任务',
+      group: 'G1',
+      selfChecks: ['node --check g2-fixture/minimal.js'],
+      prohibitions: ['不得改动授权范围外的文件'],
+      formalAcceptance: ['check-1'],
+      files: [{
+        path: 'g2-fixture/minimal.js',
+        operation: 'modify',
+        points: [{
+          action: '完成 g2-fixture/minimal.js 的最小结构与行为修改',
+          anchor: 'fixture',
+          acceptance: { location: 'g2-fixture/minimal.js 结构与行为成立', expectations: ['修改后结构成立'] },
+        }],
+      }],
+    }],
+    checks: [{ id: 'check-1', title: '最小结构检查', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['node --check g2-fixture/minimal.js'], evidence: ['node --check 退出码 0'] }],
+  }
+  // 渲染产物=真实执行口径：normalize → 按真实源文件锚点反查回填修改位置 → 渲染（插件内部固定顺序）。
+  const g2RenderOf = (spec) => {
+    const model = normalizeSavePlanSpec(spec)
+    const resolver = createSavePlanSourceResolver(createPathContext({ workspaceRoot: g2FactoryCwd }))
+    for (const task of model.tasks) {
+      for (const file of task.files) {
+        if (file.operation !== 'modify') continue
+        const entry = resolver.resolve(file.path)
+        for (const point of file.points) lookupSavePlanAnchor(entry, file.path, point)
+      }
+    }
+    return { plan: renderSavePlanPlanMarkdown(model), checklist: renderSavePlanChecklistMarkdown(model), diagnostics: model.diagnostics }
+  }
+  const g2MinimalRendered = g2RenderOf(g2MinimalSpec)
+  const g2MinimalRenderedAgain = g2RenderOf(g2MinimalSpec)
   check('G2-H 纯validator允许短正文', g2MinimalPair.plan.length < 200 && g2MinimalPair.checklist.length < 200 && validateRealSavePlanContract(g2MinimalPair.plan, g2MinimalPair.checklist).ok, true)
   const g2FactoryIo = { atomic: 0, committed: null }
   const g2Factories = createSaveToolFactories({
@@ -3800,26 +3859,89 @@ try {
     getPathContext: () => createPathContext({ workspaceRoot: g2FactoryCwd }),
   })
   const g2SavePlanDefinition = g2Factories.defineSavePlan()
-  let g2ShortFactoryError = null
-  try { await g2SavePlanDefinition.execute(g2MinimalPair, { agent: { session: { header: { cwd: g2FactoryCwd, id: 'g2-factory' } } } }) } catch (error) { g2ShortFactoryError = error instanceof Error ? error.message : String(error) }
-  check('G2-H factory短正文按双方至少200字符拒绝', g2ShortFactoryError !== null && g2ShortFactoryError.includes('内容过短') && g2FactoryIo.atomic === 0, true)
-  const g2InvalidLongPair = {
-    plan: g2Pad(g2OneTaskPair.plan),
-    checklist: g2Pad(g2OneTaskPair.checklist.replace('- 正式验收：[检查1]', '- 正式验收：[检查9]')),
+  const g2FactoryExec = { agent: { session: { header: { cwd: g2FactoryCwd, id: 'g2-factory' } } } }
+  // ② 缺 spec / 非对象：报错含「spec 参数缺失」且不落草稿、零 atomic（旧字符串入参形状同样必须拒绝）。
+  const g2SpecGuardCases = [
+    ['旧字符串入参', { plan: g2MinimalPair.plan, checklist: g2MinimalPair.checklist }],
+    ['缺 spec', {}],
+    ['spec 为 null', { spec: null }],
+    ['spec 为数组', { spec: [g2MinimalSpec] }],
+  ]
+  const g2SpecGuardResults = []
+  for (const [label, args] of g2SpecGuardCases) {
+    const guardBefore = g2FactoryIo.atomic
+    let guardError = ''
+    try { await g2SavePlanDefinition.execute(args, g2FactoryExec) } catch (error) { guardError = error instanceof Error ? error.message : String(error) }
+    g2SpecGuardResults.push({ label, error: guardError, delta: g2FactoryIo.atomic - guardBefore })
   }
-  let g2InvalidFactoryError = null
-  try { await g2SavePlanDefinition.execute(g2InvalidLongPair) } catch (error) { g2InvalidFactoryError = error instanceof Error ? error.message : String(error) }
-  check('G2-H 非法结构在atomic前拒绝', g2InvalidFactoryError !== null && g2InvalidFactoryError.startsWith('save_plan: 文件级任务合同校验不通过') && g2FactoryIo.atomic === 0, true)
-  const g2FactoryValidPlan = g2Pad(g2MinimalPair.plan + '\n普通方案补充：保持正文逐字保存\nPLAN_FIELD_SENTINEL')
-  const g2FactoryValidChecklist = g2Pad(g2MinimalPair.checklist + '\n普通验收补充：保持正文逐字保存\nCHECKLIST_FIELD_SENTINEL')
+  check('G2-H 缺spec或非对象报错含spec参数缺失且零atomic', g2SpecGuardResults.length === 4 && g2SpecGuardResults.every((item) => item.error.includes('spec 参数缺失') && item.delta === 0), true)
+  // ③ taskName 超 32 字（33 字）：报错含「taskName」且不落草稿、零 atomic（不再静默截断）。
+  const g2TaskNameBefore = g2FactoryIo.atomic
+  const g2TaskNameRaw = 'x'.repeat(33)
+  let g2TaskNameError = ''
+  try { await g2SavePlanDefinition.execute({ spec: g2MinimalSpec, taskName: g2TaskNameRaw }, g2FactoryExec) } catch (error) { g2TaskNameError = error instanceof Error ? error.message : String(error) }
+  check('G2-H taskName33字报错含taskName且零atomic', g2TaskNameRaw.length === 33 && g2TaskNameError.includes('taskName') && g2FactoryIo.atomic === g2TaskNameBefore, true)
+  // ⑤ 同一 spec 渲染两次字节一致；渲染产物与手写对照文本的字段前缀集合一致（渲染不新增/不漏字段）。
+  const g2FieldPrefixSetOf = (text) => Array.from(new Set(String(text).split('\n').filter((line) => line !== '').map((line) => {
+    if (line.startsWith('[任务') || line.startsWith('[检查')) return line.slice(0, line.indexOf(']') + 1)
+    const colon = line.indexOf('：')
+    return line.startsWith('- ') && colon > 2 ? line.slice(0, colon + 1) : line
+  }))).sort()
+  check('G2-H 同一spec两次渲染字节一致', g2MinimalRendered.plan.length > 0 && g2MinimalRendered.checklist.length > 0 && g2MinimalRendered.plan === g2MinimalRenderedAgain.plan && g2MinimalRendered.checklist === g2MinimalRenderedAgain.checklist, true)
+  check('G2-H 渲染产物与对照文本字段前缀一致', g2FieldPrefixSetOf(g2MinimalRendered.plan).length > 5 && JSON.stringify(g2FieldPrefixSetOf(g2MinimalRendered.plan)) === JSON.stringify(g2FieldPrefixSetOf(g2MinimalPair.plan)) && JSON.stringify(g2FieldPrefixSetOf(g2MinimalRendered.checklist)) === JSON.stringify(g2FieldPrefixSetOf(g2MinimalPair.checklist)), true)
+  // ⑥ 行断言：每行只可能是「- 字段：值」或标题行，无 \r、无未闭合引号。
+  const g2BadRenderLinesOf = (label, text) => {
+    const bad = []
+    const lines = String(text).split('\n')
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]
+      if (line === '') continue
+      const shaped = /^\[任务\d+\] .+$/.test(line) || /^\[检查\d+\] .+$/.test(line) || /^\[收尾\]$/.test(line) || /^\[全局验收\]$/.test(line) || /^- [^：]+：.*$/.test(line)
+      const asciiQuotes = (line.match(/"/g) || []).length
+      const openQuotes = (line.match(/“/g) || []).length
+      const closeQuotes = (line.match(/”/g) || []).length
+      if (!shaped || line.includes('\r') || asciiQuotes % 2 !== 0 || openQuotes !== closeQuotes) bad.push([label, index + 1, line])
+    }
+    return bad
+  }
+  const g2BadRenderLines = g2BadRenderLinesOf('plan', g2MinimalRendered.plan).concat(g2BadRenderLinesOf('checklist', g2MinimalRendered.checklist))
+  check('G2-H 渲染产物每行「- 字段：值」且无残留换行或未闭合引号', g2MinimalRendered.plan.split('\n').length > 5 && g2MinimalRendered.checklist.split('\n').length > 5 && g2BadRenderLines.length === 0, true)
+  // ⑦ 续行诊断正反用例：渲染单行化后仍要抓「字段值被换行拆开」的手改文本。
+  const g2ContinuationPlan = g2MinimalPair.plan.replace('- 修改：x', '- 修改：第一行\n第二行续写')
+  const g2ContinuationDiagnostics = parseSavePlanTaskDocument(g2ContinuationPlan, 'plan').diagnostics
+  check('G2-H 续行诊断正例·裸续行恰1条且归任务1', g2ContinuationPlan.includes('第二行续写') && Array.isArray(g2ContinuationDiagnostics) && g2ContinuationDiagnostics.length === 1 && String(g2ContinuationDiagnostics[0].message).includes('疑似续行') && g2ContinuationDiagnostics[0].field === '修改' && g2ContinuationDiagnostics[0].subjectId === 1, true)
+  check('G2-H 续行诊断反例·对照文本与渲染产物解析诊断0', parseSavePlanTaskDocument(g2MinimalPair.plan, 'plan').diagnostics.length === 0 && parseSavePlanTaskDocument(g2MinimalPair.checklist, 'checklist').diagnostics.length === 0 && parseSavePlanTaskDocument(g2MinimalRendered.plan, 'plan').diagnostics.length === 0 && parseSavePlanTaskDocument(g2MinimalRendered.checklist, 'checklist').diagnostics.length === 0, true)
+  // ⑧a normalize 失败：报错以「请修正 spec 后重新提交」结尾，零草稿零 atomic（不落 .md_mid）。
+  const g2NormalizeBefore = g2FactoryIo.atomic
+  let g2NormalizeError = ''
+  try { await g2SavePlanDefinition.execute({ spec: { dispatchNote: '只有派遣说明' }, taskName: 'normalize-fail' }, g2FactoryExec) } catch (error) { g2NormalizeError = error instanceof Error ? error.message : String(error) }
+  check('G2-H normalize失败以「请修正 spec 后重新提交」结尾且零草稿零atomic', g2NormalizeError.includes('spec 结构规范失败') && g2NormalizeError.trimEnd().endsWith('请修正 spec 后重新提交') && g2FactoryIo.atomic === g2NormalizeBefore, true)
+  // ⑧b 合同失败（spec 合法、渲染后的合同不通过）：报错含「可用 edit_plan_draft 修改草稿」，草稿正文=渲染产物。
+  const g2DuplicateCheckSpec = JSON.parse(JSON.stringify(g2MinimalSpec))
+  g2DuplicateCheckSpec.checks.push({ id: 'check-2', title: '最小结构检查', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['node --check g2-fixture/minimal.js'], evidence: ['node --check 退出码 0'] })
+  g2DuplicateCheckSpec.tasks[0].formalAcceptance = ['check-1', 'check-2']
+  const g2DuplicateRendered = g2RenderOf(g2DuplicateCheckSpec)
+  const g2ContractBefore = g2FactoryIo.atomic
+  let g2ContractError = ''
+  try { await g2SavePlanDefinition.execute({ spec: g2DuplicateCheckSpec, taskName: 'contract-fail' }, g2FactoryExec) } catch (error) { g2ContractError = error instanceof Error ? error.message : String(error) }
+  const g2ContractDraftFiles = g2FactoryIo.committed === null ? [] : g2FactoryIo.committed[2]
+  const g2ContractDraftOf = (prefix) => (Array.isArray(g2ContractDraftFiles) ? g2ContractDraftFiles.find((file) => String(file.name).startsWith(prefix)) : undefined)
+  const g2ContractPlanDraft = g2ContractDraftOf('方案-')
+  const g2ContractCheckDraft = g2ContractDraftOf('验收-')
+  check('G2-H 合同失败含「可用 edit_plan_draft 修改草稿」且草稿正文=渲染产物', g2DuplicateRendered.diagnostics.length === 0 && g2ContractError.includes('文件级任务合同校验不通过') && g2ContractError.includes('可用 edit_plan_draft 修改草稿') && g2FactoryIo.atomic === g2ContractBefore + 1 && g2ContractPlanDraft !== undefined && g2ContractCheckDraft !== undefined && String(g2ContractPlanDraft.name).endsWith('.md_mid') && String(g2ContractCheckDraft.name).endsWith('.md_mid') && g2ContractPlanDraft.content === g2DuplicateRendered.plan && g2ContractCheckDraft.content === g2DuplicateRendered.checklist, true)
+  // ④ 合法 spec：返回双 paths 且 atomic 恰一次；落盘正文=渲染产物（不再与入参文本比）。
+  const g2ValidBefore = g2FactoryIo.atomic
   let g2FactoryResult = null
   let g2FactoryError = null
   try {
-    g2FactoryResult = await g2SavePlanDefinition.execute({ plan: g2FactoryValidPlan, checklist: g2FactoryValidChecklist }, { agent: { session: { header: { cwd: g2FactoryCwd, id: 'g2-factory' } } } })
+    g2FactoryResult = await g2SavePlanDefinition.execute({ spec: g2MinimalSpec, taskName: 'minimal' }, g2FactoryExec)
   } catch (error) { g2FactoryError = error instanceof Error ? error.message : String(error) }
-  check('G2-H factory合法正文双方至少200字符并返回两paths', g2FactoryError === null && g2FactoryValidPlan.length >= 200 && g2FactoryValidChecklist.length >= 200 && g2FactoryResult !== null && Array.isArray(g2FactoryResult.paths) && g2FactoryResult.paths.length === 2 && g2FactoryIo.atomic === 1, true)
-  check('G2-H factory双正文逐字保留', g2FactoryIo.committed !== null && Array.isArray(g2FactoryIo.committed[2]) && g2FactoryIo.committed[2][0].content === g2FactoryValidPlan && g2FactoryIo.committed[2][1].content === g2FactoryValidChecklist, true)
-  const g2FactoryRendered = g2FactoryResult === null ? [] : g2SavePlanDefinition.output.render({ plan: g2FactoryValidPlan, checklist: g2FactoryValidChecklist }, g2FactoryResult)
+  const g2CommittedFiles = g2FactoryIo.committed === null ? [] : g2FactoryIo.committed[2]
+  check('G2-H 合法spec返回双paths且atomic恰一次', g2FactoryError === null && g2FactoryResult !== null && Array.isArray(g2FactoryResult.paths) && g2FactoryResult.paths.length === 2 && g2FactoryResult.paths.every((path) => typeof path === 'string' && path.endsWith('.md')) && g2FactoryResult.paths[0].includes('方案-') && g2FactoryResult.paths[1].includes('验收-') && g2FactoryIo.atomic === g2ValidBefore + 1, true)
+  const g2CommittedPlanText = Array.isArray(g2CommittedFiles) && g2CommittedFiles[0] !== undefined ? String(g2CommittedFiles[0].content) : ''
+  const g2CommittedChecklistText = Array.isArray(g2CommittedFiles) && g2CommittedFiles[1] !== undefined ? String(g2CommittedFiles[1].content) : ''
+  check('G2-H 落盘正文=渲染产物且渲染产物再解析无诊断', g2CommittedPlanText === g2MinimalRendered.plan && g2CommittedChecklistText === g2MinimalRendered.checklist && parseSavePlanTaskDocument(g2CommittedPlanText, 'plan').diagnostics.length === 0 && parseSavePlanTaskDocument(g2CommittedChecklistText, 'checklist').diagnostics.length === 0, true)
+  const g2FactoryRendered = g2FactoryResult === null ? [] : g2SavePlanDefinition.output.render({ spec: g2MinimalSpec, taskName: 'minimal' }, g2FactoryResult)
   const g2FactoryRenderText = Array.isArray(g2FactoryRendered) && g2FactoryRendered.length === 1 && g2FactoryRendered[0].type === 'text' ? g2FactoryRendered[0].text : ''
   const g2FactoryExpectedText = g2FactoryResult !== null && Array.isArray(g2FactoryResult.paths) ? g2FactoryResult.paths.map((path) => String(path)).join('\n') : ''
   check('G2-H factory structured output只含paths且render精确双路径', JSON.stringify(Object.keys(g2SavePlanDefinition.output.schema.properties || {})) === JSON.stringify(['paths']) && JSON.stringify(g2SavePlanDefinition.output.schema.required) === JSON.stringify(['paths']) && g2SavePlanDefinition.output.schema.additionalProperties === false && g2FactoryResult !== null && Array.isArray(g2FactoryRendered) && g2FactoryRendered.length === 1 && g2FactoryRendered[0].type === 'text' && g2FactoryRenderText === g2FactoryExpectedText, true)
@@ -5030,42 +5152,69 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     return { io, savePlan: createSaveToolFactories(deps).defineSavePlan(), draft: createPlanDraftToolFactories(deps).defineEditPlanDraft() }
   }
   const draftExecOf = (cwd) => ({ agent: { session: { header: { cwd, id: 'draft-exec' } } } })
-  // 合同失败但正文够长的夹具：单点破坏正式验收引用（沿用既有 g2InvalidLongPair 手法）。
-  const draftInvalidPair = { plan: g2Pad(g2OneTaskPair.plan), checklist: g2Pad(g2OneTaskPair.checklist.replace('- 正式验收：[检查1]', '- 正式验收：[检查9]')) }
+  // spec 化夹具：spec 结构合法（normalize 0 诊断）+ 两个检查签名相同（只有合同层能拒），正文由渲染器给出。
+  const draftCheckSpec = (id, scope) => ({ id, title: '草稿' + scope + '检查', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['核对草稿' + scope + '结构'], evidence: ['草稿' + scope + '结构可复核'] })
+  const draftCreateFile = (path) => ({ path, operation: 'create', points: [{ action: '新建 ' + path, acceptance: { location: path + ' 存在且内容可读', expectations: ['目标文件存在'] } }] })
+  const draftRenderOf = (spec) => {
+    const model = normalizeSavePlanSpec(spec)
+    return { plan: renderSavePlanPlanMarkdown(model), checklist: renderSavePlanChecklistMarkdown(model), diagnostics: model.diagnostics }
+  }
+  const draftInvalidSpec = {
+    dispatchNote: '草稿失败矩阵：合法 spec、渲染后合同不通过',
+    reviewNote: '草稿失败矩阵：验收侧逐项复核',
+    tasks: [{
+      title: '草稿失败矩阵任务',
+      group: 'G1',
+      selfChecks: ['核对草稿失败矩阵结构'],
+      prohibitions: ['不得把占位正文当作合法输入'],
+      formalAcceptance: ['check-1', 'check-2'],
+      files: [draftCreateFile('g2-synthetic/draft-fail-target.js')],
+    }],
+    checks: [draftCheckSpec('check-1', '失败'), draftCheckSpec('check-2', '失败')],
+  }
+  const draftInvalidPair = draftRenderOf(draftInvalidSpec)
   const draftInvalidContract = validateRealSavePlanContract(draftInvalidPair.plan, draftInvalidPair.checklist)
-  checkTrue('DRAFT6 合同失败夹具自证：validator 拒绝且非摘要超限（只走落草稿分支）', draftInvalidContract.ok === false && draftInvalidContract.limitExceeded === false)
+  checkTrue('DRAFT6 合同失败夹具自证：spec 结构合法、validator 拒绝且非摘要超限（只走落草稿分支）', draftInvalidPair.diagnostics.length === 0 && draftInvalidContract.ok === false && draftInvalidContract.limitExceeded === false)
   const draftFailRoot = makeWTemp('dsh-plan-draft-fail')
   const draftFailTools = draftToolsFor(draftFailRoot, draftSavePlanDir)
   let draftFailError = ''
-  try { await draftFailTools.savePlan.execute(draftInvalidPair, draftExecOf(draftFailRoot)) } catch (error) { draftFailError = error instanceof Error ? error.message : String(error) }
+  try { await draftFailTools.savePlan.execute({ spec: draftInvalidSpec }, draftExecOf(draftFailRoot)) } catch (error) { draftFailError = error instanceof Error ? error.message : String(error) }
   const draftFailDir = join(draftFailRoot, draftSavePlanDir, 'draft')
   const draftFailNames = draftNamesOf(draftFailDir)
   const draftFailPlanName = draftFailNames.find((name) => name.startsWith('方案-'))
   const draftFailCheckName = draftFailNames.find((name) => name.startsWith('验收-'))
   checkTrue('DRAFT7 合同失败在 savePlanDir/draft 下写出 方案-/验收- 两份 .md_mid', draftFailNames.length === 2 && draftFailPlanName !== undefined && draftFailCheckName !== undefined && draftFailNames.every((name) => name.endsWith('.md_mid')))
-  checkTrue('DRAFT8 两份草稿正文与本次入参逐字一致（可供 edit_plan_draft 就地修复）', draftFailPlanName !== undefined && draftFailCheckName !== undefined && readFileSync(join(draftFailDir, draftFailPlanName), 'utf8') === draftInvalidPair.plan && readFileSync(join(draftFailDir, draftFailCheckName), 'utf8') === draftInvalidPair.checklist)
+  checkTrue('DRAFT8 两份草稿正文=渲染产物（normalize→渲染，可供 edit_plan_draft 就地修复）', draftFailPlanName !== undefined && draftFailCheckName !== undefined && readFileSync(join(draftFailDir, draftFailPlanName), 'utf8') === draftInvalidPair.plan && readFileSync(join(draftFailDir, draftFailCheckName), 'utf8') === draftInvalidPair.checklist)
   const draftFailPaths = [draftFailPlanName, draftFailCheckName].filter((name) => name !== undefined).map((name) => draftToPosix(join(draftSavePlanDir, 'draft', name)))
   checkTrue('DRAFT9 错误文本保留合同诊断并含两份草稿相对路径与 edit_plan_draft 提示、零正式工件', draftFailError.startsWith('save_plan:') && draftFailError.includes(draftInvalidContract.error) && draftFailPaths.length === 2 && draftFailPaths.every((value) => draftFailError.includes(value)) && draftFailError.includes('edit_plan_draft') && draftFailTools.io.filter((entry) => entry.op === 'commit').length === 0)
-  // ③ limitExceeded 为 true：只能改写更短的方案，不写草稿。超限夹具由常量上限派生，逐个候选取真命中者。
-  const draftLimitPad = 'x'.repeat(REAL_SAVE_PLAN_LIMITS.maxSummaryChars + 1000)
-  const draftLimitPair = [
-    g2Pair({ tasks: [g2Task(1, { title: '超限摘要' + draftLimitPad })] }),
-    g2Pair({ tasks: [g2Task(1, { selfChecks: ['核对合成任务1' + draftLimitPad] })] }),
-    g2Pair({ tasks: [g2Task(1, { modifications: ['细节' + draftLimitPad] })] }),
-  ].find((pair) => validateRealSavePlanContract(pair.plan, pair.checklist).limitExceeded === true)
-  const draftLimitContract = draftLimitPair === undefined ? null : validateRealSavePlanContract(draftLimitPair.plan, draftLimitPair.checklist)
-  checkTrue('DRAFT10 摘要超限夹具自证：limitExceeded 为 true（上限取 SAVE_PLAN_LIMITS.maxSummaryChars）', draftLimitContract !== null && draftLimitContract.ok === false && draftLimitContract.limitExceeded === true)
+  // ③ limitExceeded 为 true：只能改写更短的方案，不写草稿。超限夹具由 spec 的任务标题撑到上限之上（摘要取自渲染后合同正文）。
+  const draftLimitSpec = {
+    dispatchNote: '摘要超限：合法 spec、只触发摘要上限',
+    reviewNote: '摘要超限：验收侧逐项复核',
+    tasks: [{
+      title: '超限摘要' + 'x'.repeat(REAL_SAVE_PLAN_LIMITS.maxSummaryChars + 1000),
+      group: 'G1',
+      selfChecks: ['核对摘要上限'],
+      prohibitions: ['不得把占位正文当作合法输入'],
+      formalAcceptance: ['check-1'],
+      files: [draftCreateFile('g2-synthetic/draft-limit-target.js')],
+    }],
+    checks: [draftCheckSpec('check-1', '上限')],
+  }
+  const draftLimitPair = draftRenderOf(draftLimitSpec)
+  const draftLimitContract = validateRealSavePlanContract(draftLimitPair.plan, draftLimitPair.checklist)
+  checkTrue('DRAFT10 摘要超限夹具自证：limitExceeded 为 true（上限取 SAVE_PLAN_LIMITS.maxSummaryChars）', draftLimitPair.diagnostics.length === 0 && draftLimitContract.ok === false && draftLimitContract.limitExceeded === true)
   const draftLimitRoot = makeWTemp('dsh-plan-draft-limit')
   const draftLimitTools = draftToolsFor(draftLimitRoot, draftSavePlanDir)
   let draftLimitError = ''
-  if (draftLimitContract !== null) { try { await draftLimitTools.savePlan.execute(draftLimitPair, draftExecOf(draftLimitRoot)) } catch (error) { draftLimitError = error instanceof Error ? error.message : String(error) } }
+  try { await draftLimitTools.savePlan.execute({ spec: draftLimitSpec }, draftExecOf(draftLimitRoot)) } catch (error) { draftLimitError = error instanceof Error ? error.message : String(error) }
   const draftLimitDir = join(draftLimitRoot, draftSavePlanDir, 'draft')
-  checkTrue('DRAFT11 摘要超限时只回原合同诊断原文、不写草稿也不落正式工件', draftLimitContract !== null && draftLimitError === draftLimitContract.error && !existsSync(draftLimitDir) && draftLimitTools.io.length === 0)
+  checkTrue('DRAFT11 摘要超限时只回原合同诊断原文、不写草稿也不落正式工件', draftLimitContract.ok === false && draftLimitContract.limitExceeded === true && draftLimitError === draftLimitContract.error && !existsSync(draftLimitDir) && draftLimitTools.io.length === 0)
   // ④ 路径解析失败（落盘目录越界）时仍先返回合同诊断：诊断顺序不因路径问题被替换。
   const draftEscapeRoot = makeWTemp('dsh-plan-draft-escape')
   const draftEscapeTools = draftToolsFor(draftEscapeRoot, join('..', 'plan-draft-escape'))
   let draftEscapeError = ''
-  try { await draftEscapeTools.savePlan.execute(draftInvalidPair, draftExecOf(draftEscapeRoot)) } catch (error) { draftEscapeError = error instanceof Error ? error.message : String(error) }
+  try { await draftEscapeTools.savePlan.execute({ spec: draftInvalidSpec }, draftExecOf(draftEscapeRoot)) } catch (error) { draftEscapeError = error instanceof Error ? error.message : String(error) }
   checkTrue('DRAFT12 落盘目录不可解析(越界)时仍返回合同诊断且零正式工件', draftEscapeError.includes(draftInvalidContract.error) && draftEscapeTools.io.filter((entry) => entry.op === 'commit').length === 0)
   // ⑤ context 为 null（会话缺工作区路径）时抛原错误：合同通过后不落盘、不写草稿。
   const draftNullRoot = makeWTemp('dsh-plan-draft-null')
@@ -5073,10 +5222,18 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftValidPair = g2Pair({ tasks: [g2Task(1, { mainFile: 'g2-synthetic/draft-promote-target.js', fileOperation: '新建' })] })
   const draftValidPlanText = g2Pad(draftValidPair.plan)
   const draftValidChecklistText = g2Pad(draftValidPair.checklist)
-  const draftNullContract = validateRealSavePlanContract(draftValidPlanText, draftValidChecklistText)
+  // spec 夹具用新建操作：不需要锚点反查，会话缺 cwd 时仍能渲染出可过合同的正文。
+  const draftNullSpec = {
+    dispatchNote: '上下文缺失：合法 spec',
+    reviewNote: '上下文缺失：验收侧逐项复核',
+    tasks: [{ title: '上下文缺失任务', group: 'G1', selfChecks: ['核对上下文缺失分支'], prohibitions: ['不得把占位正文当作合法输入'], formalAcceptance: ['check-1'], files: [draftCreateFile('g2-synthetic/draft-promote-target.js')] }],
+    checks: [draftCheckSpec('check-1', '上下文')],
+  }
+  const draftNullRendered = draftRenderOf(draftNullSpec)
+  const draftNullContract = validateRealSavePlanContract(draftNullRendered.plan, draftNullRendered.checklist)
   let draftNullError = ''
-  try { await draftNullTools.savePlan.execute({ plan: draftValidPlanText, checklist: draftValidChecklistText }, draftExecOf('')) } catch (error) { draftNullError = error instanceof Error ? error.message : String(error) }
-  checkTrue('DRAFT13 context 为 null 时抛原错误（缺少工作区路径）且零落盘零 commit', draftNullContract.ok === true && draftValidPlanText.length >= 200 && draftValidChecklistText.length >= 200 && draftNullError.includes('缺少工作区路径') && draftNullTools.io.length === 0 && !existsSync(join(draftNullRoot, draftSavePlanDir)))
+  try { await draftNullTools.savePlan.execute({ spec: draftNullSpec }, draftExecOf('')) } catch (error) { draftNullError = error instanceof Error ? error.message : String(error) }
+  checkTrue('DRAFT13 context 为 null 时抛原错误（缺少工作区路径）且零落盘零 commit', draftNullRendered.diagnostics.length === 0 && draftNullContract.ok === true && draftNullRendered.plan.length > 0 && draftNullRendered.checklist.length > 0 && draftNullError.includes('缺少工作区路径') && draftNullTools.io.length === 0 && !existsSync(join(draftNullRoot, draftSavePlanDir)))
   // ⑥ edit_plan_draft：非白名单路径一律被拒且不创建草稿。
   const draftEditRoot = makeWTemp('dsh-plan-draft-edit')
   const draftEditTools = draftToolsFor(draftEditRoot, draftSavePlanDir)
@@ -5164,14 +5321,21 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftMarkerRoot = makeWTemp('dsh-plan-draft-marker')
   const draftMarkerTools = draftToolsFor(draftMarkerRoot, draftSavePlanDir)
   const draftMarkerDir = join(draftMarkerRoot, draftSavePlanDir, 'draft')
-  const draftMarkerPlanText = draftValidPlanText + (draftValidPlanText.endsWith('\n') ? '' : '\n') + draftMarkerLine + '\n'
+  // 标记由 spec 内容带入（任务标题），渲染产物里即出现标记 → 走未探查标记分支；草稿正文=渲染产物。
+  const draftMarkerSpec = {
+    dispatchNote: '上下文缺失：合法 spec',
+    reviewNote: '上下文缺失：验收侧逐项复核',
+    tasks: [{ title: '标记夹具任务' + draftMarkerLine, group: 'G1', selfChecks: ['核对标记分支'], prohibitions: ['不得把占位正文当作合法输入'], formalAcceptance: ['check-1'], files: [draftCreateFile('g2-synthetic/draft-marker-target.js')] }],
+    checks: [draftCheckSpec('check-1', '标记')],
+  }
+  const draftMarkerPair = draftRenderOf(draftMarkerSpec)
   let draftMarkerError = ''
-  try { await draftMarkerTools.savePlan.execute({ plan: draftMarkerPlanText, checklist: draftValidChecklistText }, draftExecOf(draftMarkerRoot)) } catch (error) { draftMarkerError = error instanceof Error ? error.message : String(error) }
+  try { await draftMarkerTools.savePlan.execute({ spec: draftMarkerSpec }, draftExecOf(draftMarkerRoot)) } catch (error) { draftMarkerError = error instanceof Error ? error.message : String(error) }
   const draftMarkerNames = draftNamesOf(draftMarkerDir)
   const draftMarkerPlanName = draftMarkerNames.find((name) => name.startsWith('方案-'))
   const draftMarkerCheckName = draftMarkerNames.find((name) => name.startsWith('验收-'))
   const draftMarkerDraftPaths = [draftMarkerPlanName, draftMarkerCheckName].filter((name) => name !== undefined).map((name) => draftToPosix(join(draftSavePlanDir, 'draft', name)))
-  checkTrue('DRAFT21b save_plan 命中未探查标记 → draft 目录仍落两份 .md_mid（正文逐字同入参）、错误含标记提示与 edit_plan_draft 引导且零正式工件', draftMarkerOf(draftMarkerPlanText) === draftMarkerLine && draftMarkerNames.length === 2 && draftMarkerNames.every((name) => name.endsWith('.md_mid')) && draftMarkerPlanName !== undefined && draftMarkerCheckName !== undefined && draftMarkerDraftPaths.length === 2 && readFileSync(join(draftMarkerDir, draftMarkerPlanName), 'utf8') === draftMarkerPlanText && readFileSync(join(draftMarkerDir, draftMarkerCheckName), 'utf8') === draftValidChecklistText && draftMarkerError.startsWith('save_plan:') && draftMarkerError.includes('未探查/待确认标记') && draftMarkerError.includes('edit_plan_draft') && draftMarkerDraftPaths.every((value) => draftMarkerError.includes(value)) && draftMarkerTools.io.filter((entry) => entry.op === 'commit').length === 0)
+  checkTrue('DRAFT21b save_plan 命中未探查标记 → draft 目录仍落两份 .md_mid（正文逐字同入参）、错误含标记提示与 edit_plan_draft 引导且零正式工件', draftMarkerOf(draftMarkerPair.plan) === draftMarkerLine && draftMarkerPair.diagnostics.length === 0 && draftMarkerNames.length === 2 && draftMarkerNames.every((name) => name.endsWith('.md_mid')) && draftMarkerPlanName !== undefined && draftMarkerCheckName !== undefined && draftMarkerDraftPaths.length === 2 && readFileSync(join(draftMarkerDir, draftMarkerPlanName), 'utf8') === draftMarkerPair.plan && readFileSync(join(draftMarkerDir, draftMarkerCheckName), 'utf8') === draftMarkerPair.checklist && draftMarkerError.startsWith('save_plan:') && draftMarkerError.includes('未探查/待确认标记') && draftMarkerError.includes('edit_plan_draft') && draftMarkerDraftPaths.every((value) => draftMarkerError.includes(value)) && draftMarkerTools.io.filter((entry) => entry.op === 'commit').length === 0)
   // edit_plan_draft：草稿正文本就是能通过校验的合法方案，标记只由本次编辑引入 → 拒绝只可能归因于标记判定。
   const draftMarkerEditRoot = makeWTemp('dsh-plan-draft-marker-edit')
   const draftMarkerEditTools = draftToolsFor(draftMarkerEditRoot, draftSavePlanDir)
@@ -5468,7 +5632,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftDumpFailFailure = 'DRAFT31 注入的草稿写失败（atomicReplace 桩）'
   const draftDumpFailTools = draftBrokenWriteToolsFor(draftDumpFailRoot, draftSavePlanDir, draftDumpFailFailure)
   let draftDumpFailError = ''
-  try { await draftDumpFailTools.savePlan.execute(draftInvalidPair, draftExecOf(draftDumpFailRoot)) } catch (error) { draftDumpFailError = error instanceof Error ? error.message : String(error) }
+  try { await draftDumpFailTools.savePlan.execute({ spec: draftInvalidSpec }, draftExecOf(draftDumpFailRoot)) } catch (error) { draftDumpFailError = error instanceof Error ? error.message : String(error) }
   const draftDumpFailSuffix = draftDumpFailError.startsWith(draftInvalidContract.error) ? draftDumpFailError.slice(draftInvalidContract.error.length) : ''
   checkTrue('DRAFT31 save_plan 草稿写失败 → 仍抛原校验失败报错（未被掩盖）、末尾恰为「（草稿未写成：注入错误）」（非「未解析到可写的草稿目录」降级）、零 commit 零落盘', draftInvalidContract.ok === false && draftInvalidContract.limitExceeded === false && draftDumpFailSuffix === '（草稿未写成：' + draftDumpFailFailure + '）' && draftDumpFailTools.io.length === 1 && draftDumpFailTools.io[0].op === 'replace' && draftDumpFailTools.io.filter((entry) => entry.op === 'commit').length === 0 && draftNamesOf(join(draftDumpFailRoot, draftSavePlanDir)).join('|') === '')
   // ④ DRAFT32 edit 侧草稿写回失败：同样注入抛错的 atomicReplace，对白名单内合法成对草稿执行一次合法 edits。
