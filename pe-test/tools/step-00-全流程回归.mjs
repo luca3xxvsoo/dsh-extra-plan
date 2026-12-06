@@ -3534,6 +3534,71 @@ const g2ClosureGlobalPair = g2Pair({ closure: g2WithClosure, global: g2WithGloba
 const g2ClosureGlobalResult = validateRealSavePlanContract(g2ClosureGlobalPair.plan, g2ClosureGlobalPair.checklist)
 check('G2-A 检查/收尾/全局边界不吞入前任务', g2ClosureGlobalResult.ok && g2ClosureGlobalResult.summary.hasClosure && g2ClosureGlobalResult.summary.hasGlobalAcceptance, true)
 
+// G2-07：围栏、诊断归属、单边缺失与双卷摘要只调用生产实现。
+{
+  const { parseTaskDocument } = await import('../../lib/save-plan-validation.js')
+  const tick = String.fromCharCode(96)
+  const headingsOf = (lines) => parseTaskDocument(lines.join('\n'), 'plan').tasks.map((item) => [item.id, item.line])
+  for (const marker of [tick, '~']) {
+    const open = marker.repeat(4)
+    const short = marker.repeat(3)
+    check('G2-07 围栏长度、字符与尾文字不误闭合 ' + marker, headingsOf([
+      '- 派遣说明：测试', ' ' + open + 'markdown', short, '[任务98] 短围栏内例', open + '尾文字', '[任务99] 尾文字内例',
+      (marker === '~' ? tick : '~').repeat(5), '[任务97] 另一字符例', '   ' + marker.repeat(5) + '\t', '[任务1] 正式',
+    ]), [[1, 10]])
+  }
+  check('G2-07 反引号 info 中的反引号使 opener 无效', headingsOf(['- 派遣说明：测试', tick.repeat(3) + 'lang' + tick, '[任务1] 正式']), [[1, 3]])
+  check('G2-07 合法未闭合围栏到 EOF、普通缩进结构仍忽略', headingsOf(['- 派遣说明：测试', '[任务1] 正式', '    [任务2] 缩进内容', '  ~~~', '[任务99] 示例']), [[1, 2]])
+  const valid = validateRealSavePlanContract
+  const lines = g2OneTaskPair.checklist.replace('- 验收组：R1', '- 验收组：G1').split('\n')
+  const badLine = lines.indexOf('- 验收组：G1') + 1
+  const wrongGroup = valid(g2OneTaskPair.plan, lines.join('\r\n'))
+  const groupDiag = wrongGroup.diagnostics.find((item) => item.field === '验收组')
+  check('G2-07 CRLF 验收组定位检查1字段实际行', [groupDiag?.kind, groupDiag?.subjectId, groupDiag?.line, groupDiag?.lineKind], ['check', 1, badLine, 'actual'])
+  checkTrue('G2-07 保存错误用检查而非任务、显示实际行', wrongGroup.error.includes('checklist 检查1 字段「验收组」') && wrongGroup.error.includes('；位置：第 ' + badLine + ' 行'))
+  const extraCheck = lines.slice(lines.findIndex((line) => line.startsWith('[检查1]')))
+  const idError = valid(g2OneTaskPair.plan, lines.concat(extraCheck).join('\n'))
+  const duplicate = idError.diagnostics.find((item) => item.field === '检查ID' && item.message.includes('不得重复'))
+  check('G2-07 重复检查报告第二个标题的实际行', [duplicate?.kind, duplicate?.subjectId, duplicate?.line, duplicate?.lineKind], ['check', 1, lines.length + 1, 'actual'])
+  const gap = valid(g2OneTaskPair.plan, g2OneTaskPair.checklist.replaceAll('[检查1]', '[检查2]'))
+  checkTrue('G2-07 缺号只给标题参考', gap.diagnostics.some((item) => item.field === '检查ID' && item.kind === 'check' && item.lineKind === 'reference') && gap.error.includes('参考位置：第 '))
+  const wrong = parseTaskDocument(['- 验收说明：测试', '[任务0] 错标题', '[任务1] 条目', '- 依赖：无', '- 主文件：'].join('\r\n'), 'checklist').diagnostics
+  check('G2-07 坏标题、错位和空字段带实际行', wrong.map((item) => [item.kind, item.line, item.value]), [['task', 2, '[任务0] 错标题'], ['task', 4, '无'], ['task', 5, '']])
+  checkTrue('G2-07 错卷建议移除或移动而不是照填非法字段', wrong[1]?.template.includes('移到') && !wrong[1]?.template.startsWith('- 依赖：'))
+  const repeatInstruction = parseTaskDocument('- 派遣说明：甲\n\n- 派遣说明：乙\n', 'plan').diagnostics
+  check('G2-07 重复卷首定位第二处、完全缺失无实际行', [repeatInstruction[0]?.line, parseTaskDocument('[任务1] 仅任务', 'plan').diagnostics[0]?.line], [3, null])
+  const checklistMissingTask = valid(g2OneTaskPair.plan, '- 验收说明：只有卷首')
+  const taskHint = checklistMissingTask.diagnostics.find((item) => item.document === 'checklist' && item.field === '任务块')?.template ?? ''
+  const checkHint = checklistMissingTask.diagnostics.find((item) => item.field === '检查块')?.template ?? ''
+  checkTrue('G2-07 验收任务建议不含方案字段、检查提示字段够用', taskHint.includes('验收定位') && !/执行组|依赖/.test(taskHint) && checkHint.includes('检查动作') && checkHint.includes('验收证据'))
+  const noFileClosure = g2Pair({ closure: { ...g2WithClosure, files: [] }, global: g2WithGlobal })
+  const missingClosureAndGlobal = noFileClosure.checklist.replace('- 期望：收尾期望可验证\n', '').replace('- 期望：全局范围可恢复\n', '')
+  const ownerResult = valid(noFileClosure.plan, missingClosureAndGlobal)
+  checkTrue('G2-07 收尾和全局缺项区别显示', ['closure', 'global'].every((kind) => ownerResult.diagnostics.some((item) => item.kind === kind && item.field === '期望' && item.lineKind === 'reference')))
+  const related = g2Pair({ tasks: [g2Task(1, { relatedFiles: ['g2-synthetic/extra.js'] })] })
+  for (const [base, extended, kind] of [[g2OneTaskPair, related, 'task'], [noFileClosure, g2ClosureGlobalPair, 'closure']]) {
+    const note = (left, right) => valid(left.plan, right.checklist).diagnostics.find((item) => item.field === '文件记录' && item.kind === kind)?.message
+    check('G2-07 文件缺哪一侧就指向哪一侧 ' + kind, [note(base, extended), note(extended, base)], ['方案缺少验收中的文件记录', '方案文件缺少验收对应文件记录'])
+  }
+  const generatedPoint = { location: '', anchor: '', sources: ['g2-synthetic/source.js'], commands: ['node generator.mjs'], outputs: [] }
+  const generated = (action) => g2Pair({ tasks: [g2Task(1, { fileOperation: '生成', points: [g2Point('M1', { ...generatedPoint, action })] })] })
+  const missing = generated('')
+  const noAction = valid(missing.plan, missing.checklist)
+  checkTrue('G2-07 只用修改项提示补生成动作和产物，不再另报产物', noAction.diagnostics.some((item) => item.field === '修改' && item.message.includes('并描述产物'))
+    && !noAction.diagnostics.some((item) => item.field === '生成产物'))
+  const noStandalone = generated('生成含订单字段的接口文档')
+  check('G2-07 产物可在动作说明而不单列字段', valid(noStandalone.plan, noStandalone.checklist).ok, true)
+  const summary = g2ClosureGlobalResult.summary
+  for (const [label, owner] of [['任务', summary.tasks[0]], ['收尾', summary.closure]]) {
+    const left = owner.fileRecords[0].points[0]
+    const right = owner.acceptanceFileRecords[0].points[0]
+    check('G2-07 摘要只填本卷的位置且保留键 ' + label, [left.modificationLocation, left.acceptanceLocation, right.modificationLocation, right.acceptanceLocation], ['L1', '', '', '修改后的 fixture line 结构成立'])
+  }
+  checkTrue('G2-07 原摘要文本与验收覆盖字段保持原口径', formatRealSavePlanSummary(summary).includes('修改位置=L1') && formatRealSavePlanSummary(summary).includes('验收定位=修改后的 fixture line 结构成立')
+    && summary.checks[0].coverage.tasks.includes(1) && summary.checks[0].coverage.closure === true && summary.checks[0].coverage.global === true)
+}
+
+
 const g2PathCases = [
   ['绝对路径', '/abs/a.js'],
   ['盘符路径', 'C:/abs/a.js'],
@@ -5139,6 +5204,26 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   writeFileSync(pairedMarkerPlanPath, pairedMarkerOnDisk, 'utf8')
   const pairedMarkerResult = await draftMarkerEditTools.draft.execute({ path: pairedMarkerCheckPath, edits: [{ line: 1, text: '不应写入的验收文本' }] }, draftExecOf(draftMarkerEditRoot))
   checkTrue('DRAFT21d 编辑验收稿遇到配对方案 CR 第 3 行的标记 → not-saved、诊断定位实际方案、磁盘两份不变', pairedMarkerResult.status === 'not-saved' && pairedMarkerResult.lineCount === draftLinesOf(draftValidChecklistText).length && pairedMarkerResult.diagnostics.some((text) => text.includes('配对方案草稿（已存在）') && draftToPosix(text).includes(draftToPosix(pairedMarkerPlanPath)) && text.includes('位置：第 3 行')) && readFileSync(pairedMarkerPlanPath, 'utf8') === pairedMarkerOnDisk && readFileSync(pairedMarkerCheckPath, 'utf8') === draftValidChecklistText && draftMarkerEditTools.io.length === 0)
+  {
+    const root = makeWTemp('dsh-draft-check-diagnostic')
+    const tools = draftToolsFor(root, draftSavePlanDir)
+    const dir = join(root, draftSavePlanDir, 'draft')
+    const base = draftEditBase + '-check-context'
+    const planName = '方案-' + base + '.md_mid'
+    const checklistName = '验收-' + base + '.md_mid'
+    const text = draftValidChecklistText.replace('- 验收组：R1', '- 验收组：G1')
+    const expectedLine = text.split('\n').indexOf('- 验收组：G1') + 1
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, planName), draftValidPlanText, 'utf8')
+    writeFileSync(join(dir, checklistName), text, 'utf8')
+    const result = await tools.draft.execute({ path: draftToPosix(join(draftSavePlanDir, 'draft', checklistName)), edits: [] }, draftExecOf(root))
+    const issue = 'checklist 检查1 字段「验收组」'
+    checkTrue('DRAFT-07 草稿与保存诊断同主体和真实行、草稿保留', expectedLine > 0 && result.status === 'saved-with-errors'
+      && result.diagnostics.some((d) => d.includes(issue) && d.includes('位置：第 ' + expectedLine + ' 行'))
+      && validateRealSavePlanContract(draftValidPlanText, text).error.includes(issue)
+      && existsSync(join(dir, planName)) && readFileSync(join(dir, checklistName), 'utf8') === text
+      && tools.io.length === 1 && tools.io[0].op === 'replace')
+  }
   // DRAFT23 配对草稿缺失：只放 方案- 草稿、不建配对 验收- 草稿 → 修改先写回草稿，再返回「配对草稿不存在」，不转正、不建正式工件。
   const draftPairMissingRoot = makeWTemp('dsh-plan-draft-pair-missing')
   const draftPairMissingTools = draftToolsFor(draftPairMissingRoot, draftSavePlanDir)

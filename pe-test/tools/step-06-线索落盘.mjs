@@ -656,6 +656,24 @@ checkTrue('G5 evidence 行号L0拒绝', validateProbe(probeArgs('1', 'L0'), work
 const overMaxTasksFixture = makeG3Fixture({ slug: 'over-max', taskCount: saveContractNamespace.SAVE_PLAN_LIMITS.maxTasks + 1 })
 const overMaxTasksValidation = validateSavePlanContract(overMaxTasksFixture.plan, overMaxTasksFixture.checklist)
 checkTrue('G5 任务数上限诊断模板给出任务数修复提示', typeof overMaxTasksValidation.error === 'string' && overMaxTasksValidation.error.includes('字段「任务数」值「' + (saveContractNamespace.SAVE_PLAN_LIMITS.maxTasks + 1) + '」') && overMaxTasksValidation.error.includes('任务数不得超过 ' + saveContractNamespace.SAVE_PLAN_LIMITS.maxTasks + ' 个'))
+const maxTasks = saveContractNamespace.SAVE_PLAN_LIMITS.maxTasks
+const atLimit = makeG3Fixture({ slug: 'max-boundary', taskCount: maxTasks })
+check('G5-07 恰 20 个任务仍通过', validateSavePlanContract(atLimit.plan, atLimit.checklist).ok, true)
+const overPlan = overMaxTasksFixture.plan.replace('- 依赖：无', '- 依赖：[任务99]')
+for (const [plan, checklist, expected] of [
+  [overPlan, atLimit.checklist, ['plan']],
+  [atLimit.plan, overMaxTasksFixture.checklist, ['checklist']],
+  [overPlan, overMaxTasksFixture.checklist, ['plan', 'checklist']],
+]) {
+  const outcome = validateSavePlanContract(plan, checklist)
+  check('G5-07 超限侧和诊断优先级 ' + expected.join('+'), [outcome.limitExceeded, outcome.diagnostics.map((item) => [item.document, item.field])], [false, expected.map((doc) => [doc, '任务数'])])
+  checkTrue('G5-07 超限提示拆分，不继续依赖 ' + expected.join('+'), outcome.error.includes('拆分方案与对应验收') && !outcome.error.includes('任务99'))
+}
+const cutoffEffects = []
+const cutoffFactory = createSaveToolFactories({ savePlanDir: '.extra-plan', atomicCommit: () => cutoffEffects.push('commit'), atomicReplace: () => cutoffEffects.push('replace'), getPathContext: () => pathContextForDir(work) })
+let cutoffError = ''
+try { await cutoffFactory.defineSavePlan().execute({ plan: overPlan, checklist: atLimit.checklist }, execFake(work)) } catch (error) { cutoffError = String(error.message) }
+checkTrue('G5-07 任务超限仍走普通失败保留成对草稿', cutoffError.includes('任务数不得超过') && cutoffError.includes('edit_plan_draft') && JSON.stringify(cutoffEffects) === '["replace"]')
 }
 
 check('S14 冒烟捕获 save_probe 工具定义', saveProbeDef !== undefined && typeof saveProbeDef.execute === 'function', true)
