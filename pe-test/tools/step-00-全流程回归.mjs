@@ -3380,7 +3380,7 @@ const schema3LiveLayers = SCHEMA3_LAYERS.map(([layer, path, fields]) => ({ layer
 const schema3TableMissing = schema3LiveLayers.flatMap(({ layer, fields, schema }) => fields.filter((field) => schema === undefined || schema.properties === undefined || schema.properties[field] === undefined || !Array.isArray(schema.required) || !schema.required.includes(field)).map((field) => layer + ':' + field))
 check('SCHEMA3a 无条件必读字段∈该层 properties∩required（九层表驱动·live schema）', schema3TableMissing, [])
 // ② JSON 快照：九层 properties/required 键集全量锁定（键排序后序列化，diff 即字段集漂移）。
-const SCHEMA3_EXPECTED_SNAPSHOT = '[{"layer":"spec","properties":["checks","closure","dispatchNote","globalAcceptance","groups","reviewNote","tasks"],"required":["checks","dispatchNote","reviewNote","tasks"]},{"layer":"tasks[]","properties":["dependencyReason","dependsOn","expectations","files","formalAcceptance","group","prohibitions","resources","selfChecks","title"],"required":["files","formalAcceptance","prohibitions","selfChecks","title"]},{"layer":"files[]","properties":["operation","path","points"],"required":["operation","path","points"]},{"layer":"points[]","properties":["acceptance","action","anchor","generationCommand","generationOutputs","generationSources","range"],"required":["acceptance","action"]},{"layer":"acceptance","properties":["expectations","location"],"required":["expectations","location"]},{"layer":"groups[]","properties":["id","reason"],"required":["id"]},{"layer":"closure","properties":["actions","expectations","files","formalAcceptance","prohibitions","selfChecks"],"required":["actions","expectations","formalAcceptance","prohibitions","selfChecks"]},{"layer":"globalAcceptance","properties":["expectations","formalAcceptance","prohibitions"],"required":["expectations","formalAcceptance","prohibitions"]},{"layer":"checks[]","properties":["checks","evidence","evidenceMode","id","resources","reviewGroup","title","workdir"],"required":["checks","evidence","evidenceMode","id","reviewGroup","title","workdir"]}]'
+const SCHEMA3_EXPECTED_SNAPSHOT = '[{"layer":"spec","properties":["checks","closure","dispatchNote","globalAcceptance","groups","reviewNote","tasks"],"required":["checks","dispatchNote","reviewNote","tasks"]},{"layer":"tasks[]","properties":["dependencyReason","dependsOn","expectations","files","formalAcceptance","group","prohibitions","resources","selfChecks","title"],"required":["files","formalAcceptance","prohibitions","selfChecks","title"]},{"layer":"files[]","properties":["operation","path","points"],"required":["operation","path","points"]},{"layer":"points[]","properties":["acceptance","action","anchor","generationCommand","generationOutputs","generationSources","range"],"required":["acceptance","action"]},{"layer":"acceptance","properties":["expectations","location"],"required":["expectations","location"]},{"layer":"groups[]","properties":["id","reason"],"required":["id"]},{"layer":"closure","properties":["actions","expectations","files","formalAcceptance","prohibitions","resources","selfChecks"],"required":["actions","expectations","formalAcceptance","prohibitions","selfChecks"]},{"layer":"globalAcceptance","properties":["expectations","formalAcceptance","prohibitions"],"required":["expectations","formalAcceptance","prohibitions"]},{"layer":"checks[]","properties":["checks","evidence","evidenceMode","id","resources","reviewGroup","title","workdir"],"required":["checks","evidence","evidenceMode","id","reviewGroup","title","workdir"]}]'
 const schema3LiveSnapshot = JSON.stringify(schema3LiveLayers.map(({ layer, schema }) => ({ layer, properties: Object.keys((schema || {}).properties || {}).sort(), required: ((schema || {}).required || []).slice().sort() })))
 check('SCHEMA3b 九层 properties/required 键集 JSON 快照', schema3LiveSnapshot, SCHEMA3_EXPECTED_SNAPSHOT)
 // ③ 源码读取集反查：从 lib/save-plan-spec.js 文本提取 raw./spec./spec.closure./spec.globalAcceptance./.acceptance. 五类读取字段并集，schema 声明字段必须已被实现读取。
@@ -3437,6 +3437,20 @@ const schema3StraySpec = schema3BehaviorSpec()
 schema3StraySpec.tasks[0].strayField = 'stray'
 const schema3StrayDiagnostics = normalizeSavePlanSpec(schema3StraySpec).diagnostics
 check('SCHEMA3f 未声明键：诊断精确到 spec.tasks[0].strayField 且含未声明', schema3StrayDiagnostics.length === 1 && schema3StrayDiagnostics[0].includes('spec.tasks[0].strayField') && schema3StrayDiagnostics[0].includes('未声明'), true)
+
+const schema3Single = schema3BehaviorSpec()
+schema3Single.tasks[0].group = 'G2'
+delete schema3Single.tasks[1].group
+schema3Single.groups = [{ id: 'G2', reason: '保留单组理由' }]
+schema3Single.closure = { actions: ['汇总两份文档'], selfChecks: ['读文档'], expectations: ['索引完整'], prohibitions: ['不改其他文档'], formalAcceptance: ['check-a'], resources: 'report-index' }
+const schema3Normalized = normalizeSavePlanSpec(schema3Single)
+check('SCHEMA3g 分配独立默认组，保留单组理由与收尾资源', [schema3Normalized.diagnostics, schema3Normalized.tasks.map((task) => [task.group, task.groupReason]), schema3Normalized.closure.resources], [[], [['G2', '保留单组理由'], ['G3', '无']], 'report-index'])
+const schema3Dependency = schema3BehaviorSpec()
+Object.assign(schema3Dependency.tasks[1], { dependsOn: [1, 1], dependencyReason: '先完成第一份文档' })
+checkTrue('SCHEMA3h 重复依赖前置拒绝', normalizeSavePlanSpec(schema3Dependency).diagnostics.some((line) => line.startsWith('spec.tasks[1].dependsOn[1]')))
+const schema3Deep = schema3BehaviorSpec()
+schema3Deep.tasks[0].files[0].points[0].acceptance.note = '补充一项验收'
+checkTrue('SCHEMA3i 深层未知字段明确拒绝', normalizeSavePlanSpec(schema3Deep).diagnostics.some((line) => line.includes('spec.tasks[0].files[0].points[0].acceptance.note') && line.includes('未声明字段') && !line.includes('会被忽略')))
 
 // ── SAVE-CONTRACT/G2 系列：真实生产合同结构、交接、摘要与工厂接线 ────────
 // 这些夹具只拼接合同文本并调用生产导出，不在测试中复制解析器或固化本轮任务数量。
@@ -3966,6 +3980,15 @@ try {
   let g2TaskNameError = ''
   try { await g2SavePlanDefinition.execute({ spec: g2MinimalSpec, taskName: g2TaskNameRaw }, g2FactoryExec) } catch (error) { g2TaskNameError = error instanceof Error ? error.message : String(error) }
   check('G2-H taskName33字报错含taskName且零atomic', g2TaskNameRaw.length === 33 && g2TaskNameError.includes('taskName') && g2FactoryIo.atomic === g2TaskNameBefore, true)
+  const g2MultiCommandSpec = structuredClone(g2MinimalSpec)
+  const g2GenerateFile = g2MultiCommandSpec.tasks[0].files[0]
+  g2GenerateFile.operation = 'generate'
+  delete g2GenerateFile.points[0].anchor
+  g2GenerateFile.points[0].generationSources = ['g2-fixture/source.js']
+  g2GenerateFile.points[0].generationCommand = 'node generate.mjs' + String.fromCharCode(10) + 'node check.mjs'
+  let g2MultiCommandError = ''
+  try { await g2SavePlanDefinition.execute({ spec: g2MultiCommandSpec }, g2FactoryExec) } catch (error) { g2MultiCommandError = String(error.message) }
+  checkTrue('G2-H 生成命令多行在结构层阻止，不合并或落稿', g2MultiCommandError.includes('.generationCommand') && g2MultiCommandError.includes('单行') && g2FactoryIo.atomic === g2TaskNameBefore)
   // ⑤ 同一 spec 渲染两次字节一致；渲染产物与手写对照文本的字段前缀集合一致（渲染不新增/不漏字段）。
   const g2FieldPrefixSetOf = (text) => Array.from(new Set(String(text).split('\n').filter((line) => line !== '').map((line) => {
     if (line.startsWith('[任务') || line.startsWith('[检查')) return line.slice(0, line.indexOf(']') + 1)
@@ -3996,6 +4019,11 @@ try {
   const g2ContinuationDiagnostics = parseSavePlanTaskDocument(g2ContinuationPlan, 'plan').diagnostics
   check('G2-H 续行诊断正例·裸续行恰1条且归任务1', g2ContinuationPlan.includes('第二行续写') && Array.isArray(g2ContinuationDiagnostics) && g2ContinuationDiagnostics.length === 1 && String(g2ContinuationDiagnostics[0].message).includes('疑似续行') && g2ContinuationDiagnostics[0].field === '修改' && g2ContinuationDiagnostics[0].subjectId === 1, true)
   check('G2-H 续行诊断反例·对照文本与渲染产物解析诊断0', parseSavePlanTaskDocument(g2MinimalPair.plan, 'plan').diagnostics.length === 0 && parseSavePlanTaskDocument(g2MinimalPair.checklist, 'checklist').diagnostics.length === 0 && parseSavePlanTaskDocument(g2MinimalRendered.plan, 'plan').diagnostics.length === 0 && parseSavePlanTaskDocument(g2MinimalRendered.checklist, 'checklist').diagnostics.length === 0, true)
+  const g2ChecklistLines = g2MinimalRendered.checklist.split(String.fromCharCode(10))
+  const g2CheckFieldIndex = g2ChecklistLines.findIndex((line) => line.startsWith('- 检查：'))
+  const g2ChecklistWithLine = (line) => [...g2ChecklistLines.slice(0, g2CheckFieldIndex + 1), line, ...g2ChecklistLines.slice(g2CheckFieldIndex + 1)].join(String.fromCharCode(10))
+  const g2BareCheck = parseSavePlanTaskDocument(g2ChecklistWithLine('第二行检查说明'), 'checklist').diagnostics
+  checkTrue('G2-H 新生成文本检查续行按真实行号诊断，不误报缩进说明', g2BareCheck.length === 1 && g2BareCheck[0].field === '检查' && g2BareCheck[0].kind === 'check' && g2BareCheck[0].line === g2CheckFieldIndex + 2 && parseSavePlanTaskDocument(g2ChecklistWithLine('  第二行缩进说明'), 'checklist').diagnostics.length === 0)
   // ⑧a normalize 失败：报错以「请修正 spec 后重新提交」结尾，零草稿零 atomic（不落 .md_mid）。
   const g2NormalizeBefore = g2FactoryIo.atomic
   let g2NormalizeError = ''
@@ -5319,6 +5347,13 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   let draftNullError = ''
   try { await draftNullTools.savePlan.execute({ spec: draftNullSpec }, draftExecOf('')) } catch (error) { draftNullError = error instanceof Error ? error.message : String(error) }
   checkTrue('DRAFT13 context 为 null 时抛原错误（缺少工作区路径）且零落盘零 commit', draftNullRendered.diagnostics.length === 0 && draftNullContract.ok === true && draftNullRendered.plan.length > 0 && draftNullRendered.checklist.length > 0 && draftNullError.includes('缺少工作区路径') && draftNullTools.io.length === 0 && !existsSync(join(draftNullRoot, draftSavePlanDir)))
+  const draftNullModify = structuredClone(draftNullSpec)
+  const draftModifyFile = draftNullModify.tasks[0].files[0]
+  draftModifyFile.operation = 'modify'
+  draftModifyFile.points[0].anchor = '已有文档标题'
+  let draftNullModifyError = ''
+  try { await draftNullTools.savePlan.execute({ spec: draftNullModify }, draftExecOf('')) } catch (error) { draftNullModifyError = String(error.message) }
+  checkTrue('DRAFT13b 修改任务缺 cwd 仍报上下文原错，不要求补手写位置', draftNullModifyError.includes('缺少工作区路径') && !draftNullModifyError.includes('修改位置') && draftNullTools.io.length === 0)
   // ⑥ edit_plan_draft：非白名单路径一律被拒且不创建草稿。
   const draftEditRoot = makeWTemp('dsh-plan-draft-edit')
   const draftEditTools = draftToolsFor(draftEditRoot, draftSavePlanDir)
