@@ -1219,7 +1219,7 @@ export function apply(ctx, config) {
         ...(payload.failure !== undefined && payload.failure !== null && payload.failure.code !== undefined ? { code: String(payload.failure.code) } : {}),
         causeChain: causeChainOf(payload.failure, 8),
       }
-      if (!appendDiagnostic(ctx, payload.agent, diagPath, row)) throw new Error('request diagnostics root unavailable')
+      if (!appendDiagnostic(ctx, payload.agent, diagPath, row, { reportPreparationError: true })) throw new Error('request diagnostics root unavailable')
     } catch (error) {
       if (!diagWarned) {
         diagWarned = true
@@ -1527,7 +1527,7 @@ export function apply(ctx, config) {
     // 委派工具已无后台参数，固定后台语义上移宿主；本处只保留角色判定。
     // 置于 planner/child 判定之前，但闸门函数内首先按角色拒绝 planner（T5）：
     // subagent_probe 仅主会话可委派；放行时挂「待认领计数」，由探查子会话在 agent/created 或 pre-step
-    // 按身份优先认领，无法精确匹配时按父会话计数回退；此处只记录放行，不改变探查资格。
+    // 按身份优先认领，仅缺失字符串身份时按父会话计数兼容回退；此处只记录放行，不改变探查资格。
     if (exec.name === 'subagent_probe') {
       const reason = subagentProbeGateReason(exec, planner ? 'planner' : subagentChild ? 'child' : 'main')
       if (reason !== null) {

@@ -448,6 +448,10 @@ check('planner DEFAULT_EXPLORE_BUDGET 来自生成模块且为 18', plannerBudge
 check('生成默认值当前为 18', GENERATED_DEFAULT_EXPLORE_BUDGET, 18)
 check('agent runtime isLiveDelegation 与 decisions 严格同一绑定', plugin.decisions.isLiveDelegation === agentRuntime.isLiveDelegation, true)
 check('runtime-static causeChainOf 按显式 depth 截断', runtimeStatic.causeChainOf({ name: 'A', message: 'a', cause: { name: 'B', message: 'b' } }, 1).length, 1)
+check('runtime-static 顶层字符串保留为消息', runtimeStatic.causeChainOf('文字根因', 8), [{ name: '', message: '文字根因' }])
+check('runtime-static 对象 cause 字符串截断且 code 0 保持', runtimeStatic.causeChainOf({ name: 'Error', message: '外层', code: 0, cause: '字'.repeat(401) }, 8), [{ name: 'Error', message: '外层', code: '0' }, { name: '', message: '字'.repeat(400) }])
+check('runtime-static 字符串 cause 仍受 depth 限制', runtimeStatic.causeChainOf({ name: 'Error', message: '外层', cause: '内层' }, 1), [{ name: 'Error', message: '外层' }])
+check('runtime-static 空值与其他原始错误形状不改', [runtimeStatic.causeChainOf(null, 8), runtimeStatic.causeChainOf(undefined, 8), runtimeStatic.causeChainOf(42, 8)], [[], [], [{ name: '', message: '' }]])
 
 // ── CFG 系列：主插件 loader Config 真实导入、默认值与边界 ────────────────
 const CONFIG_KEYS = [
@@ -484,6 +488,130 @@ checkTrue('CFG8 bootstrapReadHint 使用内置 fallback 形状（非空字符串
 check('CFG9 工具数组默认值', [configWithAssetGateWords.bootstrapShellTools, configWithAssetGateWords.bootstrapCommonTools], [['bash', 'pwsh'], ['read']])
 check('CFG10 usageLedger 默认值', configWithAssetGateWords.usageLedger, { enabled: false, path: '' })
 check('CFG11 diagFile 默认裸日志名（实际落点由授权H/W根解析）', configWithAssetGateWords.diagFile, 'extra-plan-request-errors.jsonl')
+
+// ── DIAG 04-05：日志准备归因与宿主事件非阻断 ─────────────────────────────────
+{
+  const { createRuntimeDiagnostics } = await import('../../lib/runtime-diagnostics.js')
+  const { default: fs } = await import('node:fs')
+  const { syncBuiltinESMExports } = await import('node:module')
+  const w = makeWTemp('diag-w')
+  const h = makeWTemp('diag-h')
+  const agent = { session: { header: { id: 'diag-fixture', cwd: w } } }
+  const missing = { hostState: 'missing', hostDataRoot: null }
+  const valid = { hostState: 'valid', hostDataRoot: h }
+  const diag = createRuntimeDiagnostics({
+    sessionCwdOf: (agent) => agent?.session?.header?.cwd ?? '',
+    pathContextFor: (facts, cwd) => cwd || facts.hostDataRoot
+      ? createPathContext({ workspaceRoot: cwd || null, hostDataRoot: facts.hostDataRoot }) : null,
+    profileFactsOf: (facts) => facts,
+    absoluteRoot: (cwd) => cwd || null,
+    defaultDiagnosticFile: 'fixture.jsonl',
+  })
+  const report = { reportPreparationError: true }
+  const row = { message: '诊断文本' }
+  const warnings = []
+  const warn = console.warn
+  const cause = Object.assign(new Error('绝不输出的原因正文：' + w), { code: 'EACCES' })
+  function inspectFailure(facts, name, subject = agent) {
+    try { diag.prepareDiagnosticPath(facts, subject, name, report) } catch (error) { return error }
+    return null
+  }
+  function checkFailure(label, facts, name, stage, codes, permission) {
+    const error = inspectFailure(facts, name)
+    checkTrue(label + ' 保留阶段、原因码和 cause', error?.stage === stage && codes.includes(error?.code)
+      && error?.cause?.code === error?.code && error.message.includes(stage) && error.message.includes(error.code)
+      && (permission === undefined || error.message.includes(permission)))
+    check(label + ' 默认返回空串／假值', [diag.prepareDiagnosticPath(facts, agent, name), diag.appendDiagnostic(facts, agent, name, row)], ['', false])
+    return error
+  }
+  function listen(facts, diagFile) {
+    const listeners = new Map()
+    const ctx = { get: (key) => facts[key], on: (event, fn) => listeners.set(event, fn) }
+    applyPlugin(ctx, { anchoredBootstrap: false, diagFile })
+    return listeners
+  }
+  console.warn = (...args) => warnings.push(args.join(' '))
+  try {
+    check('DIAG 缺根保留空串／假值', [diag.prepareDiagnosticPath(missing, undefined, '', report), diag.appendDiagnostic(missing, undefined, '', row, report)], ['', false])
+    for (const [state, code] of [['invalid', 'HOST_ROOT_INVALID'], ['conflict', 'HOST_ROOT_CONFLICT']]) {
+      const facts = { hostState: state, hostDataRoot: null }
+      const name = state + '.jsonl'
+      checkFailure('DIAG 裸名 Host ' + state, facts, name, 'resolve-target', [code])
+      check('DIAG 裸名无 W 的 Host ' + state + ' 仍可辨别', inspectFailure(facts, name, {})?.code, code)
+    }
+    check('DIAG 非法／冲突的裸名不创建 W 日志目录', existsSync(join(w, '.extra-plan')), false)
+    check('DIAG 合法裸名 H 优先', diag.prepareDiagnosticPath(valid, agent, '', report), join(h, 'logs', 'dsh-extra-plan', 'fixture.jsonl'))
+    check('DIAG Host 缺失的裸名回退到 W', diag.prepareDiagnosticPath(missing, agent, '', report), join(w, '.extra-plan', 'logs', 'fixture.jsonl'))
+    const missingOnDisk = { hostState: 'valid', hostDataRoot: join(h, 'missing-root') }
+    checkFailure('DIAG 已授权但不存在的 Host 根', missingOnDisk, 'no-fallback.jsonl', 'preflight-parent', ['ROOT_UNAVAILABLE'])
+    check('DIAG 不创建不存在的授权根也不回退 W', [existsSync(missingOnDisk.hostDataRoot), existsSync(join(w, '.extra-plan', 'logs', 'no-fallback.jsonl'))], [false, false])
+    const unauthorized = join(h, 'outside-w.jsonl')
+    checkFailure('DIAG 绝对路径未获授权', missing, unauthorized, 'resolve-target', ['ROOT_ESCAPE'])
+    const blockedParent = join(w, 'occupied')
+    writeFileSync(blockedParent, '我是文件')
+    checkFailure('DIAG 普通文件占据父目录', missing, join('occupied', 'fixture.jsonl'), 'mkdir', ['EEXIST', 'ENOTDIR'])
+    mkdirSync(join(w, 'directory.jsonl'))
+    checkFailure('DIAG 日志目标是目录', missing, join(w, 'directory.jsonl'), 'preflight-file', ['TARGET_TYPE'])
+
+    const forceDenied = join(w, 'denied-parent')
+    const lstat = fs.lstatSync
+    const mkdir = fs.mkdirSync
+    const mkdirDenied = Object.assign(new Error('绝不输出的原因正文：' + w), { code: 'EPERM' })
+    try {
+      fs.lstatSync = (path, ...args) => { if (path === forceDenied) throw cause; return lstat(path, ...args) }
+      fs.mkdirSync = (path, ...args) => { if (path === join(w, 'denied-mkdir')) throw mkdirDenied; return mkdir(path, ...args) }
+      syncBuiltinESMExports()
+      const parentError = checkFailure('DIAG 父路径预检模拟 EACCES', missing, join('denied-parent', 'fixture.jsonl'), 'preflight-parent', ['PATH_PROBE_FAILED'], 'EACCES')
+      check('DIAG 路径策略包装的 EACCES 保留在 cause.details', parentError?.cause?.details?.cause, 'EACCES')
+      const mkdirError = checkFailure('DIAG 创建目录模拟 EPERM', missing, join('denied-mkdir', 'fixture.jsonl'), 'mkdir', ['EPERM'], 'EPERM')
+      checkTrue('DIAG 保留 mkdir 原始 cause，不拼接路径和正文', mkdirError?.cause === mkdirDenied
+        && [parentError, mkdirError].every((error) => !error.message.includes(w) && !error.message.includes('绝不输出')))
+    } finally {
+      fs.lstatSync = lstat
+      fs.mkdirSync = mkdir
+      syncBuiltinESMExports()
+    }
+    const log = join(w, 'ok', 'utf8.jsonl')
+    check('DIAG 默认及取因模式都成功追加', [diag.appendDiagnostic(missing, agent, join('ok', 'utf8.jsonl'), row), diag.appendDiagnostic(missing, agent, log, row, report)], [true, true])
+    check('DIAG 正常追加保持两行 UTF-8 JSONL', existsSync(log) ? readFileSync(log, 'utf8') : null, (JSON.stringify(row) + '\n').repeat(2))
+    const cycle = {}
+    cycle.self = cycle
+    let serializationError
+    try { diag.appendDiagnostic(missing, agent, log, cycle, report) } catch (error) { serializationError = error }
+    checkTrue('DIAG 序列化异常仍原样传播而非准备失败', serializationError instanceof TypeError && serializationError.stage === undefined)
+    check('DIAG 两种准备调用不自行告警', warnings.length, 0)
+
+    const failure = { message: '不应出现在新告警中的宿主原始正文', code: 'TRANSPORT' }
+    const payload = { agent, turn: 1, step: 2, provider: 'fixture', failure, error: failure }
+    diag.recordAgentError({ ...payload, agent: undefined }, { ctx: missing })
+    const rootless = listen({}, undefined)
+    check('DIAG 请求缺根不改变 terminal', await rootless.get('agent/request-error')({ ...payload, agent: undefined }, async () => undefined), undefined)
+    check('DIAG 真实缺根继续使用原有两条文案', warnings.filter((text) => /extra-plan: (agent|request)-error diagnostics write failed:/.test(text)), [
+      'extra-plan: agent-error diagnostics write failed: agent diagnostics root unavailable',
+      'extra-plan: request-error diagnostics write failed: request diagnostics root unavailable',
+    ])
+    warnings.length = 0
+
+    const listeners = listen({}, unauthorized)
+    mkdirSync(join(w, '.extra-plan', 'logs', 'extra-plan-agent-errors.jsonl'))
+    listeners.get('agent/error')(payload)
+    listeners.get('agent/error')(payload)
+    const retry = { kind: 'retry' }
+    const requestListener = listeners.get('agent/request-error')
+    checkTrue('DIAG 请求错误故障时 next 的 retry 原样返回', await requestListener(payload, async () => retry) === retry)
+    check('DIAG 请求错误再次故障可正常返回 terminal', await requestListener(payload, async () => undefined), undefined)
+    checkTrue('DIAG 回合告警取文件目标原因且只报一次', warnings.filter((text) => text.includes('agent-error diagnostics')).length === 1
+      && warnings.some((text) => text.includes('agent-error diagnostics') && text.includes('preflight-file') && text.includes('TARGET_TYPE')))
+    checkTrue('DIAG 请求告警取授权原因且只报一次', warnings.filter((text) => text.includes('request-error diagnostics')).length === 1
+      && warnings.some((text) => text.includes('request-error diagnostics') && text.includes('resolve-target') && text.includes('ROOT_ESCAPE')))
+    checkTrue('DIAG 新告警不带路径／原始宿主错误，原 payload 不改', warnings.every((text) => !text.includes(w) && !text.includes(h)
+      && !text.includes(failure.message)) && payload.failure === failure && payload.error === failure && failure.code === 'TRANSPORT')
+    check('DIAG 未授权目标不落盘', existsSync(unauthorized), false)
+  } finally {
+    console.warn = warn
+  }
+}
+
 const assetLoaderContext = { dshHomePath: (...segments) => join(isolatedDshHome, ...segments) }
 const assetExtraPlanLoaderConfig = interpolate(assetLoaderContext, assetExtraPlanConfig)
 let assetConfigResolved = null
@@ -3693,6 +3821,27 @@ const E10_E12 = [
 ]
 for (const [name, got, expected] of E10_E12) check(name, got, expected)
 
+{
+  const mark = '【探查者已核实】证据来源：'
+  const tick = String.fromCharCode(96)
+  const quoted = (path) => tick + path + tick
+  const relative = '报告/客户 A/线索-核对.md'
+  const windows = 'D:\\AI Projects\\线索-a.md'
+  const forward = 'D:/AI Projects/线索-a.md'
+  for (const path of [relative, windows, forward]) {
+    check('E13 含空格报告路径精确往返：' + path, extractProbeEvidenceRefs(mark + quoted(path)), [path])
+  }
+  check('E14 相邻标记不吞且首见去重', extractProbeEvidenceRefs(mark + quoted(relative) + '。' + mark + 'a.md ' + mark + quoted(relative)), [relative, 'a.md'])
+  check('E15 旧的整列装饰、顿号及半角逗号', extractProbeEvidenceRefs(mark + quoted('a,b.md、c.md')), ['a,b.md', 'c.md'])
+  check('E16 未闭合引用仍留错误 token，且不吞后一标记', extractProbeEvidenceRefs(mark + tick + '报告/客户 A ' + mark + quoted(relative)), [tick + '报告/客户', relative])
+  check('E17 新写法不跨行也不把裸空格吃掉', [extractProbeEvidenceRefs(mark + tick + 'a\n b.md' + tick), extractProbeEvidenceRefs(mark + relative)], [[tick + 'a'], ['报告/客户']])
+  const preview = renderSaveProbe({ path: relative }, true)
+  check('RENDER16 证据预览仅用成对反引号包装含空格路径', preview, [{ type: 'text', text: '探查证据报告已落盘：\n- ' + quoted(relative) }])
+  check('RENDER17 复制实际预览路径即可引用', extractProbeEvidenceRefs(mark + preview[0].text.split('\n- ').at(-1)), [relative])
+  check('RENDER18 不改普通证据路径及线索预览', [renderSaveProbe({ path: '报告/普通.md' }, true), renderSaveProbe({ path: relative }, false)], [[{ type: 'text', text: '探查证据报告已落盘：\n- 报告/普通.md' }], [{ type: 'text', text: '探查线索已落盘：\n- ' + relative }]])
+}
+
+
 // ── PM 系列:decidePlannerModelUse（静默降级判定纯函数） ─────────────────
 // provider 目录只作降级启发式：目录成功且清单非空且未命中 → 静默降级（继承主会话模型）；
 // 清单为空 / 查询抛错（NO_ADAPTER）/ 取不到 llm → 保守沿用（advisory 语义，防误杀
@@ -5045,6 +5194,36 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftEvidenceError = draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && typeof draftEvidenceResult.error === 'string' ? draftEvidenceResult.error : ''
   const draftEvidencePrefixCount = draftEvidenceError.split('edit_plan_draft:').length - 1
   checkTrue('DRAFT25 证据核实失败 → 返回「证据核实失败」且仅单层工具名前缀（无双重前缀、无 save_plan）、草稿写回保留、无正式工件', draftEvidenceIndex >= 0 && draftEvidenceContract.ok === true && JSON.stringify(extractProbeEvidenceRefs(draftEvidenceEdited)) === JSON.stringify([draftEvidenceRef]) && draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && draftEvidenceResult.status === 'saved-with-errors' && draftEvidenceError.includes('证据核实失败') && draftEvidencePrefixCount === 1 && !draftEvidenceError.includes('edit_plan_draft: edit_plan_draft') && !draftEvidenceError.includes('save_plan') && readFileSync(join(draftEvidenceDir, draftEvidenceName), 'utf8') === draftEvidenceEdited && readFileSync(join(draftEvidenceDir, draftEvidenceCheckName), 'utf8') === draftValidChecklistText && draftEvidenceTools.io.length === 1 && draftEvidenceTools.io[0].op === 'replace' && draftNamesOf(join(draftEvidenceRoot, draftSavePlanDir)).join('|') === 'draft')
+  for (const [kind, reportBody, expectedError] of [
+    ['ok', '# 探查证据报告（夹具）\n', ''],
+    ['missing', null, '证据文件不存在'],
+    ['clue-only', '# 探查线索（夹具）\n', '缺「探查证据报告」标题'],
+  ]) {
+    const root = makeWTemp('dsh-draft-spaced-evidence-' + kind)
+    const tools = draftToolsFor(root, draftSavePlanDir)
+    const ref = '证据 目录/线索-核对.md'
+    if (reportBody !== null) {
+      mkdirSync(dirname(join(root, ref)), { recursive: true })
+      writeFileSync(join(root, ref), reportBody, 'utf8')
+    }
+    const tick = String.fromCharCode(96)
+    const plan = draftValidPlanText.trimEnd() + '\n【探查者已核实】证据来源：' + tick + ref + tick + '\n'
+    const base = draftEditBase + '-spaced-' + kind
+    const mid = join(draftSavePlanDir, 'draft', '方案-' + base + '.md_mid')
+    const checkMid = join(draftSavePlanDir, 'draft', '验收-' + base + '.md_mid')
+    mkdirSync(dirname(join(root, mid)), { recursive: true })
+    writeFileSync(join(root, mid), plan, 'utf8')
+    writeFileSync(join(root, checkMid), draftValidChecklistText, 'utf8')
+    const result = await tools.draft.execute({ path: draftToPosix(mid), edits: [] }, draftExecOf(root))
+    const commits = tools.io.filter(({ op }) => op === 'commit')
+    if (expectedError === '') {
+      check('DRAFT25 含空格证据核实成功后转正', [result.status, commits.length, result.paths.length], ['promoted', 1, 2])
+    } else {
+      checkTrue('DRAFT25 含空格无效证据保留草稿、不提交：' + kind, result.status === 'saved-with-errors' && String(result.error).includes(expectedError)
+        && String(result.error).split('edit_plan_draft:').length === 2 && !String(result.error).includes('save_plan') && commits.length === 0
+        && existsSync(join(root, mid)) && existsSync(join(root, checkMid)))
+    }
+  }
   // DRAFT26 转正落盘失败：注入抛错的 atomicCommit 桩 → 该分支返回 saved-with-errors（plan-draft-tool.js 转正 catch 内，
   //      不是抛错），草稿两份仍在、savePlanDir 根零正式工件；commit 桩确实被调用一次以证明走到了转正落盘。
   const draftPromoteFailRoot = makeWTemp('dsh-plan-draft-promote-fail')

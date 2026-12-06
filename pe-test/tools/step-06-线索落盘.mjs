@@ -618,6 +618,35 @@ let legalEvidenceError = ''
 try { await evidenceFactory.defineSavePlan().execute({ plan: legalEvidencePlan, checklist: evidenceBase.checklist, taskName: 'legal-evidence' }, execFake(work)) } catch (error) { legalEvidenceError = String(error.message) }
 checkTrue('G5 旧/推荐合法证据报告均可提交', legalEvidenceError === '' && evidenceCalls.length === 1 && evidenceCalls[0][2].length === 2)
 
+const spacedDir = 'evidence reports'
+const probeFactory = createSaveToolFactories({ savePlanDir: spacedDir, atomicCommit: atomicCommitRaw, atomicReplace: atomicReplaceRaw, getPathContext: () => pathContextForDir(work) })
+const probeTool = probeFactory.defineSaveProbe()
+const spacedArgs = { fileMap: [], focusAreas: [], exclusions: [], background: [], evidence: [{ path: 'a.txt', line: 'L1', value: 'hello' }] }
+const saved = await probeTool.execute(spacedArgs, execFake(work))
+const provided = probeTool.output.render(spacedArgs, saved)
+const copied = provided[0].text.split('\n- ').at(-1)
+const tick = String.fromCharCode(96)
+checkTrue('G5 save_probe 结构化原路径不包装、预览包装且真实文件存在', Object.keys(saved).join('|') === 'path' && saved.path.includes(spacedDir) && existsSync(saved.path)
+  && provided.length === 1 && provided[0].type === 'text' && copied === tick + saved.path + tick)
+const declared = (ref) => evidenceBase.plan.replace(evidenceMarker, evidenceMarker + '\n【探查者已核实】证据来源：' + ref)
+const saveTool = evidenceFactory.defineSavePlan()
+let copiedError = ''
+try { await saveTool.execute({ plan: declared(copied), checklist: evidenceBase.checklist }, execFake(work)) } catch (error) { copiedError = String(error.message) }
+checkTrue('G5 复制 save_probe 预览的含空格原路径即可提交方案和验收', copiedError === '' && evidenceCalls.length === 2 && evidenceCalls.at(-1)[2].length === 2)
+const notReport = join(work, spacedDir, 'clue only.md')
+writeFileSync(notReport, '# 探查线索\n', 'utf8')
+for (const [candidate, expected] of [
+  [join(work, spacedDir, 'missing report.md'), '证据文件不存在'],
+  [notReport, '缺「探查证据报告」标题'],
+  [join(work, spacedDir), '证据文件无法读取'],
+]) {
+  const before = [evidenceCalls.length, evidenceReplaceCalls.length]
+  let errorMessage = ''
+  try { await saveTool.execute({ plan: declared(tick + candidate + tick), checklist: evidenceBase.checklist }, execFake(work)) } catch (error) { errorMessage = String(error.message) }
+  checkTrue('G5 含空格无效证据不提交且保留草稿：' + expected, errorMessage.includes(expected) && evidenceCalls.length === before[0] && evidenceReplaceCalls.length === before[1] + 1)
+}
+
+
 // 证据行号只接受从1开始的单行号：保留前导零，拒绝全零端点。
 const probeArgs = (range, line) => ({ fileMap: [], focusAreas: [{ path: 'a.txt', range, note: '重点' }], exclusions: [], background: [], evidence: [{ path: 'a.txt', line, value: 'v' }] })
 for (const value of ['0', 'L0', '00', '0-0', 'L0-1']) checkTrue('G5 非法零端点拒绝 ' + value, validateProbe(probeArgs(value, '1'), work) !== null)

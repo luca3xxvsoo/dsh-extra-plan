@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-06 07:20:00（脚本自动更新时间戳行）
+> 上次同步：2026-12-06 12:09:16（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -38,7 +38,7 @@
 | 启动归档／插件内置自动归档／H 默认账本唯一严格归档（默认账本为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`；诊断仅按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`，每行仅有字符串 `ts`/`reason`/`message`；共享目录可含其他日志，本模块只管理本人两目标与 temp/lock；settings 行 apply 期只注册调度，存在 appReady 时在单层 root `ctx.effect` 内 `onReady` 之后经 `setImmediate` 发起固定 Worker，缺失或无 `onReady` 时回落 apply 内直接发起；主线程只传 pathContext 快照，Worker 复用 `startupArchive` 完成扫描/解压/聚合/严格解析/序列化/发布，失败只 `failed`/warn 不回退；`archiveLedger`/`startupArchive` 仍可同步直调；先按日志当前 `mtime` 与账本 `ts` 做统一 ISO 毫秒增量比较裁定 changed（相同跳过完整用量重扫，变化/回退/未入账才解析），只对 changed 文件按 512、8192、65536、整份递进窗口读首帧并判白名单、命中才解析；模式/血缘结果仅当轮内存，成功记文件 mtime，失败批次不推进 archive 水位并重试；不读写持久 `session-presets`，健康 up-to-date 零锁零写；首次 archive rename 前可协作取消并清本人 temp/lock，提交后返回真实 archived；单 archive temp→rename，不是双文件事务；预算 STARTUP_ARCHIVE_BUDGET_MS=3000ms 只在 archive 阶段检查点生效，不是扫描期限；可捕获的后台错误只报告失败/跳过并按需诊断留痕，apply 不等待归档、不会回退主线程同步扫描；账本路径由启动归档固定拼接，配置项 usageLedger.path 已退役；首行说明行位置与固定15键校验由本实现负责，options.onCheck 仅测试探针） | lib/usage-ledger.js、lib/usage-ledger-background.js、lib/usage-ledger-worker.js | archiveLedger、startupArchive、startupArchiveUnsafe、parseStrictLedgerText、assertUniqueArchiveRows、archiveTextOf、publishArchive、reportFailure、recordDiagnostic、acquireArchiveLock、startUsageLedgerBackground、createWorkerHandle |
 | 方案与验收落盘／save_plan 双写（逐文件操作与 M 点合同；修改前范围/唯一原文锚点→未来验收定位；真实源核实与行漂移取证；主会话侧任意路由态放行的受限规划工件，仅写 cwd/.extra-plan；工具不自动调度） | lib/save-tool-factories.js、lib/save-source-verification.js、lib/save-contract.js、index.js | defineSavePlan、verifyPlanSources、registerSavePlan、saveArtifactBase |
 | 落盘单次提交／有限清理（atomic/commit） | lib/save-persistence.js、index.js | atomicCommit |
-| 线索落盘／save_probe／证据报告（probe/evidence；限制值唯一来自 `save-contract.js#PROBE_LIMITS`；step-00 PR23/PR34/PR35 回归；主会话侧放行条件保持现状——route=plan + 目的已定 + 澄清完成；extractProbeEvidenceRefs 顺序固定：整体成对剥除（循环）→ 按顿号/分号/竖线拆分 → 逐段成对剥除 + trim → 过滤空串 → 去重；拆分符与剥除集均不含空格、半角逗号、`.`、`/`，单侧一律不剥） | lib/save-contract.js、lib/save-probe-validation.js、lib/save-tool-factories.js、index.js | validateProbe、renderProbeMarkdown、extractProbeEvidenceRefs |
+| 线索落盘／save_probe／证据报告（probe/evidence；限制值唯一来自 `save-contract.js#PROBE_LIMITS`；step-00 PR23/PR34/PR35 回归；主会话侧放行条件保持现状——route=plan + 目的已定 + 澄清完成；证据预览中的含空格路径用单反引号包裹，复制后单条精确读取；旧裸路径与列表仍按原方式提取和去重） | lib/save-contract.js、lib/save-probe-validation.js、lib/save-tool-factories.js、index.js | validateProbe、renderProbeMarkdown、extractProbeEvidenceRefs |
 | save_plan 限制值／内部确定性 summary／双路径 ContentBlock 投影（SAVE_PLAN_LIMITS；formatSavePlanSummary 保留内部摘要口径，renderSavePlan 只把 paths 投影为唯一 text ContentBlock；并保留 save_probe 合同） | lib/save-contract.js | sanitizeTaskName、timestamp、sessionTagOf、saveArtifactBase、formatSavePlanSummary、renderSavePlan、renderProbeMarkdown、renderSaveProbe、extractProbeEvidenceRefs |
 | save_probe 校验／路径存在性与聚合拒绝 | lib/save-probe-validation.js | validateProbe、probePathOf |
 | save 工具工厂／严格校验顺序／paths-only | lib/save-tool-factories.js | createSaveToolFactories、defineSavePlan、resolveSaveContext、defineSaveProbe |
@@ -72,7 +72,7 @@
 | 十一项默认值 sourceLocator → DEFAULT_SETTINGS／兼容别名／消费者；纯 definition、四角色 definition 与 client 标记区块生成／last-known-good／事务发布（默认仓库七输出；自定义 client 默认关闭；--check 零写） | lib/preset-settings.js、lib/settings-contract.js、scripts/generate-runtime-defaults.mjs、lib/preset-defaults.generated.js、lib/client.js、assets/presets/extra-plan/preset-definition.generated.yml | resolveTemplateSettingDefault、runtimeDefaultsFromTemplate、renderRuntimeDefaults、renderClientFieldBlock、renderClientFields、renderPresetDefinition、topLevelRowsOf、generateRuntimeDefaults、normalizedOutputEntries、publishGeneratedOutputs、checkOutput |
 | 闸门关键词单一来源／6 键唯一手工编辑位／prompt variable 注册／旧词拒绝／严格校验（gateWords/extra_plan_*） | assets/presets/extra-plan/agent.cordis.yml、lib/gate-words.js、index.js | validateGateWords、createGateRuntime、normalizeGateLabel、deriveFlowState、mainGateReason |
 | gateWords 启动核对／厂商模板整组校验／settings 行内存回落与启用后补齐 | lib/preset-sync.js | syncPreset、readDefinitionGateWords、assertTemplateGateWords、backfillSettings |
-| runtime-static 纯 helper（cause-chain） | lib/runtime-static.js | causeChainOf |
+| runtime-static 纯 helper（cause-chain；字符串根因） | lib/runtime-static.js | causeChainOf |
 | extra_plan_gate 结果解码／gate 与 outcome 分派／状态推进（answered 推进、skipped 与 channel-error 不改字段、cancelled 清 route/purpose/clarified；取消判别含取消类错误码与 cancel/abort 文案） | lib/gate-decisions.js、lib/extra-plan-gate-tool.js | gateOfArgs、resultOfBlocks、firstTextOfBlocks、applyGateOutcome、deriveFlowState、isCancelError |
 | 代码地图自身维护／口径／严格模式 | pe-test/tools/代码地图生成.mjs（不在索引范围，读文件头注释） |  |
 | 新载体选型与 isolate 审计（纯 definition／官方 adapter／三组 isolate 名单：extra-plan-group.extraPlan · compaction.compaction+toolResultPruner · delegation.subagentModelSelection） | assets/presets/extra-plan/agent.cordis.yml、assets/presets/extra-plan/preset-definition.generated.yml、READAI.md（「当前兼容与安全边界」「真相源短表」） |  |
@@ -81,6 +81,7 @@
 | tool-jobs 完成通知解除当前会话的列表守卫；同步 claimed 和 durable fallback 按消息 ID 幂等，锚点变化不清通知 ID，销毁才回收 | index.js | consumeToolJobsNotice、apply、pollGuardGateReason |
 | agent/created 钩子（serial；agent/session-start 已删除）／会话启动基线＋save_plan/save_probe 注册，整块吞错不阻断会话创建 | index.js（agent/created 调用点）、lib/agent-runtime.js（childBaseline/isPlannerChild 定义）、lib/agent-session.js（isSubagentChild 定义） | apply、childBaseline、isPlannerChild、isSubagentChild、registerSavePlan、registerSaveProbe、probeClaimFor |
 | 仅明确的工具输入 JSON 解析失败走限次兜底 retry／注入模型可读提示（source.kind 用生产者自有 `plugin:dsh-extra-plan`；developer/message 须自带 ≥1 的 turn/step，宿主 append 不补坐标；坐标缺失/非正整数 → 不注入但仍返回 retry） | index.js | malformedRecovery、recordRequestError |
+| 诊断日志写不出／授权根与路径拒绝／目录创建与权限告警（缺根保持旧文案） | lib/runtime-diagnostics.js、index.js | diagnosticTargetOf、prepareDiagnosticPath、diagnosticPreparationError、appendDiagnostic、recordAgentError、recordRequestError |
 | 会话日志格式 v4 代际／session.v4.jsonl.zstd／共享 session-finder/logPath 三代候选名并存（v4/v3/旧名，未知形状归 v0）；step-06/07 与 step-06-08-v4取证回归 只接受 session.v4.jsonl.zstd | pe-test/_shared/session-finder.mjs、pe-test/tools/step-07-子代理模型与引导取证.mjs |  |
 
 - step-99 文件说明：只读 usage 统计 CLI；调用必须显式提供账本位置，普通相对路径固定为 W 目标，显式 Host 目标配合 `--host-root` 与授权上下文；默认 Host 落点为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，默认模式直接读取单一 `extra-plan-usage-ledger.jsonl`（不取锁：写入侧是单 archive temp→rename 原子发布，读者只见完整版本），容错解析与宽松合并计数（坏 JSON、非账本对象、说明行仅计数，零写入）；`--compare` 只读对拍（额外跑现场扫描并按 role→model 对拍，零写盘）；旧 `strict:true` 显式拒绝 `strict-parser-removed`，`--archive` 在 IO 前显式拒绝 `usage-removed`；错误诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`，每行仅有字符串 `ts`/`reason`/`message`，不读取其他共享日志；归档路径与 H/W 访问委托公共 pathContext/usage-ledger 能力；模式/血缘识别与 mtime→ts 增量属于插件当轮内存启动路径，CLI 不读写持久 `session-presets`，统计不生产归档事务。
@@ -121,10 +122,10 @@
 | lib/role-contract.js | 11 | 冻结角色 ID/order 数组，并由同一 ROLE_IDS 数组派生 planner/reviewer/prober preset ID；只提供身份与装配顺序，不承载权限、沙箱或生命周期策略。 |
 | lib/run-code-scanner.js | 345 | run_code 无宿主状态词法扫描器：字符串/注释遮蔽、括号配平、tools 调用点收集与动态访问判定。 |
 | lib/run-code-static.js | 592 | run_code 纯静态解析/理由模块：安全 JSON/JS literal 解析、动态 argsText 瀑布兜底、写模式 hint、工具组拆解、ask 与闸门工具返回值白名单、调用点计数与当前 PTC dispatch cap；仅显式注入普通依赖，不持有宿主状态。 |
-| lib/runtime-diagnostics.js | 89 | 经显式注入的路径事实和授权上下文选择诊断目标、同步预检与追加 JSONL；保留回合错误取证及入口模块实例内的一次性告警，不注册 Hook。 |
-| lib/runtime-lifecycle.js | 160 | per-apply 运行时生命周期：save 工具注册、probe 名额认领与 run_code 子调用计数/拒绝记录，状态在闭包内并按会话清理 |
+| lib/runtime-diagnostics.js | 120 | 经显式注入的路径事实和授权上下文选择诊断目标、同步预检与追加 JSONL；保留回合错误取证及入口模块实例内的一次性告警，不注册 Hook。 |
+| lib/runtime-lifecycle.js | 153 | per-apply 运行时生命周期：save 工具注册、probe 名额认领与 run_code 子调用计数/拒绝记录，状态在闭包内并按会话清理 |
 | lib/runtime-static.js | 23 | 显式参数纯 helper：causeChainOf 解析 cause 链；不持有宿主状态 |
-| lib/save-contract.js | 263 | save 合同唯一真源：任务名/sessionTag/base、SAVE_PLAN_LIMITS 与内部确定性 summary、paths-only ContentBlock 投影、PROBE_LIMITS、Markdown 渲染与证据引用清洗；无宿主状态，运行时限制只在本文件维护。 |
+| lib/save-contract.js | 270 | save 合同唯一真源：任务名/sessionTag/base、SAVE_PLAN_LIMITS 与内部确定性 summary、paths-only ContentBlock 投影、PROBE_LIMITS、Markdown 渲染与证据引用清洗；无宿主状态，运行时限制只在本文件维护。 |
 | lib/save-persistence.js | 223 | 单次调用阶段感知提交：mkdir→临时文件逐项写入→逐项检查并顺序发布；失败保留首错/阶段，仅清理本次临时与已发布半套工件，清理失败附残留路径与原因，预存目标不覆盖；不创建/扫描/恢复跨调用 journal；末位 fs 依赖可注入。 |
 | lib/save-plan-markdown-parser.js | 369 | 逐行解析方案与验收 Markdown：识别标题、卷首与字段，构建结构记录并返回解析期诊断；不做合同语义校验。 |
 | lib/save-plan-validation-diagnostics.js | 49 | 解析器与校验器共享的诊断对象构造与默认修复模板；不控制输出顺序、截断或格式化。 |
@@ -220,7 +221,7 @@
 | index.js | shouldHideCreativeCatalog | L1076-1078 | C 热读判定：仅 creativeMode=false（C=0）返回 true，供调用方在 A/F 优先的投影视图隐藏创造 skill；本函数不检查 A/F、角色或 M，也不改变 registry binding |  |
 | index.js | isAnchoredContextGate | L1082-1087 | 判定当前 agent 是否满足 anchored context gate：bootstrap 开启、Session 仍处 F，且角色为 main 或 planner（非 live child） | 只读 payload.agent；角色沿现有 isPlannerChild/isChild 语义，不使用 selfAgent 或父 Session 相位 |
 | index.js | warnPreStepFailure | L1089-1093 | pre-step 可降级 C 投影/去重异常的一次性告警 helper；返回路径仍保留已经完成的 source 过滤副本，并保证 next 只调用一次 | 不得在关键 source gate/phase 失败时吞错后发送未过滤 decision |
-| index.js | recordRequestError | L1209-1229 | agent/request-error：按 diagPath 追加 jsonl，含 ts、role 与错误链，整体吞错。 |  |
+| index.js | recordRequestError | L1209-1229 | agent/request-error：按 diagPath 追加 JSONL；准备失败按阶段与代码只警告一次，整体吞错，不改变事件重试。 |  |
 | index.js | messageTargetIdOf | L1597-1606 | send_message 目标回调：只读本轮名称或路径引用的已解析 Session ID；未命中即登记本轮 Set 供 resolveName 逐个补齐，非字符串 agent 回退旧 agent_id，不跨调用缓存且不调用宿主。 | 按参数形状选择名称/路径解析或 agent_id 兼容，不在此判断 DSH 版本；移除兼容路径需单独授权。 |
 | index.js | finish | L1609-1619 | 本轮 apply 闸门唯一一次性收尾：拒绝先记 run_code deny；最终放行才记列表轮询计数并 next 一次；解析名称的匿名异步闭包复用此收尾，解析异常或取消原样传播。 | 同一 apply 内防重复调用，不把 resolveName 异常吞为 allow 或 deny。 |
 | lib/agent-runtime.js | isLiveDelegation | L17-28 | 按父会话 registry 存活状态判定委托是否仍有效 |  |
@@ -645,29 +646,30 @@
 | lib/run-code-static.js | runCodeSiteCount | L560-565 | 统计当前脚本文本的工具调用点数，不递归参数中的子脚本；能计数不代表工具可执行 |  |
 | lib/run-code-static.js | isRunCodeSubCall | L569-574 | 判定执行是否为子调用：带 sub 标记或有 parent 即为真，直呼与根调用为假 |  |
 | lib/run-code-static.js | runCodeDispatchCapText | L577-579 | 生成子调用超上限的固定告警文案，含实例 ID、实际计数与额度上限三项，供运行时与纯函数共用 |  |
-| lib/runtime-diagnostics.js | resolveAbsoluteLogTarget | L6-12 | 绝对诊断路径先按宿主根解析再按工作区根解析，两者皆失败时抛出首个错误 |  |
-| lib/runtime-diagnostics.js | createRuntimeDiagnostics | L15-89 | 经入口模块实例装配，显式注入路径事实和默认文件名；不缓存路径上下文，回合错误告警位随此实例共享 |  |
-| lib/runtime-diagnostics.js | diagnosticTargetOf | L27-42 | 选择诊断落点：裸文件名优先宿主根，只有宿主根缺失才考虑工作区回退；相对路径走工作区，绝对路径先宿主后工作区 |  |
-| lib/runtime-diagnostics.js | prepareDiagnosticPath | L44-60 | 先预检父目录、同步建目录，再预检文件目标；准备失败返回空串 |  |
-| lib/runtime-diagnostics.js | appendDiagnostic | L62-67 | 以 UTF-8 同步追加一行 JSONL；路径不可得时返回假，序列化和追加异常交给调用方 |  |
-| lib/runtime-diagnostics.js | recordAgentError | L69-86 | 同步追加 agent/error 回合错误及其 cause 链；失败吞错且每个入口模块实例最多告警一次 | 与 recordRequestError 同诊断模式 |
-| lib/runtime-lifecycle.js | createRuntimeLifecycle | L4-160 | 按 apply 建立运行时生命周期，集中工具注册、prober 认领与 run_code 拒绝记录，状态不跨实例共享。 |  |
+| lib/runtime-diagnostics.js | resolveAbsoluteLogTarget | L6-13 | 绝对诊断路径先按宿主根解析再按工作区根解析；皆失败时优先报告已有授权根的拒绝原因 |  |
+| lib/runtime-diagnostics.js | diagnosticPreparationError | L15-32 | 保留准备失败阶段、原因码和 cause；警告文案不拼接原始路径、堆栈或错误正文 |  |
+| lib/runtime-diagnostics.js | createRuntimeDiagnostics | L35-120 | 经入口模块实例装配，显式注入路径事实和默认文件名；不缓存路径上下文，回合错误告警位随此实例共享 |  |
+| lib/runtime-diagnostics.js | diagnosticTargetOf | L47-66 | 选择诊断落点：裸文件名优先宿主根，仅根事实缺失可回退工作区，非法或冲突则拒绝；相对路径走工作区，绝对路径先宿主后工作区 |  |
+| lib/runtime-diagnostics.js | prepareDiagnosticPath | L68-91 | 依次解析目标、预检父目录、建目录及预检文件目标；默认失败返回空串，显式取因且非缺根时抛分阶段错误 |  |
+| lib/runtime-diagnostics.js | appendDiagnostic | L93-98 | 以 UTF-8 同步追加一行 JSONL；转发显式取因选项，默认准备失败返回假，序列化与追加异常仍传播 |  |
+| lib/runtime-diagnostics.js | recordAgentError | L100-117 | 同步追加 agent/error 回合错误及其 cause 链；失败吞错，按准备原因每个入口模块实例最多告警一次 | 与 recordRequestError 同诊断模式 |
+| lib/runtime-lifecycle.js | createRuntimeLifecycle | L4-153 | 按 apply 建立运行时生命周期，集中工具注册、prober 认领与 run_code 拒绝记录，状态不跨实例共享。 |  |
 | lib/runtime-lifecycle.js | registerTool | L12-41 | 按 agent 幂等注册工具，服务缺失或 schema 永久失败只记日志不抛错，重复注册保留既有工具。 |  |
 | lib/runtime-lifecycle.js | saveBootstrapWhen | L53-61 | save 工具注册的 when 判据：引导相位不激活；异常或缺 context 时保守返回 true |  |
 | lib/runtime-lifecycle.js | registerSavePlan | L63 | 以 save_plan 名注册落盘工具，复用注册去重，失败只记日志不中断 apply。 |  |
 | lib/runtime-lifecycle.js | registerSaveProbe | L64 | 以 save_probe 名注册探查工具，与落盘工具同走注册去重，重复调用直接跳过。 |  |
 | lib/runtime-lifecycle.js | registerEditPlanDraft | L68 | 以 edit_plan_draft 名注册草稿修复工具：与 save_plan/save_probe 共用同一个 saveBootstrapWhen 判据但弱集独立，重复注册直接跳过。 |  |
-| lib/runtime-lifecycle.js | isProberRole | L74-87 | 按会话头的预设标识判定 prober 身份，字段缺失或读取异常一律返回 false 不抛错。 |  |
-| lib/runtime-lifecycle.js | probeClaimFor | L89-106 | 精确 prober 身份直接放行；否则检查 child 角色、父会话配额及无写工具条件，仅首次回退认领扣减一次。 |  |
-| lib/runtime-lifecycle.js | recordProbeClaim | L108-110 | 为父会话累加待认领探查配额，配额留在 per-apply 映射，父实例写入子实例读不到。 |  |
-| lib/runtime-lifecycle.js | noteRunCodeSubCall | L112-119 | 按 rootCallId 累计 run_code 子调用并返回 null，超上限或 id 为空直接返回超限文案。 |  |
-| lib/runtime-lifecycle.js | recordRunCodeDeny | L121-132 | 记录 run_code 子调用的拒绝原因，非子调用、原因为空或缺会话 id 时静默跳过。 |  |
-| lib/runtime-lifecycle.js | takeRunCodeDenyRecords | L134-142 | 取出并移除某 root 的拒绝原因集合，会话或 root 无记录时返回 undefined 不抛错。 |  |
-| lib/runtime-lifecycle.js | disposeSession | L144-151 | 会话结束时清掉该会话的全部计数与记录映射，只清内存表，不触碰持久化数据与其它会话。 |  |
-| lib/runtime-lifecycle.js | pendingProbeCount | L158 | 读取会话剩余待认领探查配额数，无记录时返回 0 而不是 undefined，也不抛错。 |  |
+| lib/runtime-lifecycle.js | probePresetStateOf | L71-79 | 单次读取原始预设，区分精确探查者、明确其他角色、缺失字符串身份和读取异常 |  |
+| lib/runtime-lifecycle.js | probeClaimFor | L81-99 | 精确 prober 直接放行；明确非探查者及身份读取异常不补认领；缺失身份才查 sticky 或按同父名额和无写工具条件首次扣减。 |  |
+| lib/runtime-lifecycle.js | recordProbeClaim | L101-103 | 为父会话累加待认领探查配额，配额留在 per-apply 映射，父实例写入子实例读不到。 |  |
+| lib/runtime-lifecycle.js | noteRunCodeSubCall | L105-112 | 按 rootCallId 累计 run_code 子调用并返回 null，超上限或 id 为空直接返回超限文案。 |  |
+| lib/runtime-lifecycle.js | recordRunCodeDeny | L114-125 | 记录 run_code 子调用的拒绝原因，非子调用、原因为空或缺会话 id 时静默跳过。 |  |
+| lib/runtime-lifecycle.js | takeRunCodeDenyRecords | L127-135 | 取出并移除某 root 的拒绝原因集合，会话或 root 无记录时返回 undefined 不抛错。 |  |
+| lib/runtime-lifecycle.js | disposeSession | L137-144 | 会话结束时清掉该会话的全部计数与记录映射，只清内存表，不触碰持久化数据与其它会话。 |  |
+| lib/runtime-lifecycle.js | pendingProbeCount | L151 | 读取会话剩余待认领探查配额数，无记录时返回 0 而不是 undefined，也不抛错。 |  |
 | lib/runtime-static.js | errorCodeOf | L3-5 | 取错误对象上的字符串 code，非对象或 code 非字符串一律返回空串；原 4 份逐字副本（gate-tool/factories/probe/ledger）已收敛到此，供 channel-error 错误码与 TARGET_MISSING 等分支判断 |  |
 | lib/runtime-static.js | errorText | L7-9 | 把任意异常收敛成可读文本：Error 取 message，其它值直接 String 转换，不抛错也不返回空；usage-ledger 以 import { errorText as errorMessageOf } 别名复用 |  |
-| lib/runtime-static.js | causeChainOf | L11-23 | 沿 cause 链最多取指定层数错误的 name、message 与 code，超长 message 截断，不抛错。 |  |
+| lib/runtime-static.js | causeChainOf | L11-23 | 沿 cause 链最多取指定层数的 name、message 与 code；字符串层保留为 message，消息前 400 字符单元。 |  |
 | lib/save-contract.js | sanitizeTaskName | L4-12 | 净化任务短名：接受 ASCII 字母数字、下划线、连字符和 U+4E00–U+9FFF；其余字符折为连字符。按短名合同限长、去首尾连字符，非字符串返回空串。 |  |
 | lib/save-contract.js | timestampOf | L15-18 | 把 Date 格式化为本地秒级时间戳文本，仅供内部拼接，不做时区换算与同秒唯一承诺。 |  |
 | lib/save-contract.js | pad | L16 | 时间戳拼接用的两位补零本地闭包，不导出、不校验入参，超出两位时按原值输出不做截断。 |  |
@@ -678,10 +680,10 @@
 | lib/save-contract.js | summaryBool | L60-62 | 只有严格等于 true 才输出「是」，其余含真值型字符串与数字一律输出「否」，不抛错。 |  |
 | lib/save-contract.js | formatSavePlanSummary | L65-120 | 把保存摘要渲染成确定性派遣正文，逐任务、逐检查分行输出，不写本次生成的落盘路径。 |  |
 | lib/save-contract.js | renderSavePlan | L127-130 | 把落盘路径列表包成 ContentBlock 文本块，缺失或非数组按空列表处理，绝不返回裸字符串。 |  |
-| lib/save-contract.js | renderProbeMarkdown | L165-206 | 渲染探查线索或证据报告 Markdown，标题与卷首随 evidence 有无切换，第五节仅证据模式追加。 |  |
-| lib/save-contract.js | trimProbeEvidenceDecor | L232-243 | 由外向内反复剥除成对的外层装饰符号，单侧装饰一律保留，避免误删路径文件名的首尾字符。 |  |
-| lib/save-contract.js | extractProbeEvidenceRefs | L244-257 | 从【探查者已核实】标记里提取证据路径并按出现顺序去重，入参非字符串或为空返回空数组。 |  |
-| lib/save-contract.js | renderSaveProbe | L261-263 | 把探查落盘路径包成 ContentBlock 文本块，标题按 hasEvidence 二参切换线索或证据语义。 |  |
+| lib/save-contract.js | renderProbeMarkdown | L165-206 | 渲染探查线索或证据报告 Markdown；证据卷首说明含空格引用方式，第五节仅证据模式追加。 |  |
+| lib/save-contract.js | trimProbeEvidenceDecor | L233-244 | 由外向内反复剥除成对的外层装饰符号，单侧装饰一律保留，避免误删路径文件名的首尾字符。 |  |
+| lib/save-contract.js | extractProbeEvidenceRefs | L245-261 | 从证据标记提取单反引号包裹的含空格路径或旧裸路径/列表，按出现顺序去重。 |  |
+| lib/save-contract.js | renderSaveProbe | L265-270 | 把探查落盘路径投影为单个文本块；证据模式的可界定含空格路径用单反引号包裹，结构化路径不变。 |  |
 | lib/save-persistence.js | fsOpsOf | L10-13 | 合并注入的 fs 操作与默认实现；入参非对象时直接返回冻结的默认操作集，供测试注入隔离。 |  |
 | lib/save-persistence.js | policyOf | L15-17 | 把可选策略参数规整为对象，非对象入参返回空对象，避免调用方到处判空与取属性报错。 |  |
 | lib/save-persistence.js | authorizeDirectory | L19-23 | 无路径上下文时返回 null；有则解析工作区目录并以任意类型准备写目标，越界即抛错。 |  |

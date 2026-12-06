@@ -1097,18 +1097,18 @@ function makeArmAgent(id, toolsStub, withAppend) {
       check('RC-LOG8 ' + label + ' 命中预期路径、行数及去 ts 字段', rows.map(withoutTs), hRequestRows.slice(0, 1).map(withoutTs))
       checkTrue('RC-LOG9 ' + label + ' ISO 时间戳', rows.length === 1 && rows.every(validTs))
     }
-    for (const [label, configured, home, provider, untouched] of [
-      ['H 非法裸名', 'invalid.jsonl', 'relative-host', undefined, join(wLogs, 'invalid.jsonl')],
-      ['H 冲突裸名', 'conflict.jsonl', h, w, join(wLogs, 'conflict.jsonl')],
-      ['范围外绝对路径', join(outside, 'diagnostics.jsonl'), h, undefined, outside],
-      ['目录占叶', directoryLeaf, h, undefined, null],
+    for (const [label, configured, home, provider, untouched, reason] of [
+      ['H 非法裸名', 'invalid.jsonl', 'relative-host', undefined, join(wLogs, 'invalid.jsonl'), 'resolve-target [HOST_ROOT_INVALID]'],
+      ['H 冲突裸名', 'conflict.jsonl', h, w, join(wLogs, 'conflict.jsonl'), 'resolve-target [HOST_ROOT_CONFLICT]'],
+      ['范围外绝对路径', join(outside, 'diagnostics.jsonl'), h, undefined, outside, 'resolve-target [ROOT_ESCAPE]'],
+      ['目录占叶', directoryLeaf, h, undefined, null, 'preflight-file [TARGET_TYPE]'],
     ]) {
       const { listeners: hooks } = diagnosticHarness(configured, home, provider)
       const start = warnings.length
       const first = await requestAt(hooks, request, () => retry)
       const second = await requestAt(hooks, request, () => retry)
       checkTrue('RC-LOG10 ' + label + ' 无写入且此 apply 只告警一次', first === retry && second === retry && warnings.length - start === 1 &&
-        warnings.at(-1) === 'extra-plan: request-error diagnostics write failed: request diagnostics root unavailable' &&
+        warnings.at(-1).startsWith('extra-plan: request-error diagnostics write failed: ' + reason + ': ') &&
         (untouched === null ? readdirSync(directoryLeaf).length === 0 : !existsSync(untouched)))
     }
     const badA = diagnosticHarness(undefined, 'relative-host')
@@ -1117,7 +1117,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
     badA.listeners['agent/error'][0]({ agent, error })
     badB.listeners['agent/error'][0]({ agent, error })
     plugin.recordAgentError({ error })
-    check('RC-LOG11 回合诊断告警跨 apply 与公开直呼只一次', warnings.slice(start), ['extra-plan: agent-error diagnostics write failed: agent diagnostics root unavailable'])
+    check('RC-LOG11 回合诊断告警跨 apply 与公开直呼只一次', warnings.slice(start), ['extra-plan: agent-error diagnostics write failed: resolve-target [HOST_ROOT_INVALID]: 宿主日志根事实非法'])
   } finally {
     console.warn = originalWarn
     if (previousHome === undefined) delete process.env.DSH_HOME
@@ -1881,9 +1881,9 @@ const claimTools = (record, schemas) => ({
   register: (def) => { record.push(def.name) },
   schemas: (agent) => schemas,
 })
-const claimChild = (id, parentSession, tools) => ({
+const claimChild = (id, parentSession, tools, preset) => ({
   session: {
-    header: { id, origin: 'subagent', delegationDepth: 1, parentSession, cwd: 'C:/work' },
+    header: { id, origin: 'subagent', delegationDepth: 1, parentSession, cwd: 'C:/work', ...(preset === undefined ? {} : { agentPreset: preset }) },
     snapshotEvents: () => [],
     append: () => {},
   },
@@ -1892,38 +1892,66 @@ const claimChild = (id, parentSession, tools) => ({
 })
 // 事件换代：agent/session-start 已删除，会话启动注册改由 agent/created（serial，payload
 // { agent, source }) 承担——监听器被宿主 await，抛错即会话创建失败。
-const agentCreated = (listeners, agent) => {
+const agentCreated = async (listeners, agent) => {
   const entry = listeners['agent/created']
   if (entry === undefined || entry.length === 0) throw new Error('agent/created 监听器未注册')
-  for (const fn of entry) fn({ agent, source: 'startup' })
+  for (const fn of entry) await fn({ agent, source: 'startup' })
 }
 // C1 probe 子会话（parent=main-1 已有 R19 与等价补记放行累计的待认领计数、schemas 无写）→ 注册 save_probe
 {
   const c1Registered = []
   const c1Probe = claimChild('probe-c1', 'main-1', claimTools(c1Registered, [{ name: 'read' }, { name: 'save_probe' }]))
-  agentCreated(harness, c1Probe)
+  await agentCreated(harness, c1Probe)
   checkTrue('C1 probe 子会话（parent=main-1 有待认领计数）session-start → save_probe 已注册', c1Registered.includes('save_probe'))
 }
 // C2 executor 子会话（schemas 含写、同父 main-1）→ 不注册且不消费
 {
   const c2Registered = []
   const c2Exec = claimChild('exec-c2', 'main-1', claimTools(c2Registered, [{ name: 'read' }, { name: 'write' }]))
-  agentCreated(harness, c2Exec)
+  await agentCreated(harness, c2Exec)
   checkTrue('C2 executor 子会话（schemas 含写）session-start → 不注册', !c2Registered.includes('save_probe'))
   // 不消费验证：同父再触发 probe 子会话仍可认领（计数未被 C2 消耗）
   const c2bRegistered = []
   const c2bProbe = claimChild('probe-c2b', 'main-1', claimTools(c2bRegistered, [{ name: 'read' }, { name: 'save_probe' }]))
-  agentCreated(harness, c2bProbe)
+  await agentCreated(harness, c2bProbe)
   checkTrue('C2b 同父再触发 probe 子会话 → 仍可认领（C2 未消费计数）', c2bRegistered.includes('save_probe'))
 }
-// C3 reviewer 子会话（schemas 无写、parent=parent-1 无 pending）→ 不注册
+// C3 明确角色、同父待认领、无写工具三个条件同时存在；以匿名后继验证名额未被吃掉。
 {
-  const c3Registered = []
-  const c3Rev = claimChild('review-c3', 'parent-1', claimTools(c3Registered, [{ name: 'read' }, { name: 'glob' }]))
-  agentCreated(harness, c3Rev)
-  checkTrue('C3 reviewer 子会话（无 pending）session-start → 不注册', !c3Registered.includes('save_probe'))
+  const parent = 'c3-explicit-role-parent'
+  const main = { ...mainRouteMain, session: { ...mainRouteMain.session, header: { ...mainRouteMain.session.header, id: parent } } }
+  const preStep = (agent) => runWaterfall(harness, 'agent/pre-step', { agent }, async () => ({ kind: 'enter', messages: [] }))
+  check('C3 放行委派且新父会话有一条待认领', preExecute(harness, main, 'subagent_probe', {}).kind, 'allow')
+  for (const preset of ['extra-plan-reviewer', 'extra-plan-executor', PLANNER_PRESET, 'custom-auditor']) {
+    const calls = []
+    const child = claimChild('c3-' + preset, parent, claimTools(calls, [{ name: 'read' }]), preset)
+    await agentCreated(harness, child)
+    check('C3 ' + preset + ' created 不注册 save_probe', calls.includes('save_probe'), false)
+    await preStep(child)
+    check('C3 ' + preset + ' pre-step 不补注册 save_probe', calls.includes('save_probe'), false)
+  }
+  const calls = []
+  const anonymous = claimChild('c3-anonymous', parent, claimTools(calls, [{ name: 'read' }]))
+  await agentCreated(harness, anonymous)
+  await preStep(anonymous)
+  check('C3 名额留给匿名后继且只注册一次', calls.filter((name) => name === 'save_probe').length, 1)
+  const noQuota = []
+  await agentCreated(harness, claimChild('c3-no-quota', parent, claimTools(noQuota, [{ name: 'read' }])))
+  check('C3 第二个匿名后继没有名额', noQuota.includes('save_probe'), false)
 }
-
+{
+  const { createRuntimeLifecycle } = await import('../../lib/runtime-lifecycle.js')
+  let schemaReads = 0
+  const lifecycle = createRuntimeLifecycle({ isSubagentChild: () => true, toolSchemasOf: () => { schemaReads += 1; return [] }, schemasHasWriteTools: () => false })
+  const agent = claimChild('c3-sticky', 'c3-sticky-parent', undefined)
+  lifecycle.recordProbeClaim('c3-sticky-parent')
+  lifecycle.recordProbeClaim('c3-sticky-parent')
+  check('C3 匿名初领及重试只扣一次', [lifecycle.probeClaimFor(agent), lifecycle.probeClaimFor(agent), lifecycle.pendingProbeCount('c3-sticky-parent'), schemaReads], [true, true, 1, 1])
+  agent.session.header.agentPreset = 'extra-plan-reviewer'
+  check('C3 已认领对象出现非探查者身份也不绕过', lifecycle.probeClaimFor(agent), false)
+  Object.defineProperty(agent.session.header, 'agentPreset', { get() { throw new Error('fixture read failure') } })
+  check('C3 身份读取失败不抛错也不走 sticky', [lifecycle.probeClaimFor(agent), lifecycle.pendingProbeCount('c3-sticky-parent'), schemaReads], [false, 1, 1])
+}
 
 // ── ⑤d 注册失败路径与重试（P0-2/D1：认领后注册失败 → 下一步重试；A/B 记终态不重试） ──
 // 桩必须带真实 name 字段（TypeError / JsonSchemaError）且是真实 Error 实例，否则判据落空、测试自证失败。
@@ -1945,7 +1973,7 @@ const grantClaim = () => {
   const record4 = []
   const probe4 = claimChild('probe-c4', 'main-1', undefined)
   grantClaim()
-  agentCreated(harness, probe4)
+  await agentCreated(harness, probe4)
   checkTrue('C4 认领时 tools 不可用 → 本轮不注册', !record4.includes('save_probe'))
   probe4.ctx = { get: (n) => (n === 'tools' ? failTools(record4, probeSchemas) : undefined) }
   await stepProbe(harness, probe4)
@@ -1954,7 +1982,7 @@ const grantClaim = () => {
   const record4b = []
   const probe4b = claimChild('probe-c4b', 'main-1', failTools(record4b, probeSchemas))
   grantClaim()
-  agentCreated(harness, probe4b)
+  await agentCreated(harness, probe4b)
   checkTrue('C4 重试不额外消费计数：同父新 probe 仍可认领并注册', record4b.includes('save_probe'))
 }
 // C5 可重试错（无 name 的普通 Error → 分类 C）：粘性 probeClaimed 使重试不再消费计数
@@ -1963,7 +1991,7 @@ const grantClaim = () => {
   let attempts5 = 0
   const probe5 = claimChild('probe-c5', 'main-1', undefined)
   grantClaim()
-  agentCreated(harness, probe5)
+  await agentCreated(harness, probe5)
   probe5.ctx = { get: (n) => (n === 'tools' ? failTools(record5, probeSchemas, () => { attempts5 += 1; if (attempts5 === 1) throw new Error('transient claim register failure') }) : undefined) }
   await stepProbe(harness, probe5)
   check('C5 可重试错首次尝试 1 次', attempts5, 1)
@@ -1973,7 +2001,7 @@ const grantClaim = () => {
   const record5b = []
   const probe5b = claimChild('probe-c5b', 'main-1', failTools(record5b, probeSchemas))
   grantClaim()
-  agentCreated(harness, probe5b)
+  await agentCreated(harness, probe5b)
   checkTrue('C5 重试未额外消费计数：同父新 probe 仍可认领并注册', record5b.includes('save_probe'))
 }
 // C6 重名（分类 A：message 含 already registered）→ 记终态不重试
@@ -1983,7 +2011,7 @@ const grantClaim = () => {
   const dup6 = new Error('tool "save_probe" is already registered in this scope')
   const probe6 = claimChild('probe-c6', 'main-1', undefined)
   grantClaim()
-  agentCreated(harness, probe6)
+  await agentCreated(harness, probe6)
   probe6.ctx = { get: (n) => (n === 'tools' ? failTools(record6, probeSchemas, () => { attempts6 += 1; if (attempts6 === 1) throw dup6 }) : undefined) }
   await stepProbe(harness, probe6)
   await stepProbe(harness, probe6)
@@ -1995,7 +2023,7 @@ const grantClaim = () => {
   let attempts7 = 0
   const probe7 = claimChild('probe-c7', 'main-1', undefined)
   grantClaim()
-  agentCreated(harness, probe7)
+  await agentCreated(harness, probe7)
   probe7.ctx = { get: (n) => (n === 'tools' ? failTools(record7, probeSchemas, () => { attempts7 += 1; throw new TypeError('tool "save_probe" must declare output { schema, render, presentationMeta? }') }) : undefined) }
   await stepProbe(harness, probe7)
   await stepProbe(harness, probe7)
@@ -2006,7 +2034,7 @@ const grantClaim = () => {
   schemaError7.name = 'JsonSchemaError'
   const probe7b = claimChild('probe-c7b', 'main-1', undefined)
   grantClaim()
-  agentCreated(harness, probe7b)
+  await agentCreated(harness, probe7b)
   probe7b.ctx = { get: (n) => (n === 'tools' ? failTools(record7b, probeSchemas, () => { attempts7b += 1; throw schemaError7 }) : undefined) }
   await stepProbe(harness, probe7b)
   await stepProbe(harness, probe7b)
@@ -3310,9 +3338,15 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   const p4PendingMain = { session: { header: { id: 'p4-main-pending', cwd: 'C:/work' }, snapshotEvents: () => p4PendingEvents }, options: {}, ctx: undefined }
   const grantA = preExecute(harness, p4PendingMain, 'subagent_probe', { run_in_background: true })
   const grantB = preExecute(harness, p4PendingMain, 'subagent_probe', { run_in_background: true })
-  const exactProber = { ...p4PendingMain, session: { header: { id: 'p4-exact-prober', origin: 'subagent', agentPreset: 'extra-plan-prober', parentSession: p4PendingMain.session.header.id, cwd: 'C:/work' }, snapshotEvents: () => [], append: () => {} } }
-  const exactGrant = preExecute(harness, exactProber, 'save_probe', {})
-  checkTrue('P4-22a 精确探查者身份仍可使用 save_probe', exactGrant.kind === 'allow')
+  const exactCalls = []
+  const exactProber = claimChild('p4-exact-prober', p4PendingMain.session.header.id, claimTools(exactCalls, undefined), 'extra-plan-prober')
+  await agentCreated(harness, exactProber)
+  await stepProbe(harness, exactProber)
+  check('P4-22a 精确探查者 created 注册且 pre-step 不重复', exactCalls.filter((name) => name === 'save_probe'), ['save_probe'])
+  const noPendingCalls = []
+  const noPendingProber = claimChild('p4-exact-prober-no-pending', 'p4-parent-no-pending', claimTools(noPendingCalls, undefined), 'extra-plan-prober')
+  await stepProbe(harness, noPendingProber)
+  check('P4-22a 精确探查者仅 pre-step 且无待认领也注册', noPendingCalls.filter((name) => name === 'save_probe'), ['save_probe'])
   const warnings = captureWarnings(() => { disposedListener(harness, p4PendingMain) })
   const pendingWarns = warnings.filter((message) => message.includes('个记录未通过计数回退路径认领'))
   checkTrue('P4-22 disposed 仍按既有条件发 pending 探查者委派告警（计数未被提前删除）：恰 1 条、含「2 个记录未通过计数回退路径认领」与「委派方会话销毁时」',
