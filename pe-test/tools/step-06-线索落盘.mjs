@@ -13,7 +13,7 @@ import { renderProbeMarkdown } from '../../lib/save-contract.js'
 // save_plan 新契约：spec 规范化/渲染/锚点反查/源核实均为公开实现，夹具按真实执行口径复用而不复制实现。
 import { normalizeSpec as normalizeG3Spec } from '../../lib/save-plan-spec.js'
 import { renderPlanMarkdown as renderG3PlanMarkdown, renderChecklistMarkdown as renderG3ChecklistMarkdown } from '../../lib/save-plan-render.js'
-import { createSourceEntryResolver as createG3SourceResolver, anchorLookupPoint as lookupG3Anchor, verifyPlanSources as verifyG3PlanSources } from '../../lib/save-source-verification.js'
+import { createSourceEntryResolver as createG3SourceResolver, anchorLookupPoint as lookupG3Anchor, isProbeEvidenceReport, verifyPlanSources as verifyG3PlanSources } from '../../lib/save-source-verification.js'
 import { parseTaskDocument as parseG3TaskDocument } from '../../lib/save-plan-markdown-parser.js'
 import { join } from 'node:path'
 
@@ -602,6 +602,15 @@ function g3EnsureSource(relativePath, text) {
 const execFake = (cwd) => ({ agent: { session: { header: { cwd, id: 'g3-exec-1' } } } })
 
 async function runG5EvidenceCases() {
+const proofHeading = saveContractNamespace.PROBE_EVIDENCE_TITLE
+for (const [label, text, want] of [
+  ['短标题', '# ' + proofHeading, true],
+  ['BOM与CRLF、括注', '\uFEFF\r\n# ' + proofHeading + '（夹具）\r\n', true],
+  ['正文术语不改变线索类型', '# 探查线索\n后续需查阅' + proofHeading + '。\n', false],
+  ['后续标题不改变卷首类型', '# 探查线索\n# ' + proofHeading + '\n', false],
+  ['普通正文不是标题', proofHeading + '\n', false],
+  ['长且未完整读取的标题', '# ' + proofHeading + '（' + 'x'.repeat(4100) + '）\n', false],
+]) check('G5 只分类文首标题·' + label, isProbeEvidenceReport(Buffer.from(text, 'utf8')), want)
 // G5 任务11：旧「证据：」与推荐「证据来源：」均实际走 save_plan 校验；
 // 缺失推荐证据必须在 atomicCommit 前拒绝，不能以存在性字符串断言替代实现调用。
 const evidenceBase = g3FixtureCases[0][1]
@@ -1266,6 +1275,7 @@ const g3LineHitPath = 'fixtures/line-hits.txt'
 g3EnsureSource(g3LineHitPath, 'repeat title\nababa ababa\nrepeat title\nunique heading\n')
 const g3LineCache = createG3SourceResolver(pathContextForDir(work))
 const g3LineEntry = g3LineCache.resolve(g3LineHitPath)
+checkTrue('G3-K 已授权条目先只保存元数据', g3LineEntry.exists === true && g3LineEntry.buffer === null)
 for (const [label, anchor, range, wantLine, message] of [
   ['精确行号忽略外部命中', 'repeat title', 'L3', 'L3', ''],
   ['范围内只命中一行', 'repeat title', 'L2-3', 'L3', ''],
@@ -1293,6 +1303,25 @@ writeFileSync(join(work, g3LineHitPath), 'changed heading\nnew content\n')
 let g3LineChangedError = ''
 try { g3LineCache.verify(g3LineSummary) } catch (error) { g3LineChangedError = String(error.message) }
 checkTrue('G3-K 源变化时终检不复用旧内容', g3LineChangedError.includes('命中 0 行'))
+const existenceSource = 'fixtures/existence-source.dat'
+const existenceOutput = 'fixtures/existence-output.dat'
+const absenceOutput = 'fixtures/existence-not-generated.dat'
+const existenceDelete = 'fixtures/existence-delete.dat'
+for (const path of [existenceSource, existenceOutput, existenceDelete]) {
+  g3EnsureSource(path, 'binary fixture')
+  writeFileSync(join(work, path), Buffer.from([0xff, 0, 1]))
+}
+const sourceContext = pathContextForDir(work)
+const generationRecord = (output, source) => ({ path: output, operation: '生成', points: [{ generationSources: [source] }] })
+const verifyRecords = (...fileRecords) => verifyG3PlanSources({ tasks: [{ fileRecords }] }, sourceContext)
+const existenceState = verifyRecords(generationRecord(existenceOutput, existenceSource), generationRecord(absenceOutput, existenceSource), { path: existenceDelete, operation: '删除' })
+checkTrue('G3-K 删除和生成纯存在分支无正文，并允许已有与未有产物', existenceState.cache.size === 4 && [...existenceState.cache.values()].every((entry) => entry.buffer === null && entry.lines === undefined))
+let existingError = ''
+try { verifyRecords({ path: existenceOutput, operation: '新建' }) } catch (error) { existingError = String(error.message) }
+checkTrue('G3-K 新建已存在仍报原冲突', existingError.includes('新建目标已存在'))
+let selfSourceError = ''
+try { verifyRecords(generationRecord(existenceOutput, existenceOutput)) } catch (error) { selfSourceError = String(error.message) }
+checkTrue('G3-K 共享生成核实拒绝来源与已存在产物同一实际目标', selfSourceError.includes('生成来源不得指向产物'))
 const outOfBoundsPath = 'fixtures/out-of-bounds.txt'
 g3EnsureSource(outOfBoundsPath, 'ONE\n')
 const outOfBoundsRecord = g3OperationRecord(outOfBoundsPath, '修改', { anchor: 'ONE' })
@@ -1685,10 +1714,11 @@ try {
   checkTrue('T3 缺 cwd 在 validateProbe 后按原文案拒绝', missingCwdMessage === 'save_probe: 会话缺少工作区路径，无法落盘')
   checkTrue('T3 非法 session id 按原文案拒绝', invalidIdMessage === 'save_probe: 会话缺少有效标识，无法隔离落盘事务')
   const contextCalls = []
+  const providerSnapshots = []
   const contextFactory = createSaveToolFactories({
     savePlanDir: '.extra-plan',
     atomicCommit: (...args) => contextCalls.push(['atomic', args]),
-    getPathContext: () => pathContextForDir(work),
+    getPathContext: () => { const snapshot = pathContextForDir(work); providerSnapshots.push(snapshot); return snapshot },
   })
   const contextOneTaskFixture = g3FixtureCases[0][1]
   const contextPlanResult = await contextFactory.defineSavePlan().execute({ spec: contextOneTaskFixture.spec, taskName: 'order' }, execFake(work))
@@ -1696,6 +1726,12 @@ try {
   const atomicCalls = contextCalls.filter((item) => item[0] === 'atomic')
   checkTrue('T3 两次保存只各自调用一次 atomicCommit，不扫描旧事务', contextCalls.map((item) => item[0]).join('|') === 'atomic|atomic')
   checkTrue('T3 save_plan 提交双文件且返回 paths，save_probe 提交单文件且返回 path', atomicCalls.length === 2 && atomicCalls[0][1][2].length === 2 && atomicCalls[1][1][2].length === 1 && Array.isArray(contextPlanResult.paths) && typeof contextProbeResult.path === 'string')
+  checkTrue('T3 每个调用各取一次上下文，探查提交复用首次对象', providerSnapshots.length === 2 && atomicCalls[0][1][4].pathContext === providerSnapshots[0] && atomicCalls[1][1][4].pathContext === providerSnapshots[1])
+  let fallbackProviderCalls = 0
+  const fallbackCommits = []
+  const fallbackProbe = createSaveToolFactories({ savePlanDir: '.extra-plan', atomicCommit: (...args) => fallbackCommits.push(args), getPathContext: () => { fallbackProviderCalls += 1; return null } }).defineSaveProbe()
+  await fallbackProbe.execute({ ...contextProbeArgs, fileMap: [{ path: 'a.txt', relation: '回落对照' }] }, execFake(work))
+  checkTrue('T3 provider空值时仍正常回落且只取一次', fallbackProviderCalls === 1 && fallbackCommits.length === 1 && fallbackCommits[0][2].length === 1)
   check('T3 合法单任务正文逐字交给atomicCommit', atomicCalls[0][1][2].map((entry) => entry.content), [contextOneTaskFixture.plan, contextOneTaskFixture.checklist])
   check('T3 save_plan structured output仅paths', Object.keys(contextPlanResult), ['paths'])
   const probeRenderArgs = {
@@ -1745,6 +1781,7 @@ try {
   let baseBefore
   let baseAfter
   let invalidProbeError
+  let invertedProbeError
   try {
     globalThis.Date = FixedDate
     baseBefore = saveArtifactBase('sequence', 'session-123456')
@@ -1752,6 +1789,11 @@ try {
       await invalidProbe.execute(null, execFake(work, 'prober'))
     } catch (error) {
       invalidProbeError = error
+    }
+    try {
+      await invalidProbe.execute({ fileMap: [], focusAreas: [{ path: 'a.txt', range: 'L34-12', note: '重点' }], exclusions: [], background: [] }, execFake(invalidWork))
+    } catch (error) {
+      invertedProbeError = error
     }
     baseAfter = saveArtifactBase('sequence', 'session-123456')
   } finally {
@@ -1763,6 +1805,7 @@ try {
   const beforeSeq = beforeMatch === null ? NaN : Number(beforeMatch[3])
   const afterSeq = afterMatch === null ? NaN : Number(afterMatch[3])
   checkTrue('S20c 非法 save_probe 抛出且消息带工具名前缀', invalidProbeError instanceof Error && String(invalidProbeError.message).startsWith('save_probe:'))
+  checkTrue('S20c 倒序范围先拒绝且无文件提交', invertedProbeError instanceof Error && invertedProbeError.message.includes('结束行不得早于起始行') && readdirSync(invalidWork).length === 0)
   checkTrue('S20c 非法 save_probe 不消耗同毫秒序号且固定 Date 已恢复', globalThis.Date === RealDate && beforeMatch !== null && afterMatch !== null && beforeMatch[1] === afterMatch[1] && beforeMatch[2] === String(process.pid) && afterMatch[2] === String(process.pid) && Number.isInteger(beforeSeq) && Number.isInteger(afterSeq) && afterSeq === beforeSeq + 1 && invalidEffects.atomic === 0)
   const baseA = saveArtifactBase('collision', 'session-123456')
   const baseB = saveArtifactBase('collision', 'session-123456')

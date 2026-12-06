@@ -3258,6 +3258,13 @@ const PR = [
   ['PR18 range L12-x → 拒并指明', { ...validProbe(), focusAreas: [{ path: EXISTING, range: 'L12-x', note: 'n' }] }, 'reject-with', 'range'],
   ['PR19 range 12 → 过', { ...validProbe(), focusAreas: [{ path: EXISTING, range: '12', note: 'n' }] }, 'pass'],
   ['PR20 range L158-162 → 过', { ...validProbe(), focusAreas: [{ path: EXISTING, range: 'L158-162', note: 'n' }] }, 'pass'],
+  ...[
+    ['倒序', 'L34-12', 'reject-with', '结束行不得早于起始行'],
+    ['大小写、前导零和等端点', 'l001-001', 'pass'],
+    ['20 字含大整数正序', 'L01-9007199254740993', 'pass'],
+    ['20 字含大整数倒序', 'L9007199254740993-01', 'reject-with', '结束行不得早于起始行'],
+    ['21 字仍拒绝', 'L001-9007199254740993', 'reject-with', '长度'],
+  ].map(([label, range, mode, detail]) => ['PR20b ' + label, { ...validProbe(), focusAreas: [{ path: EXISTING, range, note: 'n' }] }, mode, detail]),
   ['PR21 exclusions scope 概念边界（不校验存在性）→ 过', { ...validProbe(), exclusions: [{ scope: '某概念边界', note: 'n' }] }, 'pass'],
   ['PR22 evidence 非数组 → 拒', { ...validProbe(), evidence: 'not-array' }, 'reject'],
   ['PR23 evidence 151 条 → 拒', { ...validProbe(), evidence: Array.from({ length: PROBE_LIMITS.maxEvidenceEntries + 1 }, (_, i) => ({ path: EXISTING, value: `v${i}` })) }, 'reject'],
@@ -3283,6 +3290,8 @@ for (const [name, args, mode, substr] of PR) {
 const pr31ZeroIoRoot = join(prFixtureRoot, 'not-created')
 const pr31ZeroIo = validateProbe({ ...validProbe(), background: [{ topic: 't', detail: 'x'.repeat(PROBE_LIMITS.maxDetailLen + 1) }] }, pr31ZeroIoRoot, createPathContext({ workspaceRoot: pr31ZeroIoRoot }))
 checkTrue('PR31 结构非法优先零IO且不探测路径', typeof pr31ZeroIo === 'string' && pr31ZeroIo.includes('background[0].detail') && !pr31ZeroIo.includes('路径'))
+const reversedRangeNoIo = validateProbe({ ...validProbe(), focusAreas: [{ path: EXISTING, range: 'L34-12', note: 'n' }] }, pr31ZeroIoRoot, createPathContext({ workspaceRoot: pr31ZeroIoRoot }))
+checkTrue('PR31b 倒序范围先于路径核对拒绝', typeof reversedRangeNoIo === 'string' && reversedRangeNoIo.includes('结束行不得早于起始行') && !reversedRangeNoIo.includes('路径'))
 // ── PR36-PR39：宿主只读代码根（installRoot）授权与边界回归（0.2.2-rc.1 BUG-3） ──
 const { prepareWriteTarget, resolveHostPath } = await import('../../lib/path-policy.js')
 const prInstallRoot = join(prFixtureRoot, 'install-root')
@@ -5563,6 +5572,30 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftEvidenceError = draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && typeof draftEvidenceResult.error === 'string' ? draftEvidenceResult.error : ''
   const draftEvidencePrefixCount = draftEvidenceError.split('edit_plan_draft:').length - 1
   checkTrue('DRAFT25 证据核实失败 → 返回「证据核实失败」且仅单层工具名前缀（无双重前缀、无 save_plan）、草稿写回保留、无正式工件', draftEvidenceIndex >= 0 && draftEvidenceContract.ok === true && JSON.stringify(extractProbeEvidenceRefs(draftEvidenceEdited)) === JSON.stringify([draftEvidenceRef]) && draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && draftEvidenceResult.status === 'saved-with-errors' && draftEvidenceError.includes('证据核实失败') && draftEvidencePrefixCount === 1 && !draftEvidenceError.includes('edit_plan_draft: edit_plan_draft') && !draftEvidenceError.includes('save_plan') && readFileSync(join(draftEvidenceDir, draftEvidenceName), 'utf8') === draftEvidenceEdited && readFileSync(join(draftEvidenceDir, draftEvidenceCheckName), 'utf8') === draftValidChecklistText && draftEvidenceTools.io.length === 1 && draftEvidenceTools.io[0].op === 'replace' && draftNamesOf(join(draftEvidenceRoot, draftSavePlanDir)).join('|') === 'draft')
+  for (const [kind, reportBody, want] of [
+    ['report', '\uFEFF# 探查证据报告（夹具）\r\n', 'promoted'],
+    ['clue', '# 探查线索（夹具）\n', 'saved-with-errors'],
+  ]) {
+    const currentRoot = makeWTemp('dsh-draft-current-title-' + kind)
+    const currentTools = draftToolsFor(currentRoot, draftSavePlanDir)
+    writeFileSync(join(currentRoot, 'report.md'), reportBody, 'utf8')
+    const currentSpec = structuredClone(draftNullSpec)
+    currentSpec.dispatchNote += '【探查者已核实】证据来源：report.md'
+    const acceptance = currentSpec.tasks[0].files[0].points[0].acceptance
+    const rightLocation = acceptance.location
+    acceptance.location = '同方案'
+    let generateDraftError = ''
+    try { await currentTools.savePlan.execute({ spec: currentSpec }, draftExecOf(currentRoot)) } catch (error) { generateDraftError = String(error.message) }
+    const currentDraftDir = join(currentRoot, draftSavePlanDir, 'draft')
+    const currentDraftNames = draftNamesOf(currentDraftDir)
+    const currentChecklistName = currentDraftNames.find((name) => name.startsWith('验收-'))
+    if (!currentChecklistName) throw new Error('未生成当前验收草稿：' + generateDraftError)
+    const text = readFileSync(join(currentDraftDir, currentChecklistName), 'utf8')
+    const index = draftLinesOf(text).findIndex((line) => line === '- 验收定位：同方案')
+    const outcome = await currentTools.draft.execute({ path: draftSavePlanDir + '/draft/' + currentChecklistName, edits: [{ line: index + 1, text: '- 验收定位：' + rightLocation }] }, draftExecOf(currentRoot))
+    const committed = currentTools.io.filter((entry) => entry.op === 'commit').length
+    checkTrue('DRAFT25 当前生成的草稿按文首报告类型转正·' + kind, generateDraftError.includes('edit_plan_draft') && index >= 0 && outcome.status === want && (kind === 'report' ? committed === 1 : committed === 0 && outcome.error.includes('缺「探查证据报告」标题') && existsSync(join(currentDraftDir, currentChecklistName))))
+  }
   for (const [kind, reportBody, expectedError] of [
     ['ok', '# 探查证据报告（夹具）\n', ''],
     ['missing', null, '证据文件不存在'],

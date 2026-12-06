@@ -1069,6 +1069,11 @@ function fieldRowsOf(view) {
 }
 const UI_FIELD_ORDER = {
   generalSection: ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate'],
+  proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel', 'modelProbeTimeoutSeconds'],
+}
+// 只调整可见顺序；批量提交仍使用原字段顺序。
+const SETTINGS_OP_ORDER = {
+  generalSection: UI_FIELD_ORDER.generalSection,
   proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel'],
 }
 function showTab(harness, label) {
@@ -1212,7 +1217,7 @@ check('三个控件类的未聚焦边框保持原令牌与宽度', ['.esp-input'
 }))
 for (const [label, exercise] of [['generalSection', interactive], ['proSection', interactivePro]]) {
   check('V05 ' + label + ' 字段顺序、控件类型、选项、min/step 与 hint', uiFieldContractOk(exercise.rows, label))
-  check('V05 ' + label + ' 一次提交本页变更与正确类型', exercise.harness.calls.length === 1 && exercise.call.revision === 42 && isDeepStrictEqual(exercise.call.ops.map((op) => op.path[0]), UI_FIELD_ORDER[label]) && isDeepStrictEqual(opValues(exercise.call), exercise.target))
+  check('V05 ' + label + ' 一次提交本页变更与正确类型', exercise.harness.calls.length === 1 && exercise.call.revision === 42 && isDeepStrictEqual(exercise.call.ops.map((op) => op.path[0]), SETTINGS_OP_ORDER[label]) && isDeepStrictEqual(opValues(exercise.call), exercise.target))
 }
 
 const tabsHarness = makeClientHarness(readySnapshot)
