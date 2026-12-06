@@ -3353,6 +3353,91 @@ check('SCHEMA1 save_plan schema 结构契约（不锁描述文案）', schemaSav
 check('SCHEMA1b save_plan schema 只用宿主白名单关键字', schema1KeywordScan.keywords.size === SCHEMA1_ALLOWED_KEYWORDS.length && JSON.stringify(Array.from(schema1KeywordScan.keywords).sort()) === JSON.stringify(SCHEMA1_ALLOWED_KEYWORDS.slice().sort()) && schema1KeywordScan.forbidden.size === 0 && schema1KeywordScan.keywords.has('enum') && schema1KeywordScan.keywords.has('items'), true)
 check('SCHEMA2 save_probe schema 结构契约（不锁描述文案与长度）', schemaDescription.trim().length > 0 && Object.keys(probeProperties).length === 6 && JSON.stringify(probeParameters.required) === JSON.stringify(['fileMap', 'focusAreas', 'exclusions', 'background']) && probeParameters.additionalProperties === false && ['fileMap', 'focusAreas', 'exclusions', 'background', 'evidence'].every((key) => probeProperties[key] !== undefined && typeof probeProperties[key].description === 'string' && probeProperties[key].description.trim().length > 0) && ['fileMap', 'focusAreas', 'exclusions', 'background'].every((key) => probeProperties[key].items !== undefined && probeProperties[key].items.properties !== undefined) && probeProperties.evidence.items.properties.line !== undefined && probeProperties.evidence.items.properties.value !== undefined && probeProperties.evidence.items.properties.text !== undefined && ['20000', '32000', '50', '20', '150', '1024', '400', '120', '1000', '240', '32'].every((value) => (schemaDescription + probeText).includes(value)) && forbiddenProbe.every((word) => !probeText.includes(word)), true)
 
+// ── SCHEMA3/G2 系列：spec 字段集三向一致性（表驱动正向 / 九层快照 / 源码读取集反查）与未知键行为负例 ────────
+// 三向口径相互独立：① 只读 schemaSavePlan.parameters 的 live schema 逐层核对；② JSON 快照锁死九层 properties/required 键集；③ 从 lib/save-plan-spec.js 源码文本正则提取真实读取字段并反查。
+// 入表纪律：只收 normalizeSpec 无条件必读字段；条件必填（reason/dependencyReason/anchor/range/generation*）与可选字段（group/resources/expectations）不入表。
+const schema3Node = (schema, path) => {
+  let node = schema
+  for (const key of path) {
+    if (node === null || typeof node !== 'object') return undefined
+    node = key === 'items' ? node.items : (node.properties === undefined ? undefined : node.properties[key])
+  }
+  return node === null || typeof node !== 'object' ? undefined : node
+}
+const SCHEMA3_LAYERS = [
+  ['spec', ['spec'], ['dispatchNote', 'reviewNote', 'tasks', 'checks']],
+  ['tasks[]', ['spec', 'tasks', 'items'], ['title', 'selfChecks', 'files', 'prohibitions', 'formalAcceptance']],
+  ['files[]', ['spec', 'tasks', 'items', 'files', 'items'], ['path', 'operation', 'points']],
+  ['points[]', ['spec', 'tasks', 'items', 'files', 'items', 'points', 'items'], ['action', 'acceptance']],
+  ['acceptance', ['spec', 'tasks', 'items', 'files', 'items', 'points', 'items', 'acceptance'], ['location', 'expectations']],
+  ['groups[]', ['spec', 'groups', 'items'], ['id']],
+  ['closure', ['spec', 'closure'], ['actions', 'selfChecks', 'expectations', 'prohibitions', 'formalAcceptance']],
+  ['globalAcceptance', ['spec', 'globalAcceptance'], ['expectations', 'prohibitions', 'formalAcceptance']],
+  ['checks[]', ['spec', 'checks', 'items'], ['id', 'title', 'reviewGroup', 'evidenceMode', 'workdir', 'checks', 'evidence']],
+]
+const schema3LiveLayers = SCHEMA3_LAYERS.map(([layer, path, fields]) => ({ layer, fields, schema: schema3Node(schemaPlanParameters, path) }))
+// ① 表驱动正向：表内字段必须同时出现在该层 properties 与 required（缺失即列出 层:字段）。
+const schema3TableMissing = schema3LiveLayers.flatMap(({ layer, fields, schema }) => fields.filter((field) => schema === undefined || schema.properties === undefined || schema.properties[field] === undefined || !Array.isArray(schema.required) || !schema.required.includes(field)).map((field) => layer + ':' + field))
+check('SCHEMA3a 无条件必读字段∈该层 properties∩required（九层表驱动·live schema）', schema3TableMissing, [])
+// ② JSON 快照：九层 properties/required 键集全量锁定（键排序后序列化，diff 即字段集漂移）。
+const SCHEMA3_EXPECTED_SNAPSHOT = '[{"layer":"spec","properties":["checks","closure","dispatchNote","globalAcceptance","groups","reviewNote","tasks"],"required":["checks","dispatchNote","reviewNote","tasks"]},{"layer":"tasks[]","properties":["dependencyReason","dependsOn","expectations","files","formalAcceptance","group","prohibitions","resources","selfChecks","title"],"required":["files","formalAcceptance","prohibitions","selfChecks","title"]},{"layer":"files[]","properties":["operation","path","points"],"required":["operation","path","points"]},{"layer":"points[]","properties":["acceptance","action","anchor","generationCommand","generationOutputs","generationSources","range"],"required":["acceptance","action"]},{"layer":"acceptance","properties":["expectations","location"],"required":["expectations","location"]},{"layer":"groups[]","properties":["id","reason"],"required":["id"]},{"layer":"closure","properties":["actions","expectations","files","formalAcceptance","prohibitions","selfChecks"],"required":["actions","expectations","formalAcceptance","prohibitions","selfChecks"]},{"layer":"globalAcceptance","properties":["expectations","formalAcceptance","prohibitions"],"required":["expectations","formalAcceptance","prohibitions"]},{"layer":"checks[]","properties":["checks","evidence","evidenceMode","id","resources","reviewGroup","title","workdir"],"required":["checks","evidence","evidenceMode","id","reviewGroup","title","workdir"]}]'
+const schema3LiveSnapshot = JSON.stringify(schema3LiveLayers.map(({ layer, schema }) => ({ layer, properties: Object.keys((schema || {}).properties || {}).sort(), required: ((schema || {}).required || []).slice().sort() })))
+check('SCHEMA3b 九层 properties/required 键集 JSON 快照', schema3LiveSnapshot, SCHEMA3_EXPECTED_SNAPSHOT)
+// ③ 源码读取集反查：从 lib/save-plan-spec.js 文本提取 raw./spec./spec.closure./spec.globalAcceptance./.acceptance. 五类读取字段并集，schema 声明字段必须已被实现读取。
+const schema3SpecSource = readFileSync(join(HERE, '..', '..', 'lib', 'save-plan-spec.js'), 'utf8')
+const schema3ReadFields = new Set()
+for (const schema3ReadPattern of [/\braw\.([A-Za-z_$][\w$]*)/g, /\bspec\.([A-Za-z_$][\w$]*)/g, /\bspec\.closure\.([A-Za-z_$][\w$]*)/g, /\bspec\.globalAcceptance\.([A-Za-z_$][\w$]*)/g, /\.acceptance\.([A-Za-z_$][\w$]*)/g]) {
+  for (const schema3ReadMatch of schema3SpecSource.matchAll(schema3ReadPattern)) schema3ReadFields.add(schema3ReadMatch[1])
+}
+const SCHEMA3_READ_ALLOWLIST = ['taskName']
+const schema3UndeclaredFields = schema3LiveLayers.flatMap(({ layer, schema }) => Object.keys((schema || {}).properties || {}).filter((key) => !schema3ReadFields.has(key) && !SCHEMA3_READ_ALLOWLIST.includes(key)).map((key) => layer + ':' + key))
+check('SCHEMA3c 各层声明字段⊆源码读取字段并集∪{taskName}（反查未实现字段）', { extracted: ['dispatchNote', 'action', 'actions', 'prohibitions', 'location', 'generationOutputs'].every((field) => schema3ReadFields.has(field)), undeclared: schema3UndeclaredFields }, { extracted: true, undeclared: [] })
+// 行为负例：夹具只在本区块自建（create 操作、双任务同组、含 checks），不引用文件后文符号。
+const schema3BehaviorSpec = () => ({
+  dispatchNote: '按计划派遣执行组 G1 落地两个新建文件',
+  reviewNote: '按验收条目逐项复核并取证',
+  tasks: [
+    {
+      title: '第一任务',
+      group: 'G1',
+      selfChecks: ['node --check g3-fixture/created.js'],
+      prohibitions: ['不得改动 g3-fixture 之外的文件'],
+      formalAcceptance: ['check-a'],
+      files: [{
+        path: 'g3-fixture/created.js',
+        operation: 'create',
+        points: [{ action: '新建 g3-fixture/created.js 并导出常量', acceptance: { location: 'g3-fixture/created.js 存在且导出常量', expectations: ['文件存在且导出常量'] } }],
+      }],
+    },
+    {
+      title: '第二任务',
+      group: 'G1',
+      selfChecks: ['node --check g3-fixture/second.js'],
+      prohibitions: ['不得改动 g3-fixture 之外的目录'],
+      formalAcceptance: ['check-b'],
+      files: [{
+        path: 'g3-fixture/second.js',
+        operation: 'create',
+        points: [{ action: '新建 g3-fixture/second.js 并导出函数', acceptance: { location: 'g3-fixture/second.js 存在且导出函数', expectations: ['文件存在且导出函数'] } }],
+      }],
+    },
+  ],
+  groups: [{ id: 'G1', reason: '两个任务共享同一新建目录，必须同组落地' }],
+  checks: [
+    { id: 'check-a', title: '第一任务结构检查', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['node --check g3-fixture/created.js'], evidence: ['node --check 退出码 0'] },
+    { id: 'check-b', title: '第二任务结构检查', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['node --check g3-fixture/second.js'], evidence: ['node --check 退出码 0'] },
+  ],
+})
+check('SCHEMA3d 负例夹具基线：合法 create 方案零诊断', normalizeSavePlanSpec(schema3BehaviorSpec()).diagnostics, [])
+const schema3NoReasonSpec = schema3BehaviorSpec()
+schema3NoReasonSpec.groups = [{ id: 'G1' }]
+const schema3NoReasonDiagnostics = normalizeSavePlanSpec(schema3NoReasonSpec).diagnostics
+check('SCHEMA3e 组内双任务缺 reason：required 放过、语义诊断兜底含分组理由', schema3NoReasonDiagnostics.length === 1 && schema3NoReasonDiagnostics[0].includes('spec.tasks[0].group') && schema3NoReasonDiagnostics[0].includes('分组理由'), true)
+const schema3StraySpec = schema3BehaviorSpec()
+schema3StraySpec.tasks[0].strayField = 'stray'
+const schema3StrayDiagnostics = normalizeSavePlanSpec(schema3StraySpec).diagnostics
+check('SCHEMA3f 未声明键：诊断精确到 spec.tasks[0].strayField 且含未声明', schema3StrayDiagnostics.length === 1 && schema3StrayDiagnostics[0].includes('spec.tasks[0].strayField') && schema3StrayDiagnostics[0].includes('未声明'), true)
+
 // ── SAVE-CONTRACT/G2 系列：真实生产合同结构、交接、摘要与工厂接线 ────────
 // 这些夹具只拼接合同文本并调用生产导出，不在测试中复制解析器或固化本轮任务数量。
 function g2Point(id = 'M1', overrides = {}) {

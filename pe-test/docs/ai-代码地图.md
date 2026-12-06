@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-06 15:27:01（脚本自动更新时间戳行）
+> 上次同步：2026-12-06 16:08:52（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -131,7 +131,7 @@
 | lib/save-persistence.js | 223 | 单次调用阶段感知提交：mkdir→临时文件逐项写入→逐项检查并顺序发布；失败保留首错/阶段，仅清理本次临时与已发布半套工件，清理失败附残留路径与原因，预存目标不覆盖；不创建/扫描/恢复跨调用 journal；末位 fs 依赖可注入。 |
 | lib/save-plan-markdown-parser.js | 415 | 逐行解析方案与验收 Markdown：识别标题、卷首与字段，构建结构记录并返回解析期诊断；修改、检查、期望、禁止、验收定位五类长文本字段的顶格裸续行按上一字段报「疑似续行未被解析」并给合并建议；不做合同语义校验。 |
 | lib/save-plan-render.js | 164 | save_plan Markdown 渲染器：把同一中间模型渲染成方案与验收两份工件正文，跨文档镜像一次派生（任务编号、文件角色与操作、M 编号、检查引用），任务级与收尾级期望显式落行，字段前缀与顺序固定；不读盘、不校验、不落盘。 |
-| lib/save-plan-spec.js | 660 | save_plan 结构化 spec 的真源：工具参数 schema（specToolParameters）与语义规范化 normalizeSpec，派生任务 id、M 编号、执行组、检查序号与验收侧骨架，违规以「spec 路径：说明」诊断返回；纯函数，不读盘、不渲染。 |
+| lib/save-plan-spec.js | 659 | save_plan 结构化 spec 的真源：工具参数 schema（specToolParameters）与语义规范化 normalizeSpec，派生任务 id、M 编号、执行组、检查序号与验收侧骨架，违规以「spec 路径：说明」诊断返回；纯函数，不读盘、不渲染。 |
 | lib/save-plan-validation-diagnostics.js | 69 | 解析器与校验器共享的诊断对象构造与默认修复模板；不控制输出顺序、截断或格式化。 |
 | lib/save-plan-validation.js | 845 | save_plan 文本合同校验与统一编排：模式/任务/路径所有权/依赖与执行组 DAG/资源/检查引用与验收组/收尾全局/摘要早拒；调用共享 Markdown 解析器，并兼容转发原解析导出；不启动代理或执行命令。 |
 | lib/save-probe-validation.js | 173 | save_probe 参数校验：数组/条目/长度/总量/path 存在性/range/evidence 聚合拒绝 |
@@ -734,14 +734,14 @@
 | lib/save-plan-spec.js | rangeOf | L53-60 | （待补充） |  |
 | lib/save-plan-spec.js | findCycle | L63-91 | （待补充） |  |
 | lib/save-plan-spec.js | visit | L68-86 | （待补充） |  |
-| lib/save-plan-spec.js | normalizePoint | L233-276 | （待补充） |  |
-| lib/save-plan-spec.js | normalizeFile | L278-307 | （待补充） |  |
-| lib/save-plan-spec.js | normalizeFiles | L309-322 | （待补充） |  |
-| lib/save-plan-spec.js | buildChecklistSkeleton | L326-356 | 由方案中间模型派生验收侧骨架：只镜像任务 id/标题、文件角色与操作、修改点 id、检查引用与期望/禁止，验收定位和证据仍取 spec 原文，不派生语义内容。 |  |
-| lib/save-plan-spec.js | mirrorFiles | L327-332 | （待补充） |  |
-| lib/save-plan-spec.js | normalizeSpec | L358-660 | spec 语义规范化入口：逐层校验 schema 未覆盖的结构与取值范围，派生命名、编号、执行组、依赖、检查序号与验收骨架，违规以「spec 路径：说明」收集成诊断；不读盘、不渲染、失败零草稿零工件 base。 |  |
-| lib/save-plan-spec.js | report | L360 | （待补充） |  |
-| lib/save-plan-spec.js | resolveAcceptanceRefs | L451-482 | （待补充） |  |
+| lib/save-plan-spec.js | normalizePoint | L232-275 | （待补充） |  |
+| lib/save-plan-spec.js | normalizeFile | L277-306 | （待补充） |  |
+| lib/save-plan-spec.js | normalizeFiles | L308-321 | （待补充） |  |
+| lib/save-plan-spec.js | buildChecklistSkeleton | L325-355 | 由方案中间模型派生验收侧骨架：只镜像任务 id/标题、文件角色与操作、修改点 id、检查引用与期望/禁止，验收定位和证据仍取 spec 原文，不派生语义内容。 |  |
+| lib/save-plan-spec.js | mirrorFiles | L326-331 | （待补充） |  |
+| lib/save-plan-spec.js | normalizeSpec | L357-659 | spec 语义规范化入口：逐层校验 schema 未覆盖的结构与取值范围，派生命名、编号、执行组、依赖、检查序号与验收骨架，违规以「spec 路径：说明」收集成诊断；不读盘、不渲染、失败零草稿零工件 base。 |  |
+| lib/save-plan-spec.js | report | L359 | （待补充） |  |
+| lib/save-plan-spec.js | resolveAcceptanceRefs | L450-481 | （待补充） |  |
 | lib/save-plan-validation-diagnostics.js | makeDiagnostic | L1-14 | 组装诊断对象，保留主体与行号性质；未指定建议时按字段和文档提供有限建议。 |  |
 | lib/save-plan-validation-diagnostics.js | diagnosticContext | L16-26 | 生成保存和草稿共用的文档名、真实主体及实际或参考位置文案 |  |
 | lib/save-plan-validation-diagnostics.js | withId | L19 | （待补充） |  |
