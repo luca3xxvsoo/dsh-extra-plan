@@ -132,6 +132,15 @@ check('G5 PowerShell 只读命令不误拦', shellMutationModule.pwshMutationMat
 check('G5 PowerShell 参数位写词不误拦', shellMutationModule.pwshMutationMatches(g5ShellExec('IF { Write-Output Remove-Item }')), false)
 check('G5 bash 大写 If 不新增关键字', shellMutationModule.bashMutationMatches(g5ShellExec('IF { rm x }')), false)
 checkTrue('G5 bash 小写 if 保持原识别', shellMutationModule.bashMutationMatches(g5ShellExec('if { rm x }')))
+check('G5 03-11 PowerShell 转义的普通输出符号不判写', shellMutationModule.pwshMutationMatches(g5ShellExec('Write-Output ' + String.fromCharCode(96) + '> display')), false)
+check('G5 03-07 Bash 行注释文字不参与写判定', shellMutationModule.bashMutationMatches(g5ShellExec('printf report # > output.txt')), false)
+checkTrue('G5 03-07 Bash 实际重定向仍判写', shellMutationModule.bashMutationMatches(g5ShellExec('printf report > output.txt')))
+check('G5 03-05 PowerShell 多行只读块与单行同判定', ['if ($true) { Get-Item report.txt }', 'if ($true) {\n Get-Item report.txt\n}'].map(text => shellMutationModule.pwshMutationMatches(g5ShellExec(text))), [false, false])
+check('G5 03-06 Bash 与 PowerShell 各自识别普通内层只读文本', [shellMutationModule.bashMutationMatches(g5ShellExec("bash -c 'printf report'")), shellMutationModule.pwshMutationMatches(g5ShellExec('pwsh -Command Get-Item report.txt'))], [false, false])
+check('G5 03-06 没有可审查内层文本时不标为只读', shellMutationModule.bashMutationEvidence(g5ShellExec('bash'))?.rule, 'SHELL_UNCERTAIN')
+for (const verb of ['Move-Item', 'Copy-Item', 'Remove-Item']) checkTrue('G5 常见 PowerShell 文件动作仍判写 ' + verb, shellMutationModule.pwshMutationMatches(g5ShellExec(verb + ' report.txt')))
+for (const verb of ['mv', 'cp', 'rm']) checkTrue('G5 常见 Bash 文件动作仍判写 ' + verb, shellMutationModule.bashMutationMatches(g5ShellExec(verb + ' report.txt')))
+
 
 // ── ① 纯函数断言（[任务5]） ────────────────────────────────────────────
 check('G1 catalogHasWriteTools 只读目录 → false', catalogHasWriteTools(['read', 'pwsh']), false)
@@ -714,7 +723,7 @@ const H3_EVIDENCE_CASES = [
   ['bash rm', () => shellMutationModule.bashMutationEvidence({ arguments: { command: 'rm -rf x' } }), { rule: 'BASH_BARE_WORDS', value: 'rm' }],
   ['quoted parameter', () => shellMutationModule.pwshMutationEvidence({ arguments: { command: 'echo "Remove-Item"' } }), null],
   ['depth boundary', () => shellMutationModule.mutationTextEvidence('New-Item x', shellMutationModule.PWSH_MUTATION, shellMutationModule.PWSH_BARE_WORDS, 4), null],
-  ['nested depth boundary', () => shellMutationModule.mutationTextEvidence('pwsh -Command "New-Item x"', shellMutationModule.PWSH_MUTATION, shellMutationModule.PWSH_BARE_WORDS, 3), null],
+  ['nested depth boundary reports uncertainty', () => shellMutationModule.mutationTextEvidence('pwsh -Command "New-Item x"', shellMutationModule.PWSH_MUTATION, shellMutationModule.PWSH_BARE_WORDS, 3), { rule: 'SHELL_UNCERTAIN', value: '' }],
   ['nested depth allowed', () => shellMutationModule.mutationTextEvidence('pwsh -Command "New-Item x"', shellMutationModule.PWSH_MUTATION, shellMutationModule.PWSH_BARE_WORDS, 2), { rule: 'PWSH_BARE_WORDS', value: 'New-Item' }],
 ]
 for (const [label, getEvidence, expected] of H3_EVIDENCE_CASES) check('H3 ' + label + ' evidence 独立完整期望', getEvidence(), expected)

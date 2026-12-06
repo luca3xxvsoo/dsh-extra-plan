@@ -2150,6 +2150,15 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
       && stats.groups.every((group) => !Object.hasOwn(group, 'calls'))
       && archiveBytesOf(archive) === archiveBefore
       && archiveResiduals(dir).length === 0)
+    const layoutErrorPath = join(dir, 'line-number.jsonl')
+    writeFileSync(layoutErrorPath, '\n' + JSON.stringify(archiveRow1) + '\n\n无效记录\n', 'utf8')
+    let layoutFailure
+    try { usageArchiveModule.archiveLedger(layoutErrorPath, { pathContext: STEP00_PATH_CONTEXT }) } catch (error) { layoutFailure = error }
+    checkTrue('M6 09-10 空行前置时严格解析指向物理第4行', layoutFailure?.code === 'bad-json' && layoutFailure.message.includes('第4行'))
+    unlinkSync(layoutErrorPath)
+    let candidateFailure
+    try { usageArchiveModule.archiveLedger(archive, { pathContext: STEP00_PATH_CONTEXT, rows: [scanRowOf({ provider: 'bad-clock', ts: 'not-a-timestamp' })] }) } catch (error) { candidateFailure = error }
+    checkTrue('M6 09-03 成品时间非法时保留旧账本字节且无临时残留', candidateFailure?.code === 'invalid-v2' && archiveBytesOf(archive) === archiveBefore && archiveResiduals(dir).length === 0)
     const archiveResult = usageArchiveModule.archiveLedger(archive, { pathContext: STEP00_PATH_CONTEXT, rows: [scanRow2] })
     const archiveAfter = archiveBytesOf(archive)
     const archiveProduct = decodeArchiveProduct(archiveAfter)
@@ -2527,6 +2536,9 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
         if (role !== undefined || n === 16) events.push(usageEventOf(seq, tokenUsage, model, provider))
         const path = writeSessionLog('w-ar', sessionId, jsonlOf(events), arHome)
         if (role !== undefined) {
+          // 不同会话 mtime 固定错开，验证后续会话不影响早期分组时间。
+          const sessionTime = (Date.parse('2026-10-22T00:00:00.000Z') + n * 10000) / 1000
+          utimesSync(path, sessionTime, sessionTime)
           archiveCases.set(sessionId, {
             schemaVersion: 2, sessionId, parentSessionId, rootSessionId: sessionIdOf(root), agentPreset, delegationDepth, role,
             model, provider, ...tokenUsage, seq, ts: new Date(statSync(path).mtimeMs).toISOString(),
@@ -2576,6 +2588,13 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
         const precisionRollback = usageArchiveModule.startupArchive(precisionContext, { budgetMs: 5000 })
         const precisionRollbackRow = decodeArchiveProduct(archiveBytesOf(precisionArchive)).rows[0]
         checkTrue('M6-T2 不同毫秒mtime含前进与回退都重扫且ts严格取文件mtime', precisionForward.status === 'archived' && precisionForward.scannedUsageSessions === 1 && precisionForwardRow !== undefined && Date.parse(precisionForwardRow.ts) === precisionTwelveMinute && precisionRollback.status === 'archived' && precisionRollback.scannedUsageSessions === 1 && precisionRollbackRow !== undefined && Date.parse(precisionRollbackRow.ts) === precisionElevenMinute)
+        const precisionLockedBytes = archiveBytesOf(precisionArchive)
+        const precisionNewMinute = Date.parse('2026-10-22T00:13:00.000Z')
+        utimesSync(precisionLog, precisionNewMinute / 1000, precisionNewMinute / 1000)
+        mkdirSync(precisionArchive + '.lock')
+        const protectedLockResult = usageArchiveModule.startupArchive(precisionContext, { budgetMs: 5000 })
+        checkTrue('M6-T2 09-01 独立锁目标类型非法时不改账本也不清理现存目标', protectedLockResult.status === 'failed' && existsSync(precisionArchive + '.lock') && archiveBytesOf(precisionArchive) === precisionLockedBytes)
+
       } finally {
         rmSync(precisionDir, { recursive: true, force: true })
       }
@@ -3112,6 +3131,20 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     checkTrue('M6-WORKER 正确id/version未知消息fail-closed且后续合法result不能冲掉错误', unknownResult?.status === 'failed' && unknownResult.reason === 'worker-protocol' && failureUnhandled === 0)
     console.log('UNKNOWN_MESSAGE_RESULT=' + JSON.stringify({ status: unknownResult?.status, reason: unknownResult?.reason, threadId: unknownResult?.threadId }))
     checkTrue('M6-WORKER 无结果退出归一化failed且不伪造成功', noResult?.status === 'failed' && noResult.reason === 'worker-exit-no-result' && unhandledRejectionCount === 0)
+    const initFailure = await startUsageLedgerBackground({}, failureModesContext, { workerFactory: (url, opts) => new Worker(url, { ...opts, workerData: { ...opts.workerData, pathContext: null } }) }).done
+    checkTrue('M6-WORKER 09-07/09-08 合法初始化失败携带真实编号与正文', initFailure?.reason === 'worker-init-failed' && initFailure.error?.code === 'worker-init-failed' && initFailure.error?.message === 'WorkerData pathContext 无效')
+    const reportRunFailure = () => {
+      const { parentPort, threadId, workerData } = require('node:worker_threads')
+      const post = (type, fields) => parentPort.postMessage({ type, version: 1, id: workerData.id, ...fields })
+      post('ready', { threadId })
+      parentPort.once('message', () => {
+        post('running', { threadId })
+        post('result', { result: { status: 'failed', reason: 'fixture-report', error: { code: 'fixture-report', message: '合成账本读回失败' } } })
+        parentPort.close()
+      })
+    }
+    const detailedFailure = await startUsageLedgerBackground({}, failureModesContext, { workerFactory: (_url, opts) => new Worker('(' + reportRunFailure.toString() + ')()', { ...opts, eval: true }) }).done
+    checkTrue('M6-WORKER 09-08 运行失败的结构化错误正文保真', detailedFailure?.reason === 'fixture-report' && detailedFailure.error?.message === '合成账本读回失败')
     const busyWorkerSource = readFileSync(busyWorkerFile, 'utf8')
     const busyParseReplay = busyWorkerSource.includes("parentPort.postMessage({ type: 'running'") && busyWorkerSource.includes('Atomics.load(release, 0)')
     checkTrue('M6-WORKER 忙算Worker正文回放含running与共享release轮询', busyParseReplay)
