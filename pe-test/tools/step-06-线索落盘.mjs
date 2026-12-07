@@ -694,10 +694,21 @@ for (const [plan, checklist, expected] of [
   checkTrue('G5-07 超限提示拆分，不继续依赖 ' + expected.join('+'), outcome.error.includes('拆分方案与对应验收') && !outcome.error.includes('任务99'))
 }
 const cutoffEffects = []
-const cutoffFactory = createSaveToolFactories({ savePlanDir: '.extra-plan', atomicCommit: () => cutoffEffects.push('commit'), atomicReplace: () => cutoffEffects.push('replace'), getPathContext: () => { cutoffEffects.push('context'); return pathContextForDir(work) } })
+let cutoffFiles = []
+const cutoffFactory = createSaveToolFactories({
+  savePlanDir: '.extra-plan',
+  atomicCommit: () => cutoffEffects.push('commit'),
+  atomicReplace: (_dir, files) => { cutoffEffects.push('replace'); cutoffFiles = files },
+  getPathContext: () => { cutoffEffects.push('context'); return pathContextForDir(work) },
+})
+const cutoffSpec = structuredClone(overMaxTasksFixture.spec)
+cutoffSpec.tasks[0].dependsOn = [99]
 let cutoffError = ''
-try { await cutoffFactory.defineSavePlan().execute({ spec: overMaxTasksFixture.spec }, execFake(work)) } catch (error) { cutoffError = String(error.message) }
-checkTrue('G5-07 spec 任务超限先拒绝，零上下文零草稿', cutoffError.includes('spec.tasks') && cutoffError.includes('拆分') && cutoffEffects.length === 0)
+try { await cutoffFactory.defineSavePlan().execute({ spec: cutoffSpec }, execFake(work)) } catch (error) { cutoffError = String(error.message) }
+const [cutoffPlan, cutoffCheck] = cutoffFiles
+const cutoffBase = cutoffPlan?.name.slice('方案-'.length, -'.md_mid'.length)
+const cutoffPair = cutoffPlan && cutoffCheck && saveContractNamespace.readSpecDraftPair(cutoffBase, cutoffPlan.content, cutoffCheck.content)
+checkTrue('G5-07 spec 任务超限早停，只保留原值待修区，不进入依赖校验或正式提交', cutoffError.includes('spec.tasks') && cutoffError.includes('拆分') && !cutoffError.includes('dependsOn') && cutoffEffects.join(',') === 'context,replace' && includesG3DraftHint(cutoffError, cutoffFiles) && cutoffPair?.json && JSON.stringify(JSON.parse(cutoffPair.json)) === JSON.stringify(cutoffSpec))
 }
 
 check('S14 冒烟捕获 save_probe 工具定义', saveProbeDef !== undefined && typeof saveProbeDef.execute === 'function', true)
@@ -1110,7 +1121,7 @@ async function assertG3SourceFailure(label, fixture, expectedError, execCwd = wo
       && opReplace.length === beforeReplace + 1
       && lastReplace !== undefined
       && replaceDir !== null && replaceDir.endsWith(join('.extra-plan', 'draft'))
-      && replaceFiles.length === 2
+      && includesG3DraftHint(error, replaceFiles)
       && replaceFiles.every((file) => typeof file.name === 'string' && file.name.endsWith('.md_mid'))
       && newDirs.every((entry) => entry === '.extra-plan/' || entry === draftRelativeDir + '/')
       && newFiles.length === 2
@@ -1591,22 +1602,26 @@ const invalidRefSpec = cloneG3Spec(g3LegalBaseSpec)
 invalidRefSpec.tasks[0].formalAcceptance = ['check-1', 'check-9']
 const invalidRefModel = normalizeG3Spec(invalidRefSpec)
 checkTrue('G3-H 非法检查引用走 normalize 层拒绝（spec. 路径精确指向违规字段）', invalidRefModel.diagnostics.length === 1 && invalidRefModel.diagnostics[0].startsWith('spec.tasks[0].formalAcceptance[1]'))
-const invalidEffects = { atomic: 0, replace: 0 }
+function includesG3DraftHint(message, files) {
+  return message.includes('可用 edit_plan_draft 修改草稿') && files.length === 2 && files.every((file) => file?.name.endsWith('.md_mid') && message.includes('.extra-plan/draft/' + file.name))
+}
+const invalidEffects = { atomic: 0, replace: 0, files: [] }
 const invalidFactory = createSaveToolFactories({
   savePlanDir: '.extra-plan',
   atomicCommit: () => { invalidEffects.atomic += 1 },
-  atomicReplace: () => { invalidEffects.replace += 1 },
+  atomicReplace: (_dir, files) => { invalidEffects.replace += 1; invalidEffects.files = files },
   getPathContext: () => pathContextForDir(work),
 })
 const invalidPlanDef = invalidFactory.defineSavePlan()
-async function rejectG3BeforeIO(label, spec, needle) {
+async function rejectG3Contract(label, spec, needle) {
+  const before = invalidEffects.replace
   let message = ''
   try {
     await invalidPlanDef.execute({ spec, taskName: 'g3-invalid' }, execFake(work))
   } catch (error) {
     message = String(error.message)
   }
-  checkTrue(label + ' 在合同校验处拒绝（base 恰消耗一次，证据IO与atomic零触发）', message.includes(needle) && message.includes('文件级任务合同校验不通过'))
+  checkTrue(label + ' 合同失败留同对草稿，提示工具与两条实际路径', message.includes(needle) && message.includes('文件级任务合同校验不通过') && invalidEffects.atomic === 0 && invalidEffects.replace === before + 1 && includesG3DraftHint(message, invalidEffects.files))
 }
 const g3DateBeforeInvalid = globalThis.Date
 const g3FixedMillis = 1893456000123
@@ -1618,27 +1633,29 @@ let invalidBaseAfter
 try {
   globalThis.Date = G3FixedDate
   invalidBaseBefore = saveArtifactBase('g3-invalid-sequence', 'g3-session-123')
-  await rejectG3BeforeIO('G3-H 跨执行组资源冲突', invalidResource.spec, '独占资源')
-  await rejectG3BeforeIO('G3-F 摘要超过上限' + saveContractNamespace.SAVE_PLAN_LIMITS.maxSummaryChars + '字符', oversizedSummary.spec, '派遣摘要')
+  await rejectG3Contract('G3-H 跨执行组资源冲突', invalidResource.spec, '独占资源')
+  await rejectG3Contract('G3-F 摘要超过上限' + saveContractNamespace.SAVE_PLAN_LIMITS.maxSummaryChars + '字符', oversizedSummary.spec, '派遣摘要')
   invalidBaseAfter = saveArtifactBase('g3-invalid-sequence', 'g3-session-123')
 } finally {
   globalThis.Date = g3DateBeforeInvalid
 }
 const g3InvalidBaseSequence = (value) => Number((String(value).match(/-(\d+)$/) || [])[1])
-// 新契约：spec 层合法但合同/摘要不通过的用例各消耗一次 base（先解析上下文）；摘要超限不落草稿，故草稿恰 1 次。
-checkTrue('G3-H 非法合同恢复Date、零正式提交、草稿写入1次且base逐例推进', globalThis.Date === g3DateBeforeInvalid && invalidEffects.atomic === 0 && invalidEffects.replace === 1 && g3InvalidBaseSequence(invalidBaseAfter) === g3InvalidBaseSequence(invalidBaseBefore) + 3)
+// 两种正文错误均可在原稿修复，各消耗一次 base、各写一对草稿。
+checkTrue('G3-H 非法合同恢复Date、零正式提交、各写同对草稿且base逐例推进', globalThis.Date === g3DateBeforeInvalid && invalidEffects.atomic === 0 && invalidEffects.replace === 2 && g3InvalidBaseSequence(invalidBaseAfter) === g3InvalidBaseSequence(invalidBaseBefore) + 3)
 
-// ── spec 层早拒矩阵（normalize）：八类违规一律零草稿零 base，报错含精确 spec. 路径并以「请修正 spec 后重新提交」结尾 ──
-const g3NormalizeFailEffects = { atomic: 0, replace: 0 }
+// ── spec 保真草稿矩阵：有内容的错误按同一待修区合同保留；硬拒另行断言。 ──
+const g3NormalizeFailEffects = { atomic: 0, replace: 0, files: [] }
 const g3NormalizeFailFactory = createSaveToolFactories({
   savePlanDir: '.extra-plan',
   atomicCommit: () => { g3NormalizeFailEffects.atomic += 1 },
-  atomicReplace: () => { g3NormalizeFailEffects.replace += 1 },
+  atomicReplace: (_dir, files) => { g3NormalizeFailEffects.replace += 1; g3NormalizeFailEffects.files = files },
   getPathContext: () => pathContextForDir(work),
 })
 const g3NormalizeFailDef = g3NormalizeFailFactory.defineSavePlan()
 const g3TwoTaskBaseSpec = g3FixtureCases[5][1].spec
 const g3NormalizeFailCases = [
+  ['任务超过上限', [g3FixtureSpec({ slug: 'draft-tasks-over', taskCount: saveContractNamespace.SAVE_PLAN_LIMITS.maxTasks + 1 }), 'spec.tasks']],
+  ['检查 id 超过上限', (() => { const spec = cloneG3Spec(g3LegalBaseSpec); spec.checks[0].id = 'a'.repeat(saveContractNamespace.SAVE_PLAN_SPEC_LIMITS.maxCheckIdLen + 1); return [spec, 'spec.checks[0].id'] })()],
   ['检查 id 重复', (() => { const spec = cloneG3Spec(g3LegalBaseSpec); spec.checks.push(cloneG3Spec(g3LegalBaseSpec.checks[0])); return [spec, 'spec.checks[1].id'] })()],
   ['正式验收引用不存在', (() => { const spec = cloneG3Spec(g3LegalBaseSpec); spec.tasks[0].formalAcceptance = ['check-9']; return [spec, 'spec.tasks[0].formalAcceptance[0]'] })()],
   ['验收点 location 为空', (() => { const spec = cloneG3Spec(g3LegalBaseSpec); spec.tasks[0].files[0].points[0].acceptance.location = ''; return [spec, 'spec.tasks[0].files[0].points[0].acceptance.location'] })()],
@@ -1659,17 +1676,66 @@ try {
     const expectedPath = item[1]
     let message = ''
     try { await g3NormalizeFailDef.execute({ spec, taskName: 'normalize-fail' }, execFake(work)) } catch (error) { message = String(error.message) }
-    g3NormalizeFailResults.push({ label, message, expectedPath })
+    const [plan, checklist] = g3NormalizeFailEffects.files
+    const base = plan?.name.slice('方案-'.length, -'.md_mid'.length)
+    const pair = plan && checklist && saveContractNamespace.readSpecDraftPair(base, plan.content, checklist.content)
+    g3NormalizeFailResults.push({ label, message, expectedPath, hint: includesG3DraftHint(message, [plan, checklist]), sameData: pair?.json && JSON.stringify(JSON.parse(pair.json)) === JSON.stringify(spec) })
   }
   const failBaseAfter = saveArtifactBase('g3-normalize-fail', 'g3-session-123')
   const g3FailSeq = (value) => Number((String(value).match(/-(\d+)$/) || [])[1])
   for (const item of g3NormalizeFailResults) {
-    checkTrue('G3-I normalize 拒绝·' + item.label + '：报错含精确 spec. 路径且以「请修正 spec 后重新提交」结尾', item.message.includes('spec 结构规范失败') && item.message.includes(item.expectedPath) && item.message.trimEnd().endsWith('请修正 spec 后重新提交'))
+    checkTrue('G3-I 待修区·' + item.label + '：报错含精确 spec. 路径且原键值完整', item.message.includes('spec 结构规范失败') && item.message.includes(item.expectedPath) && item.hint && item.sameData)
   }
-  // 本段只有前后两次 base 取样（八次失败都不取 base），故序号差恰为 1；出现任何消耗即为回归。
-  checkTrue('G3-I normalize 拒绝八类一律零草稿零正式工件零 base', g3NormalizeFailResults.length === 8 && g3NormalizeFailEffects.replace === failReplaceBefore && g3NormalizeFailEffects.atomic === failAtomicBefore && g3FailSeq(failBaseAfter) === g3FailSeq(failBaseBefore) + 1)
+  const draftsAfterMatrix = failReplaceBefore + g3NormalizeFailCases.length
+  checkTrue('G3-I 结构错误各生成一对草稿、各用一次 base、零正式工件', g3NormalizeFailResults.length === g3NormalizeFailCases.length && g3NormalizeFailEffects.replace === draftsAfterMatrix && g3NormalizeFailEffects.atomic === failAtomicBefore && g3FailSeq(failBaseAfter) === g3FailSeq(failBaseBefore) + g3NormalizeFailCases.length + 1)
+  const partsBefore = g3FailSeq(saveArtifactBase('g3-hard', 'g3-session-123'))
+  const hardCases = [
+    ['无输入', undefined, 'spec 参数', 'normal'], ['空对象', {}, '没有可保留的字段', 'normal'],
+    ['任务名超过上限', g3LegalBaseSpec, 'taskName 超过 32 字', 'x'.repeat(33)],
+  ]
+  for (const [label, spec, needle, taskName] of hardCases) {
+    let message = ''
+    try { await g3NormalizeFailDef.execute({ spec, taskName }, execFake(work)) } catch (error) { message = String(error.message) }
+    checkTrue('G3-I ' + label + ' 硬拒且不提示草稿', message.includes(needle) && !message.includes('草稿：') && !message.includes('可用 edit_plan_draft'))
+  }
+  checkTrue('G3-I 硬拒零草稿零正式工件零 base', g3NormalizeFailEffects.replace === draftsAfterMatrix && g3NormalizeFailEffects.atomic === failAtomicBefore && g3FailSeq(saveArtifactBase('g3-hard', 'g3-session-123')) === partsBefore + 1)
+  const hugeRaw = { ...g3LegalBaseSpec, extra: 'x'.repeat(saveContractNamespace.SAVE_PLAN_LIMITS.maxSummaryChars + 1) }
+  let hugeError = ''
+  try { await g3NormalizeFailDef.execute({ spec: hugeRaw }, execFake(work)) } catch (error) { hugeError = String(error.message) }
+  checkTrue('G3-I 不用 JSON 体积代替摘要，值超 24000 的待修稿照实保留', hugeError.includes('spec.extra') && hugeError.includes('草稿：') && g3NormalizeFailEffects.files[0].content.includes(hugeRaw.extra) && g3NormalizeFailEffects.replace === draftsAfterMatrix + 1)
+  let noContextError = ''
+  try { await g3NormalizeFailDef.execute({ spec: hugeRaw }, execFake('')) } catch (error) { noContextError = String(error.message) }
+  checkTrue('G3-I 有可修内容但上下文无效，不返回假路径也不写入', noContextError.includes('spec.extra') && noContextError.includes('会话缺少工作区路径') && !noContextError.includes('草稿：') && g3NormalizeFailEffects.replace === draftsAfterMatrix + 1 && g3NormalizeFailEffects.atomic === failAtomicBefore)
 } finally {
   globalThis.Date = g3DateBeforeInvalid
+}
+
+{
+  const { SAVE_PLAN_LIMITS, SAVE_PLAN_SPEC_LIMITS, PROBE_LIMITS, formatSavePlanSummary } = saveContractNamespace
+  const spec = g3FixtureSpec({ slug: 'hard-limit-exact', taskCount: SAVE_PLAN_LIMITS.maxTasks })
+  const exactId = 'a'.repeat(SAVE_PLAN_SPEC_LIMITS.maxCheckIdLen)
+  spec.checks[0].id = exactId
+  for (const task of spec.tasks) task.formalAcceptance = task.formalAcceptance.map((id) => id === 'check-1' ? exactId : id)
+  const summaryOf = (input) => {
+    const text = g3SpecRender(input)
+    return validateSavePlanContract(text.plan, text.checklist)
+  }
+  const base = summaryOf(spec)
+  if (!base.ok) throw new Error('精确上限夹具构造失败：' + base.error)
+  spec.tasks[0].title += 'x'.repeat(SAVE_PLAN_LIMITS.maxSummaryChars - formatSavePlanSummary(base.summary).length)
+  const exact = summaryOf(spec)
+  const taskName = 'x'.repeat(PROBE_LIMITS.maxTaskNameLen)
+  const definition = g3NormalizeFailDef
+  const before = { ...g3NormalizeFailEffects }
+  const result = await definition.execute({ spec, taskName }, execFake(work))
+  checkTrue('G3-I 恰好20任务、任务名32字、检查ID64字、摘要24000字符通过并双写', exact.ok && exact.summary.summaryCharCount === 24000 && exact.summary.taskCount === 20 && result.paths.length === 2 && g3NormalizeFailEffects.atomic === before.atomic + 1 && g3NormalizeFailEffects.replace === before.replace)
+  spec.tasks[0].title += 'x'
+  let error = ''
+  try { await definition.execute({ spec, taskName }, execFake(work)) } catch (caught) { error = String(caught.message) }
+  const over = summaryOf(spec)
+  checkTrue('G3-I 摘要24001字符留正文草稿，提示工具及路径且零新增正式工件', over.limitExceeded === true && error.startsWith(over.error) && includesG3DraftHint(error, g3NormalizeFailEffects.files) && g3NormalizeFailEffects.atomic === before.atomic + 1 && g3NormalizeFailEffects.replace === before.replace + 1)
+  spec.checks[0].id += 'a'
+  checkTrue('G3-I 检查ID65字符仍在结构层拒绝', normalizeG3Spec(spec).diagnostics.some((text) => text.startsWith('spec.checks[0].id：') && text.includes('最长 64 字')))
 }
 
 const tmpRoot = g3TmpRoot

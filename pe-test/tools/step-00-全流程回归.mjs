@@ -4030,7 +4030,11 @@ try {
   g2GenerateFile.points[0].generationCommand = 'node generate.mjs' + String.fromCharCode(10) + 'node check.mjs'
   let g2MultiCommandError = ''
   try { await g2SavePlanDefinition.execute({ spec: g2MultiCommandSpec }, g2FactoryExec) } catch (error) { g2MultiCommandError = String(error.message) }
-  checkTrue('G2-H 生成命令多行在结构层阻止，不合并或落稿', g2MultiCommandError.includes('.generationCommand') && g2MultiCommandError.includes('单行') && g2FactoryIo.atomic === g2TaskNameBefore)
+  const [planDraft, checkDraft] = g2FactoryIo.committed?.[2] ?? []
+  const { readSpecDraftPair } = await import('../../lib/save-contract.js')
+  const commandBase = planDraft?.name.slice('方案-'.length, -'.md_mid'.length)
+  const commandDraft = planDraft && checkDraft && readSpecDraftPair(commandBase, planDraft.content, checkDraft.content)
+  checkTrue('G2-H 多行生成命令不转正、不合并，原值完整留待修区', g2MultiCommandError.includes('.generationCommand') && g2MultiCommandError.includes('单行') && g2FactoryIo.atomic === g2TaskNameBefore + 1 && planDraft?.name.endsWith('.md_mid') && checkDraft?.name.endsWith('.md_mid') && commandDraft?.json && JSON.parse(commandDraft.json).tasks[0].files[0].points[0].generationCommand === g2GenerateFile.points[0].generationCommand)
   // ⑤ 同一 spec 渲染两次字节一致；渲染产物与手写对照文本的字段前缀集合一致（渲染不新增/不漏字段）。
   const g2FieldPrefixSetOf = (text) => Array.from(new Set(String(text).split('\n').filter((line) => line !== '').map((line) => {
     if (line.startsWith('[任务') || line.startsWith('[检查')) return line.slice(0, line.indexOf(']') + 1)
@@ -4066,11 +4070,11 @@ try {
   const g2ChecklistWithLine = (line) => [...g2ChecklistLines.slice(0, g2CheckFieldIndex + 1), line, ...g2ChecklistLines.slice(g2CheckFieldIndex + 1)].join(String.fromCharCode(10))
   const g2BareCheck = parseSavePlanTaskDocument(g2ChecklistWithLine('第二行检查说明'), 'checklist').diagnostics
   checkTrue('G2-H 新生成文本检查续行按真实行号诊断，不误报缩进说明', g2BareCheck.length === 1 && g2BareCheck[0].field === '检查' && g2BareCheck[0].kind === 'check' && g2BareCheck[0].line === g2CheckFieldIndex + 2 && parseSavePlanTaskDocument(g2ChecklistWithLine('  第二行缩进说明'), 'checklist').diagnostics.length === 0)
-  // ⑧a normalize 失败：报错以「请修正 spec 后重新提交」结尾，零草稿零 atomic（不落 .md_mid）。
+  // ⑧a 空 spec 没有可修字段，零草稿；有内容的结构错误由 DRAFT 专项覆盖。
   const g2NormalizeBefore = g2FactoryIo.atomic
   let g2NormalizeError = ''
-  try { await g2SavePlanDefinition.execute({ spec: { dispatchNote: '只有派遣说明' }, taskName: 'normalize-fail' }, g2FactoryExec) } catch (error) { g2NormalizeError = error instanceof Error ? error.message : String(error) }
-  check('G2-H normalize失败以「请修正 spec 后重新提交」结尾且零草稿零atomic', g2NormalizeError.includes('spec 结构规范失败') && g2NormalizeError.trimEnd().endsWith('请修正 spec 后重新提交') && g2FactoryIo.atomic === g2NormalizeBefore, true)
+  try { await g2SavePlanDefinition.execute({ spec: {}, taskName: 'normalize-fail' }, g2FactoryExec) } catch (error) { g2NormalizeError = error instanceof Error ? error.message : String(error) }
+  check('G2-H 空 spec 以「请修正 spec 后重新提交」结尾且零草稿零atomic', g2NormalizeError.includes('spec 结构规范失败') && g2NormalizeError.trimEnd().endsWith('请修正 spec 后重新提交') && g2FactoryIo.atomic === g2NormalizeBefore, true)
   // ⑧b 合同失败（spec 合法、渲染后的合同不通过）：报错含「可用 edit_plan_draft 修改草稿」，草稿正文=渲染产物。
   const g2DuplicateCheckSpec = JSON.parse(JSON.stringify(g2MinimalSpec))
   g2DuplicateCheckSpec.checks.push({ id: 'check-2', title: '最小结构检查', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['node --check g2-fixture/minimal.js'], evidence: ['node --check 退出码 0'] })
@@ -5342,29 +5346,151 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   checkTrue('DRAFT8 两份草稿正文=渲染产物（normalize→渲染，可供 edit_plan_draft 就地修复）', draftFailPlanName !== undefined && draftFailCheckName !== undefined && readFileSync(join(draftFailDir, draftFailPlanName), 'utf8') === draftInvalidPair.plan && readFileSync(join(draftFailDir, draftFailCheckName), 'utf8') === draftInvalidPair.checklist)
   const draftFailPaths = [draftFailPlanName, draftFailCheckName].filter((name) => name !== undefined).map((name) => draftToPosix(join(draftSavePlanDir, 'draft', name)))
   checkTrue('DRAFT9 错误文本保留合同诊断并含两份草稿相对路径与 edit_plan_draft 提示、零正式工件', draftFailError.startsWith('save_plan:') && draftFailError.includes(draftInvalidContract.error) && draftFailPaths.length === 2 && draftFailPaths.every((value) => draftFailError.includes(value)) && draftFailError.includes('edit_plan_draft') && draftFailTools.io.filter((entry) => entry.op === 'commit').length === 0)
-  // ③ limitExceeded 为 true：只能改写更短的方案，不写草稿。超限夹具由 spec 的任务标题撑到上限之上（摘要取自渲染后合同正文）。
-  const draftLimitSpec = {
-    dispatchNote: '摘要超限：合法 spec、只触发摘要上限',
-    reviewNote: '摘要超限：验收侧逐项复核',
-    tasks: [{
-      title: '超限摘要' + 'x'.repeat(REAL_SAVE_PLAN_LIMITS.maxSummaryChars + 1000),
-      group: 'G1',
-      selfChecks: ['核对摘要上限'],
-      prohibitions: ['不得把占位正文当作合法输入'],
-      formalAcceptance: ['check-1'],
-      files: [draftCreateFile('g2-synthetic/draft-limit-target.js')],
-    }],
-    checks: [draftCheckSpec('check-1', '上限')],
+  const { readSpecDraftPair } = await import('../../lib/save-contract.js')
+  const { atomicReplace: replaceDraftPair } = await import('../../lib/save-persistence.js')
+  const validDraftSpec = () => {
+    const spec = structuredClone(draftInvalidSpec)
+    spec.checks.pop()
+    spec.tasks[0].formalAcceptance.pop()
+    return spec
   }
-  const draftLimitPair = draftRenderOf(draftLimitSpec)
-  const draftLimitContract = validateRealSavePlanContract(draftLimitPair.plan, draftLimitPair.checklist)
-  checkTrue('DRAFT10 摘要超限夹具自证：limitExceeded 为 true（上限取 SAVE_PLAN_LIMITS.maxSummaryChars）', draftLimitPair.diagnostics.length === 0 && draftLimitContract.ok === false && draftLimitContract.limitExceeded === true)
-  const draftLimitRoot = makeWTemp('dsh-plan-draft-limit')
-  const draftLimitTools = draftToolsFor(draftLimitRoot, draftSavePlanDir)
-  let draftLimitError = ''
-  try { await draftLimitTools.savePlan.execute({ spec: draftLimitSpec }, draftExecOf(draftLimitRoot)) } catch (error) { draftLimitError = error instanceof Error ? error.message : String(error) }
-  const draftLimitDir = join(draftLimitRoot, draftSavePlanDir, 'draft')
-  checkTrue('DRAFT11 摘要超限时只回原合同诊断原文、不写草稿也不落正式工件', draftLimitContract.ok === false && draftLimitContract.limitExceeded === true && draftLimitError === draftLimitContract.error && !existsSync(draftLimitDir) && draftLimitTools.io.length === 0)
+  const repairRoots = []
+  async function openRepairPair(spec, label, mutateDeps = () => {}) {
+    const root = makeWTemp('dsh-plan-repair-' + label)
+    repairRoots.push(root)
+    const exec = draftExecOf(root)
+    const home = join(root, draftSavePlanDir)
+    const dir = join(home, 'draft')
+    const state = { commits: 0, replacements: 0 }
+    const deps = {
+      savePlanDir: draftSavePlanDir,
+      getPathContext: () => createPathContext({ workspaceRoot: root, hostDataRoot: isolatedDshHome }),
+      atomicReplace: (...args) => { state.replacements += 1; return replaceDraftPair(...args) },
+      atomicCommit: (...args) => { state.commits += 1; return commitDraftPair(...args) },
+    }
+    let error = ''
+    try { await createSaveToolFactories(deps).defineSavePlan().execute({ spec }, exec) } catch (caught) { error = String(caught.message) }
+    const names = draftNamesOf(dir)
+    if (names.length !== 2) throw new Error('未生成成对草稿·' + label + '：' + error)
+    const planName = names.find((name) => name.startsWith('方案-'))
+    const checkName = names.find((name) => name.startsWith('验收-'))
+    const base = planName.slice('方案-'.length, -'.md_mid'.length)
+    const planPath = join(dir, planName)
+    const checkPath = join(dir, checkName)
+    mutateDeps(deps, state)
+    const tool = createPlanDraftToolFactories(deps).defineEditPlanDraft()
+    const plan = () => readFileSync(planPath, 'utf8')
+    const checklist = () => readFileSync(checkPath, 'utf8')
+    const envelope = () => readSpecDraftPair(base, plan(), checklist())
+    const edit = (edits, path = planPath) => tool.execute({ path, edits }, exec)
+    const lineOf = (part) => draftLinesOf(plan()).findIndex((line) => line.includes(part)) + 1
+    const formal = () => draftNamesOf(home).filter((name) => name.endsWith('.md'))
+    const sameNames = () => JSON.stringify(draftNamesOf(dir)) === JSON.stringify(names)
+    checkTrue('DRAFT-S ' + label + ' 初始报错提示 edit_plan_draft 和真实同 base 双路径，零正式提交', error.includes('可用 edit_plan_draft 修改草稿') && names.every((name) => error.includes(draftToPosix(join(draftSavePlanDir, 'draft', name))) && name.endsWith('.md_mid')) && checkName === '验收-' + base + '.md_mid' && state.commits === 0)
+    return { root, dir, planPath, checkPath, plan, checklist, envelope, edit, lineOf, state, error, formal, sameNames }
+  }
+  {
+    const spec = validDraftSpec()
+    const sample = spec.tasks[0]
+    spec.tasks = ['G1', 'G2', 'G3', 'G1'].map((group, index) => ({ ...sample, title: '补理由任务' + index, group,
+      files: ['main', 'related'].map((role) => draftCreateFile('g2-synthetic/reason-' + index + '-' + role + '.js')) }))
+    spec.tasks[1].dependsOn = [1]
+    const pair = await openRepairPair(spec, 'reasons')
+    check('DRAFT-S 缺 G1/G2/G3 与依赖理由，待修区完整保留原 spec', JSON.parse(pair.envelope().json), spec)
+    checkTrue('DRAFT-S 缺理由仍报告原字段，不用渲染正文代替', ['G1', 'G2', 'G3', 'dependencyReason'].every((part) => pair.error.includes(part)) && !pair.plan().includes('- 分组理由：无'))
+    const emptyEdit = await pair.edit([])
+    checkTrue('DRAFT-S 缺理由时空编辑不写入不转正', emptyEdit.status === 'not-saved' && pair.state.replacements === 1)
+    const groups = ['G1', 'G2', 'G3'].map((id) => ({ id, reason: '接口与关联文件需同步修改' }))
+    const partial = await pair.edit([{ line: pair.lineOf('  "checks": ['), insert: '  "groups": ' + JSON.stringify(groups) + ',' }])
+    checkTrue('DRAFT-S 补分组理由只保存部分修改，依赖理由仍须补', partial.status === 'saved-with-errors' && !partial.diagnostics.some((text) => text.includes('分组理由')) && partial.diagnostics.some((text) => text.includes('dependencyReason')) && pair.sameNames() && pair.formal().length === 0)
+    const wrong = await pair.edit([
+      { line: pair.lineOf('"dependsOn": ['), insert: '      "dependencyReason": "任务1先发布接口",' },
+      { line: pair.lineOf('"check-1"'), text: '        "check-typo"' },
+    ])
+    checkTrue('DRAFT-S 补依赖后重新校验，新增错拼引用阻止转正且保留修改', wrong.status === 'saved-with-errors' && wrong.diagnostics.some((text) => text.includes('check-typo')) && !wrong.diagnostics.some((text) => text.includes('dependencyReason')) && pair.sameNames() && pair.state.commits === 0)
+    const done = await pair.edit([{ line: pair.lineOf('"check-typo"'), text: '        "check-1"' }])
+    checkTrue('DRAFT-S 结构与后段均通过才双写并清理同对草稿', done.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0)
+  }
+  {
+    const spec = validDraftSpec()
+    const max = REAL_SAVE_PLAN_LIMITS.maxTasks
+    spec.tasks = Array.from({ length: max + 1 }, (_, index) => {
+      const id = index + 1
+      return { ...spec.tasks[0], title: '计数任务' + id, group: 'G' + id, files: [draftCreateFile('g2-synthetic/task-count-' + id + '.js')] }
+    })
+    const pair = await openRepairPair(spec, 'task-count')
+    check('DRAFT-S 21 项任务不截断，原值在同对待修区', JSON.parse(pair.envelope().json), spec)
+    const titleNeedle = '"title": "计数任务' + (max + 1)
+    const lastTitle = pair.lineOf(titleNeedle)
+    const partial = await pair.edit([{ line: lastTitle, text: '      ' + titleNeedle + '（已续修）",' }])
+    checkTrue('DRAFT-S 部分修复后仍超任务数，只存待修区诊断不转正', partial.status === 'saved-with-errors' && partial.error.includes('最多 ' + max + ' 个任务') && JSON.parse(pair.envelope().json).tasks.at(-1).title.endsWith('（已续修）') && pair.sameNames() && pair.state.commits === 0)
+    const tasksEnd = pair.lineOf('  "checks": [') - 1
+    const lastStart = lastTitle - 1
+    const removeLast = Array.from({ length: tasksEnd - lastStart }, (_, index) => ({ line: lastStart + index, drop: true }))
+    const final = await pair.edit([{ line: lastStart - 1, text: '    }' }, ...removeLast])
+    checkTrue('DRAFT-S 用户在原稿改为 20 项后可通过全链转正', final.status === 'promoted' && final.paths.length === 2 && readFileSync(final.paths[0], 'utf8').includes('[任务20]') && !readFileSync(final.paths[0], 'utf8').includes('[任务21]') && pair.state.commits === 1 && draftNamesOf(pair.dir).length === 0)
+  }
+  {
+    const spec = validDraftSpec()
+    spec.tasks[0].formalAcceptance.push('check-typo')
+    spec.tasks[0].files.push(draftCreateFile('g2-synthetic/other-repair.js'))
+    spec.groups = [{ id: 'G1', reason: 42 }]
+    spec.extra = { wording: '反斜杠\\、引号"、换行\n照存', values: [true, null, 0] }
+    const pair = await openRepairPair(spec, 'raw')
+    const originalPlan = pair.plan()
+    const originalCheck = pair.checklist()
+    check('DRAFT-S 待修区保留正确加错拼引用、错类型与未知键的原值', JSON.parse(pair.envelope().json), spec)
+    checkTrue('DRAFT-S 验收卷不重复数据，报错逐项指路', !originalCheck.includes('check-typo') && ['formalAcceptance[1]', 'spec.groups[0].reason', 'spec.extra'].every((part) => pair.error.includes(part)))
+    for (const [label, edits, path] of [
+      ['空编辑', [], pair.planPath], ['删警示', [{ line: 2, drop: true }], pair.planPath],
+      ['改首标记', [{ line: 1, text: '- 派遣说明：伪装正文' }], pair.planPath],
+      ['改验收指引', [{ line: 2, drop: true }], pair.checkPath],
+      ['改尾封装', [{ line: draftLinesOf(originalPlan).length - 1, drop: true }], pair.planPath],
+    ]) {
+      const result = await pair.edit(edits, path)
+      checkTrue('DRAFT-S ' + label + ' 不写入不转正', result.status === 'not-saved' && pair.plan() === originalPlan && pair.checklist() === originalCheck && pair.state.replacements === 1 && pair.formal().length === 0)
+    }
+    writeFileSync(pair.checkPath, originalCheck.replace(/:checklist:[^ ]+/, ':checklist:other-base'), 'utf8')
+    const mismatch = await pair.edit([{ line: 2, drop: true }])
+    unlinkSync(pair.checkPath)
+    const missing = await pair.edit([])
+    checkTrue('DRAFT-S 错配或缺卷拒绝，无写入无转正', [mismatch, missing].every((x) => x.status === 'not-saved' && x.error.includes('封装')) && pair.plan() === originalPlan && pair.state.replacements === 1)
+    writeFileSync(pair.checkPath, originalCheck, 'utf8')
+    const typo = pair.lineOf('"check-typo"')
+    const syntax = await pair.edit([{ line: typo, text: '        "check-typo' }])
+    checkTrue('DRAFT-S JSON 语法未修完也保存并报告实际行号', syntax.status === 'saved-with-errors' && syntax.diagnostics.some((d) => d.includes('第 ' + typo + ' 行')) && pair.plan().includes('"check-typo\n') && pair.sameNames())
+    const partial = await pair.edit([{ line: typo, drop: true }, { line: typo - 1, text: '        "check-1"' }])
+    checkTrue('DRAFT-S 修复一项后保留未知键、错型与剩余诊断', partial.status === 'saved-with-errors' && partial.diagnostics.some((d) => d.includes('spec.extra')) && !partial.diagnostics.some((d) => d.includes('check-typo')) && JSON.parse(pair.envelope().json).groups[0].reason === 42 && pair.sameNames() && pair.formal().length === 0)
+    const extraLine = pair.lineOf('"extra":')
+    const lastCheckLine = extraLine - 1
+    const extraDrop = Array.from({ length: pair.envelope().endLine - extraLine }, (_, index) => ({ line: extraLine + index, drop: true }))
+    const done = await pair.edit([...extraDrop, { line: lastCheckLine, text: '  ]' }, { line: pair.lineOf('"reason": 42'), text: '      "reason": "接口及关联文件同步修改"' }])
+    checkTrue('DRAFT-S 结构修完直接成对转正，内部标记不进入正式文件', done.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0 && done.paths.every((path) => !readFileSync(path, 'utf8').includes('extra-plan:spec-draft')))
+  }
+  // 摘要按真实格式化后的内容构造精确边界；只增加任务标题一处字符。
+  function titlesAtSummaryLimit(spec) {
+    const projected = draftRenderOf(spec)
+    const base = validateRealSavePlanContract(projected.plan, projected.checklist)
+    if (!base.ok) throw new Error('摘要夹具构造失败：' + base.error)
+    const exact = spec.tasks[0].title + 'x'.repeat(REAL_SAVE_PLAN_LIMITS.maxSummaryChars - base.summary.summaryCharCount)
+    return { exact, over: exact + 'x' }
+  }
+  {
+    const spec = validDraftSpec()
+    const { exact, over } = titlesAtSummaryLimit(spec)
+    spec.tasks[0].title = over
+    const rendered = draftRenderOf(spec)
+    const contract = validateRealSavePlanContract(rendered.plan, rendered.checklist)
+    checkTrue('DRAFT10 摘要超限夹具自证：结构通过，只触发摘要上限', rendered.diagnostics.length === 0 && contract.ok === false && contract.limitExceeded === true)
+    const pair = await openRepairPair(spec, 'summary-at-entry')
+    checkTrue('DRAFT11 初次摘要超限留同对真实正文而无正式产物，保留原诊断', pair.error.startsWith(contract.error) && pair.envelope() === null && pair.plan() === rendered.plan && pair.checklist() === rendered.checklist && pair.state.replacements === 1 && pair.formal().length === 0)
+    const line = pair.lineOf('[任务1] ')
+    const stillOver = await pair.edit([{ line, text: '[任务1] ' + over + 'x' }])
+    checkTrue('DRAFT11 正文多次超限仍能保存部分更新并提示继续修', stillOver.status === 'saved-with-errors' && stillOver.error.includes('edit_plan_draft') && stillOver.error.includes('派遣摘要') && pair.plan().includes(over + 'x') && pair.sameNames() && pair.state.commits === 0)
+    const done = await pair.edit([{ line, text: '[任务1] ' + exact }])
+    const checked = done.status === 'promoted' && validateRealSavePlanContract(...done.paths.map((path) => readFileSync(path, 'utf8')))
+    checkTrue('DRAFT11 同对正文剪短至恰好 24000 后双写正式文件', checked?.ok && checked.summary.summaryCharCount === REAL_SAVE_PLAN_LIMITS.maxSummaryChars && pair.state.commits === 1 && draftNamesOf(pair.dir).length === 0)
+  }
   // ④ 路径解析失败（落盘目录越界）时仍先返回合同诊断：诊断顺序不因路径问题被替换。
   const draftEscapeRoot = makeWTemp('dsh-plan-draft-escape')
   const draftEscapeTools = draftToolsFor(draftEscapeRoot, join('..', 'plan-draft-escape'))
@@ -5583,6 +5709,59 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftSourceFailContract = validateRealSavePlanContract(draftSourceFailEdited, draftSourceFailChecklist)
   const draftSourceFailResult = await draftSourceFailTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftSourceFailName, edits: [{ line: draftSourceFailIndex + 1, text: draftSourceFailNextLine }] }, draftExecOf(draftSourceFailRoot))
   checkTrue('DRAFT24 源核实失败 → 合同仍通过但返回「源核实失败」、草稿写回保留、无正式工件', draftSourceFailIndex >= 0 && draftSourceFailContract.ok === true && draftSourceFailResult !== null && typeof draftSourceFailResult === 'object' && draftSourceFailResult.status === 'saved-with-errors' && String(draftSourceFailResult.error).includes('源核实失败') && readFileSync(join(draftSourceFailDir, draftSourceFailName), 'utf8') === draftSourceFailEdited && readFileSync(join(draftSourceFailDir, draftSourceFailCheckName), 'utf8') === draftSourceFailChecklist && draftSourceFailTools.io.length === 1 && draftSourceFailTools.io[0].op === 'replace' && draftNamesOf(join(draftSourceFailRoot, draftSavePlanDir)).join('|') === 'draft')
+  for (const kind of ['anchor', 'source', 'evidence', 'marker', 'replace-fail', 'commit-fail', 'summary']) {
+    const spec = validDraftSpec()
+    const summaryTitles = kind === 'summary' ? titlesAtSummaryLimit(spec) : null
+    spec.extra = '最后修复的一项'
+    if (kind === 'anchor') {
+      spec.tasks[0].files[0].operation = 'modify'
+      spec.tasks[0].files[0].points[0].anchor = '重复锚点'
+    }
+    if (kind === 'evidence' || kind === 'replace-fail') spec.dispatchNote += ' 【探查者已核实】证据来源：missing.md'
+    if (kind === 'marker') spec.dispatchNote += ' 【未探查】'
+    if (summaryTitles !== null) spec.tasks[0].title = summaryTitles.over
+    const pair = await openRepairPair(spec, kind, (deps, state) => {
+      if (kind === 'replace-fail') {
+        let renames = 0
+        deps.atomicReplace = (dir, files, _ops, options) => {
+          state.replacements += 1
+          return replaceDraftPair(dir, files, { renameSync(from, to) {
+            if (++renames === 2) throw new Error('注入第二卷换写失败')
+            return renameSync(from, to)
+          } }, options)
+        }
+      }
+      if (kind === 'commit-fail') deps.atomicCommit = () => { state.commits += 1; throw new Error('注入正式提交失败') }
+    })
+    const initial = [pair.plan(), pair.checklist()]
+    function writeSource(text) {
+      const source = join(pair.root, spec.tasks[0].files[0].path)
+      mkdirSync(dirname(source), { recursive: true })
+      writeFileSync(source, text, 'utf8')
+      return source
+    }
+    if (kind === 'anchor') writeSource('重复锚点\n重复锚点\n')
+    const source = kind === 'source' ? writeSource('已存在的目标') : null
+    const extraLine = pair.lineOf('"extra":')
+    const repair = [{ line: extraLine, drop: true }, { line: extraLine - 1, text: '  ]' }]
+    const result = await pair.edit(repair)
+    if (kind === 'commit-fail') {
+      checkTrue('DRAFT-S 正式提交失败，保留已修 JSON 和配对验收且不冒报成功', result.status === 'saved-with-errors' && result.error.includes('注入正式提交失败') && pair.state.commits === 1 && JSON.parse(pair.envelope().json).extra === undefined && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
+    } else if (['marker', 'replace-fail'].includes(kind)) {
+      const expected = { marker: '未探查/待确认标记', 'replace-fail': '注入第二卷换写失败' }[kind]
+      checkTrue('DRAFT-S ' + kind + ' 不转正，两卷原字节保留，无临时残留', result.status === 'not-saved' && result.error.includes(expected) && pair.state.commits === 0 && pair.plan() === initial[0] && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
+    } else {
+      const expected = { anchor: '锚点命中多行', source: '源核实失败', evidence: '证据文件不存在', summary: '派遣摘要' }[kind]
+      checkTrue('DRAFT-S ' + kind + ' 结构修完仍复验，原位转换并返回新行号', result.status === 'saved-with-errors' && result.error.includes(expected) && result.error.includes('用 edit_plan_draft 按新行号') && result.lineCount === pair.plan().trimEnd().split('\n').length && draftSamePath(result.paths[0], pair.planPath) && pair.envelope() === null && pair.sameNames() && pair.state.commits === 0 && pair.formal().length === 0)
+      let edits = []
+      if (kind === 'anchor') edits = [{ line: pair.lineOf('- 修改位置：'), text: '- 修改位置：L1' }]
+      if (summaryTitles !== null) edits = [{ line: pair.lineOf('[任务1] '), text: '[任务1] ' + summaryTitles.exact }]
+      if (kind === 'source') unlinkSync(source)
+      if (kind === 'evidence') writeFileSync(join(pair.root, 'missing.md'), '# 探查证据报告（夹具）\n', 'utf8')
+      const done = await pair.edit(edits)
+      checkTrue('DRAFT-S ' + kind + ' 核实后以同 base 双写正式文件', done.status === 'promoted' && pair.state.commits === 1 && Boolean(done.paths.every((path) => [pair.planPath, pair.checkPath].some((old) => draftSamePath(path, join(dirname(pair.dir), old.split(/[\\/]/).at(-1).replace(/\.md_mid$/, '.md')))))) && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0)
+    }
+  }
   // DRAFT25 证据核实失败：合法草稿另加一条【探查者已核实】·证据来源指向不存在的报告 → 证据核实失败，
   //      且报错只有单层 edit_plan_draft: 前缀：不出现双重前缀、也不出现 save_plan（任务1 修正后的返回口径）。
   const draftEvidenceRef = 'missing-report.md'
@@ -5820,7 +5999,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   let draftDumpFailError = ''
   try { await draftDumpFailTools.savePlan.execute({ spec: draftInvalidSpec }, draftExecOf(draftDumpFailRoot)) } catch (error) { draftDumpFailError = error instanceof Error ? error.message : String(error) }
   const draftDumpFailSuffix = draftDumpFailError.startsWith(draftInvalidContract.error) ? draftDumpFailError.slice(draftInvalidContract.error.length) : ''
-  checkTrue('DRAFT31 save_plan 草稿写失败 → 仍抛原校验失败报错（未被掩盖）、末尾恰为「（草稿未写成：注入错误）」（非「未解析到可写的草稿目录」降级）、零 commit 零落盘', draftInvalidContract.ok === false && draftInvalidContract.limitExceeded === false && draftDumpFailSuffix === '（草稿未写成：' + draftDumpFailFailure + '）' && draftDumpFailTools.io.length === 1 && draftDumpFailTools.io[0].op === 'replace' && draftDumpFailTools.io.filter((entry) => entry.op === 'commit').length === 0 && draftNamesOf(join(draftDumpFailRoot, draftSavePlanDir)).join('|') === '')
+  checkTrue('DRAFT31 save_plan 草稿写失败 → 仍抛原校验失败报错（未被掩盖）、末尾恰为「（草稿未写成：注入错误）」（非「未解析到可写的草稿目录」降级）、零 commit 零落盘', draftInvalidContract.ok === false && draftInvalidContract.limitExceeded === false && draftDumpFailSuffix === '（草稿未写成：' + draftDumpFailFailure + '）' && !draftDumpFailError.includes('可用 edit_plan_draft') && !draftDumpFailError.includes('草稿：') && draftDumpFailTools.io.length === 1 && draftDumpFailTools.io[0].op === 'replace' && draftDumpFailTools.io.filter((entry) => entry.op === 'commit').length === 0 && draftNamesOf(join(draftDumpFailRoot, draftSavePlanDir)).join('|') === '')
   // ④ DRAFT32 edit 侧草稿写回失败：同样注入抛错的 atomicReplace，对白名单内合法成对草稿执行一次合法 edits。
   const draftWriteBackFailRoot = makeWTemp('dsh-plan-draft-write-back-fail')
   const draftWriteBackFailFailure = 'DRAFT32 注入的草稿写回失败（atomicReplace 桩）'
@@ -5904,7 +6083,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     checkTrue('DRAFT38 UNC 共享根保持原意并拒绝不同共享（仅词法，不访问网络）', resolveWorkspacePath(uncContext, uncRoot).path === uncRoot && resolveWorkspacePath(uncContext, uncChild).path === uncChild && rejectCode === 'ROOT_ESCAPE')
   }
   // ⑩ 清理本块临时根。
-  const draftRoots = [draftFailRoot, draftLimitRoot, draftEscapeRoot, draftNullRoot, draftEditRoot, draftMarkerRoot, draftMarkerEditRoot, draftPairMissingRoot, draftSourceFailRoot, draftEvidenceRoot, draftPromoteFailRoot, draftCheckEditRoot, ...draftXorRoots, draftEmptyEditsRoot, draftDumpFailRoot, draftWriteBackFailRoot]
+  const draftRoots = [...repairRoots, draftFailRoot, draftEscapeRoot, draftNullRoot, draftEditRoot, draftMarkerRoot, draftMarkerEditRoot, draftPairMissingRoot, draftSourceFailRoot, draftEvidenceRoot, draftPromoteFailRoot, draftCheckEditRoot, ...draftXorRoots, draftEmptyEditsRoot, draftDumpFailRoot, draftWriteBackFailRoot]
   for (const root of draftRoots) rmSync(root, { recursive: true, force: true })
   checkTrue('DRAFT22 测毕清理本块临时工作区根（makeWTemp 各场景目录不再存在）', draftRoots.every((root) => !existsSync(root)))
 }
@@ -6274,8 +6453,11 @@ for (const [label, code, expected] of J_LITERAL) {
 {
   const draftSource = readFileSync(new URL('../../lib/plan-draft-tool.js', import.meta.url), 'utf8')
   const sharedSource = readFileSync(new URL('../../lib/save-source-verification.js', import.meta.url), 'utf8')
-  checkTrue('RC-SAVE1 草稿直接依赖共享核实模块；无工厂依赖及反向入口',
-    draftSource.includes('./save-source-verification.js') && !draftSource.includes('./save-tool-factories.js')
+  const factorySource = readFileSync(new URL('../../lib/save-tool-factories.js', import.meta.url), 'utf8')
+  checkTrue('RC-SAVE1 共享准备只单向依赖，无反向入口或二次工厂构造',
+    draftSource.includes('./save-source-verification.js') && draftSource.includes('./save-tool-factories.js')
+      && draftSource.includes('preparePlanDocuments(') && !draftSource.includes('createSaveToolFactories(')
+      && !factorySource.includes('./plan-draft-tool.js') && !factorySource.includes('../index.js')
       && !['save-tool-factories.js', 'plan-draft-tool.js', 'save-persistence.js', '../index.js'].some(path => sharedSource.includes(path)))
   const legacy = await import('../../lib/save-tool-factories.js')
   const shared = await import('../../lib/save-source-verification.js')
