@@ -4088,6 +4088,15 @@ try {
   const g2ContractPlanDraft = g2ContractDraftOf('方案-')
   const g2ContractCheckDraft = g2ContractDraftOf('验收-')
   check('G2-H 合同失败含「可用 edit_plan_draft 修改草稿」且草稿正文=渲染产物', g2DuplicateRendered.diagnostics.length === 0 && g2ContractError.includes('文件级任务合同校验不通过') && g2ContractError.includes('可用 edit_plan_draft 修改草稿') && g2FactoryIo.atomic === g2ContractBefore + 1 && g2ContractPlanDraft !== undefined && g2ContractCheckDraft !== undefined && String(g2ContractPlanDraft.name).endsWith('.md_mid') && String(g2ContractCheckDraft.name).endsWith('.md_mid') && g2ContractPlanDraft.content === g2DuplicateRendered.plan && g2ContractCheckDraft.content === g2DuplicateRendered.checklist, true)
+  // ⑧c L191 空值按链去影：直调合同校验验证 skipEmptyLocation 两方向；execute 级锁定锚点空值由 spec 层拦截的现状（save_plan 反查链上 L191 空值当前不可达，本选项为三类聚合的前置防御）。
+  const g2L191PlanWithEmpty = g2MinimalRendered.plan.replace('- 修改位置：L1', '- 修改位置：')
+  checkTrue('G2-L191 直调合同校验：默认对修改位置空值报「修改位置必须是」', !validateRealSavePlanContract(g2L191PlanWithEmpty, g2MinimalRendered.checklist).ok && validateRealSavePlanContract(g2L191PlanWithEmpty, g2MinimalRendered.checklist).error.includes('修改位置必须是'))
+  checkTrue('G2-L191 直调合同校验：skipEmptyLocation=true 时空值不再阻止通过', validateRealSavePlanContract(g2L191PlanWithEmpty, g2MinimalRendered.checklist, { skipEmptyLocation: true }).ok === true)
+  const g2NoAnchorSpec = structuredClone(g2MinimalSpec)
+  delete g2NoAnchorSpec.tasks[0].files[0].points[0].anchor
+  let g2NoAnchorError = ''
+  try { await g2SavePlanDefinition.execute({ spec: g2NoAnchorSpec, taskName: 'no-anchor' }, g2FactoryExec) } catch (error) { g2NoAnchorError = error instanceof Error ? error.message : String(error) }
+  checkTrue('G2-L191 锚点空值由 spec 层拦截报「modify 操作必须填写定位锚点」并落待修区草稿', g2NoAnchorError.includes('spec 结构规范失败') && g2NoAnchorError.includes('modify 操作必须填写定位锚点') && g2NoAnchorError.includes('可用 edit_plan_draft 修改草稿'))
   // ④ 合法 spec：返回双 paths 且 atomic 恰一次；落盘正文=渲染产物（不再与入参文本比）。
   const g2ValidBefore = g2FactoryIo.atomic
   let g2FactoryResult = null
@@ -5410,6 +5419,40 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     checkTrue('DRAFT-S 补依赖后重新校验，新增错拼引用阻止转正且保留修改', wrong.status === 'saved-with-errors' && wrong.diagnostics.some((text) => text.includes('check-typo')) && !wrong.diagnostics.some((text) => text.includes('dependencyReason')) && pair.sameNames() && pair.state.commits === 0)
     const done = await pair.edit([{ line: pair.lineOf('"check-typo"'), text: '        "check-1"' }])
     checkTrue('DRAFT-S 结构与后段均通过才双写并清理同对草稿', done.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0)
+  }
+  {
+    // DRAFT-L191 反查链与普通分支的修改位置空值语义分叉：合同失败草稿（修改位置行已回填）删空后，普通分支仍报唯一提示。
+    const root = makeWTemp('dsh-plan-repair-l191-plain')
+    const exec = draftExecOf(root)
+    const home = join(root, draftSavePlanDir)
+    const dir = join(home, 'draft')
+    const target = join(root, 'g2-synthetic', 'l191-anchor-target.js')
+    mkdirSync(join(root, 'g2-synthetic'), { recursive: true })
+    writeFileSync(target, '锚点标记\n后续内容\n', 'utf8')
+    const spec = structuredClone(draftInvalidSpec)
+    spec.tasks[0].files = [{ path: 'g2-synthetic/l191-anchor-target.js', operation: 'modify', points: [{ action: '修改锚点目标文件', anchor: '锚点标记', acceptance: { location: '锚点标记被替换', expectations: ['目标文件存在'] } }] }]
+    const state = { commits: 0, replacements: 0 }
+    const deps = {
+      savePlanDir: draftSavePlanDir,
+      getPathContext: () => createPathContext({ workspaceRoot: root, hostDataRoot: isolatedDshHome }),
+      atomicReplace: (...args) => { state.replacements += 1; return replaceDraftPair(...args) },
+      atomicCommit: (...args) => { state.commits += 1; return commitDraftPair(...args) },
+    }
+    let error = ''
+    try { await createSaveToolFactories(deps).defineSavePlan().execute({ spec }, exec) } catch (caught) { error = String(caught.message) }
+    const names = draftNamesOf(dir)
+    const planName = names.find((name) => name.startsWith('方案-'))
+    const checkName = names.find((name) => name.startsWith('验收-'))
+    const planPath = join(dir, planName)
+    const tool = createPlanDraftToolFactories(deps).defineEditPlanDraft()
+    const plan = () => readFileSync(planPath, 'utf8')
+    const lineOf = (part) => plan().split('\n').findIndex((line) => line.includes(part)) + 1
+    const formal = () => draftNamesOf(home).filter((name) => name.endsWith('.md'))
+    const locLine = lineOf('- 修改位置：')
+    const locText = locLine > 0 ? plan().split('\n')[locLine - 1] : ''
+    checkTrue('DRAFT-L191 合同失败落普通Markdown草稿且修改位置行已反查回填有值', names.length === 2 && error.includes('文件级任务合同校验不通过') && locText.startsWith('- 修改位置：L'))
+    const edited = await tool.execute({ path: planPath, edits: [{ line: locLine, text: '- 修改位置：' }] }, exec)
+    checkTrue('DRAFT-L191 普通分支删空修改位置仍报「修改位置必须是」且不转正', edited.status === 'saved-with-errors' && edited.diagnostics.some((text) => text.includes('修改位置必须是')) && formal().length === 0)
   }
   {
     const spec = validDraftSpec()
