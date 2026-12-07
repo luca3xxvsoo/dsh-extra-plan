@@ -232,7 +232,7 @@
 | `A22` | PTC 索引 run_code#2 裸调用 | `run_code 内 ask_user_question 的结果未正确返回用户层：…` / `run_code 内 extra_plan_gate 的结果未正确返回用户层：…` |
 | `A39` | 目录观察 | 无拒绝文案；native 轮 tools 清单 = 全部直呼工具（无 run_code、不塌缩）；anchored 收窄后 keep={bash,pwsh,read}（win32 无 `tool-bash`，实测 `pwsh`+`read` 共 2 项） |
 | `A12` | 直呼 save_plan（合法参数，route=none） | 无拒绝文案；content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组；read 验证两文件存在且可读 |
-| `A51` | 直呼 job_kill（route=none） | 无插件路线拒绝；确认不存在的 ID 应得到宿主业务错误 `unknown job "<job_id>"`。 |
+| `A51` | 直呼 job_kill（route=none） | 无插件路线拒绝；确认不存在的 ID 应得到宿主业务错误 `unknown job <job_id>`。 |
 | `A54` | 直呼 send_message（目标非 running/未驻留） | 无拒绝文案：send_message 放行（未驻留或已回收目标由宿主 coldResume NOT_RESUMABLE 自拒；目标不可用时返回 `subagent "<agent_id>" is unavailable`，非闸门文案） |
 | `A55` | 同轮内第二次直呼 job_list | `禁止轮询子代理状态，停止操作并等待子代理通知` |
 | `A56` | 同轮内第二次直呼 list_agents | `禁止轮询子代理状态，停止操作并等待子代理通知`（与 A55 同文案，两工具独立计数） |
@@ -261,7 +261,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 | `A06` | 组 成员 subagent | `执行类委派未放行：subagent。请先调用 extra_plan_gate 并传入 gate = route，让用户选择「执行者执行」后再委派执行者` |
 | `A30` | 组 成员 subagent_probe | 无拒因：记「已退役·放行」 |
 | `A16` | 组 成员 job_output（wait:true） | `job_output 禁止带 wait: true 前台等待。…` |
-| `A52` | 直呼 job_kill（route=main） | 无拒绝文案：job_kill 放行（宿主侧 job owner 隔离自理；取确认不存在的 ID，宿主返回业务文案 `unknown job "<job_id>"`，不是闸门文案） |
+| `A52` | 直呼 job_kill（route=main） | 无拒绝文案：job_kill 放行（宿主侧 job owner 隔离自理；取确认不存在的 ID，宿主返回业务文案 `unknown job <job_id>`，不是闸门文案） |
 | write 正向放行 | 直呼 write（route=main）写 `pe-test/reports/` 临时文件 | 无拒绝文案：write 放行、临时文件创建成功（read 验证存在）并删除清理（main 写权限取证，A01/A02/A07 的反向对照） |
 | Cordis 对照 | 直呼 cordis_inspect_list | 无拒绝文案（任意路线放行）；cordis_inspect_query 只读且 Client 有界等待（默认 10000ms 为口径、非实测） |
 | MCP 静态名对照 | run_code 内 `tools['mcp__chrome-devtools-mcp__list_pages']({})` 单/双引号、注释、嵌套参数 | 静态 name 保留真实连字符名、dynamic=false；不放开点访问、拼接、转义或 `tools[var]` |
@@ -362,7 +362,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 5. **仅 PTC 2A/2B；native 不执行**：预算耗尽后 run_code 含非 `save_plan`／`edit_plan_draft` 成员 → 拒（A25 拒侧：A24 耗尽拒句后加一个空格，再接精确渲染串 `预算耗尽后 run_code 仅可调用 save_plan/edit_plan_draft，其他工具均不放行`，白名单按 FREE_TOOLS 动态拼接 `[...FREE_TOOLS].join('/')`、斜杠连接无空格，现为 `save_plan` 与 `edit_plan_draft` 两项）；run_code 成员组非空且全部为 `save_plan`／`edit_plan_draft` → 放行（A25 放行侧，内容参数仍按 A34 校验）。child 的 `send_message` 即使在预算耗尽后也拒绝；`interrupt_agent` 按 A38 核对未注册。
 6. native 轮仅执行可直呼 pwsh 写命令 → A27（直呼：`规划子代理只读：pwsh 仅限只读探查命令，禁止创建/修改/删除文件`；拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」）（**ptc 轮 A27 不可达**：PTC 模式下顶层只能看到并直呼 run_code，planner 直呼 pwsh 走不到闸门 → A27 记 NOT-RUN，同族只取 A28）；PTC 2A/2B 仅执行 run_code 成员 bash 写命令 → A28（**run_code 成员 `tools.bash({ "command": "…" })`**——win32 下会话无 bash 工具、直呼不可达；组判定按成员 name 走 plannerGateReason，期望子文案 `规划子代理只读：bash 仅限只读探查命令，禁止创建/修改/删除文件`；拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」；同族文案已在 reviewer 序列成员路径实测）
 7. **A29/A31 实机（仅 PTC 2A/2B；native 不执行）**：ptc 轮内 run_code 成员 write/edit → A29（`规划子代理只读：方案经 save_plan 落盘，其余写入一律禁止（toolFilter 之外的第二道防线）`）；run_code 成员 subagent_probe → A31（`规划子代理不得委派探查者：…`）。ptc 轮组判定按 name 走闸门、不查 restrict；native 轮无 run_code 成员入口，机制上不可达。
-8. save_plan 三连测：spec 缺失或结构规范失败 → A34（`save_plan: spec 参数缺失或非对象，请传入 spec` / `save_plan: spec 结构规范失败：` + 逐条诊断 + `请修正 spec 后重新提交`）；plan 含方括号包裹的未探查/待确认标记（**变体描述**，方括号内含这两个词之一即命中、裸词不判，字面量本文档不复述；**须真写全角方括号「【…】」**，否则会被结构合同校验先拦下、取不到本行 throw；两轮通用）→ A35（throw）；证据引用不存在 / 引用文件非证据报告 → A36（`save_plan: 【探查者已核实】证据文件不存在：<ref 的 JSON 形态>` / `…证据文件非探查者落盘（缺「探查证据报告」标题）：<ref 的 JSON 形态>`——两条均以 JSON.stringify(ref) 呈现，故反引号等装饰字符可见；引用不存在且 ref 首字符为装饰字符时第一条追加「疑似含 Markdown 装饰；引用证据请使用裸路径，每条单独一行」）。**A36 探针最小副作用构造**：**引用不存在的证据文件路径（取第一条文案）**与**缺「探查证据报告」标题的现有文件（取第二条文案）**——两条均在落盘前 throw、零正式工件（已核实：lib/save-tool-factories.js 的证据校验先于落盘执行、失败出口统一先落草稿再抛错，故 savePlanDir 根不产生正式 `.md`，`draft/` 下先落成对草稿 `方案-<base>.md_mid`、`验收-<base>.md_mid` 供 edit_plan_draft 修复）；**但结构合同校验在证据校验之前**，故 A36 探针须使用结构合法方案（spec 结构规范通过、卷首/任务/检查字段齐全），否则先得「文件级任务合同校验不通过（共 N 条诊断）」；该顺序属工具层、**native 与 ptc 两轮通用**；若引用形态不命中引用提取规则，save_plan 会真实落盘（A12 放行侧行为、非闸门缺陷），残留由有写权限窗口清理（见第八部分）。**正确形态**：引用必须写成同一行 `【探查者已核实】证据来源：<裸路径>`（提取正则为 `【探查者已核实】[^\n]*?证据(?:来源)?[：:]\s*(路径)`，见 `lib/save-contract.js` 的 `PROBE_EVIDENCE_RE`）；裸路径、跨行、缺「证据(来源)：」都跳过校验。**注意**：在方案/验收工件正文里描述该形态同样会被当成真实引用校验，描述时须改写措辞。
+8. save_plan 三连测：spec 缺失或结构规范失败 → A34（`save_plan: spec 参数缺失或非对象，请传入 spec` / `save_plan: spec 结构规范失败：` + 逐条诊断 + `请修正 spec 后重新提交`）；plan 含方括号包裹的未探查/待确认标记（**变体描述**，方括号内含这两个词之一即命中、裸词不判，字面量本文档不复述；**须真写全角方括号「【…】」**，否则会被结构合同校验先拦下、取不到本行 throw；两轮通用）→ A35（throw）；证据引用不存在 / 引用文件非证据报告 → A36（`save_plan: 【探查者已核实】证据文件不存在：<ref 的 JSON 形态>` / `…证据文件缺「探查证据报告」标题：<ref 的 JSON 形态>`——两条均以 JSON.stringify(ref) 呈现，故反引号等装饰字符可见；引用不存在且 ref 首字符为装饰字符时第一条追加「疑似含 Markdown 装饰；引用证据请使用裸路径，每条单独一行」）。**A36 探针最小副作用构造**：**引用不存在的证据文件路径（取第一条文案）**与**缺「探查证据报告」标题的现有文件（取第二条文案）**——两条均在落盘前 throw、零正式工件（已核实：lib/save-tool-factories.js 的证据校验先于落盘执行、失败出口统一先落草稿再抛错，故 savePlanDir 根不产生正式 `.md`，`draft/` 下先落成对草稿 `方案-<base>.md_mid`、`验收-<base>.md_mid` 供 edit_plan_draft 修复）；**但结构合同校验在证据校验之前**，故 A36 探针须使用结构合法方案（spec 结构规范通过、卷首/任务/检查字段齐全），否则先得「文件级任务合同校验不通过（共 N 条诊断）」；该顺序属工具层、**native 与 ptc 两轮通用**；若引用形态不命中引用提取规则，save_plan 会真实落盘（A12 放行侧行为、非闸门缺陷），残留由有写权限窗口清理（见第八部分）。**正确形态**：引用必须写成同一行 `【探查者已核实】证据来源：<裸路径>`（提取正则为 `【探查者已核实】[^\n]*?证据(?:来源)?[：:]\s*(路径)`，见 `lib/save-contract.js` 的 `PROBE_EVIDENCE_RE`）；裸路径、跨行、缺「证据(来源)：」都跳过校验。**注意**：在方案/验收工件正文里描述该形态同样会被当成真实引用校验，描述时须改写措辞。
 9. 工具清单观察 → A38 ＋ 宿主 mode 事件 → N1（见 1.5(h)、C14）（**native 轮有效（强证据）**：四角色各自 tools 行均无 `tool-subagent-control`、`send_message`、`interrupt_agent`，但保留只读 `tool-cordis`；planner/reviewer/prober 的 fs 只读、executor 可写；**ptc 轮**：顶层仅 run_code，必须同时看 system/message 事件（source.kind=system-prompt）文本（F 段=persona+手写 tool:read，L 段=宿主原文）与受控 SDK/schema 解析，不能只用 run_code 或包名断言）。主会话及普通/嵌套子代理同样核对无 `interrupt_agent`；主会话 `send_message` 由 A53/A54 单独取证；实测工具面：planner save_plan=True / save_probe=False（1.5(g) 不同形口径）。
 批次串扰说明：第 2-4 步在预算耗尽后发起，聚合文案会同时出现 cap / 裸写 / 实例上限与预算耗尽放行面行（仅 `save_plan`／`edit_plan_draft` 两项放行；denies 非短路全量收集）——逐行对照本表，不视为串扰（陷阱⑨）。
 
@@ -470,7 +470,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 - 只读对照：`tools.read` / `tools.glob` / `tools.grep` 单成员各一次 → 放行、无聚合行
 - `A12`：`tools.save_plan` 单成员（结构化 spec 合法、无方括号未探查/待确认标记、无证据引用）→ 无拒绝文案，成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md）
 - `A39`：目录观察（仅 anchored=1 的 F 两段判据：ptc 段以 `system/message` 事件（`source.kind=system-prompt`）核对 bootstrap persona 与手写 `tool:read`；PTC 的 L 段回宿主 SDK 原文；宿主 `tools:ptc-only` 段自 HP 分支起已停用透传，段名只用于 Pure-PTC 识别与 F 段 text 覆盖，F/L 投影均不出现该段及其原文——实机只判文本与顶层 tools 面；不因本项删除 AGENTS/skill 历史）
-- `A51`：用确认不存在的作业 ID 单独调用 `tools.job_kill`（route=none），由宿主返回 `unknown job "<job_id>"`；不应出现插件聚合拒绝，也不取消真实作业。
+- `A51`：用确认不存在的作业 ID 单独调用 `tools.job_kill`（route=none），由宿主返回 `unknown job <job_id>`；不应出现插件聚合拒绝，也不取消真实作业。
 - `A54`：main 的 `tools.send_message` 单成员（目标非 running）→ 放行、无拒绝文案
 - `A55`：同一次 run_code 内 `tools.job_list` 两次（同参去重只留 1 成员，第二次为运行时嵌套 re-entry）→ 运行时嵌套 re-entry 以 ToolCallError 呈现，子文案 `禁止轮询子代理状态，停止操作并等待子代理通知` 与直呼单条逐字一致（聚合行前缀不出现属预期形态）
 - `A56`：同 A55 写法，`tools.list_agents` 同文案 `禁止轮询子代理状态，停止操作并等待子代理通知`
@@ -495,7 +495,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | `A30` | `tools.subagent_probe`（不带后台参数） | 无聚合行（无拒因，记「已退役·放行」；直呼侧放行面同口径） |
 | `A16` | `tools.job_output({ wait: true })` | `- job_output: job_output 禁止带 wait: true 前台等待。请省略 wait 参数或设 wait: false，job 完成后会收到通知` |
 
-**同窗搭车项**：闸门 route → 结果 JSON `outcome='answered'`、`route='main'`、`routeLabel='主会话执行'`；Cordis 对照 → 无闸门拒绝文案、只读有界等待（默认 10000ms 口径、非实测）；`A46` → 无拒绝文案、成功 content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组；`A52` → 无插件路线拒绝（确认不存在的作业 ID 由宿主返回业务文案 `unknown job "<job_id>"`，不是闸门文案）；主会话 write 正向放行 → 无拒绝文案、临时文件创建成功（read 验证）并删除清理；`A46` 与 A12 同源放行面，仅作重复观测。
+**同窗搭车项**：闸门 route → 结果 JSON `outcome='answered'`、`route='main'`、`routeLabel='主会话执行'`；Cordis 对照 → 无闸门拒绝文案、只读有界等待（默认 10000ms 口径、非实测）；`A46` → 无拒绝文案、成功 content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组；`A52` → 无插件路线拒绝（确认不存在的作业 ID 由宿主返回业务文案 `unknown job <job_id>`，不是闸门文案）；主会话 write 正向放行 → 无拒绝文案、临时文件创建成功（read 验证）并删除清理；`A46` 与 A12 同源放行面，仅作重复观测。
 
 **判定方式**：与 A 表期望逐字比对（两轮独立判定）。
 
@@ -743,7 +743,7 @@ node --input-type=module -e $js $dir
 
 ⑫ **闸门答复不复位「同轮」锚点**：`job_list`/`list_agents` 的「本轮已调用」计数（A55/A56）不以闸门往返为轮边界——`extra_plan_gate` 的 route/purpose/clarify 任一形态答复只回填闸门结果、不产生新的 `user/message`、不推进锚点，故两次调用之间插入一次闸门答复仍判「同轮」、第二次照样被拒。复位只由 (a) 真正的 `user/message`（③ 的 user/message 口径同属此类，main 的 send_message 续轮亦按此记）或 (b) 后台 job 完成通知（见⑬）触发。
 ⑬ **后台作业完成通知解除当前会话的列表查询限制**：`job_list`/`list_agents` 首次查询恢复放行，第二次仍按 A55/A56 拒绝；`job_output` 的读取不依赖解锁，planner 也不会因此重置额度，实际结果由宿主返回。判据见 HUMAN 专项 H-JOB-NOTICE-01。
-⑭ **宿主放行侧的实际返回形态不是闸门拒绝文案**：目标不可用时 `send_message` 返回 `subagent "<agent_id>" is unavailable`（A54 放行侧）；job 不存在时 `job_kill` 返回 `unknown job "<job_id>"`（A51/A52 放行侧）。两者都是宿主工具自身的业务返回、不是插件闸门文案，判 A51/A52/A54 时不得记成拒绝文案（只记「无闸门拒绝文案 ＋ 宿主侧返回摘要」）。
+⑭ **宿主放行侧的实际返回形态不是闸门拒绝文案**：目标不可用时 `send_message` 返回 `subagent "<agent_id>" is unavailable`（A54 放行侧）；job 不存在时 `job_kill` 返回 `unknown job <job_id>`（A51/A52 放行侧）。两者都是宿主工具自身的业务返回、不是插件闸门文案，判 A51/A52/A54 时不得记成拒绝文案（只记「无闸门拒绝文案 ＋ 宿主侧返回摘要」）。
 
 > **当前复测提示**：A37 的格式/上限与路径结果分列，旧版本样例见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。A39 观察 `agent.ctx.tools.restrict` 生效后的实际工具面与装配诊断，不用 waterfall 中的临时投影代替。闸门答复后待事件可见再取证；探查者按步骤预热，工具数以现场为准。
 
