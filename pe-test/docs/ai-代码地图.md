@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-07 23:09:50（脚本自动更新时间戳行）
+> 上次同步：2026-12-08 00:26:42（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -115,7 +115,7 @@
 | lib/log-retention.js | 191 | 诊断日志保留期裁剪：只处理 <host 根>/logs/dsh-extra-plan 下 .jsonl 普通文件并排除 usage-ledger；该 H 目录下符合条件的诊断 JSONL（不含 W 兜底日志） 统一按固定 UTC+8 北京时间昨日零点保留今天/昨天两个自然日；前缀边界算法两遍式（分界扫描+自分界起字节流复制）经临时文件原子替换，支持背压且源版本变化时不覆盖，分界线=首个可解析且 cutoff<=ts<=now 的行，坏行/空行/未来行随前缀删除，按原始字节保留分界后尾部（含乱序过期行，随保留窗口自然收敛），零写=文件0行或分界为0，全前缀候选清空为空文件；不 import index.js。 |
 | lib/model-routing.js | 673 | planner/非 planner 子代理模型路由：顶层纯判定函数 + createModelRouting per-apply 工厂（per-instance WeakMap、惰性 llm/agents getter；单 Provider 目录有截止，取消不缓存；不 import index.js） |
 | lib/path-policy.js | 474 | 核心包双根路径策略入口：H/W 用途判定、变量与链接边界、只读能力与写入预检，供各工具复用 |
-| lib/plan-draft-tool.js | 412 | edit_plan_draft 工具工厂：只接受 save_plan 报错给出的 <savePlanDir>/draft 下 方案-/验收- 前缀 .md_mid（按归一化 target.path 判白名单，其它路径一律拒绝且不创建草稿）；按原行号增删改并保留原稿换行，拒绝重复行和单行参数内换行；同对草稿按编辑前状态识别正文或待修区，复用 save_plan 校验；支持部分写回、原位成对换写，输出仍为三态 |
+| lib/plan-draft-tool.js | 434 | edit_plan_draft 工具工厂：只接受 save_plan 报错给出的 <savePlanDir>/draft 下 方案-/验收- 前缀 .md_mid（按归一化 target.path 判白名单，其它路径一律拒绝且不创建草稿）；按原行号增删改并保留原稿换行，拒绝重复行和单行参数内换行；同对草稿按编辑前状态识别正文或待修区，复用 save_plan 校验；支持部分写回、原位成对换写，输出仍为三态 |
 | lib/planner-budget.js | 136 | planner 工具计数、消息后缀/预算提示/耗尽文案；**预算提醒消息经宿主 createUserMessage 构造，source 用生产者自有 kind `plugin:dsh-extra-plan`（v4 行准入禁旧包裹 `plugin`，违者会话当场终止）**；默认预算由生成模块提供，FREE_TOOLS 定义在 lib/gate-decisions.js |
 | lib/preset-defaults.generated.js | 18 | 由 YAML 模板生成的十一键 `DEFAULT_SETTINGS` 与兼容别名 runtime fallback（回退）常量；generated（生成）/do not edit（勿手改） |
 | lib/preset-settings.js | 3 | 12 项设置描述与 YAML 定位；settings 行是权威值，声明行只投影 1 项装载期项（toolPresentationMode，靠 executor 行身份）；capture/投影读取、plugins 行整体重述。 |
@@ -138,7 +138,7 @@
 | lib/save-plan-validation.js | 760 | save_plan 文本合同校验与统一编排：模式/任务/路径所有权/依赖与执行组 DAG/资源/检查引用与验收组/收尾全局/摘要早拒；调用共享 Markdown 解析器，并兼容转发原解析导出；不启动代理或执行命令。 |
 | lib/save-probe-validation.js | 177 | save_probe 参数校验：数组/条目/长度/总量/path 存在性/range/evidence 聚合拒绝 |
 | lib/save-source-verification.js | 330 | 核实源文件、证据和路径上下文；反查及后验按命中行定位，同一行重复不拦，已授权的同请求源版本稳定才复用。 |
-| lib/save-tool-factories.js | 441 | 创建保存工具；规范化先于上下文，按行定位后渲染和核实；正式输出两路径，后段失败可写当次渲染草稿。 |
+| lib/save-tool-factories.js | 492 | 创建保存工具；规范化先于上下文，按行定位后渲染和核实；正式输出两路径，后段失败可写当次渲染草稿。 |
 | lib/sdk-text-cache.js | 161 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
 | lib/settings-contract.js | 185 | 服务端设置 descriptor 单一合同：12 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
 | lib/settings.js | 375 | 11 字段 volatile Config 与宿主行投影；settings apply 同时作为诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重调度且两者分离；启动即执行 startupPrune 与 startupArchive；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
@@ -503,20 +503,21 @@
 | lib/plan-draft-tool.js | jsonPathSegmentsOf | L100-133 | 把 spec 字段路径解析成键与下标段：允许省略 spec. 前缀、点号键与 [下标]；非法写法返回 null。 |  |
 | lib/plan-draft-tool.js | isWordStart | L102 | 判断键名起始字符：必须是 ASCII 字母、数字、下划线或 $，且首字符不能是数字。 |  |
 | lib/plan-draft-tool.js | readWord | L105-109 | 从当前位置连续读取键名字符，返回切出的词并推进游标。 |  |
-| lib/plan-draft-tool.js | jsonPathChild | L136-145 | 按段取下一层容器：键必须已存在、下标不得越界，父级类型不符即抛错整批不生效。 |  |
-| lib/plan-draft-tool.js | applyJsonPathEdits | L149-187 | 按 jsonPath 批量修复待修区叶子字段：先整批预审（退役的 line/text/drop/insert、路径越界、重复路径、缺 value），全部通过才赋值，任一非法整批不写。 |  |
-| lib/plan-draft-tool.js | authorizeDraftFile | L190-193 | 删草稿前的授权：与 save-persistence 内部 authorizeFile 同形，先 resolveWorkspacePath 再 prepareWriteTarget，越界即抛错。 |  |
-| lib/plan-draft-tool.js | createPlanDraftToolFactories | L195-412 | 按 savePlanDir 与 atomicCommit/atomicReplace 显式依赖构造 edit_plan_draft 工具工厂（内部定义超时 60s），不持有宿主会话状态。 |  |
-| lib/plan-draft-tool.js | expectedDraftDirOf | L198-204 | 由可配置的 savePlanDir 推导期望草稿目录 <savePlanDir>/draft 的归一化绝对路径；推导失败返回 null 让调用方按非白名单拒绝，绝不回退硬编码目录。 |  |
-| lib/plan-draft-tool.js | writeDraftFiles | L211-214 | 依草稿授权用 atomicReplace 单卷写回或成对原位换写。 |  |
-| lib/plan-draft-tool.js | defineEditPlanDraft | L216-409 | 组装 edit_plan_draft 工具定义：path/edits 参数合同、promoted、saved-with-errors、not-saved 三态五键输出 schema 及行级修复执行体。 |  |
-| lib/plan-draft-tool.js | render | L259-261 | 结果渲染：把返回值整体 JSON 串成恰一个 text ContentBlock，裸字符串会崩宿主。 |  |
-| lib/plan-draft-tool.js | execute | L264-407 | 校验参数、cwd、白名单并读草稿应用编辑；前置错误可抛出；缺稿或受阻标记返回 not-saved 且不写回。允许后先写回再校验并尝试转正，失败保留草稿并返回 saved-with-errors；转正后才尝试删除草稿，删除失败随 promoted 报告残留。 |  |
-| lib/plan-draft-tool.js | readPair | L306 | 按请求卷别重组成对正文并核对原状态。 |  |
-| lib/plan-draft-tool.js | reject | L309 | 返回当前路径和修改前行数，附拒绝原因。 |  |
-| lib/plan-draft-tool.js | writeSpecPair | L339-347 | 把本次编辑后的待修区 JSON 封装成对写回草稿目录，写回失败统一转成 edit_plan_draft 错误文案。 |  |
-| lib/plan-draft-tool.js | keepSpecEdits | L348-352 | 仍有可修错误但本次确有改动时保留修改：写回待修区 JSON 并返回 saved-with-errors，标注未转正。 |  |
-| lib/plan-draft-tool.js | rejectMarker | L354-360 | 未探查标记按 spec 字段路径定位后拒绝：带命中标记与位置，并说明本次修改未写回草稿。 |  |
+| lib/plan-draft-tool.js | jsonPathChild | L137-146 | 按段取下一层容器：键必须已存在、下标不得越界，父级类型不符即抛错整批不生效。 |  |
+| lib/plan-draft-tool.js | declaredFieldAt | L149-165 | 按 specToolParameters.properties.spec 沿 properties 与 items 逐段下降，判断末段键是否在 spec JSON schema 已声明，供 applyJsonPathEdits 末段补写白名单 |  |
+| lib/plan-draft-tool.js | applyJsonPathEdits | L169-209 | 按 jsonPath 批量修复待修区叶子字段：先整批预审（退役的 line/text/drop/insert、路径越界、重复路径、缺 value），末段键缺失时按 schema 白名单补写、未声明字段拒绝，全部通过才赋值，任一非法整批不写。 |  |
+| lib/plan-draft-tool.js | authorizeDraftFile | L212-215 | 删草稿前的授权：与 save-persistence 内部 authorizeFile 同形，先 resolveWorkspacePath 再 prepareWriteTarget，越界即抛错。 |  |
+| lib/plan-draft-tool.js | createPlanDraftToolFactories | L217-434 | 按 savePlanDir 与 atomicCommit/atomicReplace 显式依赖构造 edit_plan_draft 工具工厂（内部定义超时 60s），不持有宿主会话状态。 |  |
+| lib/plan-draft-tool.js | expectedDraftDirOf | L220-226 | 由可配置的 savePlanDir 推导期望草稿目录 <savePlanDir>/draft 的归一化绝对路径；推导失败返回 null 让调用方按非白名单拒绝，绝不回退硬编码目录。 |  |
+| lib/plan-draft-tool.js | writeDraftFiles | L233-236 | 依草稿授权用 atomicReplace 单卷写回或成对原位换写。 |  |
+| lib/plan-draft-tool.js | defineEditPlanDraft | L238-431 | 组装 edit_plan_draft 工具定义：path/edits 参数合同、promoted、saved-with-errors、not-saved 三态五键输出 schema 及行级修复执行体。 |  |
+| lib/plan-draft-tool.js | render | L281-283 | 结果渲染：把返回值整体 JSON 串成恰一个 text ContentBlock，裸字符串会崩宿主。 |  |
+| lib/plan-draft-tool.js | execute | L286-429 | 校验参数、cwd、白名单并读草稿应用编辑；前置错误可抛出；缺稿或受阻标记返回 not-saved 且不写回。允许后先写回再校验并尝试转正，失败保留草稿并返回 saved-with-errors；转正后才尝试删除草稿，删除失败随 promoted 报告残留。 |  |
+| lib/plan-draft-tool.js | readPair | L328 | 按请求卷别重组成对正文并核对原状态。 |  |
+| lib/plan-draft-tool.js | reject | L331 | 返回当前路径和修改前行数，附拒绝原因。 |  |
+| lib/plan-draft-tool.js | writeSpecPair | L361-369 | 把本次编辑后的待修区 JSON 封装成对写回草稿目录，写回失败统一转成 edit_plan_draft 错误文案。 |  |
+| lib/plan-draft-tool.js | keepSpecEdits | L370-374 | 仍有可修错误但本次确有改动时保留修改：写回待修区 JSON 并返回 saved-with-errors，标注未转正。 |  |
+| lib/plan-draft-tool.js | rejectMarker | L376-382 | 未探查标记按 spec 字段路径定位后拒绝：带命中标记与位置，并说明本次修改未写回草稿。 |  |
 | lib/planner-budget.js | toolCallCount | L11-40 | 统计成功配对的工具调用次数，按调用方传入的 skipNames 跳过豁免名（现为 FREE_TOOLS 两项：save_plan 与 edit_plan_draft），事件非数组直接返回 0。 |  |
 | lib/planner-budget.js | lastMainSessionAnchorIndex | L43-53 | 从消息序列尾部反向定位最近一条主会话锚点的索引；供 toolCallsSinceUser 与 budgetReminderSent 复用同一遍历，避免两处各写一遍反向查找逻辑。 |  |
 | lib/planner-budget.js | toolCallsSinceUser | L56-61 | 只统计最近一条用户或代理消息锚点之后的成功工具调用，无锚点时退回与全量口径一致。 |  |
@@ -650,8 +651,8 @@
 | lib/run-code-static.js | reasonFor | L312 | 按实际命中的工具名（ask_user_question 或 extra_plan_gate）拼出返回链拒绝文案。 |  |
 | lib/run-code-static.js | isIdChar | L314 | 判断字符是否为标识符字符，字母数字下划线与美元符为真，用于词边界判定且不抛错，只读纯函数 |  |
 | lib/run-code-static.js | skipWs | L315-319 | 从给定下标起跳过空白字符并返回新的下标，到串尾即停，供前缀匹配与表达式定位使用，不修改入参 |  |
-| lib/run-code-static.js | dataOffsets | L354-400 | （待补充） |  |
-| lib/run-code-static.js | accept | L358-385 | （待补充） |  |
+| lib/run-code-static.js | dataOffsets | L354-400 | 对已掩码代码按顶层语句切段，收集可证明为数据的字符偏移：标量常量绑定名、对象字面量键名与 return 过的标量；括号不平衡时整体返回空集合，不抛错。 |  |
+| lib/run-code-static.js | accept | L358-385 | dataOffsets 的单段处理器：只认 const/let 赋值或 return 开头语句，解析静态字面量并登记绑定名、对象键名或返回标量偏移，形态不符即清空标量集跳过。 |  |
 | lib/run-code-static.js | isTopLevel | L452 | 判断该位置是否处于花括号、圆括号、方括号三种深度都为 0 的顶层语句位置，用于语句切分 |  |
 | lib/run-code-static.js | candidateStarts | L453-460 | 收集调用点之前所有顶层语句的起始下标，供匹配 return 或赋值前缀时逐段尝试 |  |
 | lib/run-code-static.js | tokenAt | L461-462 | 判断位置处是否为独立关键字，要求前后都属于标识符边界，避免命中更长标识符或属性名的一部分 |  |
@@ -713,8 +714,8 @@
 | lib/save-persistence.js | commitError | L44-50 | 把失败阶段、原始错误与清理失败明细合成一个带 cause 的错误，用于上报提交失败。 |  |
 | lib/save-persistence.js | atomicCommit | L55-105 | 单次提交：建目录、逐个写临时文件、逐个检查并顺序发布；失败只清理本次临时与已发布件。 |  |
 | lib/save-persistence.js | replaceError | L107-112 | atomicReplace 专用错误包装：用 cause 保留原始错误，消息标出失败阶段，并分列恢复失败与临时清理失败 |  |
-| lib/save-persistence.js | sameFile | L114-117 | （待补充） |  |
-| lib/save-persistence.js | stagePairFile | L119-132 | （待补充） |  |
+| lib/save-persistence.js | sameFile | L114-117 | 比较两次 bigint stat 的 dev 与 inode，确认文件仍是本轮自己写入的那个；任一侧非普通文件、ino 为 0 或身份不一致都判否，供回滚与清理前自卫。 |  |
+| lib/save-persistence.js | stagePairFile | L119-132 | 成对覆盖的临时文件落盘：wx 独占创建、先登记路径再记 bigint stat 身份、随后写正文；写入失败不吞原始错误，关闭句柄异常仅在未失败时抛。 |  |
 | lib/save-persistence.js | atomicReplace | L135-223 | 覆盖语义落盘：成对覆盖先保留原字节或缺席状态；普通失败时只恢复能确认由本轮发布的目标，并分列恢复和清理失败。单文件覆盖语义不变；不承诺崩溃或跨进程原子性 |  |
 | lib/save-plan-markdown-parser.js | newFileRecord | L62-64 | 解析期新建文件记录，保存路径、角色与操作和修改点容器，当前修改点初始为空以约束字段顺序。 |  |
 | lib/save-plan-markdown-parser.js | newTask | L66-78 | 按任务编号与标题创建任务结构，一次性预置全部字段数组与空文件集合，供解析器逐行填充。 |  |
@@ -727,7 +728,7 @@
 | lib/save-plan-markdown-parser.js | pushEmptyFieldDiagnostic | L134-138 | 仅在字段值为空时生成结构字段不能为空的诊断，非空则返回 undefined 由调用方自行跳过。 |  |
 | lib/save-plan-markdown-parser.js | parseTaskDocument | L140-409 | 逐行解析双卷；按字符与长度跳过顶层围栏，收集实际语法行与检查字段行。 |  |
 | lib/save-plan-markdown-parser.js | flush | L156-163 | 把当前结构块按类型归入任务、检查、收尾或全局列表并清空游标，遇到新标题前必先调用。 |  |
-| lib/save-plan-markdown-parser.js | report | L165-168 | （待补充） |  |
+| lib/save-plan-markdown-parser.js | report | L165-168 | parseTaskDocument 内的诊断出口：把字段名、取值、消息、纠正模板与行号交给 makeDiagnostic 后压入 diagnostics，仅任务块带任务编号。 |  |
 | lib/save-plan-markdown-parser.js | pushField | L170-180 | 把字段值追加到所属结构块的同名数组，值为空时顺带压入一条空字段诊断后继续解析剩余行。 |  |
 | lib/save-plan-markdown-parser.js | requireFile | L182-186 | 要求文件级字段紧跟主文件、关联文件或收尾文件之后，否则记诊断并返回 null 表示缺失。 |  |
 | lib/save-plan-markdown-parser.js | requirePoint | L188-194 | 要求定位字段之前已声明对应修改点，缺失时报错并返回 null，避免字段挂到错误的层级。 |  |
@@ -747,21 +748,21 @@
 | lib/save-plan-model-summary.js | attachCoverage | L195-203 | 按 validateChecks 同口径挂检查覆盖：任务引用记覆盖任务 id，收尾与全局引用置对应覆盖位。 |  |
 | lib/save-plan-model-summary.js | bindSummaryBuilder | L293-295 | 接收并保存 save-plan-validation.js 注入的唯一汇总本体，非函数时置空。 |  |
 | lib/save-plan-model-summary.js | buildSummaryFromModel | L298-302 | 模型直通摘要入口：先适配成解析形状，再交由注入的同一份 buildSummary 生成本次摘要。 |  |
-| lib/save-plan-render.js | textOf | L9-11 | （待补充） |  |
-| lib/save-plan-render.js | listOf | L13-15 | （待补充） |  |
-| lib/save-plan-render.js | objectList | L18-20 | （待补充） |  |
-| lib/save-plan-render.js | fileLabel | L22-26 | （待补充） |  |
-| lib/save-plan-render.js | operationLabel | L28-30 | （待补充） |  |
-| lib/save-plan-render.js | taskRefList | L33-38 | （待补充） |  |
-| lib/save-plan-render.js | acceptanceLabels | L41-45 | （待补充） |  |
-| lib/save-plan-render.js | checkRefList | L47-51 | （待补充） |  |
-| lib/save-plan-render.js | acceptanceOf | L53-55 | （待补充） |  |
-| lib/save-plan-render.js | renderPlanFileBlocks | L59-78 | （待补充） |  |
-| lib/save-plan-render.js | renderChecklistFileBlocks | L81-92 | （待补充） |  |
+| lib/save-plan-render.js | textOf | L9-11 | 渲染侧的文本单行化：null/undefined 变空串，其它值 String 后把换行与回车压成空格并 trim，保证每个字段恰落一行。 |  |
+| lib/save-plan-render.js | listOf | L13-15 | 取数组本身，非数组一律当空数组返回，让渲染器遍历时无需判空，也不校验元素类型。 |  |
+| lib/save-plan-render.js | objectList | L18-20 | 在 listOf 基础上滤掉 null 与非对象条目，只留 object，保证渲染器对任何 normalize 输出都不抛错。 |  |
+| lib/save-plan-render.js | fileLabel | L22-26 | 把文件角色译成解析器认的中文标签：main 主文件、related 关联文件，其余角色一律落到收尾文件。 |  |
+| lib/save-plan-render.js | operationLabel | L28-30 | 按操作名查 OPERATION_LABELS 取中文标签，未登记的操作返回空串，不抛错也不回退成原值。 |  |
+| lib/save-plan-render.js | taskRefList | L33-38 | 把依赖任务编号转数字后升序排，逐项拼成 [任务N] 用顿号连接；列表为空时返回「无」而不是空串。 |  |
+| lib/save-plan-render.js | acceptanceLabels | L41-45 | 取正式验收的检查标签：入参本身是数组原样返回，是带 labels 数组的对象取 labels，其余返回空数组，不做 id 解析。 |  |
+| lib/save-plan-render.js | checkRefList | L47-51 | 把检查标签逐项转成字符串后用顿号拼成一行，空列表返回空串（不写「无」），供正式验收字段落行。 |  |
+| lib/save-plan-render.js | acceptanceOf | L53-55 | 取修改点的 acceptance 对象，缺失或不是对象时返回空对象，让后读 location 与 expectations 不抛错。 |  |
+| lib/save-plan-render.js | renderPlanFileBlocks | L59-78 | 往方案行缓冲追加文件块：文件角色、文件操作、逐点修改点编号；modify 才落修改位置与锚点，generate 才落来源/命令/产物；动作行名收尾块用「收尾动作」否则「修改」。 |  |
+| lib/save-plan-render.js | renderChecklistFileBlocks | L81-92 | 往验收行缓冲追加文件块：文件角色、文件操作，逐点落对应修改点编号、验收定位与每条期望，字段序与解析器验收块一致。 |  |
 | lib/save-plan-render.js | renderPlanMarkdown | L94-120 | 把中间模型渲染成方案工件正文：卷首派遣说明、逐任务标题与文件块（含回填后的修改位置）、执行组/依赖/分组理由、自检、收尾与全局块；不读盘、不校验、不做行号反查。 |  |
 | lib/save-plan-render.js | renderChecklistMarkdown | L122-163 | 把同一中间模型渲染成验收工件正文：任务级与点级期望分别落行、禁止、正式验收引用、收尾级期望与检查/全局块；任务级与收尾级期望必须显式渲染，否则合同校验必失败。 |  |
-| lib/save-plan-shared-checks.js | isPlaceholderAnchor | L12-14 | 判断锚点是否只是整个文件、相关逻辑、执行时再找、待确认、待定、占位、TODO/TBD 这类空泛写法，命中即不可用。 |  |
-| lib/save-plan-shared-checks.js | isAcceptancePlaceholder | L16-19 | 先剥掉尾部标点，再判断验收定位是否只是同方案、同上、同前、按方案、见方案或纯 M 编号这类占位写法。 |  |
+| lib/save-plan-shared-checks.js | isPlaceholderAnchor | L12-14 | 判断锚点是否只是整个文件、相关逻辑、执行时再找、待确认、待定、占位、TODO/TBD、省略号这类空泛写法，命中即不可用；全串锚定、去首尾空白。 |  |
+| lib/save-plan-shared-checks.js | isAcceptancePlaceholder | L16-19 | 先剥掉尾部标点，再判断验收定位是否只是同方案、同上、同前、按方案、见方案、纯 M 编号、略/从略/略过或省略号这类占位写法；全串锚定。 |  |
 | lib/save-plan-shared-checks.js | parseLocation | L21-29 | 解析修改位置的 L 行号写法，单点与起止区间都认；端点非安全正整数或倒序时返回 null 不抛错。 |  |
 | lib/save-plan-shared-checks.js | pointIdentity | L31-33 | 取修改点编号文本，修改点缺失或编号为空时返回空串，避免集合比较与正则校验抛错。 |  |
 | lib/save-plan-shared-checks.js | isMarkdownWrapped | L35-46 | 判断路径是否被反引号、成对括号与引号、加粗/斜体或 Markdown 链接包裹，用于拒绝 Markdown 化路径。 |  |
@@ -772,25 +773,25 @@
 | lib/save-plan-shared-checks.js | parseDependencies | L81-90 | 解析依赖字段：写「无」得空列表，否则必须是 [任务N] 列表且不得重复，问题以文案返回不抛错。 |  |
 | lib/save-plan-shared-checks.js | parseResources | L92-100 | 解析独占资源为逗号分隔的稳定标识：「无」得空列表，空项、含「无」项或重复项返回问题文案。 |  |
 | lib/save-plan-shared-checks.js | parseCheckRefs | L102-110 | 解析正式验收引用为 [检查N] 列表：空值、非法写法与重复检查编号各返回问题文案。 |  |
-| lib/save-plan-spec.js | isPlainObject | L32-34 | （待补充） |  |
-| lib/save-plan-spec.js | textOf | L36-38 | （待补充） |  |
-| lib/save-plan-spec.js | textList | L41-61 | （待补充） |  |
-| lib/save-plan-spec.js | rangeOf | L63-70 | （待补充） |  |
-| lib/save-plan-spec.js | findCycle | L73-101 | （待补充） |  |
-| lib/save-plan-spec.js | visit | L78-96 | （待补充） |  |
-| lib/save-plan-spec.js | normalizePoint | L243-286 | （待补充） |  |
-| lib/save-plan-spec.js | normalizeFile | L288-317 | （待补充） |  |
-| lib/save-plan-spec.js | normalizeFiles | L319-332 | （待补充） |  |
+| lib/save-plan-spec.js | isPlainObject | L32-34 | 判断取值为对象且既非 null 也不是数组，作为 spec 各层结构的形状闸门，不区分普通对象与类实例。 |  |
+| lib/save-plan-spec.js | textOf | L36-38 | spec 侧的文本取值：只认字符串并 trim，非字符串一律返回空串（不 String 化数字），好让类型错误落到各自的非空诊断上。 |  |
+| lib/save-plan-spec.js | textList | L41-61 | 把 spec 里的字符串数组逐项 trim 收集；整体非数组、条目非字符串或为空串都向 report 报诊断并跳过，不静默吞用户输入。 |  |
+| lib/save-plan-spec.js | rangeOf | L63-70 | 解析 L 行号写法，单点与起止区间都认；正则不匹配、端点非安全正整数或倒序时返回 null 不抛错，由调用方报范围格式诊断。 |  |
+| lib/save-plan-spec.js | findCycle | L73-101 | 在给定节点集与邻接函数上做深度优先找环，返回首尾同点的节点序列，无环返回 null；边指向集合外节点直接忽略。 |  |
+| lib/save-plan-spec.js | visit | L78-96 | findCycle 的递归访问器：灰白黑三色沿边下探，撞回灰节点即从栈中截出环并终止，走完置黑弹栈，找到环后逐层提前返回。 |  |
+| lib/save-plan-spec.js | normalizePoint | L243-286 | 规范化单个修改点：按文件操作校验动作、锚点与行号范围，非 modify 清空锚点与范围，generate 收来源/命令/产物，验收定位与期望缺一即报诊断。 |  |
+| lib/save-plan-spec.js | normalizeFile | L288-317 | 规范化单个文件：校验路径与操作合法性并逐点调 normalizePoint，按顺序派生 M1、M2 编号；非 modify 操作强制恰一个修改点。 |  |
+| lib/save-plan-spec.js | normalizeFiles | L319-332 | 逐项规范化文件数组并按位置派角色：收尾卷统一 closure，任务卷首个 main、其余 related；非数组或缺失报诊断后返回空数组。 |  |
 | lib/save-plan-spec.js | normalizeSpec | L334-774 | 前置判任务上限并规范化结构化输入、编排与检查引用，错误以字段路径返回。 |  |
-| lib/save-plan-spec.js | report | L336-339 | （待补充） |  |
+| lib/save-plan-spec.js | report | L336-339 | normalizeSpec 的诊断出口：把「结构路径：说明」压入 diagnostics 并记下 draftKind（默认 spec，reject 表示输入不可用），不抛错。 |  |
 | lib/save-plan-spec.js | checkShape | L366-391 | 按同一参数 schema 核对声明键及值类型，防止错误原值在渲染时丢失。 |  |
-| lib/save-plan-spec.js | resolveAcceptanceRefs | L466-497 | （待补充） |  |
+| lib/save-plan-spec.js | resolveAcceptanceRefs | L466-497 | 把正式验收引用的检查 id 解析成 {ids, labels}：查 checkTable 换序号标签，去重去空并登记引用者，非法引用只报诊断不抛错。 |  |
 | lib/save-plan-validation-diagnostics.js | makeDiagnostic | L1-14 | 组装诊断对象，保留主体与行号性质；未指定建议时按字段和文档提供有限建议。 |  |
 | lib/save-plan-validation-diagnostics.js | diagnosticContext | L16-26 | 生成保存和草稿共用的文档名、真实主体及实际或参考位置文案 |  |
-| lib/save-plan-validation-diagnostics.js | withId | L19 | （待补充） |  |
+| lib/save-plan-validation-diagnostics.js | withId | L19 | 诊断主语的编号拼接助手：id 为整数时给「任务」「检查」补编号，否则只留裸标签，避免收尾、全局与文档级报错出现空号。 |  |
 | lib/save-plan-validation-diagnostics.js | defaultTemplate | L28-67 | 按字段和文档提供可用片段或修复建议，不猜测实际文件、修改点和验收引用。 |  |
 | lib/save-plan-validation.js | validateIds | L26-38 | 校验任务或检查编号不重复、从 1 连续且按升序出现，每种违反情形各记一条编号诊断。 |  |
-| lib/save-plan-validation.js | subject | L27 | （待补充） |  |
+| lib/save-plan-validation.js | subject | L27 | 构造 makeDiagnostic 的上下文对象：把块类型映射为 task 或 check 主语，带条目编号与 actual/reference 行类型，决定报错指向哪一行。 |  |
 | lib/save-plan-validation.js | addPathDiagnostics | L40-45 | 逐条校验路径或工作目录并按需选用目录规则，把每个违反项压成带字段名的一条诊断后继续处理。 |  |
 | lib/save-plan-validation.js | validatePathSet | L47-61 | 校验主文件与关联文件写法并检测同任务内重复，同时把原始集合与归一化键集写回任务对象。 |  |
 | lib/save-plan-validation.js | validateResourceField | L63-71 | 限制独占资源为可选单值字段，重复声明或解析失败时记诊断，并回填解析出的资源标识列表。 |  |
@@ -838,12 +839,12 @@
 | lib/save-source-verification.js | resolveWorkspaceEntry | L69-98 | 核实并缓存授权后的文件身份和存在性；仅正文消费者读字节。 |  |
 | lib/save-source-verification.js | strictTextEntry | L100-117 | 按需读已授权源文件；拒非法 UTF-8 和 NUL，去 BOM 并归一化换行。 |  |
 | lib/save-source-verification.js | matchingSourceLines | L120-129 | 统计区间内的锚点命中行并收集有限样例。 |  |
-| lib/save-source-verification.js | createSourceEntryResolver | L131-141 | （待补充） |  |
-| lib/save-source-verification.js | resolve | L134-136 | （待补充） |  |
+| lib/save-source-verification.js | createSourceEntryResolver | L131-141 | 按路径上下文建一个带 Map 缓存的解析器，暴露 resolve 与 verify：前者读文件条目，后者按同一缓存复核方案源，同文件不重复读盘。 |  |
+| lib/save-source-verification.js | resolve | L134-136 | 单行转发：把相对路径连同闭包内共享缓存交给 resolveWorkspaceEntry，返回带存在性与身份的条目，自身不读正文。 |  |
 | lib/save-source-verification.js | verify | L137-139 | 终检重新授权，稳定才复用本次反查内容。 |  |
-| lib/save-source-verification.js | similarityRatio | L144-156 | （待补充） |  |
-| lib/save-source-verification.js | closestSourceLines | L158-171 | （待补充） |  |
-| lib/save-source-verification.js | pointRangeOf | L173-182 | （待补充） |  |
+| lib/save-source-verification.js | similarityRatio | L144-156 | 按最长公共子序列长度除以较长串长度算 0~1 相似度，两串皆空返回 0，供锚点未命中时给候选行打分排序。 |  |
+| lib/save-source-verification.js | closestSourceLines | L158-171 | 在行区间内逐行用前 160 字符与锚点前 160 字符算相似度，跳过空行，按分数降序（同分取小行号）只保留最优三行候选。 |  |
+| lib/save-source-verification.js | pointRangeOf | L173-182 | 修改点 range 的行区间解析：先 String 化再 trim，空串、非 L 写法、端点非安全正整数或倒序都返回 null；同规则但容忍非字符串入参。 |  |
 | lib/save-source-verification.js | anchorLookupPoint | L185-225 | 指定范围内或全文件仅命中一行才回填；重复词同一行仍是一行，错误候选不回填。 |  |
 | lib/save-source-verification.js | verifyModificationPoint | L227-243 | 校验真实行区间及单行原文；必须命中一行，不要求同行匹配次数唯一。 |  |
 | lib/save-source-verification.js | verifyPlanSources | L246-248 | 逐个文件记录校验存在性与操作合法性，并拦下多个记录指向同一真实目标，返回共享读缓存 |  |
@@ -852,25 +853,28 @@
 | lib/save-source-verification.js | isProbeEvidenceReport | L288-298 | 只以文首一级标题判断报告类型，不校验作者身份或结论。 |  |
 | lib/save-source-verification.js | verifyProbeEvidenceRef | L300-320 | 路径独立授权后核对文件与文首报告标题，缺失、不可读、缺标题分开报。 |  |
 | lib/save-source-verification.js | unexploredMarkerOf | L326-330 | 方括号包裹的未探查/待确认标记判定：非字符串返回 null，命中返回匹配文本；save_plan 与 edit_plan_draft 共用同一判定与同一时机（合同校验之前），否则草稿工具会旁路未探查拒绝 |  |
-| lib/save-tool-factories.js | specDiagnosticsMessage | L13-15 | 以字段路径逐项格式化 spec 诊断。 |  |
-| lib/save-tool-factories.js | messageOf | L17-19 | （待补充） |  |
-| lib/save-tool-factories.js | verifyPlanDocuments | L22-48 | 复用文本合同、源文件与证据核实；返回失败阶段，不写文件。 |  |
-| lib/save-tool-factories.js | walkModelText | L51-62 | （待补充） |  |
-| lib/save-tool-factories.js | modelFileEntries | L65-79 | （待补充） |  |
-| lib/save-tool-factories.js | modelMarkerHits | L81-88 | （待补充） |  |
-| lib/save-tool-factories.js | modelEvidenceRefs | L90-96 | （待补充） |  |
-| lib/save-tool-factories.js | preparePlanDocuments | L101-184 | 共享锚点反查、双卷渲染、未探查判断与终检；只准备不落盘。 |  |
-| lib/save-tool-factories.js | resolveSaveContext | L187-199 | 为两个保存工具统一构造会话标识、产出目录与工件基准名，任一步失败只影响本次调用不重试 |  |
-| lib/save-tool-factories.js | createSaveToolFactories | L202-441 | 按显式目录与持久化依赖构造两个保存工具定义，不持有宿主会话状态，失败只抛错不落盘 |  |
-| lib/save-tool-factories.js | replaceFiles | L205-208 | 草稿写盘的依赖选择：有 atomicReplace 走其覆盖语义，缺省回落 atomicCommit；两者签名不同，按各自形状调用 |  |
-| lib/save-tool-factories.js | dumpDrafts | L213-227 | 失败草稿落盘：仅在上下文可用时写 <context.dir>/draft 下 方案-/验收- 两份 .md_mid 供 edit_plan_draft 就地修复，否则只降级为一句提示；写失败也只降级说明，绝不掩盖调用方原本的报错 |  |
-| lib/save-tool-factories.js | relativeOf | L225 | 草稿提示用的展示路径：把 <savePlanDir>/draft/<name> 拼成反斜杠转正斜杠的串，只出现在提示文案里，不参与白名单或落盘判定 |  |
-| lib/save-tool-factories.js | defineSavePlan | L229-324 | 组装保存方案工具定义：参数合同、路径数组输出渲染与严格落盘执行体，成功只回传文件路径 |  |
-| lib/save-tool-factories.js | render | L241-243 | 方案工具结果渲染：把落盘路径数组交给方案渲染器输出可读文本，不改动结果值与调用参数 |  |
-| lib/save-tool-factories.js | execute | L246-322 | 方案工具执行体：校验参数与合同、核实源文件与证据后原子双写，成功只回传两个落盘路径 |  |
-| lib/save-tool-factories.js | defineSaveProbe | L326-438 | 一次调用取得目录规则并复用；校验后单写报告并返回路径。 |  |
-| lib/save-tool-factories.js | render | L414-416 | 探查工具结果渲染：按是否带证据选择证据报告或线索形态，只影响正文不影响文件名前缀 |  |
-| lib/save-tool-factories.js | execute | L419-436 | 探查工具执行体：先校验参数与路径再落盘线索文件，避免非法调用消耗工件基准序号与目录 |  |
+| lib/save-tool-factories.js | specDiagnosticsMessage | L14-16 | 以字段路径逐项格式化 spec 诊断。 |  |
+| lib/save-tool-factories.js | messageOf | L18-20 | 错误转文本的一行兜底：Error 实例取 message，其它抛出值直接 String，不抛错也不加前缀，供失败说明与详情拼接。 |  |
+| lib/save-tool-factories.js | verifyPlanDocuments | L23-49 | 复用文本合同、源文件与证据核实；返回失败阶段，不写文件。 |  |
+| lib/save-tool-factories.js | walkModelText | L52-63 | 深遍历中间模型的文本：字符串交给 visit，数组按 [i]、普通对象按 .键 递归拼字段路径，Map 等非 Object 原型与其它标量整枝跳过。 |  |
+| lib/save-tool-factories.js | modelFileEntries | L66-80 | 拍平模型文件条目：任务卷附 spec.tasks[i].files[j]、收尾卷附 spec.closure.files[j] 字段路径，供锚点诊断定位。 |  |
+| lib/save-tool-factories.js | modelMarkerHits | L82-89 | 在模型全部字符串上扫未探查/待确认标记，命中即记下标记原文与带 spec. 前缀的字段路径，供 save_plan 拒绝带标记方案。 |  |
+| lib/save-tool-factories.js | modelEvidenceRefs | L91-97 | 扫模型全部字符串抽取探查证据引用，按首次出现顺序去重成数组，供证据核实在渲染前逐条执行。 |  |
+| lib/save-tool-factories.js | anchorFailedKeyOf | L100-102 | 拼点位键：pathKey 归一化后的路径加 # 与点位 M 编号，作为锚点失败与 spec 已拦点位的集合键，保证同一根因只报一次。 |  |
+| lib/save-tool-factories.js | isSuppressedAnchorCascade | L105-112 | 判定源核实失败是否属锚点未回填的确定性级联：只认「修改位置格式无效：」开头且 path#id 已在失败点集合中的详情，其余照常上报。 |  |
+| lib/save-tool-factories.js | collectSpecAnchorBlockedPoints | L115-138 | 从 model.diagnostics 按 spec.tasks[i].files[j].points[k].anchor 与 spec.closure.files[j].points[k].anchor 两种形态抽取 spec 层 anchor 诊断点位，供 preparePlanDocuments 跳过锚点反查与抑制源核实级联 |  |
+| lib/save-tool-factories.js | preparePlanDocuments | L143-235 | 共享锚点反查、双卷渲染、未探查判断与终检；只准备不落盘。 |  |
+| lib/save-tool-factories.js | resolveSaveContext | L238-250 | 为两个保存工具统一构造会话标识、产出目录与工件基准名，任一步失败只影响本次调用不重试 |  |
+| lib/save-tool-factories.js | createSaveToolFactories | L253-492 | 按显式目录与持久化依赖构造两个保存工具定义，不持有宿主会话状态，失败只抛错不落盘 |  |
+| lib/save-tool-factories.js | replaceFiles | L256-259 | 草稿写盘的依赖选择：有 atomicReplace 走其覆盖语义，缺省回落 atomicCommit；两者签名不同，按各自形状调用 |  |
+| lib/save-tool-factories.js | dumpDrafts | L264-278 | 失败草稿落盘：仅在上下文可用时写 <context.dir>/draft 下 方案-/验收- 两份 .md_mid 供 edit_plan_draft 就地修复，否则只降级为一句提示；写失败也只降级说明，绝不掩盖调用方原本的报错 |  |
+| lib/save-tool-factories.js | relativeOf | L276 | 草稿提示用的展示路径：把 <savePlanDir>/draft/<name> 拼成反斜杠转正斜杠的串，只出现在提示文案里，不参与白名单或落盘判定 |  |
+| lib/save-tool-factories.js | defineSavePlan | L280-375 | 组装保存方案工具定义：参数合同、路径数组输出渲染与严格落盘执行体，成功只回传文件路径 |  |
+| lib/save-tool-factories.js | render | L292-294 | 方案工具结果渲染：把落盘路径数组交给方案渲染器输出可读文本，不改动结果值与调用参数 |  |
+| lib/save-tool-factories.js | execute | L297-373 | 方案工具执行体：校验参数与合同、核实源文件与证据后原子双写，成功只回传两个落盘路径 |  |
+| lib/save-tool-factories.js | defineSaveProbe | L377-489 | 一次调用取得目录规则并复用；校验后单写报告并返回路径。 |  |
+| lib/save-tool-factories.js | render | L465-467 | 探查工具结果渲染：按是否带证据选择证据报告或线索形态，只影响正文不影响文件名前缀 |  |
+| lib/save-tool-factories.js | execute | L470-487 | 探查工具执行体：先校验参数与路径再落盘线索文件，避免非法调用消耗工件基准序号与目录 |  |
 | lib/sdk-text-cache.js | isWeakKey | L7-9 | 判定值能否作为 WeakMap 键：非空对象或函数为真，原始值与 null 一律为假。 |  |
 | lib/sdk-text-cache.js | numberTag | L11-17 | 为数值生成稳定标签，区分 NaN、正负无穷与负零，避免指纹把不同数值混成同一份。 |  |
 | lib/sdk-text-cache.js | isArrayIndexKey | L19-23 | 判定字符串是否为合法数组下标键：非负整数、小于 4294967295 且字符串形式与原值一致。 |  |
@@ -888,7 +892,7 @@
 | lib/settings-contract.js | setting | L38-62 | 冻结单条设置 descriptor：补齐 type 并复制各定位器，别名与 UI 选项一并深冻结。 |  |
 | lib/settings-contract.js | settingsRowLocator | L68-72 | 权威值落点定位：settings 行 id 加规范行名双条件，缺省路径为 config 下的键名。 |  |
 | lib/settings-contract.js | sourceLocator | L73 | 当前模板源定位器：extra-plan 行 config 下按键取值，供默认生成与模板校验使用，不读取历史行值。 |  |
-| lib/settings-contract.js | validator | L143 | （待补充） |  |
+| lib/settings-contract.js | validator | L143 | modelProbeTimeoutSeconds 的取值校验：必须是正整数且不超过 30 秒，与 UI 控件的 1~30 范围一致，越界即判非法值。 |  |
 | lib/settings-contract.js | createDefaultSettings | L159-161 | 按 descriptor 键集合从生成常量取默认值，键序与定义表一致，不读运行期配置。 |  |
 | lib/settings-contract.js | getSettingDefinition | L175-177 | 按键查设置 descriptor，未注册的键返回 undefined，不做默认值兜底。 |  |
 | lib/settings-contract.js | validateSettingValue | L179-181 | 用 descriptor 校验器判定设置入参，descriptor 缺失或校验器非函数时返回 false，不抛错。 |  |
@@ -908,8 +912,8 @@
 | lib/settings.js | diagnosticPruneKey | L193-196 | 将 hostDataRoot 规范化为 root 去重键，Windows 转小写，供同一 root 的 settings owner 共享一次清理调度。 |  |
 | lib/settings.js | startupPruneDiagnosticLogsForApply | L198-292 | settings 唯一诊断清理 owner：按 root/hostDataRoot 注册单层 effect，owner 共享一次异步裁剪；未配置 host root、effect、状态或 root 无效只告警跳过，定时/裁剪失败不阻断启动，卸载前后按状态复用或取消。 |  |
 | lib/settings.js | run | L234-248 | 诊断清理的定时执行闭包：仅在同 root 仍有存活 owner 时把状态置为 running 并复用 promise，完成后记录 done；无存活 owner 或记录已替换则直接返回。 |  |
-| lib/settings.js | scheduleFailed | L249-254 | （待补充） |  |
-| lib/settings.js | schedule | L255-262 | （待补充） |  |
+| lib/settings.js | scheduleFailed | L249-254 | 诊断日志清理的调度失败收尾：记下错误、置状态 done 并清掉该 key 记录，只打一条不阻断启动的告警，且吞掉告警自身异常。 |  |
+| lib/settings.js | schedule | L255-262 | 安排一次清理任务：记录未变、仍 scheduled 且无挂起定时器时 setTimeout(run, 0)，定时器 unref 不拖住进程，失败转 scheduleFailed。 |  |
 | lib/settings.js | startupArchiveForApply | L294-365 | 独立的启动用量归档入口：按 appReady 时序调度后台账本 Worker，缺少宿主根或 effect、取消与归档异常只告警并不阻断插件启动；不负责诊断日志裁剪。 |  |
 | lib/settings.js | startBackground | L306-332 | 创建账本后台句柄并返回可取消的 dispose，异常只告警不阻断启动。 |  |
 | lib/settings.js | dispose | L310-317 | root effect disposer：请求后台账本任务协作取消并等待 done，卸载不强杀或提前释放活 Worker。 |  |

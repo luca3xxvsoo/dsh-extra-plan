@@ -4116,8 +4116,23 @@ try {
   let g2AggError = ''
   try { await g2SavePlanDefinition.execute({ spec: g2AggSpec, taskName: 'aggregate' }, g2FactoryExec) } catch (error) { g2AggError = error instanceof Error ? error.message : String(error) }
   checkTrue('G2-AGG 锚点反查失败与合同失败并存时同轮报出且顺序正确并落草稿对', g2AggError.includes('spec 结构规范失败') && g2AggError.includes('不同检查 ID 不得重复定义相同的取证方式') && g2AggError.includes('锚点反查失败') && g2AggError.includes('锚点未找到：') && g2AggError.includes('可用 edit_plan_draft 修改草稿') && g2AggError.indexOf('spec 结构规范失败') < g2AggError.indexOf('锚点反查失败') && g2AggError.indexOf('不同检查 ID 不得重复定义相同的取证方式') < g2AggError.indexOf('锚点反查失败'))
+  // G2-NOISE：g2AggSpec 由 g2MinimalSpec 派生、point 不含 location，锚点反查失败后不回填位置，修复前源核实必然级联「修改位置格式无效」；修复后该级联被抑制、锚点诊断保留。
+  checkTrue('G2-NOISE 锚点失败引发的源核实级联被抑制：同轮不出现源核实失败且锚点诊断保留', !g2AggError.includes('源核实失败') && g2AggError.includes('锚点反查失败') && g2AggError.includes('锚点未找到：'))
   const g2AggDrafts = g2SpecDraftOf(g2FactoryIo.committed === null ? [] : g2FactoryIo.committed[2])
   checkTrue('G2-AGG 草稿对以 .md_mid 落盘且正文含 spec-draft 标记、可解回本 spec、零正式工件', g2AggDrafts !== null && String(g2AggDrafts.planDraft.name).endsWith('.md_mid') && String(g2AggDrafts.checkDraft.name).endsWith('.md_mid') && String(g2AggDrafts.planDraft.content).includes('<!-- extra-plan:spec-draft:plan:') && String(g2AggDrafts.checkDraft.content).includes('<!-- extra-plan:spec-draft:checklist:') && g2AggDrafts.pair !== null && typeof g2AggDrafts.pair.json === 'string' && JSON.stringify(JSON.parse(g2AggDrafts.pair.json)) === JSON.stringify(g2AggSpec) && g2FactoryIo.committed[2].every((item) => !String(item.name).endsWith('.md')))
+  // G2-SPEC：占位写法必须被 spec 层拦截（不经文本层），占位锚点点位不再触发锚点反查（两档抑制第一档）。
+  const g2PlaceholderSpec = structuredClone(g2MinimalSpec)
+  g2PlaceholderSpec.tasks[0].files[0].points[0].anchor = '……'
+  let g2PlaceholderError = ''
+  try { await g2SavePlanDefinition.execute({ spec: g2PlaceholderSpec, taskName: 'placeholder-anchor' }, g2FactoryExec) } catch (error) { g2PlaceholderError = error instanceof Error ? error.message : String(error) }
+  const g2PlaceholderDrafts = g2SpecDraftOf(g2FactoryIo.committed === null ? [] : g2FactoryIo.committed[2])
+  checkTrue('G2-SPEC 省略号锚点在 spec 层被拦、锚点反查不再重复报且落草稿对', g2PlaceholderError.includes('spec 结构规范失败') && g2PlaceholderError.includes('定位锚点必须是') && !g2PlaceholderError.includes('锚点未找到') && !g2PlaceholderError.includes('源核实失败') && g2PlaceholderDrafts !== null && g2PlaceholderDrafts.pair !== null)
+  const g2PlaceholderAcceptSpec = structuredClone(g2MinimalSpec)
+  g2PlaceholderAcceptSpec.tasks[0].files[0].points[0].acceptance.location = '略'
+  let g2PlaceholderAcceptError = ''
+  try { await g2SavePlanDefinition.execute({ spec: g2PlaceholderAcceptSpec, taskName: 'placeholder-accept' }, g2FactoryExec) } catch (error) { g2PlaceholderAcceptError = error instanceof Error ? error.message : String(error) }
+  const g2PlaceholderAcceptDrafts = g2SpecDraftOf(g2FactoryIo.committed === null ? [] : g2FactoryIo.committed[2])
+  checkTrue('G2-SPEC 略验收定位在 spec 层被拦且落草稿对', g2PlaceholderAcceptError.includes('spec 结构规范失败') && g2PlaceholderAcceptError.includes('不得使用同方案、同上、同前、纯 M 编号或旧行号占位') && g2PlaceholderAcceptDrafts !== null && g2PlaceholderAcceptDrafts.pair !== null)
   // 门槛不满足（tasks 非数组）：下游不够格跑，只报 spec 诊断、不崩溃，仍落 spec-draft 草稿对。
   const g2AggGateSpec = JSON.parse(JSON.stringify(g2AggSpec))
   g2AggGateSpec.tasks = { 0: g2AggGateSpec.tasks[0] }
@@ -5434,7 +5449,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   {
     const spec = validDraftSpec()
     const sample = spec.tasks[0]
-    // jsonPath 只能改已存在的字段：分组理由与依赖理由先以空值声明，再用 jsonPath 补理由。
+    // jsonPath 可改已存在字段，也可按 spec schema 白名单补写缺失字段（见 DRAFT-ADD）；分组理由与依赖理由仍先以空值声明、再用 jsonPath 补理由。
     spec.groups = ['G1', 'G2', 'G3'].map((id) => ({ id, reason: '' }))
     spec.tasks = ['G1', 'G2', 'G3', 'G1'].map((group, index) => ({ ...sample, title: '补理由任务' + index, group, dependencyReason: '',
       files: ['main', 'related'].map((role) => draftCreateFile('g2-synthetic/reason-' + index + '-' + role + '.js')) }))
@@ -5454,6 +5469,20 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     checkTrue('DRAFT-S 补依赖后重新校验，新增错拼引用阻止转正且保留修改', wrong.status === 'saved-with-errors' && wrong.diagnostics.some((text) => text.includes('check-typo')) && !wrong.diagnostics.some((text) => text.includes('dependencyReason')) && pair.sameNames() && pair.state.commits === 0)
     const done = await pair.edit([{ jsonPath: 'tasks[1].formalAcceptance[0]', value: 'check-1' }])
     checkTrue('DRAFT-S 结构与后段均通过才双写并清理同对草稿', done.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0)
+  }
+  {
+    // DRAFT-ADD：jsonPath 可补写 spec schema 已声明但草稿缺失的字段（任务级期望与分组理由），未声明字段仍整批拒绝。
+    const spec = validDraftSpec()
+    delete spec.tasks[0].expectations
+    delete spec.groups
+    spec.tasks[0].files.push(draftCreateFile('g2-synthetic/add-field-related.js'))
+    const pair = await openRepairPair(spec, 'add-field')
+    const addNoSuch = await pair.edit([{ jsonPath: 'tasks[0].noSuchKey', value: 'x' }])
+    checkTrue('DRAFT-ADD 未声明字段仍被拒且文案含不存在字段', addNoSuch.status === 'not-saved' && addNoSuch.error.includes('不存在字段 noSuchKey') && pair.sameNames() && pair.state.replacements === 1 && pair.state.commits === 0)
+    const addPartial = await pair.edit([{ jsonPath: 'tasks[0].expectations', value: ['补写的任务级期望'] }])
+    checkTrue('DRAFT-ADD 补写缺失的 expectations 后剩余诊断仍保留且已写入待修区', addPartial.status === 'saved-with-errors' && addPartial.diagnostics.some((d) => d.includes('spec.tasks[0].group')) && !addPartial.diagnostics.some((d) => d.includes('expectations')) && JSON.parse(pair.envelope().json).tasks[0].expectations[0] === '补写的任务级期望' && pair.sameNames() && pair.state.commits === 0)
+    const addDone = await pair.edit([{ jsonPath: 'groups', value: [{ id: 'G1', reason: '主文件与关联文件需同步新建' }] }])
+    checkTrue('DRAFT-ADD 补写缺失的 groups 后全链转正', addDone.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0)
   }
   {
     // DRAFT-L191：旧格式（普通 Markdown，无 spec-draft 封装）草稿一律拒绝——行级编辑与旧 Markdown 草稿都已退役。
@@ -5499,7 +5528,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   }
   {
     const spec = validDraftSpec()
-    // jsonPath 只能改已存在字段：可修项用空的任务级期望，错型与未知键只做保留断言。
+    // jsonPath 可改已存在字段、可补写 schema 已声明缺失字段：可修项用空的任务级期望，错型与未知键只做保留断言。
     spec.tasks[0].expectations = []
     spec.tasks[0].files.push(draftCreateFile('g2-synthetic/other-repair.js'))
     spec.groups = [{ id: 'G1', reason: 42 }]

@@ -1208,10 +1208,10 @@ invalidPairCheck('G3-I 计划验收修改点集合不一致拒绝', {
 for (const [label, replacement] of [['缺失位置', ''], ['倒序位置', 'L2-1'], ['越界格式', 'L0'], ['不安全整数', 'L999999999999999999']]) {
   invalidPairCheck('G3-I ' + label + '拒绝', { plan: baseOneTask.plan.replace('- 修改位置：L1', '- 修改位置：' + replacement), checklist: baseOneTask.checklist })
 }
-for (const [label, replacement] of [['缺失锚点', ''], ['占位锚点', '执行时再找']]) {
+for (const [label, replacement] of [['缺失锚点', ''], ['占位锚点', '执行时再找'], ['省略号锚点', '……']]) {
   invalidPairCheck('G3-I ' + label + '拒绝', { plan: baseOneTask.plan.replace('- 定位锚点：fixture fixtures/one-task-file-task-1.mjs', '- 定位锚点：' + replacement), checklist: baseOneTask.checklist })
 }
-for (const value of ['同方案', '同上', '同前', 'M1', 'L1']) {
+for (const value of ['同方案', '同上', '同前', 'M1', 'L1', '略', '从略', '略过', '……']) {
   invalidPairCheck('G3-I 验收定位占位' + value + '拒绝', { plan: baseOneTask.plan, checklist: baseOneTask.checklist.replace('修改后的 fixtures/one-task-file-task-1.mjs 结构和行为成立', value) })
 }
 invalidPairCheck('G3-I 验收期望占位拒绝', { plan: baseOneTask.plan, checklist: baseOneTask.checklist.replace('- 期望：文件内容与行为可复核', '- 期望：同方案') })
