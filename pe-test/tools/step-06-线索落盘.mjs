@@ -726,7 +726,7 @@ const savePlanSpecDescription = String(savePlanSpecParameter.description || '')
 // 能力短语分布在公开用途、spec 参数描述与 spec 子 schema 里，合并后按名单锁定（不锁具体措辞）。
 const savePlanCapabilityText = savePlanPublicDescription + savePlanSpecDescription + JSON.stringify(savePlanSpecParameter) + String(savePlanTaskNameParameter.description || '')
   checkTrue('G3-H save_plan公开用途简明，只说明输入和返回', ['spec', '方案', '验收', '两条路径'].every((phrase) => savePlanPublicDescription.includes(phrase)) && !/批准|派遣|执行/.test(savePlanPublicDescription))
-checkTrue('G3-H save_plan参数改为spec能力短语', ['spec', 'anchor', 'operation', 'checks', '修改', '新建', '删除', '生成', '定位到一行', '有范围只查范围内'].every((phrase) => savePlanCapabilityText.includes(phrase)))
+checkTrue('G3-H save_plan参数改为spec能力短语', ['spec', 'anchor', 'operation', 'checks', '修改', '新建', '删除', '生成', '逐字复制', '缩小到唯一'].every((phrase) => savePlanCapabilityText.includes(phrase)))
 checkTrue('G3-H save_plan spec结构字段可发现', ['dispatchNote', 'reviewNote', 'tasks', 'files', 'points', 'acceptance', 'dependsOn', 'formalAcceptance', 'checks'].every((phrase) => savePlanCapabilityText.includes(phrase)))
 checkTrue('G3-H save_plan参数只接受spec且不再接受字符串plan/checklist', JSON.stringify(savePlanParameters.required) === JSON.stringify(['spec']) && JSON.stringify(Object.keys(savePlanParameterProperties).sort()) === JSON.stringify(['spec', 'taskName']) && savePlanParameters.additionalProperties === false && savePlanSpecParameter.additionalProperties === false)
 

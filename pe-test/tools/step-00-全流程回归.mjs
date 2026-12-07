@@ -4097,6 +4097,14 @@ try {
   let g2NoAnchorError = ''
   try { await g2SavePlanDefinition.execute({ spec: g2NoAnchorSpec, taskName: 'no-anchor' }, g2FactoryExec) } catch (error) { g2NoAnchorError = error instanceof Error ? error.message : String(error) }
   checkTrue('G2-L191 锚点空值由 spec 层拦截报「modify 操作必须填写定位锚点」并落待修区草稿', g2NoAnchorError.includes('spec 结构规范失败') && g2NoAnchorError.includes('modify 操作必须填写定位锚点') && g2NoAnchorError.includes('可用 edit_plan_draft 修改草稿'))
+  // ⑧d 三类聚合：锚点反查失败与合同校验失败并存时同轮报出，顺序 anchor 先于 contract，仍落草稿对。
+  const g2AggSpec = structuredClone(g2MinimalSpec)
+  g2AggSpec.tasks[0].files[0].points[0].anchor = '不存在的锚点文本'
+  g2AggSpec.checks.push({ id: 'check-agg', title: '最小结构检查', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['node --check g2-fixture/minimal.js'], evidence: ['node --check g2-fixture/minimal.js'] })
+  g2AggSpec.tasks[0].formalAcceptance = ['check-1', 'check-agg']
+  let g2AggError = ''
+  try { await g2SavePlanDefinition.execute({ spec: g2AggSpec, taskName: 'aggregate' }, g2FactoryExec) } catch (error) { g2AggError = error instanceof Error ? error.message : String(error) }
+  checkTrue('G2-AGG 锚点反查失败与合同失败并存时同轮报出且顺序正确并落草稿对', g2AggError.includes('锚点反查失败') && g2AggError.includes('文件级任务合同校验不通过') && g2AggError.includes('锚点未找到：') && g2AggError.includes('可用 edit_plan_draft 修改草稿') && g2AggError.indexOf('锚点反查失败') < g2AggError.indexOf('文件级任务合同校验不通过'))
   // ④ 合法 spec：返回双 paths 且 atomic 恰一次；落盘正文=渲染产物（不再与入参文本比）。
   const g2ValidBefore = g2FactoryIo.atomic
   let g2FactoryResult = null
