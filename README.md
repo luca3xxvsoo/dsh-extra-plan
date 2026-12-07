@@ -72,6 +72,8 @@ dsh-extra-plan/
 │   ├── save-contract.js                                      # save_plan/save_probe：合同常量与 Markdown 渲染
 │   ├── save-persistence.js                                   # save_plan/save_probe：原子提交与替换
 │   ├── save-plan-markdown-parser.js                          # save_plan：Markdown 卷首、任务块与字段解析
+│   ├── save-plan-model-summary.js                            # save_plan：适配器 + 依赖注入
+│   ├── save-plan-shared-checks.js                            # save_plan：字符串判断与解析共享函数库
 │   ├── save-plan-render.js                                   # save_plan：中间模型 → 方案/验收 Markdown 渲染（字段值单行化）
 │   ├── save-plan-spec.js                                     # save_plan：结构化 spec 的 schema、规范化派生与检查表映射
 │   ├── save-plan-validation-diagnostics.js                   # save_plan：解析与校验共用的诊断构造

@@ -822,6 +822,7 @@ function g3FixtureSpec({ slug = 'fixture', related = false, dependent = false, c
     const task = {
       title: 'G3真实合同任务' + pad,
       group: 'G' + id,
+      expectations: ['合同任务' + id + '的交付结果可复核' + pad],
       selfChecks: ['运行有限结构与落盘断言' + pad],
       prohibitions: ['不得把任意占位正文当作合法成功输入' + pad],
       formalAcceptance: count > 1 && id === 2 ? ['check-1', 'check-2'] : ['check-1'],
@@ -951,6 +952,7 @@ const g3TotalitySpecs = [
   ['任务级期望', (() => { const spec = g3TotalityBaseSpec('task-expectation'); spec.tasks[0].expectations = ['任务级期望：结构与行为成立']; return spec })()],
   ['多点文件', (() => {
     const spec = g3TotalityBaseSpec('multi-point')
+    spec.tasks[0].expectations = ['任务级期望：多点文件结构成立']
     const path = spec.tasks[0].files[0].path
     writeFileSync(join(work, path), ['first ' + path, 'second ' + path].join(g3LFChar) + g3LFChar)
     spec.tasks[0].files[0].points = [
@@ -961,6 +963,7 @@ const g3TotalitySpecs = [
   })()],
   ['生成操作', (() => {
     const spec = g3TotalityBaseSpec('generate')
+    spec.tasks[0].expectations = ['任务级期望：生成产物可复核']
     const path = 'fixtures/totality-generated.txt'
     g3EnsureSource('fixtures/totality-generator-source.txt', 'generator source' + g3LFChar)
     spec.tasks[0].files[0] = { path, operation: 'generate', points: [{ action: '生成 ' + path, generationSources: ['fixtures/totality-generator-source.txt'], generationCommand: 'node generator.mjs', generationOutputs: ['生成 ' + path], acceptance: { location: '生成产物存在且来源可追溯', expectations: ['生成结构可复核'] } }] }
@@ -1007,6 +1010,7 @@ function g3OperationSpec(record) {
     tasks: [{
       title: 'G3真实合同任务',
       group: 'G1',
+      expectations: ['任务级期望：操作矩阵结果可复核'],
       selfChecks: ['运行有限结构与落盘断言'],
       prohibitions: ['不得把任意占位正文当作合法成功输入'],
       formalAcceptance: ['check-1'],
@@ -1127,14 +1131,24 @@ async function assertG3SourceFailure(label, fixture, expectedError, execCwd = wo
       && newFiles.length === 2
       && newFiles.every((entry) => entry.startsWith(draftRelativeDir + '/') && entry.endsWith('.md_mid'))
       && newFiles.map((entry) => entry.slice(draftRelativeDir.length + 1)).sort().join('|') === replaceFiles.map((file) => file.name).sort().join('|')
-      // M1 补强（有齿性）：草稿正文必须与渲染产物逐字一致。桩写进盘的是 file.content，再读回与 file.content
-      // 相比等于自写自读、恒真零约束（工具若对正文做任何改写都抓不到）；故按 file.name 的 方案-/验收- 前缀分别取
-      // g3SpecRender(spec) 得到的 pair.plan / pair.checklist——即 normalize→锚点反查→渲染的产物——比对盘上实际内容。
+      // 有齿性（已随待修区改版更新）：草稿正文是 spec-draft 封装 JSON，不再等于渲染产物。
+      // 桩写进盘的是 file.content，再读回与 file.content 相比等于自写自读、恒真零约束；故按 方案- 文件名推 base，
+      // 用 readSpecDraftPair 解回封装，断言语义等价于本次入参 spec，并反向钉住「正文不再是渲染产物」。
       && replaceFiles.map((file) => (file.name.startsWith('方案-') ? 'plan' : file.name.startsWith('验收-') ? 'checklist' : '')).sort().join('|') === 'checklist|plan'
-      && replaceFiles.every((file) => {
-        const expectedDraftText = file.name.startsWith('方案-') ? pair.plan : file.name.startsWith('验收-') ? pair.checklist : null
-        return expectedDraftText !== null && readFileSync(join(replaceDir, file.name), 'utf8') === expectedDraftText
-      }),
+      && (() => {
+        const planFile = replaceFiles.find((file) => String(file.name).startsWith('方案-'))
+        const checkFile = replaceFiles.find((file) => String(file.name).startsWith('验收-'))
+        if (planFile === undefined || checkFile === undefined) return false
+        const base = String(planFile.name).slice('方案-'.length, -'.md_mid'.length)
+        if (base === '' || String(checkFile.name) !== '验收-' + base + '.md_mid') return false
+        const planText = readFileSync(join(replaceDir, planFile.name), 'utf8')
+        const checkText = readFileSync(join(replaceDir, checkFile.name), 'utf8')
+        const decoded = saveContractNamespace.readSpecDraftPair(base, planText, checkText)
+        if (decoded === null || typeof decoded.json !== 'string') return false
+        let specSame = false
+        try { specSame = JSON.stringify(JSON.parse(decoded.json)) === JSON.stringify(sourceSpec) } catch { specSame = false }
+        return specSame && planText !== pair.plan && checkText !== pair.checklist
+      })(),
   )
   // 钉住时钟后差值恒定：before 取样推进一次 + execute 内部铸造一次 + after 取样推进一次 = 恰 2。
   // 失败路径完全不消耗 base 时差值为 1，重复消耗时差值 ≥ 3，两种回归都会在这里失败。
@@ -1381,18 +1395,18 @@ const g3FixablePlanDraft = g3FixableDraftFiles.find((file) => String(file.name).
 const g3FixableCheckDraft = g3FixableDraftFiles.find((file) => String(file.name).startsWith('验收-'))
 const g3FixablePlanText = g3FixablePlanDraft === undefined ? '' : String(g3FixablePlanDraft.content)
 const g3FixableCheckText = g3FixableCheckDraft === undefined ? '' : String(g3FixableCheckDraft.content)
-const g3FixableFixedPlan = g3FixablePlanText.split(String.fromCharCode(10)).map((line) => line.startsWith('- 定位锚点：') ? '- 定位锚点：FIXABLE_ANCHOR' : line.startsWith('- 修改位置：') ? '- 修改位置：L1' : line).join(String.fromCharCode(10))
-const g3FixableDraftPair = { plan: g3FixablePlanText, checklist: g3FixableCheckText }
-const g3FixableDraftSource = g3TextSourceFailure(g3FixableDraftPair)
-const g3FixableFixedSource = g3TextSourceFailure({ plan: g3FixableFixedPlan, checklist: g3FixableCheckText })
-checkTrue('G3-K 新草稿反查失败时不猜位置；同一行重复的修正可通过终检', g3FixableError.includes('锚点未找到') && g3FixablePlanText.includes('- 修改位置：\n') && g3FixableCheckText.length > 0 && g3FixableDraftSource.stage === 'contract' && g3FixableFixedSource.stage === 'ok')
+// 待修区是 spec-draft 封装 JSON：解回后断言「反查失败不猜位置」——点里没有 location/modificationLocation 被填。
+const g3FixableBase = g3FixablePlanDraft === undefined ? '' : String(g3FixablePlanDraft.name).slice('方案-'.length, -'.md_mid'.length)
+const g3FixableDecoded = g3FixableBase === '' ? null : saveContractNamespace.readSpecDraftPair(g3FixableBase, g3FixablePlanText, g3FixableCheckText)
+const g3FixableDecodedSpec = g3FixableDecoded === null || typeof g3FixableDecoded.json !== 'string' ? null : JSON.parse(g3FixableDecoded.json)
+const g3FixableDecodedPoint = g3FixableDecodedSpec === null ? null : g3FixableDecodedSpec.tasks[0].files[0].points[0]
+checkTrue('G3-K 新草稿反查失败时不猜位置', g3FixableError.includes('锚点未找到') && g3FixableDecodedSpec !== null && JSON.stringify(g3FixableDecodedSpec) === JSON.stringify(g3FixablePair.spec) && g3FixableDecodedPoint.anchor === 'FIXABLE_ANCHOR_TYPO' && g3FixableDecodedPoint.location === undefined && g3FixableDecodedPoint.modificationLocation === undefined && g3FixableCheckText.startsWith('<!-- extra-plan:spec-draft:checklist:') && !g3FixablePlanText.includes('- 修改位置：'))
 const g3DraftDef = createPlanDraftToolFactories({ savePlanDir: '.extra-plan', atomicReplace: atomicReplaceRaw, atomicCommit: atomicCommitRaw }).defineEditPlanDraft()
 const g3JustSavedDraft = join('.extra-plan', 'draft', g3FixablePlanDraft?.name ?? '')
-const g3FixDraftLines = g3FixablePlanText.split(String.fromCharCode(10))
-const g3FixEdits = (range, anchor) => [{ line: g3FixDraftLines.findIndex((line) => line.startsWith('- 修改位置：')) + 1, text: '- 修改位置：' + range }, { line: g3FixDraftLines.findIndex((line) => line.startsWith('- 定位锚点：')) + 1, text: '- 定位锚点：' + anchor }]
-const g3MultiLineDraft = await g3DraftDef.execute({ path: g3JustSavedDraft, edits: g3FixEdits('L2-3', 'SECONDARY') }, execFake(work))
-const g3OneLineDraft = await g3DraftDef.execute({ path: g3JustSavedDraft, edits: g3FixEdits('L1', 'FIXABLE_ANCHOR') }, execFake(work))
-checkTrue('G3-K 当前版新草稿：两行不转正，同一行重复可转正', g3MultiLineDraft.status === 'saved-with-errors' && g3MultiLineDraft.error.includes('命中 2 行') && g3OneLineDraft.status === 'promoted' && g3OneLineDraft.paths.every(existsSync) && !existsSync(join(work, g3JustSavedDraft)))
+const g3FixDraftEdits = (anchor) => [{ jsonPath: 'tasks[0].files[0].points[0].anchor', value: anchor }]
+const g3MultiLineDraft = await g3DraftDef.execute({ path: g3JustSavedDraft, edits: g3FixDraftEdits('SECONDARY') }, execFake(work))
+const g3OneLineDraft = await g3DraftDef.execute({ path: g3JustSavedDraft, edits: g3FixDraftEdits('FIXABLE_ANCHOR') }, execFake(work))
+checkTrue('G3-K 当前版新草稿：两行不转正，同一行重复可转正', g3MultiLineDraft.status === 'saved-with-errors' && g3MultiLineDraft.error.includes('锚点命中多行') && g3MultiLineDraft.error.includes('L2、L3') && g3MultiLineDraft.error.includes('按 jsonPath 修复') && g3OneLineDraft.status === 'promoted' && g3OneLineDraft.paths.every(existsSync) && !existsSync(join(work, g3JustSavedDraft)))
 const missingDeletePath = 'fixtures/missing-delete.txt'
 const missingDeletePair = g3OperationPair({ path: missingDeletePath, role: 'main', operation: '删除', points: [g3Point('M1', missingDeletePath, '删除')] })
 await assertG3SourceFailure('删除缺目标', missingDeletePair, '目标文件不存在')
@@ -1452,6 +1466,7 @@ try {
           return {
             title: 'G3真实合同任务',
             group: 'G' + (index + 1),
+            expectations: ['真实目标归属与副作用可复核'],
             selfChecks: ['运行有限结构与落盘断言'],
             prohibitions: ['不得把任意占位正文当作合法成功输入'],
             formalAcceptance: index === 1 ? ['check-1', 'check-2'] : ['check-1'],
@@ -1613,7 +1628,8 @@ const invalidFactory = createSaveToolFactories({
   getPathContext: () => pathContextForDir(work),
 })
 const invalidPlanDef = invalidFactory.defineSavePlan()
-async function rejectG3Contract(label, spec, needle) {
+// layerText 区分失败层：跨执行组资源冲突已前移到 spec 层（spec.* 路径诊断），摘要超限仍走文本层合同。
+async function rejectG3Contract(label, spec, needle, layerText = '文件级任务合同校验不通过') {
   const before = invalidEffects.replace
   let message = ''
   try {
@@ -1621,7 +1637,7 @@ async function rejectG3Contract(label, spec, needle) {
   } catch (error) {
     message = String(error.message)
   }
-  checkTrue(label + ' 合同失败留同对草稿，提示工具与两条实际路径', message.includes(needle) && message.includes('文件级任务合同校验不通过') && invalidEffects.atomic === 0 && invalidEffects.replace === before + 1 && includesG3DraftHint(message, invalidEffects.files))
+  checkTrue(label + ' 合同失败留同对草稿，提示工具与两条实际路径', message.includes(needle) && message.includes(layerText) && invalidEffects.atomic === 0 && invalidEffects.replace === before + 1 && includesG3DraftHint(message, invalidEffects.files))
 }
 const g3DateBeforeInvalid = globalThis.Date
 const g3FixedMillis = 1893456000123
@@ -1633,7 +1649,7 @@ let invalidBaseAfter
 try {
   globalThis.Date = G3FixedDate
   invalidBaseBefore = saveArtifactBase('g3-invalid-sequence', 'g3-session-123')
-  await rejectG3Contract('G3-H 跨执行组资源冲突', invalidResource.spec, '独占资源')
+  await rejectG3Contract('G3-H 跨执行组资源冲突', invalidResource.spec, '独占资源', 'spec 结构规范失败')
   await rejectG3Contract('G3-F 摘要超过上限' + saveContractNamespace.SAVE_PLAN_LIMITS.maxSummaryChars + '字符', oversizedSummary.spec, '派遣摘要')
   invalidBaseAfter = saveArtifactBase('g3-invalid-sequence', 'g3-session-123')
 } finally {
@@ -2070,7 +2086,23 @@ inScenario('f8-retry-new-args', (dir) => {
     mkdirSync(draft, { recursive: true })
     const plan = join(draft, '方案-paired.md_mid')
     const paired = join(draft, '验收-paired.md_mid')
-    const initial = Buffer.from('before\r\n')
+    // 待修区已是 spec-draft 封装：夹具用真实编码器生成合法成对草稿的一卷（方案卷），编辑改用 jsonPath。
+    const pairDraftSpec = {
+      dispatchNote: '成对草稿夹具：只写方案卷',
+      reviewNote: '成对草稿夹具：逐项复核',
+      tasks: [{
+        title: '成对草稿任务',
+        group: 'G1',
+        expectations: ['成对草稿任务的交付结果可复核'],
+        selfChecks: ['核对成对草稿'],
+        prohibitions: ['不得只写单卷草稿'],
+        formalAcceptance: ['check-1'],
+        files: [{ path: 'fixtures/pair-edit.txt', operation: 'create', points: [{ action: '新建成对草稿目标', acceptance: { location: 'fixtures/pair-edit.txt 存在', expectations: ['目标文件存在'] } }] }],
+      }],
+      checks: [{ id: 'check-1', title: '成对草稿检查', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['读取成对草稿目标并核对'], evidence: ['读取结果与期望一致'] }],
+    }
+    const pairDraftTexts = saveContractNamespace.encodeSpecDraft('paired', pairDraftSpec)
+    const initial = Buffer.from(pairDraftTexts.planText, 'utf8')
     writeFileSync(plan, initial)
     let writes = 0
     let promotes = 0
@@ -2079,11 +2111,12 @@ inScenario('f8-retry-new-args', (dir) => {
       atomicReplace: (...args) => { writes += 1; return atomicReplaceRaw(...args) },
       atomicCommit: (...args) => { promotes += 1; return atomicCommitRaw(...args) },
     }).defineEditPlanDraft()
-    const edit = { path: '.extra-plan/draft/方案-paired.md_mid', edits: [{ line: 1, text: 'after' }] }
+    const edit = { path: '.extra-plan/draft/方案-paired.md_mid', edits: [{ jsonPath: 'tasks[0].title', value: '成对草稿任务（已改）' }] }
     const missing = await def.execute(edit, execFake(dir))
-    checkTrue('PAIR-E1 配对确实缺失：仅写当前草稿、无转正', missing.status === 'saved-with-errors'
-      && missing.error.includes('配对草稿不存在') && writes === 1 && promotes === 0
-      && readFileSync(plan, 'utf8') === 'after\r\n' && !existsSync(paired)
+    // 缺卷在识别待修区（封装必须两卷）时即被拒，早于任何写回：配对确实缺失 → not-saved、零写回、零转正。
+    checkTrue('PAIR-E1 配对确实缺失：零写回、零转正、仅留方案卷', missing.status === 'not-saved'
+      && missing.error.includes('待修区封装损坏、缺卷或两卷不匹配') && writes === 0 && promotes === 0
+      && readFileSync(plan, 'utf8') === pairDraftTexts.planText && !existsSync(paired)
       && readdirSync(draft).join() === '方案-paired.md_mid')
     writeFileSync(plan, initial)
     mkdirSync(paired)
@@ -2093,7 +2126,7 @@ inScenario('f8-retry-new-args', (dir) => {
     let denied = null
     try { await def.execute(edit, execFake(dir)) } catch (error) { denied = error }
     checkTrue('PAIR-E2 配对为目录：原始错误链、零写回、零转正', denied?.message.includes('配对草稿无法读取')
-      && denied.cause?.code === 'TARGET_TYPE' && writes === 1 && promotes === 0
+      && denied.cause?.code === 'TARGET_TYPE' && writes === 0 && promotes === 0
       && readFileSync(plan).equals(initial) && readFileSync(sentinel, 'utf8') === 'untouched'
       && readdirSync(draft).sort().join() === beforeEntries.join())
   } finally {

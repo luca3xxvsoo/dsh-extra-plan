@@ -3442,6 +3442,7 @@ const schema3BehaviorSpec = () => ({
     {
       title: '第一任务',
       group: 'G1',
+      expectations: ['第一任务新建产物可用且结构成立'],
       selfChecks: ['node --check g3-fixture/created.js'],
       prohibitions: ['不得改动 g3-fixture 之外的文件'],
       formalAcceptance: ['check-a'],
@@ -3454,6 +3455,7 @@ const schema3BehaviorSpec = () => ({
     {
       title: '第二任务',
       group: 'G1',
+      expectations: ['第二任务新建产物可用且结构成立'],
       selfChecks: ['node --check g3-fixture/second.js'],
       prohibitions: ['不得改动 g3-fixture 之外的目录'],
       formalAcceptance: ['check-b'],
@@ -3962,6 +3964,7 @@ try {
     tasks: [{
       title: '最小改动任务',
       group: 'G1',
+      expectations: ['最小改动后 g2-fixture/minimal.js 结构与行为成立'],
       selfChecks: ['node --check g2-fixture/minimal.js'],
       prohibitions: ['不得改动授权范围外的文件'],
       formalAcceptance: ['check-1'],
@@ -4083,11 +4086,19 @@ try {
   const g2ContractBefore = g2FactoryIo.atomic
   let g2ContractError = ''
   try { await g2SavePlanDefinition.execute({ spec: g2DuplicateCheckSpec, taskName: 'contract-fail' }, g2FactoryExec) } catch (error) { g2ContractError = error instanceof Error ? error.message : String(error) }
-  const g2ContractDraftFiles = g2FactoryIo.committed === null ? [] : g2FactoryIo.committed[2]
-  const g2ContractDraftOf = (prefix) => (Array.isArray(g2ContractDraftFiles) ? g2ContractDraftFiles.find((file) => String(file.name).startsWith(prefix)) : undefined)
-  const g2ContractPlanDraft = g2ContractDraftOf('方案-')
-  const g2ContractCheckDraft = g2ContractDraftOf('验收-')
-  check('G2-H 合同失败含「可用 edit_plan_draft 修改草稿」且草稿正文=渲染产物', g2DuplicateRendered.diagnostics.length === 0 && g2ContractError.includes('文件级任务合同校验不通过') && g2ContractError.includes('可用 edit_plan_draft 修改草稿') && g2FactoryIo.atomic === g2ContractBefore + 1 && g2ContractPlanDraft !== undefined && g2ContractCheckDraft !== undefined && String(g2ContractPlanDraft.name).endsWith('.md_mid') && String(g2ContractCheckDraft.name).endsWith('.md_mid') && g2ContractPlanDraft.content === g2DuplicateRendered.plan && g2ContractCheckDraft.content === g2DuplicateRendered.checklist, true)
+  // 待修区一律是 spec-draft JSON 封装：按 base 解回原 spec，不再与渲染产物比较。
+  const g2SpecDraftOf = (files) => {
+    const planDraft = Array.isArray(files) ? files.find((file) => String(file.name).startsWith('方案-')) : undefined
+    const checkDraft = Array.isArray(files) ? files.find((file) => String(file.name).startsWith('验收-')) : undefined
+    if (planDraft === undefined || checkDraft === undefined) return null
+    const base = String(planDraft.name).slice('方案-'.length, -'.md_mid'.length)
+    return { planDraft, checkDraft, pair: readSpecDraftPair(base, String(planDraft.content), String(checkDraft.content)) }
+  }
+  const g2ContractDrafts = g2SpecDraftOf(g2FactoryIo.committed === null ? [] : g2FactoryIo.committed[2])
+  const g2ContractPlanDraft = g2ContractDrafts === null ? undefined : g2ContractDrafts.planDraft
+  const g2ContractCheckDraft = g2ContractDrafts === null ? undefined : g2ContractDrafts.checkDraft
+  const g2ContractSpecPair = g2ContractDrafts === null ? null : g2ContractDrafts.pair
+  check('G2-H 合同失败含「可用 edit_plan_draft 修改草稿」且草稿正文=spec-draft 封装', g2DuplicateRendered.diagnostics.some((text) => String(text).includes('不同检查 ID 不得重复定义相同的取证方式')) && g2ContractError.includes('spec 结构规范失败') && g2ContractError.includes('不同检查 ID 不得重复定义相同的取证方式') && g2ContractError.includes('可用 edit_plan_draft 修改草稿') && g2FactoryIo.atomic === g2ContractBefore + 1 && g2ContractPlanDraft !== undefined && g2ContractCheckDraft !== undefined && String(g2ContractPlanDraft.name).endsWith('.md_mid') && String(g2ContractCheckDraft.name).endsWith('.md_mid') && String(g2ContractPlanDraft.content).startsWith('<!-- extra-plan:spec-draft:plan:') && String(g2ContractCheckDraft.content).startsWith('<!-- extra-plan:spec-draft:checklist:') && String(g2ContractPlanDraft.content) !== g2DuplicateRendered.plan && g2ContractSpecPair !== null && typeof g2ContractSpecPair.json === 'string' && JSON.stringify(JSON.parse(g2ContractSpecPair.json)) === JSON.stringify(g2DuplicateCheckSpec), true)
   // ⑧c L191 空值按链去影：直调合同校验验证 skipEmptyLocation 两方向；execute 级锁定锚点空值由 spec 层拦截的现状（save_plan 反查链上 L191 空值当前不可达，本选项为三类聚合的前置防御）。
   const g2L191PlanWithEmpty = g2MinimalRendered.plan.replace('- 修改位置：L1', '- 修改位置：')
   checkTrue('G2-L191 直调合同校验：默认对修改位置空值报「修改位置必须是」', !validateRealSavePlanContract(g2L191PlanWithEmpty, g2MinimalRendered.checklist).ok && validateRealSavePlanContract(g2L191PlanWithEmpty, g2MinimalRendered.checklist).error.includes('修改位置必须是'))
@@ -4097,14 +4108,24 @@ try {
   let g2NoAnchorError = ''
   try { await g2SavePlanDefinition.execute({ spec: g2NoAnchorSpec, taskName: 'no-anchor' }, g2FactoryExec) } catch (error) { g2NoAnchorError = error instanceof Error ? error.message : String(error) }
   checkTrue('G2-L191 锚点空值由 spec 层拦截报「modify 操作必须填写定位锚点」并落待修区草稿', g2NoAnchorError.includes('spec 结构规范失败') && g2NoAnchorError.includes('modify 操作必须填写定位锚点') && g2NoAnchorError.includes('可用 edit_plan_draft 修改草稿'))
-  // ⑧d 三类聚合：锚点反查失败与合同校验失败并存时同轮报出，顺序 anchor 先于 contract，仍落草稿对。
+  // ⑧d 三类聚合：C 类检查签名诊断、锚点反查失败与合同校验失败同轮报出，spec 诊断先于锚点失败、锚点先于合同，仍落 spec-draft 草稿对。
   const g2AggSpec = structuredClone(g2MinimalSpec)
   g2AggSpec.tasks[0].files[0].points[0].anchor = '不存在的锚点文本'
   g2AggSpec.checks.push({ id: 'check-agg', title: '最小结构检查', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['node --check g2-fixture/minimal.js'], evidence: ['node --check g2-fixture/minimal.js'] })
   g2AggSpec.tasks[0].formalAcceptance = ['check-1', 'check-agg']
   let g2AggError = ''
   try { await g2SavePlanDefinition.execute({ spec: g2AggSpec, taskName: 'aggregate' }, g2FactoryExec) } catch (error) { g2AggError = error instanceof Error ? error.message : String(error) }
-  checkTrue('G2-AGG 锚点反查失败与合同失败并存时同轮报出且顺序正确并落草稿对', g2AggError.includes('锚点反查失败') && g2AggError.includes('文件级任务合同校验不通过') && g2AggError.includes('锚点未找到：') && g2AggError.includes('可用 edit_plan_draft 修改草稿') && g2AggError.indexOf('锚点反查失败') < g2AggError.indexOf('文件级任务合同校验不通过'))
+  checkTrue('G2-AGG 锚点反查失败与合同失败并存时同轮报出且顺序正确并落草稿对', g2AggError.includes('spec 结构规范失败') && g2AggError.includes('不同检查 ID 不得重复定义相同的取证方式') && g2AggError.includes('锚点反查失败') && g2AggError.includes('锚点未找到：') && g2AggError.includes('可用 edit_plan_draft 修改草稿') && g2AggError.indexOf('spec 结构规范失败') < g2AggError.indexOf('锚点反查失败') && g2AggError.indexOf('不同检查 ID 不得重复定义相同的取证方式') < g2AggError.indexOf('锚点反查失败'))
+  const g2AggDrafts = g2SpecDraftOf(g2FactoryIo.committed === null ? [] : g2FactoryIo.committed[2])
+  checkTrue('G2-AGG 草稿对以 .md_mid 落盘且正文含 spec-draft 标记、可解回本 spec、零正式工件', g2AggDrafts !== null && String(g2AggDrafts.planDraft.name).endsWith('.md_mid') && String(g2AggDrafts.checkDraft.name).endsWith('.md_mid') && String(g2AggDrafts.planDraft.content).includes('<!-- extra-plan:spec-draft:plan:') && String(g2AggDrafts.checkDraft.content).includes('<!-- extra-plan:spec-draft:checklist:') && g2AggDrafts.pair !== null && typeof g2AggDrafts.pair.json === 'string' && JSON.stringify(JSON.parse(g2AggDrafts.pair.json)) === JSON.stringify(g2AggSpec) && g2FactoryIo.committed[2].every((item) => !String(item.name).endsWith('.md')))
+  // 门槛不满足（tasks 非数组）：下游不够格跑，只报 spec 诊断、不崩溃，仍落 spec-draft 草稿对。
+  const g2AggGateSpec = JSON.parse(JSON.stringify(g2AggSpec))
+  g2AggGateSpec.tasks = { 0: g2AggGateSpec.tasks[0] }
+  const g2AggGateBefore = g2FactoryIo.atomic
+  let g2AggGateError = ''
+  try { await g2SavePlanDefinition.execute({ spec: g2AggGateSpec, taskName: 'aggregate-gate' }, g2FactoryExec) } catch (error) { g2AggGateError = error instanceof Error ? error.message : String(error) }
+  const g2AggGateDrafts = g2SpecDraftOf(g2FactoryIo.committed === null ? [] : g2FactoryIo.committed[2])
+  checkTrue('G2-AGG 门槛不满足时只报 spec 诊断且不崩溃、草稿仍为 spec-draft 封装', g2AggGateError.startsWith('save_plan: spec 结构规范失败：') && g2AggGateError.includes('spec.tasks：至少需要一个任务') && !g2AggGateError.includes('TypeError') && !g2AggGateError.includes('Cannot read') && !g2AggGateError.includes('文件级任务合同校验不通过') && !g2AggGateError.includes('锚点反查失败') && g2FactoryIo.atomic === g2AggGateBefore + 1 && g2AggGateDrafts !== null && g2AggGateDrafts.pair !== null && typeof g2AggGateDrafts.pair.json === 'string' && JSON.stringify(JSON.parse(g2AggGateDrafts.pair.json)) === JSON.stringify(g2AggGateSpec))
   // ④ 合法 spec：返回双 paths 且 atomic 恰一次；落盘正文=渲染产物（不再与入参文本比）。
   const g2ValidBefore = g2FactoryIo.atomic
   let g2FactoryResult = null
@@ -5267,6 +5288,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftToPosix = (value) => String(value).replace(/\\/g, '/')
   const draftSamePath = (left, right) => draftToPosix(left).toLowerCase() === draftToPosix(right).toLowerCase()
   const draftLinesOf = (text) => String(text).split('\n')
+  const { encodeSpecDraft, readSpecDraftPair } = await import('../../lib/save-contract.js')
   const draftNamesOf = (dir) => (existsSync(dir) ? readdirSync(dir).sort() : [])
   const draftTreeOf = (root) => {
     const entries = []
@@ -5341,6 +5363,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     tasks: [{
       title: '草稿失败矩阵任务',
       group: 'G1',
+      expectations: ['草稿失败矩阵任务的新建产物可复核'],
       selfChecks: ['核对草稿失败矩阵结构'],
       prohibitions: ['不得把占位正文当作合法输入'],
       formalAcceptance: ['check-1', 'check-2'],
@@ -5350,7 +5373,8 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   }
   const draftInvalidPair = draftRenderOf(draftInvalidSpec)
   const draftInvalidContract = validateRealSavePlanContract(draftInvalidPair.plan, draftInvalidPair.checklist)
-  checkTrue('DRAFT6 合同失败夹具自证：spec 结构合法、validator 拒绝且非摘要超限（只走落草稿分支）', draftInvalidPair.diagnostics.length === 0 && draftInvalidContract.ok === false && draftInvalidContract.limitExceeded === false)
+  // 两个检查签名相同已从「只能合同层拒」上移到 normalizeSpec：夹具自证改为断言 spec 层拒绝（C 类检查签名诊断）。
+  checkTrue('DRAFT6 合同失败夹具自证：检查签名重复由 spec 层拒绝（诊断精确到 spec.checks[1]）且非摘要超限', draftInvalidPair.diagnostics.some((text) => String(text).startsWith('spec.checks[1].checks：') && String(text).includes('不同检查 ID 不得重复定义相同的取证方式')) && draftInvalidContract.ok === false && draftInvalidContract.limitExceeded === false)
   const draftFailRoot = makeWTemp('dsh-plan-draft-fail')
   const draftFailTools = draftToolsFor(draftFailRoot, draftSavePlanDir)
   let draftFailError = ''
@@ -5360,10 +5384,11 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftFailPlanName = draftFailNames.find((name) => name.startsWith('方案-'))
   const draftFailCheckName = draftFailNames.find((name) => name.startsWith('验收-'))
   checkTrue('DRAFT7 合同失败在 savePlanDir/draft 下写出 方案-/验收- 两份 .md_mid', draftFailNames.length === 2 && draftFailPlanName !== undefined && draftFailCheckName !== undefined && draftFailNames.every((name) => name.endsWith('.md_mid')))
-  checkTrue('DRAFT8 两份草稿正文=渲染产物（normalize→渲染，可供 edit_plan_draft 就地修复）', draftFailPlanName !== undefined && draftFailCheckName !== undefined && readFileSync(join(draftFailDir, draftFailPlanName), 'utf8') === draftInvalidPair.plan && readFileSync(join(draftFailDir, draftFailCheckName), 'utf8') === draftInvalidPair.checklist)
+  const draftFailBase = draftFailPlanName === undefined ? '' : draftFailPlanName.slice('方案-'.length, -'.md_mid'.length)
+  const draftFailPair = draftFailPlanName === undefined || draftFailCheckName === undefined ? null : readSpecDraftPair(draftFailBase, readFileSync(join(draftFailDir, draftFailPlanName), 'utf8'), readFileSync(join(draftFailDir, draftFailCheckName), 'utf8'))
+  checkTrue('DRAFT8 两份草稿正文=spec-draft JSON 封装（可解回原 spec，供 edit_plan_draft 按 jsonPath 就地修复）', draftFailPair !== null && typeof draftFailPair.json === 'string' && JSON.stringify(JSON.parse(draftFailPair.json)) === JSON.stringify(draftInvalidSpec) && readFileSync(join(draftFailDir, draftFailPlanName), 'utf8').startsWith('<!-- extra-plan:spec-draft:plan:') && readFileSync(join(draftFailDir, draftFailCheckName), 'utf8').startsWith('<!-- extra-plan:spec-draft:checklist:') && readFileSync(join(draftFailDir, draftFailPlanName), 'utf8') !== draftInvalidPair.plan)
   const draftFailPaths = [draftFailPlanName, draftFailCheckName].filter((name) => name !== undefined).map((name) => draftToPosix(join(draftSavePlanDir, 'draft', name)))
-  checkTrue('DRAFT9 错误文本保留合同诊断并含两份草稿相对路径与 edit_plan_draft 提示、零正式工件', draftFailError.startsWith('save_plan:') && draftFailError.includes(draftInvalidContract.error) && draftFailPaths.length === 2 && draftFailPaths.every((value) => draftFailError.includes(value)) && draftFailError.includes('edit_plan_draft') && draftFailTools.io.filter((entry) => entry.op === 'commit').length === 0)
-  const { readSpecDraftPair } = await import('../../lib/save-contract.js')
+  checkTrue('DRAFT9 错误文本保留 spec 诊断并含两份草稿相对路径与 edit_plan_draft 提示、零正式工件', draftFailError.startsWith('save_plan: spec 结构规范失败：') && draftInvalidPair.diagnostics.every((text) => draftFailError.includes(text)) && draftFailPaths.length === 2 && draftFailPaths.every((value) => draftFailError.includes(value)) && draftFailError.includes('edit_plan_draft') && draftFailTools.io.filter((entry) => entry.op === 'commit').length === 0)
   const { atomicReplace: replaceDraftPair } = await import('../../lib/save-persistence.js')
   const validDraftSpec = () => {
     const spec = structuredClone(draftInvalidSpec)
@@ -5409,7 +5434,9 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   {
     const spec = validDraftSpec()
     const sample = spec.tasks[0]
-    spec.tasks = ['G1', 'G2', 'G3', 'G1'].map((group, index) => ({ ...sample, title: '补理由任务' + index, group,
+    // jsonPath 只能改已存在的字段：分组理由与依赖理由先以空值声明，再用 jsonPath 补理由。
+    spec.groups = ['G1', 'G2', 'G3'].map((id) => ({ id, reason: '' }))
+    spec.tasks = ['G1', 'G2', 'G3', 'G1'].map((group, index) => ({ ...sample, title: '补理由任务' + index, group, dependencyReason: '',
       files: ['main', 'related'].map((role) => draftCreateFile('g2-synthetic/reason-' + index + '-' + role + '.js')) }))
     spec.tasks[1].dependsOn = [1]
     const pair = await openRepairPair(spec, 'reasons')
@@ -5418,49 +5445,41 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     const emptyEdit = await pair.edit([])
     checkTrue('DRAFT-S 缺理由时空编辑不写入不转正', emptyEdit.status === 'not-saved' && pair.state.replacements === 1)
     const groups = ['G1', 'G2', 'G3'].map((id) => ({ id, reason: '接口与关联文件需同步修改' }))
-    const partial = await pair.edit([{ line: pair.lineOf('  "checks": ['), insert: '  "groups": ' + JSON.stringify(groups) + ',' }])
+    const partial = await pair.edit([{ jsonPath: 'groups', value: groups }])
     checkTrue('DRAFT-S 补分组理由只保存部分修改，依赖理由仍须补', partial.status === 'saved-with-errors' && !partial.diagnostics.some((text) => text.includes('分组理由')) && partial.diagnostics.some((text) => text.includes('dependencyReason')) && pair.sameNames() && pair.formal().length === 0)
     const wrong = await pair.edit([
-      { line: pair.lineOf('"dependsOn": ['), insert: '      "dependencyReason": "任务1先发布接口",' },
-      { line: pair.lineOf('"check-1"'), text: '        "check-typo"' },
+      { jsonPath: 'tasks[1].dependencyReason', value: '任务2依赖任务1先发布接口' },
+      { jsonPath: 'tasks[1].formalAcceptance[0]', value: 'check-typo' },
     ])
     checkTrue('DRAFT-S 补依赖后重新校验，新增错拼引用阻止转正且保留修改', wrong.status === 'saved-with-errors' && wrong.diagnostics.some((text) => text.includes('check-typo')) && !wrong.diagnostics.some((text) => text.includes('dependencyReason')) && pair.sameNames() && pair.state.commits === 0)
-    const done = await pair.edit([{ line: pair.lineOf('"check-typo"'), text: '        "check-1"' }])
+    const done = await pair.edit([{ jsonPath: 'tasks[1].formalAcceptance[0]', value: 'check-1' }])
     checkTrue('DRAFT-S 结构与后段均通过才双写并清理同对草稿', done.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0)
   }
   {
-    // DRAFT-L191 反查链与普通分支的修改位置空值语义分叉：合同失败草稿（修改位置行已回填）删空后，普通分支仍报唯一提示。
+    // DRAFT-L191：旧格式（普通 Markdown，无 spec-draft 封装）草稿一律拒绝——行级编辑与旧 Markdown 草稿都已退役。
+    // 夹具正文取已回填「修改位置：」的合法方案，用来证明被拒理由是格式而不是正文内容。
     const root = makeWTemp('dsh-plan-repair-l191-plain')
     const exec = draftExecOf(root)
     const home = join(root, draftSavePlanDir)
     const dir = join(home, 'draft')
-    const target = join(root, 'g2-synthetic', 'l191-anchor-target.js')
-    mkdirSync(join(root, 'g2-synthetic'), { recursive: true })
-    writeFileSync(target, '锚点标记\n后续内容\n', 'utf8')
-    const spec = structuredClone(draftInvalidSpec)
-    spec.tasks[0].files = [{ path: 'g2-synthetic/l191-anchor-target.js', operation: 'modify', points: [{ action: '修改锚点目标文件', anchor: '锚点标记', acceptance: { location: '锚点标记被替换', expectations: ['目标文件存在'] } }] }]
-    const state = { commits: 0, replacements: 0 }
-    const deps = {
+    mkdirSync(dir, { recursive: true })
+    const base = 'l191-' + String(process.pid)
+    const planPath = join(dir, '方案-' + base + '.md_mid')
+    const checkPath = join(dir, '验收-' + base + '.md_mid')
+    const legacyPlan = g2Pad(draftInvalidPair.plan)
+    const legacyCheck = g2Pad(draftInvalidPair.checklist)
+    writeFileSync(planPath, legacyPlan, 'utf8')
+    writeFileSync(checkPath, legacyCheck, 'utf8')
+    const tool = createPlanDraftToolFactories({
       savePlanDir: draftSavePlanDir,
+      atomicReplace: () => { throw new Error('旧格式草稿不得写回') },
+      atomicCommit: () => { throw new Error('旧格式草稿不得转正') },
       getPathContext: () => createPathContext({ workspaceRoot: root, hostDataRoot: isolatedDshHome }),
-      atomicReplace: (...args) => { state.replacements += 1; return replaceDraftPair(...args) },
-      atomicCommit: (...args) => { state.commits += 1; return commitDraftPair(...args) },
-    }
-    let error = ''
-    try { await createSaveToolFactories(deps).defineSavePlan().execute({ spec }, exec) } catch (caught) { error = String(caught.message) }
-    const names = draftNamesOf(dir)
-    const planName = names.find((name) => name.startsWith('方案-'))
-    const checkName = names.find((name) => name.startsWith('验收-'))
-    const planPath = join(dir, planName)
-    const tool = createPlanDraftToolFactories(deps).defineEditPlanDraft()
-    const plan = () => readFileSync(planPath, 'utf8')
-    const lineOf = (part) => plan().split('\n').findIndex((line) => line.includes(part)) + 1
-    const formal = () => draftNamesOf(home).filter((name) => name.endsWith('.md'))
-    const locLine = lineOf('- 修改位置：')
-    const locText = locLine > 0 ? plan().split('\n')[locLine - 1] : ''
-    checkTrue('DRAFT-L191 合同失败落普通Markdown草稿且修改位置行已反查回填有值', names.length === 2 && error.includes('文件级任务合同校验不通过') && locText.startsWith('- 修改位置：L'))
-    const edited = await tool.execute({ path: planPath, edits: [{ line: locLine, text: '- 修改位置：' }] }, exec)
-    checkTrue('DRAFT-L191 普通分支删空修改位置仍报「修改位置必须是」且不转正', edited.status === 'saved-with-errors' && edited.diagnostics.some((text) => text.includes('修改位置必须是')) && formal().length === 0)
+    }).defineEditPlanDraft()
+    const legacyLineOf = (part) => draftLinesOf(legacyPlan).findIndex((line) => line.includes(part)) + 1
+    const locText = legacyLineOf('- 修改位置：') > 0 ? draftLinesOf(legacyPlan)[legacyLineOf('- 修改位置：') - 1] : ''
+    const edited = await tool.execute({ path: planPath, edits: [{ jsonPath: 'tasks', value: [] }] }, exec)
+    checkTrue('DRAFT-L191 旧 Markdown 草稿被拒绝且零写回', legacyPlan.startsWith('- 派遣说明：') && edited.status === 'not-saved' && edited.error.includes('草稿不是 spec 待修区格式') && edited.error.includes('请重新调用 save_plan') && edited.error.includes('本次未写入任何字节') && readFileSync(planPath, 'utf8') === legacyPlan && readFileSync(checkPath, 'utf8') === legacyCheck && draftNamesOf(home).join('|') === 'draft')
   }
   {
     const spec = validDraftSpec()
@@ -5471,52 +5490,78 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     })
     const pair = await openRepairPair(spec, 'task-count')
     check('DRAFT-S 21 项任务不截断，原值在同对待修区', JSON.parse(pair.envelope().json), spec)
-    const titleNeedle = '"title": "计数任务' + (max + 1)
-    const lastTitle = pair.lineOf(titleNeedle)
-    const partial = await pair.edit([{ line: lastTitle, text: '      ' + titleNeedle + '（已续修）",' }])
+    const lastIndex = spec.tasks.length - 1
+    const partial = await pair.edit([{ jsonPath: 'tasks[' + lastIndex + '].title', value: '计数任务' + (max + 1) + '（已续修）' }])
     checkTrue('DRAFT-S 部分修复后仍超任务数，只存待修区诊断不转正', partial.status === 'saved-with-errors' && partial.error.includes('最多 ' + max + ' 个任务') && JSON.parse(pair.envelope().json).tasks.at(-1).title.endsWith('（已续修）') && pair.sameNames() && pair.state.commits === 0)
-    const tasksEnd = pair.lineOf('  "checks": [') - 1
-    const lastStart = lastTitle - 1
-    const removeLast = Array.from({ length: tasksEnd - lastStart }, (_, index) => ({ line: lastStart + index, drop: true }))
-    const final = await pair.edit([{ line: lastStart - 1, text: '    }' }, ...removeLast])
+    const keptTasks = JSON.parse(pair.envelope().json).tasks.slice(0, max)
+    const final = await pair.edit([{ jsonPath: 'tasks', value: keptTasks }])
     checkTrue('DRAFT-S 用户在原稿改为 20 项后可通过全链转正', final.status === 'promoted' && final.paths.length === 2 && readFileSync(final.paths[0], 'utf8').includes('[任务20]') && !readFileSync(final.paths[0], 'utf8').includes('[任务21]') && pair.state.commits === 1 && draftNamesOf(pair.dir).length === 0)
   }
   {
     const spec = validDraftSpec()
-    spec.tasks[0].formalAcceptance.push('check-typo')
+    // jsonPath 只能改已存在字段：可修项用空的任务级期望，错型与未知键只做保留断言。
+    spec.tasks[0].expectations = []
     spec.tasks[0].files.push(draftCreateFile('g2-synthetic/other-repair.js'))
     spec.groups = [{ id: 'G1', reason: 42 }]
     spec.extra = { wording: '反斜杠\\、引号"、换行\n照存', values: [true, null, 0] }
     const pair = await openRepairPair(spec, 'raw')
     const originalPlan = pair.plan()
     const originalCheck = pair.checklist()
-    check('DRAFT-S 待修区保留正确加错拼引用、错类型与未知键的原值', JSON.parse(pair.envelope().json), spec)
-    checkTrue('DRAFT-S 验收卷不重复数据，报错逐项指路', !originalCheck.includes('check-typo') && ['formalAcceptance[1]', 'spec.groups[0].reason', 'spec.extra'].every((part) => pair.error.includes(part)))
-    for (const [label, edits, path] of [
-      ['空编辑', [], pair.planPath], ['删警示', [{ line: 2, drop: true }], pair.planPath],
-      ['改首标记', [{ line: 1, text: '- 派遣说明：伪装正文' }], pair.planPath],
-      ['改验收指引', [{ line: 2, drop: true }], pair.checkPath],
-      ['改尾封装', [{ line: draftLinesOf(originalPlan).length - 1, drop: true }], pair.planPath],
+    check('DRAFT-S 待修区保留错类型与未知键的原值', JSON.parse(pair.envelope().json), spec)
+    checkTrue('DRAFT-S 验收卷不重复数据，报错逐项指路', !originalCheck.includes('groups') && ['spec.tasks[0].expectations', 'spec.groups[0].reason', 'spec.extra'].every((part) => pair.error.includes(part)))
+    // 行级编辑已退役：任何 line/text/drop/insert（含与 jsonPath 并存）都整批拒绝且零写回。
+    for (const [label, edits] of [
+      ['空编辑', []],
+      ['行级改文本', [{ line: 1, text: '- 派遣说明：伪装正文' }]],
+      ['行级删行', [{ line: 2, drop: true }]],
+      ['行级插入', [{ line: 3, insert: '插入行' }]],
+      ['行与 jsonPath 并存', [{ line: 1, text: 'x', jsonPath: 'groups', value: [] }]],
     ]) {
-      const result = await pair.edit(edits, path)
+      const result = await pair.edit(edits)
       checkTrue('DRAFT-S ' + label + ' 不写入不转正', result.status === 'not-saved' && pair.plan() === originalPlan && pair.checklist() === originalCheck && pair.state.replacements === 1 && pair.formal().length === 0)
     }
+    // 封装任何一处被破坏（首标记/指示行/尾封装）都不写回：JSON 与正文不能混用。
+    for (const [label, text] of [
+      ['首标记损坏', originalPlan.replace('<!-- extra-plan:spec-draft:plan:', '<!-- 方案正文：')],
+      ['指示行缺失', originalPlan.replace('> 本对草稿以方案卷待修区的 JSON 为准。', '')],
+      ['尾封装缺失', originalPlan.replace('<!-- extra-plan:spec-draft:end -->', '')],
+    ]) {
+      writeFileSync(pair.planPath, text, 'utf8')
+      const result = await pair.edit([{ jsonPath: 'groups', value: [{ id: 'G1', reason: '接口与关联文件需同步修改' }] }])
+      checkTrue('DRAFT-S ' + label + ' 不写入不转正', result.status === 'not-saved' && result.error.includes('封装') && pair.plan() === text && pair.state.replacements === 1 && pair.formal().length === 0)
+    }
+    writeFileSync(pair.planPath, originalPlan, 'utf8')
+    const flatEdit = await pair.edit([{ jsonPath: 'groups', value: [{ id: 'G1', reason: '接口与关联文件需同步修改' }] }], pair.checkPath)
+    checkTrue('DRAFT-S 改验收指引（编辑验收卷）被拒绝且不写入', flatEdit.status === 'not-saved' && flatEdit.error.includes('请编辑配对方案卷的待修区') && pair.plan() === originalPlan && pair.checklist() === originalCheck && pair.state.replacements === 1 && pair.formal().length === 0)
     writeFileSync(pair.checkPath, originalCheck.replace(/:checklist:[^ ]+/, ':checklist:other-base'), 'utf8')
-    const mismatch = await pair.edit([{ line: 2, drop: true }])
+    const mismatch = await pair.edit([{ jsonPath: 'groups', value: [{ id: 'G1', reason: '接口与关联文件需同步修改' }] }])
     unlinkSync(pair.checkPath)
     const missing = await pair.edit([])
     checkTrue('DRAFT-S 错配或缺卷拒绝，无写入无转正', [mismatch, missing].every((x) => x.status === 'not-saved' && x.error.includes('封装')) && pair.plan() === originalPlan && pair.state.replacements === 1)
     writeFileSync(pair.checkPath, originalCheck, 'utf8')
-    const typo = pair.lineOf('"check-typo"')
-    const syntax = await pair.edit([{ line: typo, text: '        "check-typo' }])
-    checkTrue('DRAFT-S JSON 语法未修完也保存并报告实际行号', syntax.status === 'saved-with-errors' && syntax.diagnostics.some((d) => d.includes('第 ' + typo + ' 行')) && pair.plan().includes('"check-typo\n') && pair.sameNames())
-    const partial = await pair.edit([{ line: typo, drop: true }, { line: typo - 1, text: '        "check-1"' }])
-    checkTrue('DRAFT-S 修复一项后保留未知键、错型与剩余诊断', partial.status === 'saved-with-errors' && partial.diagnostics.some((d) => d.includes('spec.extra')) && !partial.diagnostics.some((d) => d.includes('check-typo')) && JSON.parse(pair.envelope().json).groups[0].reason === 42 && pair.sameNames() && pair.formal().length === 0)
-    const extraLine = pair.lineOf('"extra":')
-    const lastCheckLine = extraLine - 1
-    const extraDrop = Array.from({ length: pair.envelope().endLine - extraLine }, (_, index) => ({ line: extraLine + index, drop: true }))
-    const done = await pair.edit([...extraDrop, { line: lastCheckLine, text: '  ]' }, { line: pair.lineOf('"reason": 42'), text: '      "reason": "接口及关联文件同步修改"' }])
-    checkTrue('DRAFT-S 结构修完直接成对转正，内部标记不进入正式文件', done.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0 && done.paths.every((path) => !readFileSync(path, 'utf8').includes('extra-plan:spec-draft')))
+    // JSON 语法错：写坏 JSON 后 jsonPath 无法修，报错行号须由 JSON 相对行号折算回草稿真实行号。
+    const syntaxLines = originalPlan.split('\n')
+    const syntaxFenceIndex = syntaxLines.length - 3
+    const syntaxBrokenLines = [...syntaxLines.slice(0, syntaxFenceIndex), '  "broken": [1 2],', ...syntaxLines.slice(syntaxFenceIndex)]
+    const syntaxBroken = syntaxBrokenLines.join('\n')
+    const syntaxBadLine = syntaxFenceIndex + 1
+    writeFileSync(pair.planPath, syntaxBroken, 'utf8')
+    const syntax = await pair.edit([{ jsonPath: 'groups', value: [{ id: 'G1', reason: '接口与关联文件需同步修改' }] }])
+    checkTrue('DRAFT-S JSON 语法未修完也报告折算后的实际行号且零写入', syntax.status === 'not-saved' && syntax.diagnostics.some((d) => d.includes('JSON 语法错误') && d.includes('位置：第 ' + syntaxBadLine + ' 行')) && pair.plan() === syntaxBroken && pair.state.replacements === 1 && pair.sameNames())
+    writeFileSync(pair.planPath, originalPlan, 'utf8')
+    const partial = await pair.edit([{ jsonPath: 'tasks[0].expectations', value: ['结构修完后的任务级期望'] }])
+    checkTrue('DRAFT-S 修复一项后保留未知键、错型与剩余诊断', partial.status === 'saved-with-errors' && partial.diagnostics.some((d) => d.includes('spec.extra')) && partial.diagnostics.some((d) => d.includes('spec.groups[0].reason')) && !partial.diagnostics.some((d) => d.includes('expectations')) && JSON.parse(pair.envelope().json).groups[0].reason === 42 && pair.sameNames() && pair.formal().length === 0)
+    const unknownKeyStillBlocks = await pair.edit([{ jsonPath: 'groups', value: [{ id: 'G1', reason: '接口及关联文件同步修改' }] }])
+    checkTrue('DRAFT-S 未知键无法用 jsonPath 消除，待修区仍不转正', unknownKeyStillBlocks.status === 'saved-with-errors' && unknownKeyStillBlocks.diagnostics.some((d) => d.includes('spec.extra')) && JSON.parse(pair.envelope().json).extra !== undefined && pair.formal().length === 0 && pair.state.commits === 0)
+    // 转正路径用同一 spec 去掉未知键（其余字段逐字一致）：jsonPath 逐项修完即成对转正。
+    const cleanSpec = JSON.parse(JSON.stringify(spec))
+    delete cleanSpec.extra
+    const cleanPair = await openRepairPair(cleanSpec, 'raw-clean')
+    const done = await cleanPair.edit([
+      { jsonPath: 'tasks[0].expectations', value: ['结构修完后的任务级期望'] },
+      { jsonPath: 'groups', value: [{ id: 'G1', reason: '接口及关联文件同步修改' }] },
+    ])
+    checkTrue('DRAFT-S 结构修完直接成对转正，内部标记不进入正式文件', done.status === 'promoted' && cleanPair.state.commits === 1 && cleanPair.formal().length === 2 && draftNamesOf(cleanPair.dir).length === 0 && done.paths.every((path) => !readFileSync(path, 'utf8').includes('extra-plan:spec-draft')))
   }
   // 摘要按真实格式化后的内容构造精确边界；只增加任务标题一处字符。
   function titlesAtSummaryLimit(spec) {
@@ -5534,11 +5579,10 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     const contract = validateRealSavePlanContract(rendered.plan, rendered.checklist)
     checkTrue('DRAFT10 摘要超限夹具自证：结构通过，只触发摘要上限', rendered.diagnostics.length === 0 && contract.ok === false && contract.limitExceeded === true)
     const pair = await openRepairPair(spec, 'summary-at-entry')
-    checkTrue('DRAFT11 初次摘要超限留同对真实正文而无正式产物，保留原诊断', pair.error.startsWith(contract.error) && pair.envelope() === null && pair.plan() === rendered.plan && pair.checklist() === rendered.checklist && pair.state.replacements === 1 && pair.formal().length === 0)
-    const line = pair.lineOf('[任务1] ')
-    const stillOver = await pair.edit([{ line, text: '[任务1] ' + over + 'x' }])
-    checkTrue('DRAFT11 正文多次超限仍能保存部分更新并提示继续修', stillOver.status === 'saved-with-errors' && stillOver.error.includes('edit_plan_draft') && stillOver.error.includes('派遣摘要') && pair.plan().includes(over + 'x') && pair.sameNames() && pair.state.commits === 0)
-    const done = await pair.edit([{ line, text: '[任务1] ' + exact }])
+    checkTrue('DRAFT11 初次摘要超限留 spec-draft 待修区而无正式产物，保留原诊断', pair.error.startsWith(contract.error) && pair.envelope() !== null && typeof pair.envelope().json === 'string' && JSON.stringify(JSON.parse(pair.envelope().json)) === JSON.stringify(spec) && pair.state.replacements === 1 && pair.formal().length === 0)
+    const stillOver = await pair.edit([{ jsonPath: 'tasks[0].title', value: over + 'x' }])
+    checkTrue('DRAFT11 正文多次超限仍能保存部分更新并提示继续修', stillOver.status === 'saved-with-errors' && stillOver.error.includes('edit_plan_draft') && stillOver.error.includes('派遣摘要') && stillOver.error.includes('按 jsonPath 修复') && JSON.parse(pair.envelope().json).tasks[0].title === over + 'x' && pair.sameNames() && pair.state.commits === 0)
+    const done = await pair.edit([{ jsonPath: 'tasks[0].title', value: exact }])
     const checked = done.status === 'promoted' && validateRealSavePlanContract(...done.paths.map((path) => readFileSync(path, 'utf8')))
     checkTrue('DRAFT11 同对正文剪短至恰好 24000 后双写正式文件', checked?.ok && checked.summary.summaryCharCount === REAL_SAVE_PLAN_LIMITS.maxSummaryChars && pair.state.commits === 1 && draftNamesOf(pair.dir).length === 0)
   }
@@ -5547,7 +5591,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftEscapeTools = draftToolsFor(draftEscapeRoot, join('..', 'plan-draft-escape'))
   let draftEscapeError = ''
   try { await draftEscapeTools.savePlan.execute({ spec: draftInvalidSpec }, draftExecOf(draftEscapeRoot)) } catch (error) { draftEscapeError = error instanceof Error ? error.message : String(error) }
-  checkTrue('DRAFT12 落盘目录不可解析(越界)时仍返回合同诊断且零正式工件', draftEscapeError.includes(draftInvalidContract.error) && draftEscapeTools.io.filter((entry) => entry.op === 'commit').length === 0)
+  checkTrue('DRAFT12 落盘目录不可解析(越界)时仍返回 spec 诊断且零正式工件', draftEscapeError.includes('spec 结构规范失败') && draftInvalidPair.diagnostics.every((text) => draftEscapeError.includes(text)) && draftEscapeError.includes('ROOT_ESCAPE') && draftEscapeError.includes('（草稿未写成：无可写目录）') && draftEscapeTools.io.length === 0)
   // ⑤ context 为 null（会话缺工作区路径）时抛原错误：合同通过后不落盘、不写草稿。
   const draftNullRoot = makeWTemp('dsh-plan-draft-null')
   const draftNullTools = draftToolsFor(draftNullRoot, draftSavePlanDir)
@@ -5558,7 +5602,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftNullSpec = {
     dispatchNote: '上下文缺失：合法 spec',
     reviewNote: '上下文缺失：验收侧逐项复核',
-    tasks: [{ title: '上下文缺失任务', group: 'G1', selfChecks: ['核对上下文缺失分支'], prohibitions: ['不得把占位正文当作合法输入'], formalAcceptance: ['check-1'], files: [draftCreateFile('g2-synthetic/draft-promote-target.js')] }],
+    tasks: [{ title: '上下文缺失任务', group: 'G1', expectations: ['上下文缺失分支的新建产物可复核'], selfChecks: ['核对上下文缺失分支'], prohibitions: ['不得把占位正文当作合法输入'], formalAcceptance: ['check-1'], files: [draftCreateFile('g2-synthetic/draft-promote-target.js')] }],
     checks: [draftCheckSpec('check-1', '上下文')],
   }
   const draftNullRendered = draftRenderOf(draftNullSpec)
@@ -5585,72 +5629,48 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftRejectErrors = []
   for (const requested of draftRejections) {
     let message = ''
-    try { await draftEditTools.draft.execute({ path: requested, edits: [{ line: 1, text: 'x' }] }, draftExecOf(draftEditRoot)) } catch (error) { message = error instanceof Error ? error.message : String(error) }
+    try { await draftEditTools.draft.execute({ path: requested, edits: [{ jsonPath: 'tasks', value: [] }] }, draftExecOf(draftEditRoot)) } catch (error) { message = error instanceof Error ? error.message : String(error) }
     draftRejectErrors.push(message)
   }
   checkTrue('DRAFT14 非白名单路径全部被拒（根目录/空 base/非 draft 目录/缺 方案-验收- 前缀）且零落盘', draftRejectErrors.length === draftRejections.length && draftRejectErrors.every((message) => message.includes('edit_plan_draft') && message.includes('一律拒绝')) && JSON.stringify(draftTreeOf(draftEditRoot)) === JSON.stringify(draftBeforeReject))
-  const draftMissing = await draftEditTools.draft.execute({ path: draftSavePlanDir + '/draft/方案-draft-missing.md_mid', edits: [{ line: 1, text: 'x' }] }, draftExecOf(draftEditRoot))
+  const draftMissing = await draftEditTools.draft.execute({ path: draftSavePlanDir + '/draft/方案-draft-missing.md_mid', edits: [{ jsonPath: 'tasks', value: [] }] }, draftExecOf(draftEditRoot))
   checkTrue('DRAFT15 白名单内但草稿不存在 → not-saved、返回请求路径且不创建文件', draftMissing !== null && typeof draftMissing === 'object' && draftMissing.status === 'not-saved' && Array.isArray(draftMissing.paths) && draftMissing.paths.length === 1 && draftSamePath(draftMissing.paths[0], join(draftEditDir, '方案-draft-missing.md_mid')) && draftMissing.lineCount === 0 && draftEditTools.io.length === 0 && !existsSync(join(draftEditDir, '方案-draft-missing.md_mid')) && !draftNamesOf(draftSavePlanRoot).some((name) => name.endsWith('.md')))
-  // ⑦ edits 倒序应用（乱序入参）与越界整批拒绝。
+  // ⑦ 行级编辑与旧 Markdown 草稿都已退役：普通正文草稿带行级 edits 一律 not-saved、零写回、零转正。
   const draftEditOriginal = ['行一', '行二', '行三', '行四']
   const draftEditPlanName = '方案-' + draftEditBase + '.md_mid'
   const draftEditCheckName = '验收-' + draftEditBase + '.md_mid'
   writeFileSync(join(draftEditDir, draftEditPlanName), draftEditOriginal.join('\n') + '\n', 'utf8')
   writeFileSync(join(draftEditDir, draftEditCheckName), '验收占位\n', 'utf8')
   const draftEditOps = [{ line: 2, text: '行二改' }, { line: 4, drop: true }, { line: 3, insert: '插入行' }]
-  const draftEditExpected = (() => {
-    const next = draftEditOriginal.slice()
-    for (const edit of draftEditOps.slice().sort((left, right) => right.line - left.line)) {
-      const index = edit.line - 1
-      if (edit.drop === true) next.splice(index, 1)
-      else if (edit.insert !== undefined) next.splice(index, 0, edit.insert)
-      else next[index] = edit.text
-    }
-    return next.join('\n') + '\n'
-  })()
+  const draftEditExpected = draftEditOriginal.join('\n') + '\n'
   const draftEditPath = draftSavePlanDir + '/draft/' + draftEditPlanName
   const draftEditResult = await draftEditTools.draft.execute({ path: draftEditPath, edits: draftEditOps }, draftExecOf(draftEditRoot))
-  check('DRAFT16 混合增删改乱序输入 → 按行号倒序应用后正文逐字一致（含结尾换行）', readFileSync(join(draftEditDir, draftEditPlanName), 'utf8'), draftEditExpected)
-  checkTrue('DRAFT17 倒序应用后按新正文回报 lineCount 且未通过校验时状态为 saved-with-errors', draftEditResult !== null && typeof draftEditResult === 'object' && draftEditResult.status === 'saved-with-errors' && draftEditResult.lineCount === draftLinesOf(draftEditExpected).length - 1)
+  check('DRAFT16 旧格式正文草稿的行级增删改不得写回（正文逐字保留）', readFileSync(join(draftEditDir, draftEditPlanName), 'utf8'), draftEditExpected)
+  checkTrue('DRAFT17 旧格式草稿被拒时按磁盘原文回报 lineCount 且状态为 not-saved', draftEditResult !== null && typeof draftEditResult === 'object' && draftEditResult.status === 'not-saved' && draftEditResult.lineCount === draftEditOriginal.length && draftEditResult.error.includes('草稿不是 spec 待修区格式') && draftEditResult.error.includes('请重新调用 save_plan') && draftEditTools.io.length === 0)
   const draftEditBefore = readFileSync(join(draftEditDir, draftEditPlanName), 'utf8')
   let draftOverflowError = ''
-  try { await draftEditTools.draft.execute({ path: draftEditPath, edits: [{ line: 1, text: '越界前' }, { line: draftLinesOf(draftEditExpected).length, text: '越界' }] }, draftExecOf(draftEditRoot)) } catch (error) { draftOverflowError = error instanceof Error ? error.message : String(error) }
-  checkTrue('DRAFT18 任一编辑越界 → 整批不生效且草稿正文未被改动', draftOverflowError.includes('越界') && draftOverflowError.includes('整批不生效') && readFileSync(join(draftEditDir, draftEditPlanName), 'utf8') === draftEditBefore)
-  // ⑧ 校验不通过：修改保留、诊断带行号（期望行号从 validator 自己的 diagnostics.line 派生）。
-  const draftDiagName = '方案-' + draftEditBase + '-diag.md_mid'
-  const draftDiagCheckName = '验收-' + draftEditBase + '-diag.md_mid'
-  writeFileSync(join(draftEditDir, draftDiagName), draftValidPlanText, 'utf8')
-  writeFileSync(join(draftEditDir, draftDiagCheckName), draftValidChecklistText, 'utf8')
-  // 破坏方式：真删任务的自检行——任务块仍在，validator 的字段级诊断会挂在任务块行号上。
-  const draftDiagHasFinalNewline = draftValidPlanText.endsWith('\n')
-  const draftDiagLines = draftDiagHasFinalNewline ? draftValidPlanText.slice(0, -1).split('\n') : draftValidPlanText.split('\n')
-  const draftSelfCheckDropIndex = draftDiagLines.findIndex((line) => line.startsWith('- 自检：'))
-  const draftDiagExpectedLines = draftDiagLines.slice()
-  if (draftSelfCheckDropIndex >= 0) draftDiagExpectedLines.splice(draftSelfCheckDropIndex, 1)
-  const draftDiagExpectedText = draftDiagExpectedLines.join('\n') + (draftDiagHasFinalNewline ? '\n' : '')
-  const draftDiagContract = validateRealSavePlanContract(draftDiagExpectedText, draftValidChecklistText)
-  const draftDiagLine = (Array.isArray(draftDiagContract.diagnostics) ? draftDiagContract.diagnostics : []).map((item) => item.line).find((line) => Number.isInteger(line) && line > 0)
-  const draftDiagResult = await draftEditTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftDiagName, edits: [{ line: draftSelfCheckDropIndex + 1, drop: true }] }, draftExecOf(draftEditRoot))
-  const draftDiagTexts = draftDiagResult !== null && typeof draftDiagResult === 'object' && Array.isArray(draftDiagResult.diagnostics) ? draftDiagResult.diagnostics : []
-  checkTrue('DRAFT19 校验不通过 → saved-with-errors、修改已落盘保留、诊断带「位置：第 N 行」', draftSelfCheckDropIndex >= 0 && draftDiagContract.ok === false && Number.isInteger(draftDiagLine) && draftDiagResult.status === 'saved-with-errors' && readFileSync(join(draftEditDir, draftDiagName), 'utf8') === draftDiagExpectedText && draftDiagTexts.some((text) => String(text).includes('位置：第 ' + draftDiagLine + ' 行')) && typeof draftDiagResult.error === 'string' && draftDiagResult.error.length > 0)
+  try { await draftEditTools.draft.execute({ path: draftEditPath, edits: [{ line: 1, text: '越界前' }, { line: draftEditOriginal.length + 5, text: '越界' }] }, draftExecOf(draftEditRoot)) } catch (error) { draftOverflowError = error instanceof Error ? error.message : String(error) }
+  const draftLegacyJsonPath = await draftEditTools.draft.execute({ path: draftEditPath, edits: [{ jsonPath: 'tasks', value: [] }] }, draftExecOf(draftEditRoot))
+  checkTrue('DRAFT18 旧格式草稿连越界行级与 jsonPath 编辑都不生效：不抛错、正文未被改动、零写盘', draftOverflowError === '' && draftLegacyJsonPath.status === 'not-saved' && draftLegacyJsonPath.error.includes('草稿不是 spec 待修区格式') && readFileSync(join(draftEditDir, draftEditPlanName), 'utf8') === draftEditBefore && draftEditTools.io.length === 0)
+  // ⑧ 校验不通过：修改保留为 spec-draft JSON、诊断按 spec 字段路径报告（不再有渲染行号）。
+  const draftDiagSpec = validDraftSpec()
+  draftDiagSpec.tasks[0].expectations = []
+  const draftDiagPair = await openRepairPair(draftDiagSpec, 'diag-report')
+  const draftDiagResult = await draftDiagPair.edit([{ jsonPath: 'tasks[0].selfChecks', value: ['核对待修区结构'] }])
+  checkTrue('DRAFT19 校验不通过 → saved-with-errors、修改已落盘保留、诊断仍指 spec.tasks[0].expectations', draftDiagResult !== null && typeof draftDiagResult === 'object' && draftDiagResult.status === 'saved-with-errors' && draftDiagResult.error.includes('spec.tasks[0].expectations') && draftDiagResult.error.includes('待修区已保存为 JSON 封装，未转正') && JSON.parse(draftDiagPair.envelope().json).tasks[0].selfChecks.join('|') === '核对待修区结构' && draftDiagPair.sameNames() && draftDiagPair.state.commits === 0 && draftDiagPair.formal().length === 0)
   // ⑨ 校验通过：转正到 savePlanDir 根（绝不是 draft 子目录），随后删除两份草稿。
-  const draftPromoteName = '方案-' + draftEditBase + '-promote.md_mid'
-  const draftPromoteCheckName = '验收-' + draftEditBase + '-promote.md_mid'
-  writeFileSync(join(draftEditDir, draftPromoteName), draftValidPlanText, 'utf8')
-  writeFileSync(join(draftEditDir, draftPromoteCheckName), draftValidChecklistText, 'utf8')
-  const draftPromoteLines = draftLinesOf(draftValidPlanText)
-  const draftSelfCheckIndex = draftPromoteLines.findIndex((line) => line.startsWith('- 自检：'))
-  const draftEditedSelfCheck = draftSelfCheckIndex >= 0 ? draftPromoteLines[draftSelfCheckIndex] + '（草稿转正）' : ''
-  const draftPromoteExpectedLines = draftPromoteLines.slice()
-  if (draftSelfCheckIndex >= 0) draftPromoteExpectedLines[draftSelfCheckIndex] = draftEditedSelfCheck
-  const draftPromoteExpectedPlan = draftPromoteExpectedLines.join('\n')
-  const draftPromoteContract = validateRealSavePlanContract(draftPromoteExpectedPlan, draftValidChecklistText)
-  const draftPromoteBase = draftPromoteName.slice('方案-'.length, draftPromoteName.length - '.md_mid'.length)
-  const draftPromotedPlan = join(draftSavePlanRoot, '方案-' + draftPromoteBase + '.md')
-  const draftPromotedCheck = join(draftSavePlanRoot, '验收-' + draftPromoteBase + '.md')
-  const draftPromoteResult = await draftEditTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftPromoteName, edits: [{ line: draftSelfCheckIndex + 1, text: draftEditedSelfCheck }] }, draftExecOf(draftEditRoot))
-  checkTrue('DRAFT20 校验通过 → promoted 且正式工件落在 savePlanDir 根（非 draft 子目录）', draftSelfCheckIndex >= 0 && draftPromoteContract.ok === true && draftPromoteResult.status === 'promoted' && Array.isArray(draftPromoteResult.paths) && draftPromoteResult.paths.length === 2 && draftSamePath(draftPromoteResult.paths[0], draftPromotedPlan) && draftSamePath(draftPromoteResult.paths[1], draftPromotedCheck) && draftPromoteResult.error === '' && draftEditTools.io.some((entry) => entry.op === 'commit' && draftSamePath(entry.dir, draftSavePlanRoot)))
-  checkTrue('DRAFT21 转正后两份草稿被删除、正式工件正文含草稿修改', !existsSync(join(draftEditDir, draftPromoteName)) && !existsSync(join(draftEditDir, draftPromoteCheckName)) && existsSync(draftPromotedPlan) && existsSync(draftPromotedCheck) && readFileSync(draftPromotedPlan, 'utf8') === draftPromoteExpectedPlan && readFileSync(draftPromotedCheck, 'utf8') === draftValidChecklistText)
+  const draftPromoteSpec = validDraftSpec()
+  draftPromoteSpec.tasks[0].expectations = []
+  const draftPromotePair = await openRepairPair(draftPromoteSpec, 'promote-report')
+  const draftPromoteFixed = JSON.parse(JSON.stringify(draftPromoteSpec))
+  draftPromoteFixed.tasks[0].expectations = ['草稿转正后任务级期望成立']
+  const draftPromoteRendered = draftRenderOf(draftPromoteFixed)
+  const draftPromoteBase = draftPromotePair.planPath.split(/[\\/]/).at(-1).slice('方案-'.length, -'.md_mid'.length)
+  const draftPromotedPlan = join(draftPromotePair.root, draftSavePlanDir, '方案-' + draftPromoteBase + '.md')
+  const draftPromotedCheck = join(draftPromotePair.root, draftSavePlanDir, '验收-' + draftPromoteBase + '.md')
+  const draftPromoteResult = await draftPromotePair.edit([{ jsonPath: 'tasks[0].expectations', value: draftPromoteFixed.tasks[0].expectations }])
+  checkTrue('DRAFT20 校验通过 → promoted 且正式工件落在 savePlanDir 根（非 draft 子目录）', draftPromoteRendered.diagnostics.length === 0 && validateRealSavePlanContract(draftPromoteRendered.plan, draftPromoteRendered.checklist).ok === true && draftPromoteResult.status === 'promoted' && Array.isArray(draftPromoteResult.paths) && draftPromoteResult.paths.length === 2 && draftSamePath(draftPromoteResult.paths[0], draftPromotedPlan) && draftSamePath(draftPromoteResult.paths[1], draftPromotedCheck) && draftPromoteResult.error === '' && draftPromotePair.state.commits === 1)
+  checkTrue('DRAFT21 转正后两份草稿被删除、正式工件正文含草稿修改', !existsSync(draftPromotePair.planPath) && !existsSync(draftPromotePair.checkPath) && existsSync(draftPromotedPlan) && existsSync(draftPromotedCheck) && readFileSync(draftPromotedPlan, 'utf8') === draftPromoteRendered.plan && readFileSync(draftPromotedCheck, 'utf8') === draftPromoteRendered.checklist)
   // ⑨-2 未探查标记：save_plan 与 edit_plan_draft 共用同一判定与同一时机（合同校验之前），
   //     期望值一律从模块出口 unexploredMarkerOf 与上面已建的合法夹具派生，不写死项目绝对路径。
   const { unexploredMarkerOf: draftMarkerOf } = await import('../../lib/save-tool-factories.js')
@@ -5664,7 +5684,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftMarkerSpec = {
     dispatchNote: '上下文缺失：合法 spec',
     reviewNote: '上下文缺失：验收侧逐项复核',
-    tasks: [{ title: '标记夹具任务' + draftMarkerLine, group: 'G1', selfChecks: ['核对标记分支'], prohibitions: ['不得把占位正文当作合法输入'], formalAcceptance: ['check-1'], files: [draftCreateFile('g2-synthetic/draft-marker-target.js')] }],
+    tasks: [{ title: '标记夹具任务' + draftMarkerLine, group: 'G1', expectations: ['标记夹具分支的新建产物可复核'], selfChecks: ['核对标记分支'], prohibitions: ['不得把占位正文当作合法输入'], formalAcceptance: ['check-1'], files: [draftCreateFile('g2-synthetic/draft-marker-target.js')] }],
     checks: [draftCheckSpec('check-1', '标记')],
   }
   const draftMarkerPair = draftRenderOf(draftMarkerSpec)
@@ -5674,7 +5694,9 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftMarkerPlanName = draftMarkerNames.find((name) => name.startsWith('方案-'))
   const draftMarkerCheckName = draftMarkerNames.find((name) => name.startsWith('验收-'))
   const draftMarkerDraftPaths = [draftMarkerPlanName, draftMarkerCheckName].filter((name) => name !== undefined).map((name) => draftToPosix(join(draftSavePlanDir, 'draft', name)))
-  checkTrue('DRAFT21b save_plan 命中未探查标记 → draft 目录仍落两份 .md_mid（正文逐字同入参）、错误含标记提示与 edit_plan_draft 引导且零正式工件', draftMarkerOf(draftMarkerPair.plan) === draftMarkerLine && draftMarkerPair.diagnostics.length === 0 && draftMarkerNames.length === 2 && draftMarkerNames.every((name) => name.endsWith('.md_mid')) && draftMarkerPlanName !== undefined && draftMarkerCheckName !== undefined && draftMarkerDraftPaths.length === 2 && readFileSync(join(draftMarkerDir, draftMarkerPlanName), 'utf8') === draftMarkerPair.plan && readFileSync(join(draftMarkerDir, draftMarkerCheckName), 'utf8') === draftMarkerPair.checklist && draftMarkerError.startsWith('save_plan:') && draftMarkerError.includes('未探查/待确认标记') && draftMarkerError.includes('edit_plan_draft') && draftMarkerDraftPaths.every((value) => draftMarkerError.includes(value)) && draftMarkerTools.io.filter((entry) => entry.op === 'commit').length === 0)
+  const draftMarkerBase = draftMarkerPlanName === undefined ? '' : draftMarkerPlanName.slice('方案-'.length, -'.md_mid'.length)
+  const draftMarkerDiskPair = draftMarkerPlanName === undefined || draftMarkerCheckName === undefined ? null : readSpecDraftPair(draftMarkerBase, readFileSync(join(draftMarkerDir, draftMarkerPlanName), 'utf8'), readFileSync(join(draftMarkerDir, draftMarkerCheckName), 'utf8'))
+  checkTrue('DRAFT21b save_plan 命中未探查标记 → draft 目录仍落两份 .md_mid（spec-draft JSON 封装）、错误含标记提示与 edit_plan_draft 引导且零正式工件', draftMarkerOf(draftMarkerPair.plan) === draftMarkerLine && draftMarkerPair.diagnostics.length === 0 && draftMarkerNames.length === 2 && draftMarkerNames.every((name) => name.endsWith('.md_mid')) && draftMarkerPlanName !== undefined && draftMarkerCheckName !== undefined && draftMarkerDraftPaths.length === 2 && draftMarkerDiskPair !== null && typeof draftMarkerDiskPair.json === 'string' && JSON.stringify(JSON.parse(draftMarkerDiskPair.json)) === JSON.stringify(draftMarkerSpec) && draftMarkerError.startsWith('save_plan:') && draftMarkerError.includes('未探查/待确认标记') && draftMarkerError.includes('edit_plan_draft') && draftMarkerDraftPaths.every((value) => draftMarkerError.includes(value)) && draftMarkerTools.io.filter((entry) => entry.op === 'commit').length === 0)
   // edit_plan_draft：草稿正文本就是能通过校验的合法方案，标记只由本次编辑引入 → 拒绝只可能归因于标记判定。
   const draftMarkerEditRoot = makeWTemp('dsh-plan-draft-marker-edit')
   const draftMarkerEditTools = draftToolsFor(draftMarkerEditRoot, draftSavePlanDir)
@@ -5683,30 +5705,27 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftMarkerEditBase = draftEditBase + '-marker'
   const draftMarkerEditPlanName = '方案-' + draftMarkerEditBase + '.md_mid'
   const draftMarkerEditCheckName = '验收-' + draftMarkerEditBase + '.md_mid'
-  writeFileSync(join(draftMarkerEditDir, draftMarkerEditPlanName), draftValidPlanText, 'utf8')
-  writeFileSync(join(draftMarkerEditDir, draftMarkerEditCheckName), draftValidChecklistText, 'utf8')
+  const draftMarkerEditSpec = JSON.parse(JSON.stringify(draftNullSpec))
+  const draftMarkerEditTexts = encodeSpecDraft(draftMarkerEditBase, draftMarkerEditSpec)
+  writeFileSync(join(draftMarkerEditDir, draftMarkerEditPlanName), draftMarkerEditTexts.planText, 'utf8')
+  writeFileSync(join(draftMarkerEditDir, draftMarkerEditCheckName), draftMarkerEditTexts.checklistText, 'utf8')
   const draftMarkerEditBefore = readFileSync(join(draftMarkerEditDir, draftMarkerEditPlanName), 'utf8')
-  const draftMarkerAttempted = draftMarkerLine + '\n' + draftMarkerEditBefore
-  const draftMarkerEditResult = await draftMarkerEditTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftMarkerEditPlanName, edits: [{ line: 1, insert: draftMarkerLine }] }, draftExecOf(draftMarkerEditRoot))
+  const draftMarkerAttempted = JSON.parse(JSON.stringify(draftMarkerEditSpec))
+  draftMarkerAttempted.dispatchNote = draftMarkerAttempted.dispatchNote + draftMarkerLine
+  const draftMarkerEditResult = await draftMarkerEditTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftMarkerEditPlanName, edits: [{ jsonPath: 'dispatchNote', value: draftMarkerAttempted.dispatchNote }] }, draftExecOf(draftMarkerEditRoot))
   const draftMarkerPromotedPlan = join(draftMarkerEditRoot, draftSavePlanDir, '方案-' + draftMarkerEditBase + '.md')
   const draftMarkerPromotedCheck = join(draftMarkerEditRoot, draftSavePlanDir, '验收-' + draftMarkerEditBase + '.md')
   const draftMarkerEditDiagnostics = draftMarkerEditResult !== null && typeof draftMarkerEditResult === 'object' && Array.isArray(draftMarkerEditResult.diagnostics) ? draftMarkerEditResult.diagnostics : []
-  checkTrue('DRAFT21c edit_plan_draft 命中未探查标记 → not-saved，候选方案诊断和零写回', draftMarkerOf(draftMarkerAttempted) === draftMarkerLine && draftMarkerEditResult !== null && typeof draftMarkerEditResult === 'object' && draftMarkerEditResult.status === 'not-saved' && draftMarkerEditResult.lineCount === draftLinesOf(draftMarkerEditBefore).length && readFileSync(join(draftMarkerEditDir, draftMarkerEditPlanName), 'utf8') === draftMarkerEditBefore && readFileSync(join(draftMarkerEditDir, draftMarkerEditCheckName), 'utf8') === draftValidChecklistText && draftMarkerEditTools.io.length === 0 && !existsSync(draftMarkerPromotedPlan) && !existsSync(draftMarkerPromotedCheck) && draftMarkerEditDiagnostics.some((text) => text.includes(draftMarkerLine) && text.includes('本次候选方案（未写入）；位置：第 1 行')) && typeof draftMarkerEditResult.error === 'string' && draftMarkerEditResult.error.includes('未探查/待确认标记'))
+  checkTrue('DRAFT21c edit_plan_draft 命中未探查标记 → not-saved，候选方案诊断（spec 字段路径）和零写回', draftMarkerOf(draftMarkerAttempted.dispatchNote) === draftMarkerLine && draftMarkerEditResult !== null && typeof draftMarkerEditResult === 'object' && draftMarkerEditResult.status === 'not-saved' && draftMarkerEditResult.lineCount === draftLinesOf(draftMarkerEditBefore).length - 1 && readFileSync(join(draftMarkerEditDir, draftMarkerEditPlanName), 'utf8') === draftMarkerEditBefore && readFileSync(join(draftMarkerEditDir, draftMarkerEditCheckName), 'utf8') === draftMarkerEditTexts.checklistText && draftMarkerEditTools.io.length === 0 && !existsSync(draftMarkerPromotedPlan) && !existsSync(draftMarkerPromotedCheck) && draftMarkerEditDiagnostics.some((text) => text.includes(draftMarkerLine) && text.includes('本次候选方案（未写入）') && text.includes('spec.dispatchNote')) && typeof draftMarkerEditResult.error === 'string' && draftMarkerEditResult.error.includes('未探查/待确认标记'))
   // ⑨-3 未覆盖分支补强（DRAFT23-DRAFT26）：四条各自新建工厂实例，不复用本块既有实例；新增临时根一并纳入 DRAFT22 清理。
   //      期望正文全部由既有合法夹具派生（只改一行正文），不写死项目绝对路径或行号。
-  const draftReplaceLineOf = (text, lineIndex, nextText) => {
-    const hasFinalNewline = String(text).endsWith('\n')
-    const lines = draftLinesOf(hasFinalNewline ? String(text).slice(0, -1) : String(text))
-    lines[lineIndex] = nextText
-    return lines.join('\n') + (hasFinalNewline ? '\n' : '')
-  }
-  const draftActionLineIndex = (text) => draftLinesOf(text).findIndex((line) => line.startsWith('- 修改：'))
+
   const pairedMarkerOnDisk = '第一行\r第二行\r' + draftMarkerLine
   const pairedMarkerPlanPath = join(draftMarkerEditDir, draftMarkerEditPlanName)
   const pairedMarkerCheckPath = join(draftMarkerEditDir, draftMarkerEditCheckName)
   writeFileSync(pairedMarkerPlanPath, pairedMarkerOnDisk, 'utf8')
   const pairedMarkerResult = await draftMarkerEditTools.draft.execute({ path: pairedMarkerCheckPath, edits: [{ line: 1, text: '不应写入的验收文本' }] }, draftExecOf(draftMarkerEditRoot))
-  checkTrue('DRAFT21d 编辑验收稿遇到配对方案 CR 第 3 行的标记 → not-saved、诊断定位实际方案、磁盘两份不变', pairedMarkerResult.status === 'not-saved' && pairedMarkerResult.lineCount === draftLinesOf(draftValidChecklistText).length && pairedMarkerResult.diagnostics.some((text) => text.includes('配对方案草稿（已存在）') && draftToPosix(text).includes(draftToPosix(pairedMarkerPlanPath)) && text.includes('位置：第 3 行')) && readFileSync(pairedMarkerPlanPath, 'utf8') === pairedMarkerOnDisk && readFileSync(pairedMarkerCheckPath, 'utf8') === draftValidChecklistText && draftMarkerEditTools.io.length === 0)
+  checkTrue('DRAFT21d 编辑验收稿而配对方案是旧格式正文 → not-saved 且两份磁盘逐字不变', pairedMarkerResult.status === 'not-saved' && pairedMarkerResult.lineCount === draftLinesOf(draftMarkerEditTexts.checklistText).length - 1 && pairedMarkerResult.error.includes('待修区封装损坏、缺卷或两卷不匹配') && readFileSync(pairedMarkerPlanPath, 'utf8') === pairedMarkerOnDisk && readFileSync(pairedMarkerCheckPath, 'utf8') === draftMarkerEditTexts.checklistText && draftMarkerEditTools.io.length === 0)
   {
     const root = makeWTemp('dsh-draft-check-diagnostic')
     const tools = draftToolsFor(root, draftSavePlanDir)
@@ -5721,11 +5740,11 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     writeFileSync(join(dir, checklistName), text, 'utf8')
     const result = await tools.draft.execute({ path: draftToPosix(join(draftSavePlanDir, 'draft', checklistName)), edits: [] }, draftExecOf(root))
     const issue = 'checklist 检查1 字段「验收组」'
-    checkTrue('DRAFT-07 草稿与保存诊断同主体和真实行、草稿保留', expectedLine > 0 && result.status === 'saved-with-errors'
-      && result.diagnostics.some((d) => d.includes(issue) && d.includes('位置：第 ' + expectedLine + ' 行'))
+    checkTrue('DRAFT-07 旧格式草稿一律 not-saved，诊断仍可由 validator 独立复现、草稿逐字保留', expectedLine > 0 && result.status === 'not-saved'
+      && result.error.includes('草稿不是 spec 待修区格式') && result.error.includes('请重新调用 save_plan')
       && validateRealSavePlanContract(draftValidPlanText, text).error.includes(issue)
-      && existsSync(join(dir, planName)) && readFileSync(join(dir, checklistName), 'utf8') === text
-      && tools.io.length === 1 && tools.io[0].op === 'replace')
+      && existsSync(join(dir, planName)) && readFileSync(join(dir, checklistName), 'utf8') === text && readFileSync(join(dir, planName), 'utf8') === draftValidPlanText
+      && tools.io.length === 0)
   }
   // DRAFT23 配对草稿缺失：只放 方案- 草稿、不建配对 验收- 草稿 → 修改先写回草稿，再返回「配对草稿不存在」，不转正、不建正式工件。
   const draftPairMissingRoot = makeWTemp('dsh-plan-draft-pair-missing')
@@ -5735,12 +5754,11 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftPairMissingBase = draftEditBase + '-pair-missing'
   const draftPairMissingName = '方案-' + draftPairMissingBase + '.md_mid'
   const draftPairMissingCheckName = '验收-' + draftPairMissingBase + '.md_mid'
-  writeFileSync(join(draftPairMissingDir, draftPairMissingName), draftValidPlanText, 'utf8')
-  const draftPairMissingIndex = draftActionLineIndex(draftValidPlanText)
-  const draftPairMissingNextLine = draftLinesOf(draftValidPlanText)[draftPairMissingIndex] + '（配对草稿缺失用例）'
-  const draftPairMissingEdited = draftReplaceLineOf(draftValidPlanText, draftPairMissingIndex, draftPairMissingNextLine)
-  const draftPairMissingResult = await draftPairMissingTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftPairMissingName, edits: [{ line: draftPairMissingIndex + 1, text: draftPairMissingNextLine }] }, draftExecOf(draftPairMissingRoot))
-  checkTrue('DRAFT23 配对草稿缺失 → saved-with-errors 且错误含「配对草稿不存在」、方案草稿写回保留、无正式工件', draftPairMissingIndex >= 0 && draftPairMissingResult !== null && typeof draftPairMissingResult === 'object' && draftPairMissingResult.status === 'saved-with-errors' && String(draftPairMissingResult.error).includes('配对草稿不存在') && readFileSync(join(draftPairMissingDir, draftPairMissingName), 'utf8') === draftPairMissingEdited && !existsSync(join(draftPairMissingDir, draftPairMissingCheckName)) && draftPairMissingTools.io.length === 1 && draftPairMissingTools.io[0].op === 'replace' && draftSamePath(draftPairMissingTools.io[0].dir, draftPairMissingDir) && draftNamesOf(join(draftPairMissingRoot, draftSavePlanDir)).join('|') === 'draft')
+  const draftPairMissingSpec = validDraftSpec()
+  const draftPairMissingTexts = encodeSpecDraft(draftPairMissingBase, draftPairMissingSpec)
+  writeFileSync(join(draftPairMissingDir, draftPairMissingName), draftPairMissingTexts.planText, 'utf8')
+  const draftPairMissingResult = await draftPairMissingTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftPairMissingName, edits: [{ jsonPath: 'tasks[0].expectations', value: ['配对卷缺失用例的任务级期望'] }] }, draftExecOf(draftPairMissingRoot))
+  checkTrue('DRAFT23 配对草稿缺失 → not-saved 且错误含「封装损坏、缺卷」、方案草稿零写回、无正式工件', draftPairMissingResult !== null && typeof draftPairMissingResult === 'object' && draftPairMissingResult.status === 'not-saved' && String(draftPairMissingResult.error).includes('待修区封装损坏、缺卷或两卷不匹配') && readFileSync(join(draftPairMissingDir, draftPairMissingName), 'utf8') === draftPairMissingTexts.planText && !existsSync(join(draftPairMissingDir, draftPairMissingCheckName)) && draftPairMissingTools.io.length === 0 && draftNamesOf(join(draftPairMissingRoot, draftSavePlanDir)).join('|') === 'draft')
   // DRAFT24 源核实失败：草稿正文的修改点指向不存在的路径，合同校验仍通过 → 源核实失败（草稿已写回保留、不转正）。
   const draftSourceFailPair = g2Pair({ tasks: [g2Task(1, { mainFile: 'g2-synthetic/draft-missing-source.js', fileOperation: '修改' })] })
   const draftSourceFailPlan = g2Pad(draftSourceFailPair.plan)
@@ -5752,18 +5770,23 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftSourceFailBase = draftEditBase + '-source-fail'
   const draftSourceFailName = '方案-' + draftSourceFailBase + '.md_mid'
   const draftSourceFailCheckName = '验收-' + draftSourceFailBase + '.md_mid'
-  writeFileSync(join(draftSourceFailDir, draftSourceFailName), draftSourceFailPlan, 'utf8')
-  writeFileSync(join(draftSourceFailDir, draftSourceFailCheckName), draftSourceFailChecklist, 'utf8')
-  const draftSourceFailIndex = draftActionLineIndex(draftSourceFailPlan)
-  const draftSourceFailNextLine = draftLinesOf(draftSourceFailPlan)[draftSourceFailIndex] + '（源核实失败用例）'
-  const draftSourceFailEdited = draftReplaceLineOf(draftSourceFailPlan, draftSourceFailIndex, draftSourceFailNextLine)
-  const draftSourceFailContract = validateRealSavePlanContract(draftSourceFailEdited, draftSourceFailChecklist)
-  const draftSourceFailResult = await draftSourceFailTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftSourceFailName, edits: [{ line: draftSourceFailIndex + 1, text: draftSourceFailNextLine }] }, draftExecOf(draftSourceFailRoot))
-  checkTrue('DRAFT24 源核实失败 → 合同仍通过但返回「源核实失败」、草稿写回保留、无正式工件', draftSourceFailIndex >= 0 && draftSourceFailContract.ok === true && draftSourceFailResult !== null && typeof draftSourceFailResult === 'object' && draftSourceFailResult.status === 'saved-with-errors' && String(draftSourceFailResult.error).includes('源核实失败') && readFileSync(join(draftSourceFailDir, draftSourceFailName), 'utf8') === draftSourceFailEdited && readFileSync(join(draftSourceFailDir, draftSourceFailCheckName), 'utf8') === draftSourceFailChecklist && draftSourceFailTools.io.length === 1 && draftSourceFailTools.io[0].op === 'replace' && draftNamesOf(join(draftSourceFailRoot, draftSavePlanDir)).join('|') === 'draft')
+  const draftSourceFailSpec = validDraftSpec()
+  const draftSourceFailTargetPath = draftSourceFailSpec.tasks[0].files[0].path
+  mkdirSync(dirname(join(draftSourceFailRoot, draftSourceFailTargetPath)), { recursive: true })
+  writeFileSync(join(draftSourceFailRoot, draftSourceFailTargetPath), '已存在的目标', 'utf8')
+  const draftSourceFailTexts = encodeSpecDraft(draftSourceFailBase, draftSourceFailSpec)
+  writeFileSync(join(draftSourceFailDir, draftSourceFailName), draftSourceFailTexts.planText, 'utf8')
+  writeFileSync(join(draftSourceFailDir, draftSourceFailCheckName), draftSourceFailTexts.checklistText, 'utf8')
+  const draftSourceFailEditedSpec = JSON.parse(JSON.stringify(draftSourceFailSpec))
+  draftSourceFailEditedSpec.tasks[0].files[0].points[0].action = draftSourceFailSpec.tasks[0].files[0].points[0].action + '（源核实失败用例）'
+  const draftSourceFailEdited = encodeSpecDraft(draftSourceFailBase, draftSourceFailEditedSpec)
+  const draftSourceFailResult = await draftSourceFailTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftSourceFailName, edits: [{ jsonPath: 'tasks[0].files[0].points[0].action', value: draftSourceFailEditedSpec.tasks[0].files[0].points[0].action }] }, draftExecOf(draftSourceFailRoot))
+  checkTrue('DRAFT24 源核实失败 → 返回「源核实失败」且草稿仍为 spec-draft JSON 写回、无正式工件', draftSourceFailResult !== null && typeof draftSourceFailResult === 'object' && draftSourceFailResult.status === 'saved-with-errors' && String(draftSourceFailResult.error).includes('源核实失败') && String(draftSourceFailResult.error).includes('新建目标已存在') && readFileSync(join(draftSourceFailDir, draftSourceFailName), 'utf8') === draftSourceFailEdited.planText && readFileSync(join(draftSourceFailDir, draftSourceFailCheckName), 'utf8') === draftSourceFailEdited.checklistText && draftSourceFailTools.io.length === 1 && draftSourceFailTools.io[0].op === 'replace' && draftNamesOf(join(draftSourceFailRoot, draftSavePlanDir)).join('|') === 'draft')
   for (const kind of ['anchor', 'source', 'evidence', 'marker', 'replace-fail', 'commit-fail', 'summary']) {
     const spec = validDraftSpec()
     const summaryTitles = kind === 'summary' ? titlesAtSummaryLimit(spec) : null
-    spec.extra = '最后修复的一项'
+    // 待修区是 spec-draft JSON：只能改已存在字段，所以留一条可修的任务级期望诊断作为「最后修复的一项」。
+    spec.tasks[0].expectations = []
     if (kind === 'anchor') {
       spec.tasks[0].files[0].operation = 'modify'
       spec.tasks[0].files[0].points[0].anchor = '重复锚点'
@@ -5791,22 +5814,24 @@ for (const [name, got, expected] of AS) check(name, got, expected)
       writeFileSync(source, text, 'utf8')
       return source
     }
-    if (kind === 'anchor') writeSource('重复锚点\n重复锚点\n')
+    if (kind === 'anchor') writeSource('唯一锚点\n重复锚点\n重复锚点\n')
     const source = kind === 'source' ? writeSource('已存在的目标') : null
-    const extraLine = pair.lineOf('"extra":')
-    const repair = [{ line: extraLine, drop: true }, { line: extraLine - 1, text: '  ]' }]
-    const result = await pair.edit(repair)
+    const repair = [{ jsonPath: 'tasks[0].expectations', value: ['修完最后一项后的任务级期望'] }]
+    let result = null
+    let thrownError = ''
+    try { result = await pair.edit(repair) } catch (error) { thrownError = error instanceof Error ? error.message : String(error) }
     if (kind === 'commit-fail') {
-      checkTrue('DRAFT-S 正式提交失败，保留已修 JSON 和配对验收且不冒报成功', result.status === 'saved-with-errors' && result.error.includes('注入正式提交失败') && pair.state.commits === 1 && JSON.parse(pair.envelope().json).extra === undefined && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
+      checkTrue('DRAFT-S 正式提交失败，保留已修 JSON 和配对验收且不冒报成功', result.status === 'saved-with-errors' && result.error.includes('注入正式提交失败') && pair.state.commits === 1 && JSON.parse(pair.envelope().json).tasks[0].expectations.length === 1 && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
     } else if (['marker', 'replace-fail'].includes(kind)) {
       const expected = { marker: '未探查/待确认标记', 'replace-fail': '注入第二卷换写失败' }[kind]
-      checkTrue('DRAFT-S ' + kind + ' 不转正，两卷原字节保留，无临时残留', result.status === 'not-saved' && result.error.includes(expected) && pair.state.commits === 0 && pair.plan() === initial[0] && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
+      const message = kind === 'replace-fail' ? thrownError : String(result === null ? '' : result.error)
+      checkTrue('DRAFT-S ' + kind + ' 不转正，两卷原字节保留，无临时残留', message.includes(expected) && (kind === 'replace-fail' ? thrownError.startsWith('edit_plan_draft: 草稿写回失败：') : result.status === 'not-saved') && pair.state.commits === 0 && pair.plan() === initial[0] && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
     } else {
       const expected = { anchor: '锚点命中多行', source: '源核实失败', evidence: '证据文件不存在', summary: '派遣摘要' }[kind]
-      checkTrue('DRAFT-S ' + kind + ' 结构修完仍复验，原位转换并返回新行号', result.status === 'saved-with-errors' && result.error.includes(expected) && result.error.includes('用 edit_plan_draft 按新行号') && result.lineCount === pair.plan().trimEnd().split('\n').length && draftSamePath(result.paths[0], pair.planPath) && pair.envelope() === null && pair.sameNames() && pair.state.commits === 0 && pair.formal().length === 0)
+      checkTrue('DRAFT-S ' + kind + ' 结构修完仍复验，保留 spec-draft JSON 并返回新行号', result.status === 'saved-with-errors' && result.error.includes(expected) && result.error.includes('按 jsonPath 修复') && result.lineCount === draftLinesOf(pair.plan()).length - 1 && draftSamePath(result.paths[0], pair.planPath) && pair.envelope() !== null && JSON.parse(pair.envelope().json).tasks[0].expectations.length === 1 && pair.sameNames() && pair.state.commits === 0 && pair.formal().length === 0)
       let edits = []
-      if (kind === 'anchor') edits = [{ line: pair.lineOf('- 修改位置：'), text: '- 修改位置：L1' }]
-      if (summaryTitles !== null) edits = [{ line: pair.lineOf('[任务1] '), text: '[任务1] ' + summaryTitles.exact }]
+      if (kind === 'anchor') edits = [{ jsonPath: 'tasks[0].files[0].points[0].anchor', value: '唯一锚点' }]
+      if (summaryTitles !== null) edits = [{ jsonPath: 'tasks[0].title', value: summaryTitles.exact }]
       if (kind === 'source') unlinkSync(source)
       if (kind === 'evidence') writeFileSync(join(pair.root, 'missing.md'), '# 探查证据报告（夹具）\n', 'utf8')
       const done = await pair.edit(edits)
@@ -5817,7 +5842,6 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   //      且报错只有单层 edit_plan_draft: 前缀：不出现双重前缀、也不出现 save_plan（任务1 修正后的返回口径）。
   const draftEvidenceRef = 'missing-report.md'
   const draftEvidenceLine = '【探查者已核实】·证据来源：' + draftEvidenceRef
-  const draftEvidencePlan = draftValidPlanText + (draftValidPlanText.endsWith('\n') ? '' : '\n') + draftEvidenceLine + '\n'
   const draftEvidenceRoot = makeWTemp('dsh-plan-draft-evidence-fail')
   const draftEvidenceTools = draftToolsFor(draftEvidenceRoot, draftSavePlanDir)
   const draftEvidenceDir = join(draftEvidenceRoot, draftSavePlanDir, 'draft')
@@ -5825,16 +5849,18 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftEvidenceBase = draftEditBase + '-evidence-fail'
   const draftEvidenceName = '方案-' + draftEvidenceBase + '.md_mid'
   const draftEvidenceCheckName = '验收-' + draftEvidenceBase + '.md_mid'
-  writeFileSync(join(draftEvidenceDir, draftEvidenceName), draftEvidencePlan, 'utf8')
-  writeFileSync(join(draftEvidenceDir, draftEvidenceCheckName), draftValidChecklistText, 'utf8')
-  const draftEvidenceIndex = draftActionLineIndex(draftEvidencePlan)
-  const draftEvidenceNextLine = draftLinesOf(draftEvidencePlan)[draftEvidenceIndex] + '（证据核实失败用例）'
-  const draftEvidenceEdited = draftReplaceLineOf(draftEvidencePlan, draftEvidenceIndex, draftEvidenceNextLine)
-  const draftEvidenceContract = validateRealSavePlanContract(draftEvidenceEdited, draftValidChecklistText)
-  const draftEvidenceResult = await draftEvidenceTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftEvidenceName, edits: [{ line: draftEvidenceIndex + 1, text: draftEvidenceNextLine }] }, draftExecOf(draftEvidenceRoot))
+  const draftEvidenceSpec = validDraftSpec()
+  draftEvidenceSpec.dispatchNote += ' ' + draftEvidenceLine
+  const draftEvidenceTexts = encodeSpecDraft(draftEvidenceBase, draftEvidenceSpec)
+  writeFileSync(join(draftEvidenceDir, draftEvidenceName), draftEvidenceTexts.planText, 'utf8')
+  writeFileSync(join(draftEvidenceDir, draftEvidenceCheckName), draftEvidenceTexts.checklistText, 'utf8')
+  const draftEvidenceEditedSpec = JSON.parse(JSON.stringify(draftEvidenceSpec))
+  draftEvidenceEditedSpec.tasks[0].files[0].points[0].action = draftEvidenceSpec.tasks[0].files[0].points[0].action + '（证据核实失败用例）'
+  const draftEvidenceEdited = encodeSpecDraft(draftEvidenceBase, draftEvidenceEditedSpec)
+  const draftEvidenceResult = await draftEvidenceTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftEvidenceName, edits: [{ jsonPath: 'tasks[0].files[0].points[0].action', value: draftEvidenceEditedSpec.tasks[0].files[0].points[0].action }] }, draftExecOf(draftEvidenceRoot))
   const draftEvidenceError = draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && typeof draftEvidenceResult.error === 'string' ? draftEvidenceResult.error : ''
   const draftEvidencePrefixCount = draftEvidenceError.split('edit_plan_draft:').length - 1
-  checkTrue('DRAFT25 证据核实失败 → 返回「证据核实失败」且仅单层工具名前缀（无双重前缀、无 save_plan）、草稿写回保留、无正式工件', draftEvidenceIndex >= 0 && draftEvidenceContract.ok === true && JSON.stringify(extractProbeEvidenceRefs(draftEvidenceEdited)) === JSON.stringify([draftEvidenceRef]) && draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && draftEvidenceResult.status === 'saved-with-errors' && draftEvidenceError.includes('证据核实失败') && draftEvidencePrefixCount === 1 && !draftEvidenceError.includes('edit_plan_draft: edit_plan_draft') && !draftEvidenceError.includes('save_plan') && readFileSync(join(draftEvidenceDir, draftEvidenceName), 'utf8') === draftEvidenceEdited && readFileSync(join(draftEvidenceDir, draftEvidenceCheckName), 'utf8') === draftValidChecklistText && draftEvidenceTools.io.length === 1 && draftEvidenceTools.io[0].op === 'replace' && draftNamesOf(join(draftEvidenceRoot, draftSavePlanDir)).join('|') === 'draft')
+  checkTrue('DRAFT25 证据核实失败 → 返回「证据文件不存在」且只带一层标记上下文（无工具名双前缀、无 save_plan）、草稿写回保留、无正式工件', JSON.stringify(extractProbeEvidenceRefs(draftEvidenceSpec.dispatchNote)) === JSON.stringify([draftEvidenceRef]) && draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && draftEvidenceResult.status === 'saved-with-errors' && draftEvidenceError.includes('【探查者已核实】证据文件不存在') && draftEvidencePrefixCount === 0 && !draftEvidenceError.includes('edit_plan_draft: edit_plan_draft') && !draftEvidenceError.includes('save_plan:') && readFileSync(join(draftEvidenceDir, draftEvidenceName), 'utf8') === draftEvidenceEdited.planText && readFileSync(join(draftEvidenceDir, draftEvidenceCheckName), 'utf8') === draftEvidenceEdited.checklistText && draftEvidenceTools.io.length === 1 && draftEvidenceTools.io[0].op === 'replace' && draftNamesOf(join(draftEvidenceRoot, draftSavePlanDir)).join('|') === 'draft')
   for (const [kind, reportBody, want] of [
     ['report', '\uFEFF# 探查证据报告（夹具）\r\n', 'promoted'],
     ['clue', '# 探查线索（夹具）\n', 'saved-with-errors'],
@@ -5852,12 +5878,16 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     const currentDraftDir = join(currentRoot, draftSavePlanDir, 'draft')
     const currentDraftNames = draftNamesOf(currentDraftDir)
     const currentChecklistName = currentDraftNames.find((name) => name.startsWith('验收-'))
-    if (!currentChecklistName) throw new Error('未生成当前验收草稿：' + generateDraftError)
+    const currentPlanName = currentDraftNames.find((name) => name.startsWith('方案-'))
+    if (!currentChecklistName || !currentPlanName) throw new Error('未生成当前草稿对：' + generateDraftError)
+    const currentBase = currentChecklistName.slice('验收-'.length, -'.md_mid'.length)
     const text = readFileSync(join(currentDraftDir, currentChecklistName), 'utf8')
-    const index = draftLinesOf(text).findIndex((line) => line === '- 验收定位：同方案')
-    const outcome = await currentTools.draft.execute({ path: draftSavePlanDir + '/draft/' + currentChecklistName, edits: [{ line: index + 1, text: '- 验收定位：' + rightLocation }] }, draftExecOf(currentRoot))
+    const currentPlanState = readSpecDraftPair(currentBase, readFileSync(join(currentDraftDir, currentPlanName), 'utf8'), text)
+    const currentPlanSpec = currentPlanState === null || typeof currentPlanState.json !== 'string' ? null : JSON.parse(currentPlanState.json)
+    const locationPlaceholder = currentPlanSpec === null ? '' : String(currentPlanSpec.tasks[0].files[0].points[0].acceptance.location)
+    const outcome = await currentTools.draft.execute({ path: draftSavePlanDir + '/draft/' + currentPlanName, edits: [{ jsonPath: 'tasks[0].files[0].points[0].acceptance.location', value: rightLocation }] }, draftExecOf(currentRoot))
     const committed = currentTools.io.filter((entry) => entry.op === 'commit').length
-    checkTrue('DRAFT25 当前生成的草稿按文首报告类型转正·' + kind, generateDraftError.includes('edit_plan_draft') && index >= 0 && outcome.status === want && (kind === 'report' ? committed === 1 : committed === 0 && outcome.error.includes('缺「探查证据报告」标题') && existsSync(join(currentDraftDir, currentChecklistName))))
+    checkTrue('DRAFT25 当前生成的草稿按文首报告类型转正·' + kind, generateDraftError.includes('edit_plan_draft') && locationPlaceholder === '同方案' && outcome.status === want && (kind === 'report' ? committed === 1 : committed === 0 && outcome.error.includes('缺「探查证据报告」标题') && existsSync(join(currentDraftDir, currentChecklistName))))
   }
   for (const [kind, reportBody, expectedError] of [
     ['ok', '# 探查证据报告（夹具）\n', ''],
@@ -5872,20 +5902,22 @@ for (const [name, got, expected] of AS) check(name, got, expected)
       writeFileSync(join(root, ref), reportBody, 'utf8')
     }
     const tick = String.fromCharCode(96)
-    const plan = draftValidPlanText.trimEnd() + '\n【探查者已核实】证据来源：' + tick + ref + tick + '\n'
     const base = draftEditBase + '-spaced-' + kind
     const mid = join(draftSavePlanDir, 'draft', '方案-' + base + '.md_mid')
     const checkMid = join(draftSavePlanDir, 'draft', '验收-' + base + '.md_mid')
+    const spacedSpec = validDraftSpec()
+    spacedSpec.dispatchNote += ' 【探查者已核实】证据来源：' + tick + ref + tick
+    const spacedTexts = encodeSpecDraft(base, spacedSpec)
     mkdirSync(dirname(join(root, mid)), { recursive: true })
-    writeFileSync(join(root, mid), plan, 'utf8')
-    writeFileSync(join(root, checkMid), draftValidChecklistText, 'utf8')
-    const result = await tools.draft.execute({ path: draftToPosix(mid), edits: [] }, draftExecOf(root))
+    writeFileSync(join(root, mid), spacedTexts.planText, 'utf8')
+    writeFileSync(join(root, checkMid), spacedTexts.checklistText, 'utf8')
+    const result = await tools.draft.execute({ path: draftToPosix(mid), edits: [{ jsonPath: 'tasks[0].expectations', value: ['含空格证据用例的任务级期望'] }] }, draftExecOf(root))
     const commits = tools.io.filter(({ op }) => op === 'commit')
     if (expectedError === '') {
       check('DRAFT25 含空格证据核实成功后转正', [result.status, commits.length, result.paths.length], ['promoted', 1, 2])
     } else {
       checkTrue('DRAFT25 含空格无效证据保留草稿、不提交：' + kind, result.status === 'saved-with-errors' && String(result.error).includes(expectedError)
-        && String(result.error).split('edit_plan_draft:').length === 2 && !String(result.error).includes('save_plan') && commits.length === 0
+        && !String(result.error).includes('edit_plan_draft:') && !String(result.error).includes('save_plan') && commits.length === 0
         && existsSync(join(root, mid)) && existsSync(join(root, checkMid)))
     }
   }
@@ -5909,13 +5941,17 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftPromoteFailBase = draftEditBase + '-promote-fail'
   const draftPromoteFailName = '方案-' + draftPromoteFailBase + '.md_mid'
   const draftPromoteFailCheckName = '验收-' + draftPromoteFailBase + '.md_mid'
-  writeFileSync(join(draftPromoteFailDir, draftPromoteFailName), draftValidPlanText, 'utf8')
-  writeFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), draftValidChecklistText, 'utf8')
-  const draftPromoteFailIndex = draftActionLineIndex(draftValidPlanText)
-  const draftPromoteFailNextLine = draftLinesOf(draftValidPlanText)[draftPromoteFailIndex] + '（转正落盘失败用例）'
-  const draftPromoteFailEdited = draftReplaceLineOf(draftValidPlanText, draftPromoteFailIndex, draftPromoteFailNextLine)
-  const draftPromoteFailResult = await draftPromoteFailTool.execute({ path: draftSavePlanDir + '/draft/' + draftPromoteFailName, edits: [{ line: draftPromoteFailIndex + 1, text: draftPromoteFailNextLine }] }, draftExecOf(draftPromoteFailRoot))
-  checkTrue('DRAFT26 转正落盘失败 → saved-with-errors、精确失败提示、两份草稿保留且无正式工件', draftPromoteFailIndex >= 0 && draftPromoteFailResult !== null && typeof draftPromoteFailResult === 'object' && draftPromoteFailResult.status === 'saved-with-errors' && draftPromoteFailResult.error === '本次转正失败：注入的转正落盘失败。草稿已保留。' && draftPromoteFailIo.length === 2 && draftPromoteFailIo[0].op === 'replace' && draftPromoteFailIo[1].op === 'commit' && draftSamePath(draftPromoteFailIo[1].dir, draftPromoteFailRootDir) && draftPromoteFailIo.filter((entry) => entry.op === 'commit').length === 1 && readFileSync(join(draftPromoteFailDir, draftPromoteFailName), 'utf8') === draftPromoteFailEdited && readFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), 'utf8') === draftValidChecklistText && !existsSync(join(draftPromoteFailRootDir, '方案-' + draftPromoteFailBase + '.md')) && !existsSync(join(draftPromoteFailRootDir, '验收-' + draftPromoteFailBase + '.md')) && draftNamesOf(draftPromoteFailRootDir).join('|') === 'draft')
+  const draftPromoteFailSpec = validDraftSpec()
+  const draftPromoteFailTexts = encodeSpecDraft(draftPromoteFailBase, draftPromoteFailSpec)
+  writeFileSync(join(draftPromoteFailDir, draftPromoteFailName), draftPromoteFailTexts.planText, 'utf8')
+  writeFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), draftPromoteFailTexts.checklistText, 'utf8')
+  const draftPromoteFailActionPath = 'tasks[0].files[0].points[0].action'
+  const draftPromoteFailNextAction = draftPromoteFailSpec.tasks[0].files[0].points[0].action + '（转正落盘失败用例）'
+  const draftPromoteFailEditedSpec = JSON.parse(JSON.stringify(draftPromoteFailSpec))
+  draftPromoteFailEditedSpec.tasks[0].files[0].points[0].action = draftPromoteFailNextAction
+  const draftPromoteFailEdited = encodeSpecDraft(draftPromoteFailBase, draftPromoteFailEditedSpec)
+  const draftPromoteFailResult = await draftPromoteFailTool.execute({ path: draftSavePlanDir + '/draft/' + draftPromoteFailName, edits: [{ jsonPath: draftPromoteFailActionPath, value: draftPromoteFailNextAction }] }, draftExecOf(draftPromoteFailRoot))
+  checkTrue('DRAFT26 转正落盘失败 → saved-with-errors、精确失败提示、两份草稿保留且无正式工件', draftPromoteFailResult !== null && typeof draftPromoteFailResult === 'object' && draftPromoteFailResult.status === 'saved-with-errors' && draftPromoteFailResult.error === '本次转正失败：注入的转正落盘失败。草稿已保留。' && draftPromoteFailIo.length === 2 && draftPromoteFailIo[0].op === 'replace' && draftPromoteFailIo[1].op === 'commit' && draftSamePath(draftPromoteFailIo[1].dir, draftPromoteFailRootDir) && draftPromoteFailIo.filter((entry) => entry.op === 'commit').length === 1 && readFileSync(join(draftPromoteFailDir, draftPromoteFailName), 'utf8') === draftPromoteFailEdited.planText && readFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), 'utf8') === draftPromoteFailTexts.checklistText && !existsSync(join(draftPromoteFailRootDir, '方案-' + draftPromoteFailBase + '.md')) && !existsSync(join(draftPromoteFailRootDir, '验收-' + draftPromoteFailBase + '.md')) && draftNamesOf(draftPromoteFailRootDir).join('|') === 'draft')
   const blockedFormalCheck = join(draftPromoteFailRootDir, '验收-' + draftPromoteFailBase + '.md')
   const blockedFormalPlan = join(draftPromoteFailRootDir, '方案-' + draftPromoteFailBase + '.md')
   const blockedDraftPlan = join(draftPromoteFailDir, draftPromoteFailName)
@@ -5927,13 +5963,16 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     getPathContext: () => createPathContext({ workspaceRoot: draftPromoteFailRoot }),
   }
   const collisionTool = createPlanDraftToolFactories({ ...collisionDeps, atomicCommit: commitDraftPair }).defineEditPlanDraft()
-  const collisionText = draftPromoteFailNextLine + '（完整同名冲突）'
-  const collisionResult = await collisionTool.execute({ path: blockedDraftPlan, edits: [{ line: draftPromoteFailIndex + 1, text: collisionText }] }, draftExecOf(draftPromoteFailRoot))
+  const collisionText = draftPromoteFailNextAction + '（完整同名冲突）'
+  const collisionSpec = JSON.parse(JSON.stringify(draftPromoteFailSpec))
+  collisionSpec.tasks[0].files[0].points[0].action = collisionText
+  const collisionDraftTexts = encodeSpecDraft(draftPromoteFailBase, collisionSpec)
+  const collisionResult = await collisionTool.execute({ path: blockedDraftPlan, edits: [{ jsonPath: draftPromoteFailActionPath, value: collisionText }] }, draftExecOf(draftPromoteFailRoot))
   const collisionReason = 'atomicCommit: 阶段=准备目标；原始失败=预存目标已存在：' + blockedFormalCheck
-  checkTrue('DRAFT26a 实际提交遇到单份旧正式验收：精确原因，正式不覆盖，最新方案仍在草稿', collisionResult.status === 'saved-with-errors' && collisionResult.error === '本次转正失败：' + collisionReason + '。草稿已保留。' && readFileSync(blockedFormalCheck, 'utf8') === olderFormalText && !existsSync(blockedFormalPlan) && readFileSync(blockedDraftPlan, 'utf8') === draftReplaceLineOf(draftValidPlanText, draftPromoteFailIndex, collisionText) && readFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), 'utf8') === draftValidChecklistText)
+  checkTrue('DRAFT26a 实际提交遇到单份旧正式验收：精确原因，正式不覆盖，最新方案仍在草稿', collisionResult.status === 'saved-with-errors' && collisionResult.error === '本次转正失败：' + collisionReason + '。草稿已保留。' && readFileSync(blockedFormalCheck, 'utf8') === olderFormalText && !existsSync(blockedFormalPlan) && readFileSync(blockedDraftPlan, 'utf8') === collisionDraftTexts.planText && readFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), 'utf8') === collisionDraftTexts.checklistText)
   const missingCommitTool = createPlanDraftToolFactories(collisionDeps).defineEditPlanDraft()
   const missingCommitResult = await missingCommitTool.execute({ path: blockedDraftPlan, edits: [] }, draftExecOf(draftPromoteFailRoot))
-  checkTrue('DRAFT26b 缺转正依赖只报原因和草稿保留，维持结构及已写回内容', missingCommitResult.status === 'saved-with-errors' && missingCommitResult.error === '本次转正失败：缺少 atomicCommit 依赖。草稿已保留。' && readFileSync(blockedDraftPlan, 'utf8') === draftReplaceLineOf(draftValidPlanText, draftPromoteFailIndex, collisionText) && readFileSync(blockedFormalCheck, 'utf8') === olderFormalText)
+  checkTrue('DRAFT26b 缺转正依赖只报原因和草稿保留，维持结构及已写回内容', missingCommitResult.status === 'saved-with-errors' && missingCommitResult.error === '本次转正失败：缺少 atomicCommit 依赖。草稿已保留。' && readFileSync(blockedDraftPlan, 'utf8') === collisionDraftTexts.planText && readFileSync(join(draftPromoteFailDir, draftPromoteFailCheckName), 'utf8') === collisionDraftTexts.checklistText && readFileSync(blockedFormalCheck, 'utf8') === olderFormalText)
   // DRAFT27 真实 output 契约：DRAFT 系列其余用例都用只含 name/description/parameters 的手写桩，从不读 .output；
   // 这里用 createPlanDraftToolFactories 取真实定义（只断言定义、不调 execute，故不传 atomicCommit/atomicReplace/getPathContext）。
   // 断言照 AS4e/AS4f 范式：宿主按数组消费 content，裸字符串会崩 spill-policy/PTC；只锁结构与键集，不锁描述文案（沿用 SCHEMA1 纪律）。
@@ -5976,18 +6015,15 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftCheckEditBase = draftEditBase + '-check-edit'
   const draftCheckEditPlanName = '方案-' + draftCheckEditBase + '.md_mid'
   const draftCheckEditCheckName = '验收-' + draftCheckEditBase + '.md_mid'
-  writeFileSync(join(draftCheckEditDir, draftCheckEditPlanName), draftValidPlanText, 'utf8')
-  writeFileSync(join(draftCheckEditDir, draftCheckEditCheckName), draftValidChecklistText, 'utf8')
-  const draftCheckEditLines = draftLinesOf(draftValidChecklistText)
-  const draftCheckEditSuffix = '（验收草稿编辑用例）'
-  const draftCheckEditTargets = draftCheckEditLines.map((line, index) => (/^-\s*(检查|期望|验收证据)：/.test(line) ? index : -1)).filter((index) => index >= 0)
-  const draftCheckEditExpected = draftCheckEditLines.map((line, index) => (draftCheckEditTargets.includes(index) ? line + draftCheckEditSuffix : line)).join('\n')
-  const draftCheckEditContract = validateRealSavePlanContract(draftValidPlanText, draftCheckEditExpected)
-  const draftCheckEditResult = await draftCheckEditTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftCheckEditCheckName, edits: draftCheckEditTargets.map((index) => ({ line: index + 1, text: draftCheckEditLines[index] + draftCheckEditSuffix })) }, draftExecOf(draftCheckEditRoot))
+  const draftCheckEditSpec = validDraftSpec()
+  const draftCheckEditTexts = encodeSpecDraft(draftCheckEditBase, draftCheckEditSpec)
+  writeFileSync(join(draftCheckEditDir, draftCheckEditPlanName), draftCheckEditTexts.planText, 'utf8')
+  writeFileSync(join(draftCheckEditDir, draftCheckEditCheckName), draftCheckEditTexts.checklistText, 'utf8')
+  const draftCheckEditResult = await draftCheckEditTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftCheckEditCheckName, edits: [{ jsonPath: 'checks[0].evidence', value: ['草稿验收卷编辑用例'] }] }, draftExecOf(draftCheckEditRoot))
   const draftCheckEditRootDir = join(draftCheckEditRoot, draftSavePlanDir)
   const draftCheckEditPromotedPlan = join(draftCheckEditRootDir, '方案-' + draftCheckEditBase + '.md')
   const draftCheckEditPromotedCheck = join(draftCheckEditRootDir, '验收-' + draftCheckEditBase + '.md')
-  checkTrue('DRAFT28 编辑「验收-」草稿 → promoted 且正式方案取未编辑的配对方案草稿、正式验收取编辑后的验收草稿、两份草稿已删除（与 DRAFT21 方向相反）', draftCheckEditTargets.length >= 3 && draftCheckEditContract.ok === true && draftCheckEditResult !== null && typeof draftCheckEditResult === 'object' && draftCheckEditResult.status === 'promoted' && Array.isArray(draftCheckEditResult.paths) && draftCheckEditResult.paths.length === 2 && draftSamePath(draftCheckEditResult.paths[0], draftCheckEditPromotedPlan) && draftSamePath(draftCheckEditResult.paths[1], draftCheckEditPromotedCheck) && draftCheckEditResult.error === '' && draftCheckEditTools.io.length === 2 && draftCheckEditTools.io[0].op === 'replace' && draftCheckEditTools.io[1].op === 'commit' && draftSamePath(draftCheckEditTools.io[1].dir, draftCheckEditRootDir) && readFileSync(draftCheckEditPromotedPlan, 'utf8') === draftValidPlanText && readFileSync(draftCheckEditPromotedCheck, 'utf8') === draftCheckEditExpected && !existsSync(join(draftCheckEditDir, draftCheckEditPlanName)) && !existsSync(join(draftCheckEditDir, draftCheckEditCheckName)))
+  checkTrue('DRAFT28 编辑「验收-」草稿 → not-saved 且要求改配对方案卷，两份草稿逐字零写回、零转正', draftCheckEditResult !== null && typeof draftCheckEditResult === 'object' && draftCheckEditResult.status === 'not-saved' && String(draftCheckEditResult.error).includes('请编辑配对方案卷的待修区') && draftCheckEditResult.lineCount === draftLinesOf(draftCheckEditTexts.checklistText).length - 1 && readFileSync(join(draftCheckEditDir, draftCheckEditPlanName), 'utf8') === draftCheckEditTexts.planText && readFileSync(join(draftCheckEditDir, draftCheckEditCheckName), 'utf8') === draftCheckEditTexts.checklistText && draftCheckEditTools.io.length === 0 && !existsSync(draftCheckEditPromotedPlan) && !existsSync(draftCheckEditPromotedCheck))
   // ⑨-4 DRAFT29-DRAFT32：applyEdits 的 XOR/缺操作矩阵、空 edits 契约、save_plan 与 edit_plan_draft 两侧草稿写失败降级。
   // execute 在这些分支上是抛出异常（不是返回失败对象），断言一律 try/catch 捕获 message；四组各自新建工厂实例，
   // 不复用本块既有实例（DRAFT23/24/25 断言 io.length===1、DRAFT26 与 DRAFT28 断言 ===2，复用会互相污染计数）。
@@ -6003,13 +6039,16 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     }
     return { io, savePlan: createSaveToolFactories(deps).defineSavePlan(), draft: createPlanDraftToolFactories(deps).defineEditPlanDraft() }
   }
-  // ① DRAFT29 applyEdits 的 XOR 与缺操作矩阵：execute 先用 validateReadTarget 读草稿，随后在写回/配对重建之前调 applyEdits；
-  //    目标草稿不存在会先在更早处抛「草稿不存在」，所以每条子用例都必须先落一份合法草稿文件，再经 execute 触发。
+  // ① DRAFT29 jsonPath 编辑校验矩阵：执行序仍是「读草稿 → 识别待修区 → 预审整批 → 才写回」，
+  //    任一条不合法即整批不生效并返回 not-saved；每条子用例先落一份合法 spec-draft 草稿，避免退化成「草稿不存在」。
   const draftXorCases = [
-    { label: 'drop+text', fragment: 'drop 不能与 text/insert 同时出现', edit: { line: 1, drop: true, text: 'XOR 子用例：drop 与 text 同时出现' } },
-    { label: 'drop+insert', fragment: 'drop 不能与 text/insert 同时出现', edit: { line: 1, drop: true, insert: 'XOR 子用例：drop 与 insert 同时出现' } },
-    { label: 'insert+text', fragment: 'insert 不能与 text 同时出现', edit: { line: 1, insert: 'XOR 子用例：insert 与 text 同时出现', text: 'XOR 子用例：insert 与 text 同时出现' } },
-    { label: '三者都缺', fragment: '缺少操作', edit: { line: 1 } },
+    { label: 'line 与 jsonPath 并存', fragment: '.line 已退役：行级编辑不再支持，请改用 jsonPath 与 value', edits: [{ line: 1, jsonPath: 'checks', value: [] }] },
+    { label: '缺 jsonPath', fragment: '缺少 jsonPath：必须给出形如 tasks[0].files[0].points[0].anchor 的字段路径', edits: [{ value: [] }] },
+    { label: '缺 value', fragment: '缺少 value：按 jsonPath 写入该字段的新值', edits: [{ jsonPath: 'tasks[0].title' }] },
+    { label: 'jsonPath 不合法', fragment: '不是合法的字段路径', edits: [{ jsonPath: 'tasks[0].title[', value: 'x' }] },
+    { label: '字段不存在', fragment: '不存在字段 noSuchKey', edits: [{ jsonPath: 'tasks[0].noSuchKey', value: 'x' }] },
+    { label: '下标越界', fragment: '下标 [9] 越界', edits: [{ jsonPath: 'tasks[9].title', value: 'x' }] },
+    { label: '同字段重复', fragment: '.jsonPath 重复', edits: [{ jsonPath: 'tasks[0].title', value: 'a' }, { jsonPath: 'spec.tasks[0].title', value: 'b' }] },
   ]
   const draftXorRoots = []
   for (const draftXorCase of draftXorCases) {
@@ -6019,10 +6058,11 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     mkdirSync(draftXorDir, { recursive: true })
     const draftXorName = '方案-' + draftEditBase + '-xor.md_mid'
     const draftXorPath = join(draftXorDir, draftXorName)
-    writeFileSync(draftXorPath, draftValidPlanText, 'utf8')
-    let draftXorError = ''
-    try { await draftXorTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftXorName, edits: [draftXorCase.edit] }, draftExecOf(draftXorRoot)) } catch (error) { draftXorError = error instanceof Error ? error.message : String(error) }
-    checkTrue('DRAFT29 edits 的 ' + draftXorCase.label + ' → execute 抛出且 message 含「整批不生效」与「' + draftXorCase.fragment + '」（已到 applyEdits，不是更早的「草稿不存在」）、草稿磁盘内容零变化、零写盘', draftXorError.includes('整批不生效') && draftXorError.includes(draftXorCase.fragment) && !draftXorError.includes('草稿不存在') && readFileSync(draftXorPath, 'utf8') === draftValidPlanText && draftXorTools.io.length === 0)
+    const draftXorTexts = encodeSpecDraft(draftEditBase + '-xor', validDraftSpec())
+    writeFileSync(draftXorPath, draftXorTexts.planText, 'utf8')
+    writeFileSync(join(draftXorDir, draftXorName.replace('方案-', '验收-')), draftXorTexts.checklistText, 'utf8')
+    const draftXorResult = await draftXorTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftXorName, edits: draftXorCase.edits }, draftExecOf(draftXorRoot))
+    checkTrue('DRAFT29 edits 的 ' + draftXorCase.label + ' → 返回 not-saved 且 error 含「整批不生效」与「' + draftXorCase.fragment + '」（已到 jsonPath 预审，不是更早的「草稿不存在」）、草稿磁盘内容零变化、零写盘', draftXorResult !== null && typeof draftXorResult === 'object' && draftXorResult.status === 'not-saved' && draftXorResult.error.includes('整批不生效') && draftXorResult.error.includes(draftXorCase.fragment) && !draftXorResult.error.includes('草稿不存在') && readFileSync(draftXorPath, 'utf8') === draftXorTexts.planText && draftXorTools.io.length === 0)
     draftXorRoots.push(draftXorRoot)
   }
   // ② DRAFT30 空数组 edits 契约：合法且合同本就通过的成对草稿 + edits: [] → 零编辑、直接重跑全套检测并转正；
@@ -6034,14 +6074,17 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftEmptyEditsBase = draftEditBase + '-empty-edits'
   const draftEmptyEditsPlanName = '方案-' + draftEmptyEditsBase + '.md_mid'
   const draftEmptyEditsCheckName = '验收-' + draftEmptyEditsBase + '.md_mid'
-  writeFileSync(join(draftEmptyEditsDir, draftEmptyEditsPlanName), draftValidPlanText, 'utf8')
-  writeFileSync(join(draftEmptyEditsDir, draftEmptyEditsCheckName), draftValidChecklistText, 'utf8')
-  const draftEmptyEditsContract = validateRealSavePlanContract(draftValidPlanText, draftValidChecklistText)
+  const draftEmptyEditsSpec = validDraftSpec()
+  const draftEmptyEditsTexts = encodeSpecDraft(draftEmptyEditsBase, draftEmptyEditsSpec)
+  writeFileSync(join(draftEmptyEditsDir, draftEmptyEditsPlanName), draftEmptyEditsTexts.planText, 'utf8')
+  writeFileSync(join(draftEmptyEditsDir, draftEmptyEditsCheckName), draftEmptyEditsTexts.checklistText, 'utf8')
+  const draftEmptyEditsRendered = draftRenderOf(draftEmptyEditsSpec)
+  const draftEmptyEditsContract = validateRealSavePlanContract(draftEmptyEditsRendered.plan, draftEmptyEditsRendered.checklist)
   const draftEmptyEditsResult = await draftEmptyEditsTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftEmptyEditsPlanName, edits: [] }, draftExecOf(draftEmptyEditsRoot))
   const draftEmptyEditsRootDir = join(draftEmptyEditsRoot, draftSavePlanDir)
   const draftEmptyEditsPromotedPlan = join(draftEmptyEditsRootDir, '方案-' + draftEmptyEditsBase + '.md')
   const draftEmptyEditsPromotedCheck = join(draftEmptyEditsRootDir, '验收-' + draftEmptyEditsBase + '.md')
-  checkTrue('DRAFT30 edits 为空数组 → 零编辑直接重跑检测并 promoted、正式方案/验收逐字等于草稿原文、两份草稿已删除', draftEmptyEditsContract.ok === true && draftEmptyEditsResult !== null && typeof draftEmptyEditsResult === 'object' && draftEmptyEditsResult.status === 'promoted' && draftEmptyEditsResult.error === '' && Array.isArray(draftEmptyEditsResult.paths) && draftEmptyEditsResult.paths.length === 2 && draftSamePath(draftEmptyEditsResult.paths[0], draftEmptyEditsPromotedPlan) && draftSamePath(draftEmptyEditsResult.paths[1], draftEmptyEditsPromotedCheck) && draftEmptyEditsTools.io.length === 2 && draftEmptyEditsTools.io[0].op === 'replace' && draftEmptyEditsTools.io[1].op === 'commit' && draftSamePath(draftEmptyEditsTools.io[1].dir, draftEmptyEditsRootDir) && readFileSync(draftEmptyEditsPromotedPlan, 'utf8') === draftValidPlanText && readFileSync(draftEmptyEditsPromotedCheck, 'utf8') === draftValidChecklistText && !existsSync(join(draftEmptyEditsDir, draftEmptyEditsPlanName)) && !existsSync(join(draftEmptyEditsDir, draftEmptyEditsCheckName)))
+  checkTrue('DRAFT30 edits 为空数组 → 零编辑直接重跑检测并 promoted、正式方案/验收逐字等于渲染产物、两份草稿已删除', draftEmptyEditsContract.ok === true && draftEmptyEditsResult !== null && typeof draftEmptyEditsResult === 'object' && draftEmptyEditsResult.status === 'promoted' && draftEmptyEditsResult.error === '' && Array.isArray(draftEmptyEditsResult.paths) && draftEmptyEditsResult.paths.length === 2 && draftSamePath(draftEmptyEditsResult.paths[0], draftEmptyEditsPromotedPlan) && draftSamePath(draftEmptyEditsResult.paths[1], draftEmptyEditsPromotedCheck) && draftEmptyEditsTools.io.length === 1 && draftEmptyEditsTools.io[0].op === 'commit' && draftSamePath(draftEmptyEditsTools.io[0].dir, draftEmptyEditsRootDir) && readFileSync(draftEmptyEditsPromotedPlan, 'utf8') === draftEmptyEditsRendered.plan && readFileSync(draftEmptyEditsPromotedCheck, 'utf8') === draftEmptyEditsRendered.checklist && !existsSync(join(draftEmptyEditsDir, draftEmptyEditsPlanName)) && !existsSync(join(draftEmptyEditsDir, draftEmptyEditsCheckName)))
   // ③ DRAFT31 save_plan 侧 dumpDrafts 写失败降级：注入抛错的 atomicReplace，夹具用非摘要超限的合同失败（draftInvalidPair）；
   //    断言最终抛出的仍是原本的校验失败报错（未被掩盖），末尾恰为该降级说明（带「草稿未写成」与注入错误本身）。
   const draftDumpFailRoot = makeWTemp('dsh-plan-draft-dump-fail')
@@ -6049,8 +6092,8 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftDumpFailTools = draftBrokenWriteToolsFor(draftDumpFailRoot, draftSavePlanDir, draftDumpFailFailure)
   let draftDumpFailError = ''
   try { await draftDumpFailTools.savePlan.execute({ spec: draftInvalidSpec }, draftExecOf(draftDumpFailRoot)) } catch (error) { draftDumpFailError = error instanceof Error ? error.message : String(error) }
-  const draftDumpFailSuffix = draftDumpFailError.startsWith(draftInvalidContract.error) ? draftDumpFailError.slice(draftInvalidContract.error.length) : ''
-  checkTrue('DRAFT31 save_plan 草稿写失败 → 仍抛原校验失败报错（未被掩盖）、末尾恰为「（草稿未写成：注入错误）」（非「未解析到可写的草稿目录」降级）、零 commit 零落盘', draftInvalidContract.ok === false && draftInvalidContract.limitExceeded === false && draftDumpFailSuffix === '（草稿未写成：' + draftDumpFailFailure + '）' && !draftDumpFailError.includes('可用 edit_plan_draft') && !draftDumpFailError.includes('草稿：') && draftDumpFailTools.io.length === 1 && draftDumpFailTools.io[0].op === 'replace' && draftDumpFailTools.io.filter((entry) => entry.op === 'commit').length === 0 && draftNamesOf(join(draftDumpFailRoot, draftSavePlanDir)).join('|') === '')
+  const draftDumpFailSuffix = draftDumpFailError.endsWith('（草稿未写成：' + draftDumpFailFailure + '）') ? '（草稿未写成：' + draftDumpFailFailure + '）' : ''
+  checkTrue('DRAFT31 save_plan 草稿写失败 → 仍抛原校验失败报错（未被掩盖）、末尾恰为「（草稿未写成：注入错误）」（非「未解析到可写的草稿目录」降级）、零 commit 零落盘', draftInvalidPair.diagnostics.length > 0 && draftDumpFailError.startsWith('save_plan: spec 结构规范失败：') && draftInvalidPair.diagnostics.every((text) => draftDumpFailError.includes(text)) && draftDumpFailSuffix === '（草稿未写成：' + draftDumpFailFailure + '）' && !draftDumpFailError.includes('可用 edit_plan_draft') && !draftDumpFailError.includes('草稿：') && draftDumpFailTools.io.length === 1 && draftDumpFailTools.io[0].op === 'replace' && draftDumpFailTools.io.filter((entry) => entry.op === 'commit').length === 0 && draftNamesOf(join(draftDumpFailRoot, draftSavePlanDir)).join('|') === '')
   // ④ DRAFT32 edit 侧草稿写回失败：同样注入抛错的 atomicReplace，对白名单内合法成对草稿执行一次合法 edits。
   const draftWriteBackFailRoot = makeWTemp('dsh-plan-draft-write-back-fail')
   const draftWriteBackFailFailure = 'DRAFT32 注入的草稿写回失败（atomicReplace 桩）'
@@ -6060,52 +6103,123 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftWriteBackFailBase = draftEditBase + '-write-back-fail'
   const draftWriteBackFailPlanName = '方案-' + draftWriteBackFailBase + '.md_mid'
   const draftWriteBackFailCheckName = '验收-' + draftWriteBackFailBase + '.md_mid'
-  writeFileSync(join(draftWriteBackFailDir, draftWriteBackFailPlanName), draftValidPlanText, 'utf8')
-  writeFileSync(join(draftWriteBackFailDir, draftWriteBackFailCheckName), draftValidChecklistText, 'utf8')
-  const draftWriteBackFailIndex = draftActionLineIndex(draftValidPlanText)
-  const draftWriteBackFailNextLine = draftLinesOf(draftValidPlanText)[draftWriteBackFailIndex] + '（草稿写回失败用例）'
+  const draftWriteBackFailSpec = validDraftSpec()
+  const draftWriteBackFailTexts = encodeSpecDraft(draftWriteBackFailBase, draftWriteBackFailSpec)
+  writeFileSync(join(draftWriteBackFailDir, draftWriteBackFailPlanName), draftWriteBackFailTexts.planText, 'utf8')
+  writeFileSync(join(draftWriteBackFailDir, draftWriteBackFailCheckName), draftWriteBackFailTexts.checklistText, 'utf8')
+  const draftWriteBackFailNextAction = draftWriteBackFailSpec.tasks[0].files[0].points[0].action + '（草稿写回失败用例）'
   let draftWriteBackFailError = ''
-  try { await draftWriteBackFailTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftWriteBackFailPlanName, edits: [{ line: draftWriteBackFailIndex + 1, text: draftWriteBackFailNextLine }] }, draftExecOf(draftWriteBackFailRoot)) } catch (error) { draftWriteBackFailError = error instanceof Error ? error.message : String(error) }
-  checkTrue('DRAFT32 草稿写回失败 → 抛出「edit_plan_draft: 草稿写回失败」且带注入错误、草稿磁盘内容零变化（两份草稿仍在且逐字未变）、无转正工件、零 commit', draftWriteBackFailIndex >= 0 && draftWriteBackFailError.startsWith('edit_plan_draft: 草稿写回失败：') && draftWriteBackFailError.includes(draftWriteBackFailFailure) && draftWriteBackFailTools.io.length === 1 && draftWriteBackFailTools.io[0].op === 'replace' && readFileSync(join(draftWriteBackFailDir, draftWriteBackFailPlanName), 'utf8') === draftValidPlanText && readFileSync(join(draftWriteBackFailDir, draftWriteBackFailCheckName), 'utf8') === draftValidChecklistText && draftNamesOf(draftWriteBackFailDir).length === 2 && draftNamesOf(join(draftWriteBackFailRoot, draftSavePlanDir)).filter((name) => name.endsWith('.md')).length === 0)
-  const lineEditName = '方案-line-semantics.md_mid'
+  try { await draftWriteBackFailTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftWriteBackFailPlanName, edits: [{ jsonPath: 'tasks[0].files[0].points[0].action', value: draftWriteBackFailNextAction }] }, draftExecOf(draftWriteBackFailRoot)) } catch (error) { draftWriteBackFailError = error instanceof Error ? error.message : String(error) }
+  checkTrue('DRAFT32 草稿写回失败 → 抛出「edit_plan_draft: 草稿写回失败」且带注入错误、草稿磁盘内容零变化（两份草稿仍在且逐字未变）、无转正工件、零 commit', draftWriteBackFailError.startsWith('edit_plan_draft: 草稿写回失败：') && draftWriteBackFailError.includes(draftWriteBackFailFailure) && draftWriteBackFailTools.io.length === 1 && draftWriteBackFailTools.io[0].op === 'replace' && readFileSync(join(draftWriteBackFailDir, draftWriteBackFailPlanName), 'utf8') === draftWriteBackFailTexts.planText && readFileSync(join(draftWriteBackFailDir, draftWriteBackFailCheckName), 'utf8') === draftWriteBackFailTexts.checklistText && draftNamesOf(draftWriteBackFailDir).length === 2 && draftNamesOf(join(draftWriteBackFailRoot, draftSavePlanDir)).filter((name) => name.endsWith('.md')).length === 0)
+  const lineEditBase = 'line-semantics'
+  const lineEditName = '方案-' + lineEditBase + '.md_mid'
+  const lineEditCheckName = '验收-' + lineEditBase + '.md_mid'
   const lineEditPath = join(draftEditDir, lineEditName)
-  const applyLineEdit = (edits) => draftEditTools.draft.execute({ path: lineEditPath, edits }, draftExecOf(draftEditRoot))
-  const lineEditBefore = '甲\r\n乙\r\n丙\r\n'
+  const lineEditCheckPath = join(draftEditDir, lineEditCheckName)
+  const applyDraftEdit = (edits) => draftEditTools.draft.execute({ path: lineEditPath, edits }, draftExecOf(draftEditRoot))
+  // 待修区留一条不修掉的 spec 诊断，保证每次编辑都是「有改动但未通过」→ 写回 + saved-with-errors。
+  const lineEditSpec = validDraftSpec()
+  lineEditSpec.tasks[0].expectations = []
+  const lineEditTexts = encodeSpecDraft(lineEditBase, lineEditSpec)
+  writeFileSync(lineEditPath, lineEditTexts.planText, 'utf8')
+  writeFileSync(lineEditCheckPath, lineEditTexts.checklistText, 'utf8')
+  const lineEditBefore = readFileSync(lineEditPath, 'utf8')
   const rejectedBatches = [
-    ['同原行先删后改', [{ line: 2, drop: true }, { line: 2, text: '覆盖错行' }], '重复行号 2'],
-    ['同原行先改后删', [{ line: 2, text: '编辑冲突' }, { line: 2, drop: true }], '重复行号 2'],
+    ['行级删行', [{ line: 2, drop: true }, { jsonPath: 'tasks[0].title', value: '覆盖标题' }], '.line 已退役'],
+    ['行级改文本', [{ line: 2, text: '编辑冲突' }, { jsonPath: 'tasks[0].title', value: '覆盖标题' }], '.line 已退役'],
   ]
   for (const [label, eol] of [['LF', '\n'], ['CRLF', '\r\n'], ['CR', '\r']]) {
-    for (const field of ['text', 'insert']) rejectedBatches.push([field + ' 夹带 ' + label, [{ line: 2, [field]: '甲' + eol + '乙' }], '不能包含换行'])
+    for (const field of ['text', 'insert', 'drop']) {
+      const edit = field === 'drop' ? { line: 2, drop: true } : { line: 2, [field]: '甲' + eol + '乙' }
+      rejectedBatches.push([field + ' 夹带 ' + label, [edit, { jsonPath: 'tasks[0].title', value: '覆盖标题' }], '.line 已退役'])
+    }
   }
   for (const [label, edits, fragment] of rejectedBatches) {
     writeFileSync(lineEditPath, lineEditBefore, 'utf8')
     const oldIoCount = draftEditTools.io.length
-    let message = ''
-    try { await applyLineEdit([{ line: 3, text: '本批合法项也不得写入' }, ...edits]) } catch (error) { message = error instanceof Error ? error.message : String(error) }
-    checkTrue('DRAFT33 ' + label + '：整批拒绝，逐字保留，零写回和转正', message.includes(fragment) && message.includes('整批不生效') && draftEditTools.io.length === oldIoCount && readFileSync(lineEditPath, 'utf8') === lineEditBefore)
+    const rejected = await applyDraftEdit(edits)
+    checkTrue('DRAFT33 ' + label + '：整批拒绝，逐字保留，零写回和转正', rejected.status === 'not-saved' && rejected.error.includes(fragment) && rejected.error.includes('整批不生效') && draftEditTools.io.length === oldIoCount && readFileSync(lineEditPath, 'utf8') === lineEditBefore)
   }
-  const standardEdits = [{ line: 3, drop: true }, { line: 1, text: '换甲' }, { line: 2, insert: '前置' }]
+  // DRAFT34：合法 jsonPath 编辑一律由序列化器重排字节——换行统一为 LF、转义交给 JSON.stringify。
+  const lineEditSegmentsOf = (jsonPath) => {
+    const segments = []
+    for (const part of String(jsonPath).split('.')) {
+      segments.push(part.split('[')[0])
+      for (const match of part.matchAll(/\[(\d+)\]/g)) segments.push(Number(match[1]))
+    }
+    return segments
+  }
+  const lineEditExpectedSpec = (edits) => {
+    const next = JSON.parse(lineEditTexts.planText.split('\n').slice(3, -3).join('\n'))
+    for (const edit of edits) {
+      const segments = lineEditSegmentsOf(edit.jsonPath)
+      let container = next
+      for (const segment of segments.slice(0, -1)) container = container[segment]
+      container[segments.at(-1)] = edit.value
+    }
+    return encodeSpecDraft(lineEditBase, next)
+  }
+  const mixedEolDraft = lineEditTexts.planText.split('\n').slice(0, -1).map((line, index) => line + (index % 3 === 0 ? '\r\n' : index % 3 === 1 ? '\r' : '\n')).join('')
   const validLineEdits = [
-    ['LF 与终止换行', '甲\n乙\n丙\n', standardEdits, '换甲\n前置\n乙\n', 3],
-    ['CRLF 无终止换行、删末行', '甲\r\n乙\r\n丙', standardEdits, '换甲\r\n前置\r\n乙', 3],
-    ['纯 CR 和终止换行', '甲\r乙\r丙\r', standardEdits, '换甲\r前置\r乙\r', 3],
-    ['混合换行及末行插入格式', '甲\r\n乙\n丙\r丁', [{ line: 2, drop: true }, { line: 3, text: '换丙' }, { line: 4, insert: '前置' }], '甲\r\n换丙\r前置\r丁', 4],
-    ['混合换行空批不改字节', '甲\r\n乙\n丙\r丁', [], '甲\r\n乙\n丙\r丁', 4],
-    ['单行无换行的插入默认 LF', '原行', [{ line: 1, insert: '前置' }], '前置\n原行', 2],
-    ['删唯一行保留空文件', '原行\r\n', [{ line: 1, drop: true }], '', 0],
+    ['LF 与终止换行', lineEditTexts.planText, [{ jsonPath: 'tasks[0].title', value: '换标题' }]],
+    ['CRLF 与终止换行', lineEditTexts.planText.split('\n').join('\r\n'), [{ jsonPath: 'tasks[0].title', value: '换标题' }]],
+    ['纯 CR 和终止换行', lineEditTexts.planText.split('\n').join('\r'), [{ jsonPath: 'tasks[0].selfChecks[0]', value: '换自检' }]],
+    ['混合换行多字段整批', mixedEolDraft, [{ jsonPath: 'tasks[0].title', value: '换标题' }, { jsonPath: 'tasks[0].files[0].points[0].action', value: '换动作' }]],
+    ['值含 CRLF 文本由序列化器转义', lineEditTexts.planText, [{ jsonPath: 'tasks[0].title', value: '甲\r\n乙' }]],
   ]
-  for (const [label, original, edits, expected, count] of validLineEdits) {
+  for (const [label, original, edits] of validLineEdits) {
     writeFileSync(lineEditPath, original, 'utf8')
     const oldIoCount = draftEditTools.io.length
-    const edited = await applyLineEdit(edits)
-    checkTrue('DRAFT34 ' + label + '：落盘字节及回报行数符合预期', edited.status === 'saved-with-errors' && edited.lineCount === count && draftEditTools.io.length === oldIoCount + 1 && draftEditTools.io.at(-1).op === 'replace' && Buffer.from(expected).equals(readFileSync(lineEditPath)))
+    const expected = lineEditExpectedSpec(edits)
+    const edited = await applyDraftEdit(edits)
+    checkTrue('DRAFT34 ' + label + '：落盘字节及回报行数符合预期', edited.status === 'saved-with-errors' && edited.lineCount === draftLinesOf(expected.planText).length - 1 && draftEditTools.io.length === oldIoCount + 1 && draftEditTools.io.at(-1).op === 'replace' && Buffer.from(expected.planText).equals(readFileSync(lineEditPath)))
   }
+  writeFileSync(lineEditPath, lineEditTexts.planText, 'utf8')
   const emptyIoCount = draftEditTools.io.length
-  let emptyDraftError = ''
-  try { await applyLineEdit([{ line: 1, insert: '不由 07-05 新增能力' }]) } catch (error) { emptyDraftError = error instanceof Error ? error.message : String(error) }
-  checkTrue('DRAFT35 07-05 暂缓：删空后的第 1 行插入依旧越界且无写入', emptyDraftError.includes('共 0 行') && readFileSync(lineEditPath).length === 0 && draftEditTools.io.length === emptyIoCount)
+  const emptyBatch = await applyDraftEdit([])
+  checkTrue('DRAFT34 混合换行空批不改字节', emptyBatch.status === 'not-saved' && draftEditTools.io.length === emptyIoCount && readFileSync(lineEditPath, 'utf8') === lineEditTexts.planText)
+  const emptyDraftPath = join(draftEditDir, '方案-line-empty.md_mid')
+  writeFileSync(emptyDraftPath, '', 'utf8')
+  const emptyDraftResult = await draftEditTools.draft.execute({ path: emptyDraftPath, edits: [{ line: 1, insert: '不由 07-05 新增能力' }] }, draftExecOf(draftEditRoot))
+  checkTrue('DRAFT35 07-05 暂缓：删空后的第 1 行插入依旧被拒且无写入', emptyDraftResult.status === 'not-saved' && emptyDraftResult.error.includes('草稿不是 spec 待修区格式') && readFileSync(emptyDraftPath).length === 0 && draftEditTools.io.length === emptyIoCount)
 
+  // ⑩ 闭环：一次 save_plan 同时报出 C 类检查签名诊断与锚点反查失败 → 草稿为 spec-draft JSON →
+  //    jsonPath 逐项修完即转正；同一份草稿上的行级 line 编辑被拒且零写回。
+  const closedLoopRoot = makeWTemp('dsh-plan-draft-closed-loop')
+  const closedLoopAnchorFile = 'g2-synthetic/closed-loop-anchor.js'
+  mkdirSync(join(closedLoopRoot, 'g2-synthetic'), { recursive: true })
+  writeFileSync(join(closedLoopRoot, closedLoopAnchorFile), '唯一闭环锚点\n其他内容\n', 'utf8')
+  const closedLoopSpec = validDraftSpec()
+  closedLoopSpec.tasks[0].files = [{ path: closedLoopAnchorFile, operation: 'modify', points: [{ action: '闭环修复目标文件', anchor: '不存在的闭环锚点', acceptance: { location: '锚点被替换', expectations: ['目标文件存在'] } }] }]
+  closedLoopSpec.checks = [draftCheckSpec('check-1', '闭环'), draftCheckSpec('check-2', '闭环')]
+  closedLoopSpec.tasks[0].formalAcceptance = ['check-1', 'check-2']
+  const closedLoopState = { commits: 0, replacements: 0 }
+  const closedLoopDeps = {
+    savePlanDir: draftSavePlanDir,
+    getPathContext: () => createPathContext({ workspaceRoot: closedLoopRoot, hostDataRoot: isolatedDshHome }),
+    atomicReplace: (...args) => { closedLoopState.replacements += 1; return replaceDraftPair(...args) },
+    atomicCommit: (...args) => { closedLoopState.commits += 1; return commitDraftPair(...args) },
+  }
+  let closedLoopError = ''
+  try { await createSaveToolFactories(closedLoopDeps).defineSavePlan().execute({ spec: closedLoopSpec }, draftExecOf(closedLoopRoot)) } catch (caught) { closedLoopError = String(caught.message) }
+  const closedLoopDir = join(closedLoopRoot, draftSavePlanDir, 'draft')
+  const closedLoopNames = draftNamesOf(closedLoopDir)
+  const closedLoopBase = closedLoopNames.length === 2 ? closedLoopNames.find((name) => name.startsWith('方案-')).slice('方案-'.length, -'.md_mid'.length) : ''
+  const closedLoopPlanPath = join(closedLoopDir, '方案-' + closedLoopBase + '.md_mid')
+  const closedLoopPlanText = existsSync(closedLoopPlanPath) ? readFileSync(closedLoopPlanPath, 'utf8') : ''
+  const closedLoopState0 = closedLoopBase === '' ? null : readSpecDraftPair(closedLoopBase, closedLoopPlanText, readFileSync(join(closedLoopDir, '验收-' + closedLoopBase + '.md_mid'), 'utf8'))
+  checkTrue('DRAFT-CLOSED 一次 save_plan 同轮报出 C 类检查签名诊断与锚点反查失败，且草稿为 spec-draft JSON 封装', closedLoopError.startsWith('save_plan: spec 结构规范失败：') && closedLoopError.includes('不同检查 ID 不得重复定义相同的取证方式') && closedLoopError.includes('锚点反查失败') && closedLoopError.includes('锚点未找到：' + closedLoopAnchorFile) && closedLoopError.indexOf('不同检查 ID 不得重复定义相同的取证方式') < closedLoopError.indexOf('锚点反查失败') && closedLoopNames.length === 2 && closedLoopNames.every((name) => name.endsWith('.md_mid')) && closedLoopPlanText.startsWith('<!-- extra-plan:spec-draft:plan:') && closedLoopState0 !== null && typeof closedLoopState0.json === 'string' && JSON.stringify(JSON.parse(closedLoopState0.json)) === JSON.stringify(closedLoopSpec) && closedLoopState.commits === 0)
+  const closedLoopTool = createPlanDraftToolFactories(closedLoopDeps).defineEditPlanDraft()
+  const closedLoopLineEdit = await closedLoopTool.execute({ path: closedLoopPlanPath, edits: [{ line: 1, text: '行级编辑不再支持' }] }, draftExecOf(closedLoopRoot))
+  checkTrue('DRAFT-CLOSED 同一份草稿上行级 line 编辑被拒且零写回', closedLoopLineEdit.status === 'not-saved' && closedLoopLineEdit.error.includes('.line 已退役') && closedLoopLineEdit.error.includes('整批不生效') && readFileSync(closedLoopPlanPath, 'utf8') === closedLoopPlanText && closedLoopState.replacements === 1 && closedLoopState.commits === 0)
+  const closedLoopFixedSpec = JSON.parse(JSON.stringify(closedLoopSpec))
+  closedLoopFixedSpec.tasks[0].files[0].points[0].anchor = '唯一闭环锚点'
+  closedLoopFixedSpec.checks[1].checks = ['node --check ' + closedLoopAnchorFile]
+  const closedLoopDone = await closedLoopTool.execute({ path: closedLoopPlanPath, edits: [
+    { jsonPath: 'tasks[0].files[0].points[0].anchor', value: '唯一闭环锚点' },
+    { jsonPath: 'checks[1].checks', value: closedLoopFixedSpec.checks[1].checks },
+  ] }, draftExecOf(closedLoopRoot))
+  checkTrue('DRAFT-CLOSED jsonPath 编辑修完即转正，正式工件取本轮渲染产物、草稿清理', closedLoopDone.status === 'promoted' && closedLoopDone.paths.length === 2 && draftRenderOf(closedLoopFixedSpec).diagnostics.length === 0 && readFileSync(closedLoopDone.paths[0], 'utf8').includes('唯一闭环锚点') && readFileSync(closedLoopDone.paths[0], 'utf8').includes('- 修改位置：L1') && existsSync(closedLoopDone.paths[1]) && closedLoopState.commits === 1 && closedLoopState.replacements === 2 && draftNamesOf(closedLoopDir).length === 0 && !existsSync(closedLoopPlanPath))
   const policyRoot = join(draftEditRoot, 'policy-tail')
   const policySibling = join(draftEditRoot, 'policy-tail-sibling')
   mkdirSync(policyRoot)
@@ -6134,7 +6248,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     checkTrue('DRAFT38 UNC 共享根保持原意并拒绝不同共享（仅词法，不访问网络）', resolveWorkspacePath(uncContext, uncRoot).path === uncRoot && resolveWorkspacePath(uncContext, uncChild).path === uncChild && rejectCode === 'ROOT_ESCAPE')
   }
   // ⑩ 清理本块临时根。
-  const draftRoots = [...repairRoots, draftFailRoot, draftEscapeRoot, draftNullRoot, draftEditRoot, draftMarkerRoot, draftMarkerEditRoot, draftPairMissingRoot, draftSourceFailRoot, draftEvidenceRoot, draftPromoteFailRoot, draftCheckEditRoot, ...draftXorRoots, draftEmptyEditsRoot, draftDumpFailRoot, draftWriteBackFailRoot]
+  const draftRoots = [...repairRoots, draftFailRoot, draftEscapeRoot, draftNullRoot, draftEditRoot, draftMarkerRoot, draftMarkerEditRoot, draftPairMissingRoot, draftSourceFailRoot, draftEvidenceRoot, draftPromoteFailRoot, draftCheckEditRoot, ...draftXorRoots, draftEmptyEditsRoot, draftDumpFailRoot, draftWriteBackFailRoot, closedLoopRoot]
   for (const root of draftRoots) rmSync(root, { recursive: true, force: true })
   checkTrue('DRAFT22 测毕清理本块临时工作区根（makeWTemp 各场景目录不再存在）', draftRoots.every((root) => !existsSync(root)))
 }
