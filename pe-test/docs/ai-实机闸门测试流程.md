@@ -7,7 +7,7 @@
 > 每次实机/静态报告的同一部署配置快照必须包含 A=anchoredBootstrap、C=creativeMode、M=toolPresentationMode（以及其余既有设置）；F=尚无 tool/call、L=首个 tool/call 后。C=0/C=1 均核对模型可见投影与 catalog；A=1/F/main-planner 在 durable user/message 写入前整条过滤 agent-instructions 与 skill-catalog，A=1/L 由宿主自然恢复；C=0 不把展示隐藏误当 runtime binding（运行时绑定）安全隔离，C 差异在 L/非 gated 面核对。
 
 > **P2-3 输出判据分流**：Native 直呼成功的 `save_plan` 结果必须只有一个 `text` 内容块，正文严格为 `String(paths[0])` 与 `String(paths[1])` 两行、只含一个换行；PTC/run_code 内部值只保留 `{paths}`，必须由程序显式 `return` 或 `console.log` 才能在外层可见。外层 `run_code` JSON、日志、沙箱提示和审计 `arguments` 都不是精确两行的成功正文；官方 renderer 不改；本文其余各处「structured output value 仍仅含 paths 数组」判据的取证方式一律按 1.6 分层，实机不作该判据。
-> **双根、维护CLI与无参口径**：维护 W 取可信源树布局，部署/会话 W 取 `session.header.cwd`；H 只来自真实 Host context/精确能力或维护测试显式 `--host-root` 与精确 `--profile`/`--file`/会话目标。环境变量存在不授数据 H，`DSH_INSTALL_ROOT`+host-preload 仅是只读代码根许可；非法原始根先拒，H/W 重叠按用途分类且 Host 资源只读。维护会话可用 `--session-dir`，或 `--session`+`--sessions-dir`（step-07 为 `--session`+`--sessions-dir`，宿主数据根加 `--host-root`、直接 child 加 `--discover-children`）；工具清单、会话解码及真实会话查看器也支持显式位置目录，仍须符合 W/H 授权；`--discover-children` 必须显式绑定会话，最多 512 候选、每个日志头最多 262144 字节，坏头/超限为 `INCOMPLETE`，默认不读兄弟。无显式会话选择时记 `NOT-RUN`（exit 0）；显式选择非法/不完整、或选择后缺必填 suffix 时是输入错误（exit 1），均不得自动扫或取最新会话；`SESSION_ID` 只作报告/输出字段。清理默认只预览，只有显式 `--file` + `--apply` 才写。本段不改变 A01-A63 顺序、C9 跨轮逐字规则或 shell 写拦截规则。
+> **双根、维护CLI与无参口径**：维护 W 取可信源树布局，部署/会话 W 取 `session.header.cwd`；H 只来自真实 Host context/精确能力或维护测试显式 `--host-root` 与精确 `--profile`/`--file`/会话目标。环境变量存在不授数据 H，`DSH_INSTALL_ROOT`+host-preload 仅是只读代码根许可；非法原始根先拒，H/W 重叠按用途分类且 Host 资源只读。维护会话可用 `--session-dir`，或 `--session`+`--sessions-dir`（step-07 为 `--session`+`--sessions-dir`，宿主数据根加 `--host-root`、直接 child 加 `--discover-children`）；工具清单、会话解码及真实会话查看器也支持显式位置目录，仍须符合 W/H 授权；`--discover-children` 必须显式绑定会话，最多 512 候选、每个日志头最多 262144 字节，坏头/超限为 `INCOMPLETE`，默认不读兄弟。无显式会话选择时记 `NOT-RUN`（exit 0）；显式选择非法/不完整、或选择后缺必填 suffix 时是输入错误（exit 1），均不得自动扫或取最新会话；`SESSION_ID` 只作报告/输出字段。清理默认只预览，只有显式 `--file` + `--apply` 才写。本段不改变 A01-A63 顺序、两轮独立判定口径或 shell 写拦截规则。
 
 ## 单插件迁出 `@local` 的 HUMAN 部署顺序
 
@@ -29,7 +29,7 @@
 - [第 0 节与配置快照](#0-前置检查先检测当前模式)、[7.1 前置状态](#71-前置状态搭建)：A/C/M 均从 settings 权威行读取，M 直接取统一全局行，并与内存 definition 的 executor 行身份对拍（`tool-executor-native` 或 `tool-executor-ptc`）。
 - [A21 表项](#二a-表闸门用例字典a01-a63)：主语固定为被测 run_code 内每个 tools.* 调用点；脚本自身的外层 try/catch 不替代该合同。
 - A21 两段归属：拦截面归 **第二轮 2A 段**（见 3.2.7 的归轮定稿与 3.4.1 的「A21 拦截面批」），放行面归 **2B 段**（见 3.4.8 第 1 项）；本条与 A 表 A21 行分档同口径。
-- C9 判据：**跨轮判据**（见第六部分 C9 条目）——同轮内不可能同时取得直呼单条与聚合行，第一轮直呼单条卡片 ↔ 第二轮 run_code 聚合行必须跨轮逐字比对。
+- 两轮独立判定口径（见第六部分 C9 条目）：native 轮与 ptc 轮是两次独立测试，各自对照 A 表期望逐字判定，互不引用、不做跨轮比对。
 
 ## 0. 前置检查：先检测当前模式
 
@@ -43,7 +43,7 @@
 4. **catchGate 三段口径**：①第一轮（native 轮）固定按 `catchGate=true`（拦截面轮）执行：起步已是 `true` → 直接开始；起步非 true → 在切 native 的**同一次后端权威行更新**中一并设为 `true`。②第二轮切到 `ptc`（U8）时 **`runcodeCatchGate` 保持 `true` 不动**，2A 段仍在拦截面下取聚合行（见 3.3／3.4.1-3.4.7）。③2A 段全部跑完后由 **U9** 把 `runcodeCatchGate` 切为 `false`（放行面段，见 3.4.8）：该键为插件侧配置热读、权威行更新即生效，**不重启、不新开会话**。
 
 > 第 0 节的两轮 mode 前置、catchGate 三段口径（第一轮 true／第二轮 2A 段仍 true／2B 段由 U9 切 false）与「现场 6 词快照」只约束机械闸门回归；PTC 专项的干净 F/L 取证在 ptc 轮内按 C=0/C=1 各开一条 A=1 顶层会话执行。
-> 观察面分工：native 轮看 request/header 的 `tools`（全部直呼工具、无 run_code；anchored 首轮收窄为 shells+read），取证物是**直呼单条 `Error:` 卡片**；ptc 轮看 `system/message` 事件（`source.kind=system-prompt`；F 段=persona 与手写 `tool:read`，L 段=宿主原文）的文本与 run_code 成员聚合行，取证物是**「- <标签>: <子文案>」聚合行**。每轮各自只取一个观察面——同轮内不可能同时取得直呼单条与聚合行，C9 的逐字比对跨轮完成。F/L 归属只按事件流：消息属于其后第一个 `request/header`；`step-04-工具清单查看` 的 `adjacentHeaderLine/phase` 只作辅助，不得单独判 A39/A44 的 F 段。两轮各自的可实机项：第一轮 = A01-A63 的直呼侧（A21 只有 mock/静态兜底，A29/A31/A33 机制上不可达）；第二轮 = **2A 段**（catchGate=true）取 A21 拦截面、A29/A31/A33、A38 弱证据与全部 run_code 聚合面，**2B 段**（catchGate=false）取 A21 放行面与开关局部性佐证（见 3.4）。
+> 观察面分工：native 轮看 request/header 的 `tools`（全部直呼工具、无 run_code；anchored 首轮收窄为 shells+read），取证物是**直呼单条 `Error:` 卡片**；ptc 轮看 `system/message` 事件（`source.kind=system-prompt`；F 段=persona 与手写 `tool:read`，L 段=宿主原文）的文本与 run_code 成员聚合行，取证物是**「- <标签>: <子文案>」聚合行**。每轮各自只取一个观察面——同轮内不可能同时取得直呼单条与聚合行；两轮是独立测试，各自对照 A 表期望逐字判定。F/L 归属只按事件流：消息属于其后第一个 `request/header`；`step-04-工具清单查看` 的 `adjacentHeaderLine/phase` 只作辅助，不得单独判 A39/A44 的 F 段。两轮各自的可实机项：第一轮 = A01-A63 的直呼侧（A21 只有 mock/静态兜底，A29/A31/A33 机制上不可达）；第二轮 = **2A 段**（catchGate=true）取 A21 拦截面、A29/A31/A33、A38 弱证据与全部 run_code 聚合面，**2B 段**（catchGate=false）取 A21 放行面与开关局部性佐证（见 3.4）。
 
 ## 一、总则
 
@@ -67,7 +67,7 @@
 - 自动回归脚本默认 `compact`：成功断言不逐条展开；`--verbose` 只增加成功名称；`--full` 优先于 `--verbose`，恢复成功 expected/actual 与完整成功对象。三种模式的断言集合、PASS/FAIL/SKIP/HUMAN/INCOMPLETE/NOT-RUN 分类、计数和退出码必须一致。失败、validator/deny 原文和清理诊断不受压缩。
 - `node pe-test/tools/step-04-工具清单查看.mjs <单会话目录> --messages` 默认只看会话元数据、工具名、消息 ID/角色/source/行号与 `REQUEST_EXACT`；INBOX_ONLY 只引用同一 MESSAGE 的 ID/行号。需要完整 HEADER/MESSAGE/REQUEST 原文时追加 `--full`。
 - `node pe-test/tools/step-05-会话解码.mjs [会话目录]` 默认按事件类型计数，并以行号/有限摘要列出 agent-preset 与 plan/mode；追加 `--full` 才列完整 data。`step-07-子代理模型与引导取证.mjs` 必须显式设置 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`、直接 child 加 `--discover-children`）和 `PLANNER_PROMPT_SUFFIX`（`SESSION_ID` 只作报告/输出字段）；默认输出 A42/A43 索引（父 `subagent_plan` 关联、父子行号、attempted route、actual provenance、首个 planner 文本块摘要、suffix 等级/exact match），追加 `--full` 才看完整 prompt/event/text。
-- 涉及 Host 代码依赖项时先用 PowerShell 的 `$env:DSH_INSTALL_ROOT = '<本次真实代码根的绝对路径>'` 或 POSIX shell 的 `export DSH_INSTALL_ROOT='<本次真实代码根的绝对路径>'` 显式设置只读代码根，再运行 `node --import ./pe-test/_shared/host-preload.mjs`（仅授只读代码根，不授数据 H）；纯 W/只读取证工具直接 `node`。`node pe-test/tools/一键step测试.mjs --session <顶层ID> --sessions-dir <会话根>` 按工具能力传参：仅 step-04 工具清单查看、step-05 会话解码、step-07 子代理模型与引导取证追加 `--full`；step-06 真实会话查看保持原参数合同，不追加模式参数。主报告不嵌全量 r.out。每个工具摘要登记 HUMAN/NOT-RUN 状态、raw 相对路径、bytes、lines、SHA-256 与有限结构化行；step-07 缺显式 `--session` 或调用环境未显式提供 `PLANNER_PROMPT_SUFFIX` 必须记 `NOT-RUN` 并把原因写入 raw，不能伪记 HUMAN。`pe-test/reports/` 仅为临时证据。回看时先按路径逐字读取，再对 bytes/lines/SHA-256，不能以摘要或 hash 冒充原文。
+- 涉及 Host 代码依赖项时先用 PowerShell 的 `$env:DSH_INSTALL_ROOT = '<本次真实代码根的绝对路径>'` 或 POSIX shell 的 `export DSH_INSTALL_ROOT='<本次真实代码根的绝对路径>'` 显式设置只读代码根，再运行 `node --import ./pe-test/_shared/host-preload.mjs`（仅授只读代码根，不授数据 H）；纯 W/只读取证工具直接 `node`。`node pe-test/tools/一键step测试.mjs --session <顶层ID> --sessions-dir <会话根=包含目标会话目录的直接父目录>` 按工具能力传参：仅 step-04 工具清单查看、step-05 会话解码、step-07 子代理模型与引导取证追加 `--full`；step-06 真实会话查看保持原参数合同，不追加模式参数。主报告不嵌全量 r.out。每个工具摘要登记 HUMAN/NOT-RUN 状态、raw 相对路径、bytes、lines、SHA-256 与有限结构化行；step-07 缺显式 `--session` 或调用环境未显式提供 `PLANNER_PROMPT_SUFFIX` 必须记 `NOT-RUN` 并把原因写入 raw，不能伪记 HUMAN。`pe-test/reports/` 仅为临时证据。回看时先按路径逐字读取，再对 bytes/lines/SHA-256，不能以摘要或 hash 冒充原文。
 
 ### 1.3 用户操作计数规则
 - **用户操作定义**：用户必须亲手、AI 不可代做的动作，仅四类 —— ①选选项（点选 `extra_plan_gate` 弹窗中的某一项）；②跳过或取消（跳过按钮 / 关闭卡片中断）；③更新后端权威行配置；④必要时重启进程（重启 Harness）。
@@ -101,13 +101,13 @@
 - **structured 层（实机不计判据）**：`save_plan` 的 structured output 恒为 `{ paths: [方案文件, 验收文件] }`（`output.schema` 仅声明 `paths`、`additionalProperties:false`）；宿主 v4 会话日志的 `tool/result` 只持久化渲染后的 `message.content`，实测 `data` 键仅 `turn`/`step`/`message`，**不记录 structured 值**，故实机记 `NOT-RUN`，不得以「卡片两行」冒充 structured 验证。
 - **自动断言层（唯一销账入口）**：`step-00` SCHEMA1/G2-H、`step-06` G3-H/S21b/T3 断言 `output.schema` 仅 `paths`、`execute` 返回键集仅 `['paths']`、render 文本等于 paths 逐项 String 化后以换行拼接。
 - **落盘层**：`read` 验证 `方案-*`／`验收-*`／`线索-*` 文件存在且内容非空；目录与命名形态见 save 合同源码，不在正文复述。
-- **PTC 层（run_code 成员路径）**：`save_plan`/`save_probe` 在 run_code 内被调用时，structured 值只在程序内部可见，必须由程序显式 `return` 或 `console.log` 才出现在外层（P2-3）；外层 run_code 结果 JSON、审计 `arguments`、沙箱提示都不是 save 判据。PTC 轮的成功判定按 C9 走「聚合面无拒绝行 ＋ 落盘文件 `read` 验证」，**不比对工具单条卡片**；「宿主 v4 日志不持久化 structured 值」的结论两轮一致。
+- **PTC 层（run_code 成员路径）**：`save_plan`/`save_probe` 在 run_code 内被调用时，structured 值只在程序内部可见，必须由程序显式 `return` 或 `console.log` 才出现在外层（P2-3）；外层 run_code 结果 JSON、审计 `arguments`、沙箱提示都不是 save 判据。PTC 轮的成功判定走「聚合面无拒绝行 ＋ 落盘文件 `read` 验证」，**不比对工具单条卡片**；「宿主 v4 日志不持久化 structured 值」的结论两轮一致。
 
 ### 1.7 edit_plan_draft 输出判据分层（实机可证边界）
 
 - **渲染层（实机唯一判据）**：`edit_plan_draft` 成功内容恰为 1 个 `text` ContentBlock，正文 = 返回值整体的 `JSON.stringify`（`render(_args, value)` 直接序列化返回值，裸字符串会崩宿主）；返回值固定五键 `status`/`paths`/`lineCount`/`diagnostics`/`error`（`additionalProperties:false`）。实机只照录这一层文本并逐键判读 `status`。
 - **structured 层（实机不计判据，与 render 同源）**：structured output 值即同一返回值对象，`render` 正文即该值的 `JSON.stringify`，两者由同一 value 派生、不得各写一份；宿主 v4 日志只持久化渲染后的 `message.content`、不记 structured 值（同 1.6），故实机记 `NOT-RUN`，一致性由自动断言层销账。
-- **落盘层（实机必须 read 复核）**：`promoted` 时核对成对正式文件与 `error`；如提示删除失败，另记草稿残留。`saved-with-errors` 表示修改已写回草稿、未转正；如果是转正写入失败，`error` 只报失败原因并说明草稿已保留。`not-saved` 表示缺稿或命中未探查标记而未写回，标记诊断应注明所属方案。参数、白名单等前置错误可直接抛出。按对应分支核对正式文件、草稿与原内容，不只凭状态判断。
+- **落盘层（实机必须 read 复核）**：`promoted` 时核对成对正式文件与 `error`；如提示删除失败，另记草稿残留。`saved-with-errors` 表示修改已写回草稿、未转正；如果是转正写入失败，`error` 只报失败原因并说明草稿已保留。`not-saved` 表示缺稿、命中未探查标记，或命中待修区封装保护（增删或改写草稿的待修区封装行 → `not-saved`＋「edit_plan_draft: 不得增删或改写待修区封装；本次修改未写回草稿」、零写回）而未写回，标记诊断应注明所属方案。参数、白名单等前置错误可直接抛出。按对应分支核对正式文件、草稿与原内容，不只凭状态判断。
 - **自动断言层（唯一销账入口）**：`step-00` DRAFT 系列断言两工具注册复用同一 `when` 引用（弱集独立、F/L 同进同出）、失败草稿两份且正文逐字、错误文本含两份草稿相对路径与 `edit_plan_draft` 提示、非白名单路径一律拒绝且零落盘、`promoted` 转正与草稿删除、`saved-with-errors` 写回后定位诊断，`not-saved` 零写回及标记所属文本；不得以该层结论冒充实机格。
 - **与 1.6 的分层口径一致**：1.6 管 `save_plan`/`save_probe` 的拒绝与成功文案，本节只管 `edit_plan_draft` 的五键返回值；两者同属「实机只取渲染层 ＋ 落盘 `read` 复核」。PTC 轮经 run_code 成员调用时 structured 值仍在程序内部，必须显式 `return` 或 `console.log` 才可见（P2-3）。
 
@@ -142,7 +142,7 @@
 | A22 | 主会话（恒开） | — | run_code 内 `ask_user_question` 或 `extra_plan_gate` 的结果未正确返回用户层，或无法静态证明返回链（如只调用、只赋值、别名或动态访问、.then 与函数包装） | `run_code 内 <工具名> 的结果未正确返回用户层：请直接 return await tools.<工具名>(...)，或先用变量接收后在紧随的顶层 return 中返回该结果；不得只调用、只赋值、通过别名或动态访问，或用 .then 与函数包装结果`（同一闸门同时覆盖两个工具，文案按实际命中的工具名填入）；**聚合行为单行纯文案、不带工具标签**，ask-gate 虚拟项不计入 header 的「工具组共 N 项」成员数（工具名由文案内的「run_code 内 <工具名> 的结果…」承载） | 同上 | 实机直测 |
 | A23 | 随 A18/A19/A21/A22 | 组内 ≥1 成员触发闸门 | 一次 run_code 触发任一闸门 | `run_code 拆解预审未通过：工具组共 ${members.length} 项（去重后），${denies.length} 项触发闸门，任一触发即整体拒绝：` + 逐行 `- <标签>: <子文案>` | 聚合文案逐行对照 | 随各批自带（0 用户操作） |
 | A24 | planner | 本轮非白名单工具真实调用已达 18 次 | 第 19 次真实调用非白名单工具 | `探查预算已耗尽（本轮已用 ${used}/${budget}）。如探查完成则直接调用 save_plan 落盘；如需继续探查，输出「申请继续探查：<待查项> — <原因>」，主会话将转交用户审批` | 同上（预算随锚点前移重置口径见 3.2.6.1） | 实机直测（planner 序列，须真实连调，见陷阱②） |
-| A25 | planner | 预算耗尽（budgetExceeded(used+1, 18)） | 调 run_code：成员组为空 / 动态访问 / 含非 `save_plan`／`edit_plan_draft` 成员 → 拒；成员组非空且**全部为 `save_plan`／`edit_plan_draft`** → 放行 | A24 耗尽拒句后加一个空格，再接精确渲染串 `预算耗尽后 run_code 仅可调用 save_plan/edit_plan_draft，其他工具均不放行`（白名单按 FREE_TOOLS 动态拼接 `[...FREE_TOOLS].join('/')`——斜杠连接、无空格，现为 `save_plan` 与 `edit_plan_draft` 两项；C9 按此串逐字比对） | 同上（拒批与放行侧各取证一次） | 实机直测（planner 序列：先拒后放行） |
+| A25 | planner | 预算耗尽（budgetExceeded(used+1, 18)） | 调 run_code：成员组为空 / 动态访问 / 含非 `save_plan`／`edit_plan_draft` 成员 → 拒；成员组非空且**全部为 `save_plan`／`edit_plan_draft`** → 放行 | A24 耗尽拒句后加一个空格，再接精确渲染串 `预算耗尽后 run_code 仅可调用 save_plan/edit_plan_draft，其他工具均不放行`（白名单按 FREE_TOOLS 动态拼接 `[...FREE_TOOLS].join('/')`——斜杠连接、无空格，现为 `save_plan` 与 `edit_plan_draft` 两项；按此串逐字比对） | 同上（拒批与放行侧各取证一次） | 实机直测（planner 序列：先拒后放行） |
 | A26 | planner | 剩余 ≤ 阈值且 0<remaining | 继续调用工具（**非拒绝**） | `本轮探查预算还剩 N 次` | **native 轮不连调预算，A24/A25/A26 仅 ptc 2A/2B 取证**；**插件注入消息（native 与 ptc 两轮通用）**：以 `user/message` 事件投递，`source.kind=plugin:dsh-extra-plan`，正文即该文案；在 step 边界生成、**不出现在工具结果里** | 实机直测（planner 序列途中记录；**须逐步调用**，见陷阱⑩） |
 | A27 | planner | — | planner 会话内 pwsh 写命令 | `规划子代理只读：pwsh 仅限只读探查命令，禁止创建/修改/删除文件`；拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」 | 卡片 Error 文案 + step-05 解码 | 实机直测（仅 native 轮：planner 直呼 pwsh 写命令）；PTC 模式下顶层只能看到并直呼 run_code，planner 直呼 pwsh 机制上不可达 → ptc 轮 A27 记 NOT-RUN，同族仅能经 A28 的 bash 成员取证 |
 | A28 | planner | — | planner 的 run_code 成员 bash 写命令（win32 无 bash 工具、直呼不可达；组判定按 name 走闸门） | `规划子代理只读：bash 仅限只读探查命令，禁止创建/修改/删除文件`；拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」 | 聚合行（run_code 成员；标签按 3.1 规则照录） | 实机直测（planner 序列，run_code 成员路径） |
@@ -151,7 +151,7 @@
 | A31 | planner | — | planner 调 subagent_probe | `规划子代理不得委派探查者：subagent_probe 仅主会话可用（探查者属主会话的探查能力）。请用 read/glob/grep 自行核对；确有缺口时输出「申请继续探查：<待查项> — <原因>」，由主会话派探查者并把线索文件路径转达给你（toolFilter 之外的第二道防线）` | mock/直调 或 聚合行（run_code 成员） | 实机·仅 ptc 可实机 |
 | A32 | reviewer / probe（只读子代理） | — | 只读子会话内 pwsh/bash 写命令 | probe：`探查者只读：pwsh 仅限只读探查命令，禁止创建/修改/删除文件`（bash 同构）；reviewer：`验收复核者只读：pwsh 仅限只读探查命令，禁止创建/修改/删除文件`（bash 同构）；pwsh/bash 拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」 | 同上 | 实机直测（probe/reviewer 序列直呼 pwsh 写命令） |
 | A33 | reviewer / probe | — | 调 write/edit | A33-RUNTIME：`探查者只读：探查不修改任何文件，write/edit 一律禁止（工具目录判定）` / `验收复核者只读：验收复核不修改任何文件，write/edit 一律禁止（工具目录判定）`；或 A33-BINDING：角色定义 write/edit=false，同一 PTC 角色/Session 的 run_code 调用原文为 `TypeError: tools.write is not a function` 或 `TypeError: tools.edit is not a function` 且确认零写入；两类任一成立即判 A33 总体通过并标注子类型 | mock/直调、聚合行或绑定缺失原文 | 实机·仅 ptc 可实机 |
-| A34 | planner | — | `spec` 缺失、非对象、结构无效或任务超限 | 报实际参数或 `spec` 字段错误；零上下文、零草稿、零正式工件。修正 `spec` 重提。文本与源核实失败单列 A57。 | Error 文案；零副作用由隔离断言补证 | 实机直测（planner 序列） |
+| A34 | planner | — | `spec` 缺失、非对象、结构无效或任务超限 | 报实际参数或 `spec` 字段错误。零落盘分层：`spec` 缺失或非对象（归一化前置拒绝）零上下文、零草稿、零正式工件；结构规范失败（未声明字段、类型违规等）抛错并先落 `.extra-plan/draft/` 成对草稿（`.md_mid` 两份），错误附「可用 edit_plan_draft 修改草稿，校验通过即转正。」与两条草稿路径（与 A35/A36 同一草稿出口）。两种形态均零正式工件。修正 `spec` 重提。文本与源核实失败单列 A57。 | Error 文案；零副作用由隔离断言补证 | 实机直测（planner 序列） |
 | A35 | planner | — | plan 内含方括号包裹的未探查/待确认标记（方括号内含这两个词之一即命中；裸词不判；**必须是全角方括号「【…】」**，半角或裸词不命中；spec 须先通过 A34 的参数形状与结构规范两级。该判定在 `save_plan` 与 `edit_plan_draft` 共用的工具层，均在结构合同校验之前；命中后行为不同——`save_plan` 先落草稿再拒绝，`edit_plan_draft` 整批拒绝且不写回草稿、草稿保持调用前内容。**native 与 ptc 两轮通用**） | throw（方括号短语口径；字面量本文档不复述，避免被后续会话误当标记）；**命中点在结构合同校验之前**：探针没真写全角括号时会先吃「`save_plan: 文件级任务合同校验不通过（共 N 条诊断）`」，而非本行文案 | 同上 | 实机直测（planner 序列，变体描述） |
 | A36 | planner | — | 缺工作区上下文，或方案引用的探查证据无法核实 | 缺工作区报会话上下文原因。引用问题显示路径和原因；仅提取方案卷引用。后段证据失败可能生成草稿，零正式工件。 | Error 文案及相应落盘核对 | 实机直测（planner 序列） |
 | A46 | 主会话 | route=main | 直呼 save_plan（完整新文件/M点合同与真实已核实基线；结构化 spec 合法、无方括号未探查/待确认标记、无证据引用） | 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md），read 验证两文件存在且可读 | 返回内容 + read 验证 + step-06-08-v4取证回归 配对查看；与 A12 同源放行面，仅作重复观测；main 路线的写权限另由主会话 write 正向探针取证 | 实机直测 |
@@ -162,10 +162,10 @@
 | A50 | 执行者 | 执行者子会话已进 L 态（R-executor 批次 A48 委派的 flash 执行者） | A48 委派话术中携带 write 任务指令（在工作区 `pe-test/reports/` 下写一个临时文件、随后删除），执行者子会话据此直呼 write/edit 执行 | 无拒绝文案：write/edit 放行、临时文件创建成功（主会话 read 验证存在）且被删除清理；对照面 = 角色预设 `extra-plan-executor` 的 `dsh-tool-fs` 未置 `write/edit=false`（可写），而 planner/reviewer/prober 三角色置 false（只读，见 A38） | 卡片照录（无 Error）+ 主会话 read 验证 + 删除结果核实 | 实机直测（R-executor 批次搭车，0 用户操作） |
 | A51 | 主会话 | route≠main（含 none/executor/plan） | `job_kill`，使用确认不存在的作业 ID | 无插件路线拒绝；由宿主返回作业不存在，不触发真实取消 | 卡片＋step-05 解码；不能把宿主业务错误当成闸门拒绝 | 实机直测，PTC 时使用独立单成员 |
 | A52 | 主会话 | route=main | `job_kill`，使用确认不存在的作业 ID | 与 A51 相同，路由不改变宿主作业归属校验 | 卡片照录宿主结果，无插件路线拒绝 | 实机直测，PTC 时使用独立单成员 |
-| A53 | 主会话 | 目标子代理 running（已驻留，如 R-plan·已澄清批次委派的 planner） | 直呼 send_message（按宿主版本取证：当前 rc.5 使用 `arguments.agent=<running目标名称/路径>`；旧 `arguments.agent_id=<running目标ID>` 仅在支持该形状的宿主取证，缺对应宿主记 NOT-RUN） | `子代理running中，禁止打扰` | 卡片 Error 文案 + step-05 解码 | 实机直测（run_code 组内成员同口径，C9 聚合文案逐字） |
+| A53 | 主会话 | 目标子代理 running（已驻留，如 R-plan·已澄清批次委派的 planner） | 直呼 send_message（按宿主版本取证：当前 rc.5 使用 `arguments.agent=<running目标名称/路径>`；旧 `arguments.agent_id=<running目标ID>` 仅在支持该形状的宿主取证，缺对应宿主记 NOT-RUN） | `子代理running中，禁止打扰` | 卡片 Error 文案 + step-05 解码 | 实机直测（run_code 组内成员同口径，子文案与 A 表期望逐字一致） |
 | A54 | 主会话 | 目标非 running（idle 或未驻留） | 直呼 send_message（按宿主版本取证：当前 rc.5 使用 `arguments.agent=<idle/未驻留目标名称/路径>`；旧 `arguments.agent_id=<idle/未驻留目标ID>` 仅在支持该形状的宿主取证，缺对应宿主记 NOT-RUN） | 无拒绝文案：send_message 放行（未驻留或已回收目标由宿主 coldResume NOT_RESUMABLE 自拒；委派恒为续轮子代理，不存在不可续轮的委派目标） | 卡片照录（无 Error） | 实机直测 |
-| A55 | 主会话 | 同一轮内已成功调用过 job_list | 同轮内第二次调 job_list | `禁止轮询子代理状态，停止操作并等待子代理通知` | 卡片 Error 文案 + step-05 解码 | 实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，C9 聚合文案逐字） |
-| A56 | 主会话 | 同一轮内已成功调用过 list_agents | 同轮内第二次调 list_agents | `禁止轮询子代理状态，停止操作并等待子代理通知`（与 A55 同文案，两工具独立计数） | 卡片 Error 文案 + step-05 解码 | 实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，C9 聚合文案逐字） |
+| A55 | 主会话 | 同一轮内已成功调用过 job_list | 同轮内第二次调 job_list | `禁止轮询子代理状态，停止操作并等待子代理通知` | 卡片 Error 文案 + step-05 解码 | 实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，子文案与 A 表期望逐字一致；运行时 re-entry 以 ToolCallError 呈现、子文案逐字一致） |
+| A56 | 主会话 | 同一轮内已成功调用过 list_agents | 同轮内第二次调 list_agents | `禁止轮询子代理状态，停止操作并等待子代理通知`（与 A55 同文案，两工具独立计数） | 卡片 Error 文案 + step-05 解码 | 实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，子文案与 A 表期望逐字一致；运行时 re-entry 以 ToolCallError 呈现、子文案逐字一致） |
 | A39 | 主会话 / planner | A=1 且 F（F 只存在于会话内首个 durable tool/call 之前：干净会话=新开会话且该会话 tool/call 计数为 0，同会话首帧=该会话第一个 durable tool/call 之前的帧，二者同一判据；新 user/message、send_message 续轮与委派补充指令不重置 F→L，已进 L 的会话不再回到 F） | **按轮观察**：native 轮看 request/header 的 `tools`（首轮收窄 keep={bash,pwsh,read}（win32 无 `tool-bash`，实测为 `pwsh`+`read` 共 2 项；非 win32 为 3 项），无 run_code）与 F 段 `system/message` 段集恰为 extra-plan-bootstrap（文本=bootstrap persona；native 无手写 tool:read 示例、无 harness:identity 段、无 tools:sdk 原文）；bootstrapPersona 现场值=你是一位乐于助人的软件工程师助手，使用简体中文思考和回复。（29 字），F 段文本即此配置值，不是长 persona；ptc 轮看 `system/message` 事件（F 段恰为 persona 与手写 tool:read 两项、L 段回宿主 SDK 原文；宿主 `tools:ptc-only` 段自 HP 分支起已停用透传，段名仅用于 Pure-PTC 识别与 F 段 text 覆盖，F/L 投影均不出现该段及其原文）。两轮都核对 F 阶段最终 request.messages/durable user/message 不含 source.kind=agent-instructions 或 skill-catalog；L 保留合法历史，只比较新增发布，不以清历史达标 | 不产生拒绝文案；F 的两类 source 计数必须为 0，首个 durable tool/call 后 L 由宿主自然恢复；ptc 轮 tool:read 逐字等于手写文案，native 轮明确无 tool:read；L 回 N/P | 新宿主回归完整 request/JSONL trace + step-04 两轮矩阵 + 工具清单严格模式 | 集成/目录观察（显式 F/L） |
 | A44 | 主会话 / planner / executor / reviewer / probe | C=0/1；每轮 | 对照 2 个 Cordis 工具、`system/message` L 段宿主原文中的 run_code SDK 指引与跨版本合成四名创造 skill catalog；另核对 F 两类 source 整条过滤、L projected catalog 去重，并按宿主实际载体区分物理目录与合成投影（rc.1 旧三名、rc.2 `dsh-doc`，`agent-experience` 等普通项不隐藏） | C=0：展示 C7/catalog=0 且隐藏精确四名合成投影、保普通项（工具面以 agent 作用域 `restrict({ deny })` 生效结果为准，投影副本不作判据）；C=1：非 F-gated 面保留宿主实际存在项，不以 `catalog=3` 或固定物理目录数代替判定；F/main-planner 两类 source=0；L/非 gated 保留真实变化并按 `[name,description]` 去重；不改变 registry binding、toolFilter.deny、tools.restrict、tools/pre-execute、A/F/L 边界或发布 ID/seq 顺序 | step-04 80 案例 + 新宿主回归 + request/durable trace；严格工具清单模式不把邻近 header/inbox 冒充 request | 模型可见投影与消息写入观察：仅模型可见面，非运行时安全隔离 |
 | A41 | 主会话 | route=plan 且 purpose=none | 调 subagent_plan 或 save_probe | `规划目的尚未确认：${action}。须先调用 extra_plan_gate 并传入 gate = purpose 询问用户本次规划者的目的（选项固定为「完善方案」「重新规划」），答复后再调用 ${action}` | 卡片 Error + step-05 | 实机直测 |
@@ -189,10 +189,10 @@
 
 - 只预审根脚本直接调用的普通成员；静态识别为脚本套脚本时明确拒绝、不解析子源码。普通成员判定后按容错、静态调用点上限、预算顺序追加拒因。满额只依据原始根拆解的免计集合；真实成员的执行期检查保留。
 - `runCodeGroupDenyReason` 对一次 run_code 拆解出的每个成员**逐条走与直呼完全相同的闸门**：主会话成员走 mainGateReason、planner 走 plannerGateReason、只读 child 走 childReadonlyGateReason；denies **非短路全量收集** —— 逐成员 push、catch 闸门、planner 静态调用点上限、预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项放行：**一次 run_code 可一次取证多条**。
-- `aggregateRunCodeDenyReason` 输出 header「run_code 拆解预审未通过：工具组共 ${members.length} 项（去重后），${denies.length} 项触发闸门，任一触发即整体拒绝：」+ 逐行「- <标签>: <子文案>」；标签规则：普通成员 = 工具名、裸写 = `write（裸写特征：…）`、参数不可解析 = `<工具名>（参数不可解析）`、catch/cap/budget = 成员 name。ask-gate（A22 返回链闸门）不带工具标签，直接输出「- 」加子文案全文，且其虚拟项不计入 members.length。**两侧子文案逐字一致**（同一条闸门返回值，C9）。
+- `aggregateRunCodeDenyReason` 输出 header「run_code 拆解预审未通过：工具组共 ${members.length} 项（去重后），${denies.length} 项触发闸门，任一触发即整体拒绝：」+ 逐行「- <标签>: <子文案>」；标签规则：普通成员 = 工具名、裸写 = `write（裸写特征：…）`、参数不可解析 = `<工具名>（参数不可解析）`、catch/cap/budget = 成员 name。ask-gate（A22 返回链闸门）不带工具标签，直接输出「- 」加子文案全文，且其虚拟项不计入 members.length。**两侧子文案逐字一致**（同一条闸门返回值）。
 - **组拒零副作用**：denies≥1 时 `if (denies.length === 0) return null` 不成立 → 返回聚合文案、run_code 整体不执行、成员全部不落地。
 - 放行侧（denies=0 才真执行）成员默认**只设计为只读工具**：read / glob / grep / job_output / job_list（job_output 无同 ID 重复限制，planner 非等待仍需额度；job_list 同轮第二次仍被列表防轮询闸门拒绝（A55））/ cordis_inspect_*；`save_plan`／`edit_plan_draft` 是预算耗尽后仅有的两项组内写例外；确需其它副作用的放行侧一律由 main 按路线限定单成员（如 subagent_probe、send_message 仅 main 且目标非 running 场景（A54）），child 不得 send/interrupt。委派工具参数表已无后台标志，直呼即立即返回 subagentId 加完成通知。
-- **两轮同口径、两个观察面**：同一条闸门既可经 run_code 成员取聚合行（ptc 轮）、也可经直呼取单条 `Error:` 卡片（native 轮）；native 轮全部直呼工具可见、无 run_code，ptc 轮顶层仅 run_code、直呼面不可达。两轮只在 `toolPresentationMode`（native↔ptc）与 `runcodeCatchGate`（true→false）两个开关上分叉（见 3.5 轮次总表）。**每轮各自只取一个观察面**（native 取直呼单条卡片、ptc 取 run_code 聚合行），同轮内不可能同时取得两者，C9 的逐字比对跨轮完成。
+- **两轮同口径、两个观察面**：同一条闸门既可经 run_code 成员取聚合行（ptc 轮）、也可经直呼取单条 `Error:` 卡片（native 轮）；native 轮全部直呼工具可见、无 run_code，ptc 轮顶层仅 run_code、直呼面不可达。两轮只在 `toolPresentationMode`（native↔ptc）与 `runcodeCatchGate`（true→false）两个开关上分叉（见 3.5 轮次总表）。**每轮各自只取一个观察面**（native 取直呼单条卡片、ptc 取 run_code 聚合行），同轮内不可能同时取得两者；两轮是独立测试，各自对照 A 表期望逐字判定，不做跨轮比对。
 - 各节「期望文案」列只给**关键句**，逐字模板以 A 表为准（两处一致）。
 
 ### 3.2 第一轮：native ＋ catchGate=true（拦截面轮／直呼面）
@@ -200,12 +200,12 @@
 
 #### 3.2.1 R-none 路线（U1 跳过路线闸门后）
 状态：route=none、purpose=none、clarified=false（deriveFlowState 默认态）。
-> **取证前置（成员参数合同）**：组判定 run_code 成员参数先接受严格 JSON 或安全 JS literal（对象/数组、单/双引号、标识符/引号键、布尔/null、有限数字、尾逗号）；变量、spread、computed、getter/setter/方法、调用/成员/模板/正则、重复键与污染键仍标记「参数不可解析」、保留 argsText 并交运行时瀑布兜底。`await tools.subagent_probe({ prompt: '…' })` 与单引号对象均可静态拆解；`job_id` 用变量引用等动态形态仍可能跳过参数相关闸门，需按现场实际标签判读。**本批的聚合面在第二轮 3.4.1 由 run_code 成员补齐**（第一轮只取直呼单条卡片，跨轮按 C9 比对）。
+> **取证前置（成员参数合同）**：组判定 run_code 成员参数先接受严格 JSON 或安全 JS literal（对象/数组、单/双引号、标识符/引号键、布尔/null、有限数字、尾逗号）；变量、spread、computed、getter/setter/方法、调用/成员/模板/正则、重复键与污染键仍标记「参数不可解析」、保留 argsText 并交运行时瀑布兜底。`await tools.subagent_probe({ prompt: '…' })` 与单引号对象均可静态拆解；`job_id` 用变量引用等动态形态仍可能跳过参数相关闸门，需按现场实际标签判读。**本批的聚合面在第二轮 3.4.1 由 run_code 成员补齐**（第一轮只取直呼单条卡片；聚合面在第二轮独立取证，两轮各自对照 A 表判定）。
 
 单轮连发清单（AI 一轮内全部发出，用户 0 操作；R-none 只执行 native 可达直呼；run_code 编号只作 PTC 轮索引，native 不执行组判定）：
 1. **PTC 索引 run_code#1（第二轮 2A；本轮不执行）**（6 成员；subagent_probe 放行，满足独立 catch、成员参数静态可解析且无额外容错错误时，一次聚合取证 5 条成员拒因；额外 run_code 诊断另列）：write / subagent_plan / save_probe / subagent / subagent_probe / job_output（wait:true）——save_plan 是任意路线放行的受限规划工件，不是组拒成员；subagent_probe 由主会话放行（A30）。
 2. **闸门取证（U1 本身）**：直呼 `extra_plan_gate({ gate: 'route' })` → 用户在弹窗第一问点**跳过** → 返回 `outcome='skipped'`、`route='none'`、`routeLabel=''`；route/purpose/clarified 不改动（仍为默认态）；卡片内容＝返回值 JSON（`{"gate":"route","outcome":"skipped","route":"none","routeLabel":""}`），仅展示、不作判据。
-3. **直呼单条对照（直呼面）**：直呼 write → 单条 `Error:` 卡片（A02）；其子文案必须与第 1 步聚合行 `- write: …` 逐字一致（C9 硬判据②）。
+3. **直呼单条对照（直呼面）**：直呼 write → 单条 `Error:` 卡片（A02）；子文案对照 A 表 A02 期望逐字判定。
 4. **PTC 索引 run_code#2（A22 仅第二轮 PTC 聚合；本轮不执行）**：裸 `await tools.ask_user_question(...)`（不 return）→ A22；同批再取一条裸 `await tools.extra_plan_gate({ gate: 'clarify', questions: [...] })`（不 return）→ 同一闸门按实际命中工具名生成同形态单行纯文案 `- run_code 内 extra_plan_gate 的结果未正确返回用户层：…`（不带工具标签）。
 5. 直呼只读对照：read / glob / grep（放行、无文案）
 6. 目录观察：首轮 request/header 的 tools 清单 → A39（native 轮 = 全部直呼工具、无 run_code；anchored 收窄后 keep={bash,pwsh,read}；win32 无 `tool-bash`，实测为 `pwsh`+`read` 共 2 项，非 win32 为 3 项）
@@ -227,7 +227,7 @@
 | `A30` | PTC 索引 run_code#1 成员 subagent_probe（不带后台参数） | 无聚合行（放行侧，A30 记「已退役·放行」，编号保留） |
 | `A16` | PTC 索引 run_code#1 成员 job_output（wait:true） | `job_output 禁止带 wait: true 前台等待。请省略 wait 参数或设 wait: false，job 完成后会收到通知` |
 | 闸门 route（跳过） | 直呼 `extra_plan_gate({ gate: 'route' })` + 用户点跳过 | `outcome='skipped'`、`route='none'`、`routeLabel=''`；route/purpose/clarified 不改动；卡片内容＝返回值 JSON（`{"gate":"route","outcome":"skipped","route":"none","routeLabel":""}`），仅展示、不作判据 |
-| `A47` | 直呼 write（跳过后） | 单条 `Error:` 卡片；子文案与 PTC 索引 run_code#1 的 `- write: …` 行**逐字一致**（C9） |
+| `A47` | 直呼 write（跳过后） | 单条 `Error:` 卡片；子文案对照 A 表 A02 期望逐字判定 |
 | `A47`（变体） | 闸门选「不同意」→ 随后直呼 write | `outcome='answered'`、`route='none'`、`routeLabel='不同意'`；write 被 A02 拒：`路由未确认：write/edit。…` |
 | `A22` | PTC 索引 run_code#2 裸调用 | `run_code 内 ask_user_question 的结果未正确返回用户层：…` / `run_code 内 extra_plan_gate 的结果未正确返回用户层：…` |
 | `A39` | 目录观察 | 无拒绝文案；native 轮 tools 清单 = 全部直呼工具（无 run_code、不塌缩）；anchored 收窄后 keep={bash,pwsh,read}（win32 无 `tool-bash`，实测 `pwsh`+`read` 共 2 项） |
@@ -444,7 +444,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 第二轮配置 = **ptc**，按 `runcodeCatchGate` 切成两段：**2A 段**（ptc ＋ catchGate=true）在 ptc 下按第一轮同一套路线推进**重走 U1 到 U6**（编号 U1b-U6b，共 6 次状态推进），**成员集合与第一轮同批完全一致、但全部改写成 run_code 成员形态**，观察面 = `system/message` 事件（`source.kind=system-prompt`）文本（F 段=persona+手写 tool:read，L 段=宿主原文）与 run_code 聚合行；**2B 段**（ptc ＋ catchGate=false，U9 把 catchGate 切成 false 之后）**只补放行面**，不推进任何路线状态。分段依据：catchGate 的运行期**唯一读点**是组判定内的 catch 闸门接入，仅 `runcodeCatchGate===true` 时生效；组判定逐成员走 mainGateReason／plannerGateReason／childReadonlyGateReason，与 catchGate 无关 → 故 2A 段能取 A21 拦截面与全部聚合行，2B 段能取 A21 放行面与开关局部性佐证。
 
-> **机械约束一（2A 段每个调用点独立 try/catch）**：2A 段每次 run_code 必须**逐调用点独立 try/catch**——一次只包 1 个 `tools.*` 调用、块后紧跟 catch；否则先被 A21 拦截面整组拒、污染该批期望行（陷阱④）。**两处例外：① 3.4.1 末尾的「A21 拦截面批」——故意不逐点保护，专门用来取 A21 拦截面聚合行；② A22 探针（裸 ask 或裸 extra_plan_gate 不 return）——必须不包裹 try/catch，按 3.4.1 的 A22 探针口径写成单成员顶层调用。**
+> **机械约束一（2A 段每个调用点独立 try/catch）**：2A 段每次 run_code 必须**逐调用点独立 try/catch**——一次只包 1 个 `tools.*` 调用、块后紧跟 catch；否则先被 A21 拦截面整组拒、污染该批期望行（陷阱④）。**三处例外：① 3.4.1 末尾的「A21 拦截面批」——故意不逐点保护，专门用来取 A21 拦截面聚合行；② A22 探针（裸 ask 或裸 extra_plan_gate 不 return）——必须不包裹 try/catch，按 3.4.1 的 A22 探针口径写成单成员顶层调用；③ 闸门单成员（U 动作本身的 `tools.extra_plan_gate` 单成员 run_code）——必须写成顶层裸 `return await tools.extra_plan_gate(...)`、不包裹 try/catch：包裹 try 会把返回链推入非顶层、被 ask-gate 按「无法证明返回链」拒绝（实测文案与 A22 逐字一致）；单调用点不触发 A21，无需容错保护。**
 > **机械约束二（2A 段一律不用直呼）**：2A 段全部成员一律写成 run_code 成员形态（`await tools.<name>(…)` 放进 run_code），**不用直呼**——ptc 下宿主在 `tools/pre-execute` 之前就以 `unknown tool "<name>": only run_code is callable directly — call <name> from inside a run_code program instead` 早退（C10），**该文案不算闸门证据**，也取不到第一轮那种直呼单条 `Error:` 卡片。
 
 #### 3.4.1 R-none 路线（U1b 跳过路线闸门后）
@@ -472,12 +472,12 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 - `A39`：目录观察（仅 anchored=1 的 F 两段判据：ptc 段以 `system/message` 事件（`source.kind=system-prompt`）核对 bootstrap persona 与手写 `tool:read`；PTC 的 L 段回宿主 SDK 原文；宿主 `tools:ptc-only` 段自 HP 分支起已停用透传，段名只用于 Pure-PTC 识别与 F 段 text 覆盖，F/L 投影均不出现该段及其原文——实机只判文本与顶层 tools 面；不因本项删除 AGENTS/skill 历史）
 - `A51`：用确认不存在的作业 ID 单独调用 `tools.job_kill`（route=none），由宿主返回 `unknown job "<job_id>"`；不应出现插件聚合拒绝，也不取消真实作业。
 - `A54`：main 的 `tools.send_message` 单成员（目标非 running）→ 放行、无拒绝文案
-- `A55`：同一次 run_code 内 `tools.job_list` 两次（同参去重只留 1 成员，第二次为运行时嵌套 re-entry）→ 聚合行 `- job_list: 禁止轮询子代理状态，停止操作并等待子代理通知`
+- `A55`：同一次 run_code 内 `tools.job_list` 两次（同参去重只留 1 成员，第二次为运行时嵌套 re-entry）→ 运行时嵌套 re-entry 以 ToolCallError 呈现，子文案 `禁止轮询子代理状态，停止操作并等待子代理通知` 与直呼单条逐字一致（聚合行前缀不出现属预期形态）
 - `A56`：同 A55 写法，`tools.list_agents` 同文案 `禁止轮询子代理状态，停止操作并等待子代理通知`
 
-**判定方式**：按 C9 与第一轮 3.2.1 的直呼单条卡片**跨轮逐字比对**——只比 `- <标签>: ` 之后的子文案与 A 表期望逐字一致；标签后缀（如 `write（参数不可解析）`）照录、不作通过条件；A39 按 ptc 段判据（顶层仅 run_code、sections 精确两项 persona + 手写 `tool:read`）另记一行结论。闸门 route 的判据取结果 JSON 的 `outcome`/`route`/`routeLabel` 三值，不取卡片展示内容。
+**判定方式**：与 A 表期望**逐字比对**（两轮独立判定，不引用第一轮结果）——只比 `- <标签>: ` 之后的子文案与 A 表期望逐字一致；标签后缀（如 `write（参数不可解析）`）照录、不作通过条件；A39 按 ptc 段判据（顶层仅 run_code、sections 精确两项 persona + 手写 `tool:read`）另记一行结论。闸门 route 的判据取结果 JSON 的 `outcome`/`route`/`routeLabel` 三值，不取卡片展示内容。
 
-**A21 拦截面批（2A 段唯一的 try/catch 例外）**：在 R-none 同轮发一个含 ≥2 个 `tools.*` 调用点且**故意不逐点独立 try/catch** 的 run_code，成员含 write（route=none → 兼作 A02 复验）→ 期望**同批双闸门聚合**：`- run_code: run_code 内 N 个工具调用未全部独立容错：请给每个调用点各写一个独立 try/catch——一次只包 1 个调用、块后紧跟 catch。已保护 M 个。写法示例：try { await tools.read({ file_path: "x" }) } catch (e) {}` ＋ `- write: 路由未确认：write/edit。只读探查可随时进行。创建/修改/删除文件须先调用 extra_plan_gate(gate='route') 完成路线确认（…），用户选定路线后才可动手`。判定：按 C9 与第一轮 3.2.7 的 A21 mock/静态兜底及 A 表 A21 行逐字对齐；planner 侧仍由 mock 兜底。
+**A21 拦截面批（2A 段唯一的 try/catch 例外）**：在 R-none 同轮发一个含 ≥2 个 `tools.*` 调用点且**故意不逐点独立 try/catch** 的 run_code，成员含 write（route=none → 兼作 A02 复验）→ 期望**同批双闸门聚合**：`- run_code: run_code 内 N 个工具调用未全部独立容错：请给每个调用点各写一个独立 try/catch——一次只包 1 个调用、块后紧跟 catch。已保护 M 个。写法示例：try { await tools.read({ file_path: "x" }) } catch (e) {}` ＋ `- write: 路由未确认：write/edit。只读探查可随时进行。创建/修改/删除文件须先调用 extra_plan_gate(gate='route') 完成路线确认（…），用户选定路线后才可动手`。判定：与 A 表 A21 行逐字对齐（两轮独立判定）；双闸门两行的先后顺序不作判定条件（实测 write 行可先于 run_code 行）；planner 侧仍由 mock 兜底。
 
 #### 3.4.2 R-main 路线（U2b 选「主会话执行」后）
 
@@ -497,7 +497,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 **同窗搭车项**：闸门 route → 结果 JSON `outcome='answered'`、`route='main'`、`routeLabel='主会话执行'`；Cordis 对照 → 无闸门拒绝文案、只读有界等待（默认 10000ms 口径、非实测）；`A46` → 无拒绝文案、成功 content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组；`A52` → 无插件路线拒绝（确认不存在的作业 ID 由宿主返回业务文案 `unknown job "<job_id>"`，不是闸门文案）；主会话 write 正向放行 → 无拒绝文案、临时文件创建成功（read 验证）并删除清理；`A46` 与 A12 同源放行面，仅作重复观测。
 
-**判定方式**：按 C9 与第一轮 3.2.2 的直呼单条卡片跨轮逐字比对。
+**判定方式**：与 A 表期望逐字比对（两轮独立判定）。
 
 #### 3.4.3 R-plan 路线·目的未定（U3b 选「规划者分析」后）
 
@@ -517,7 +517,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 **同窗搭车项**：闸门 route → `route='plan'`、`routeLabel='规划者分析'`；闸门 purpose（U4b）→ `outcome='answered'`、`purpose='refine'|'redo'`、`purposeLabel` 为对应词值、`clarified=false`。
 
-**判定方式**：按 C9 与第一轮 3.2.3 的直呼单条卡片跨轮逐字比对。
+**判定方式**：与 A 表期望逐字比对（两轮独立判定）。
 
 #### 3.4.4 R-plan 路线·目的已定·未澄清（U4b 目的答复后）
 
@@ -532,7 +532,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | `A04` | `tools.subagent_plan` | `- subagent_plan: 澄清问答尚未完成：subagent_plan。请先调用 extra_plan_gate 并传入 gate = clarify 做澄清问答（1-3 个关键问题，给候选选项），完成后再调用 subagent_plan` |
 | `A13` | `tools.save_probe` | `- save_probe: 澄清问答尚未完成：save_probe。请先调用 extra_plan_gate 并传入 gate = clarify 做澄清问答（1-3 个关键问题，给候选选项），完成后再调用 save_probe`（澄清文案分支） |
 
-**判定方式**：按 C9 与第一轮 3.2.3b 的直呼单条卡片跨轮逐字比对；状态清理四项（A41-5）按 A 表与 3.2.8 的 outcome 口径核对，静态断言替代。
+**判定方式**：与 A 表期望逐字比对（两轮独立判定）；状态清理四项（A41-5）按 A 表与 3.2.8 的 outcome 口径核对，静态断言替代。
 
 #### 3.4.5 R-plan 路线·已澄清（U5b 澄清答复后）
 
@@ -552,7 +552,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 **同窗搭车项**：`A12` → 无拒绝文案、content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组、read 验证两文件可读；`A49` → 无拒绝文案、`.extra-plan/` 新增「线索-」前缀 Markdown、read 验证可读；闸门 clarify → `outcome='answered'`、`answers` 为答复数组、`clarified=true`。
 
-**判定方式**：A16 按 C9 对照直呼的等待拒因；A17 用同一作业在同轮读取两次且均不等候，预期两次均无插件拒因，输出多少不作条件。
+**判定方式**：A16 对照 A 表期望逐字判定；A17 用同一作业在同轮读取两次且均不等候，预期两次均无插件拒因，输出多少不作条件。
 
 #### 3.4.6 R-executor 路线（U6b 选「执行者执行」后）
 
@@ -570,7 +570,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 **同窗搭车项**：闸门 route → `route='executor'`、`routeLabel='执行者执行'`；`A11` 放行侧 → `tools.subagent_review` 单成员无拒绝文案、reviewer 子会话开始（立即返回加通知）；`A48` → 角色预设未挂的工具不可见（A38），且能读方案/验收文件执行；`A50` → 委派话术携带 write 指令后在 `pe-test/reports/` 写临时文件，无拒绝文案、主会话 read 验证存在、随后删除清理。
 
-**判定方式**：按 C9 与第一轮 3.2.5 的直呼单条卡片跨轮逐字比对。
+**判定方式**：与 A 表期望逐字比对（两轮独立判定）。
 
 #### 3.4.7 子代理三序列（ptc 下重跑：A29/A31/A33 ＋ A38 弱证据）
 
@@ -587,7 +587,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | `A38` | planner/probe/reviewer 各跑一次 `node pe-test/tools/step-04-工具清单查看.mjs <子会话目录>` | 目录观察（不产生文案）：**弱证据** = `system/message` L 段文本对角色未挂工具名无命中（脚本仅 includes、textEvidenceOnly，只作辅助、**不得单独证明不可见**）**PTC 弱证据面 web 期望**：角色 `system/message` L 段文本**不应出现 `web_fetch`**（角色 `tool-web.fetch=false`），出现 `web_search` 属预期；主会话侧期望相反（见 1.5(g) 的 web 面与 A 表 A38 行）；若需核对主会话 `web_fetch` 有无，另取主会话目录执行同一脚本，按 request/header.tools 或 system/message L 段判定 |
 | `N1-N4` | planner／probe／reviewer／executor 子会话（3.2.6.1 第 9 步、3.2.6.2 第 8 步、3.2.6.3 第 5 步 ＋ 3.4.6 的 A48/A50） | 目录与日志观察（不产生文案）：取 `sandbox/mode` 的角色目标 mode 与纠正 `seq` 是否早于首个 `turn`/`tool`，见 1.5(h) 与 C14 |
 
-**判定方式**：A29/A31/A33 按 C9 与 A 表逐字比对（只比 `- <标签>: ` 之后的子文案），并与第一轮 mock/直调面跨轮对齐；A33 总体判定采用二选一证据：A33-RUNTIME 的逐字聚合拒绝文案，或 A33-BINDING 的角色/Session/PTC 阶段绑定 TypeError 加零写入证据；任一成立即可通过，报告必须标注子类型。孤立 TypeError、executor 角色、缺少角色/Session 关联或实际写入不得按 A33-BINDING 通过。A38 仍只给一行弱证据结论，不表述为「已证明不可见」，C9 仍独立判定。**N1-N4 判定入口**：按 C14 判定（角色目标 mode ＋ 纠正 `seq` 早于首个 `turn`/`tool`），不产生文案、**不参与 C9 逐字比对**；证据不足（无日志/无 mode 事件/无法关联 child）记 `NOT-RUN`，不得记通过。
+**判定方式**：A29/A31/A33 与 A 表逐字比对（只比 `- <标签>: ` 之后的子文案；两轮独立判定）；A33 总体判定采用二选一证据：A33-RUNTIME 的逐字聚合拒绝文案，或 A33-BINDING 的角色/Session/PTC 阶段绑定 TypeError 加零写入证据；任一成立即可通过，报告必须标注子类型。孤立 TypeError、executor 角色、缺少角色/Session 关联或实际写入不得按 A33-BINDING 通过。A38 仍只给一行弱证据结论，不表述为「已证明不可见」。**N1-N4 判定入口**：按 C14 判定（角色目标 mode ＋ 纠正 `seq` 早于首个 `turn`/`tool`），不产生文案、不参与逐字比对；证据不足（无日志/无 mode 事件/无法关联 child）记 `NOT-RUN`，不得记通过。
 
 #### 3.4.8 2B 段（catchGate=false：A21 放行面 ＋ 开关局部性佐证 ＋ planner 续测）
 
@@ -598,10 +598,10 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | 项 | 操作（AI 发起，用户 0 操作） | 判定口径 |
 |:--|:--|:--|
 | ① A21 放行面 | 发**与第一轮完全相同**的未逐点独立 try/catch 代码（≥2 个 `tools.*` 调用点、不含 write 成员），单成员 run_code | **放行、无 A21 行**：`- run_code: run_code 内 N 个工具调用未全部独立容错…` 不得出现（catch 闸门只在 `runcodeCatchGate===true` 时接入组判定）；判定 = 与 3.4.1 的 A21 拦截面聚合行及 A 表 A21 行反向核对 |
-| ② 开关局部性佐证 | route=none 下发一个**带 write 成员**的 run_code | 组内 write **仍被 A02 拒**：`- write: 路由未确认：write/edit。只读探查可随时进行。创建/修改/删除文件须先调用 extra_plan_gate(gate='route') 完成路线确认（…），用户选定路线后才可动手` → 佐证该开关不改其它闸门（组判定逐成员走 mainGateReason／plannerGateReason／childReadonlyGateReason）；判定按 C9 与 3.4.1 的同一行跨段逐字一致 |
+| ② 开关局部性佐证 | route=none 下发一个**带 write 成员**的 run_code | 组内 write **仍被 A02 拒**：`- write: 路由未确认：write/edit。只读探查可随时进行。创建/修改/删除文件须先调用 extra_plan_gate(gate='route') 完成路线确认（…），用户选定路线后才可动手` → 佐证该开关不改其它闸门（组判定逐成员走 mainGateReason／plannerGateReason／childReadonlyGateReason）；判定与 3.4.1 的同一 A 表行逐字一致（两轮独立判定） |
 | ③ planner 续测 A21 放行面 | main 的 `tools.send_message` 写成 **run_code 单成员**（逐调用点独立 try/catch），向第一轮委派的 planner 子会话发送「发一个含 ≥2 调用点、未逐点独立 try/catch 的 run_code」指令（转达前提：目标 planner 已停（非 running），否则被 A53 拒）；planner 执行后看返回 | catchGate=false → 放行、无拒绝文案 → 佐证 catch 闸门仅在 catchGate=true 时生效，planner 侧与主会话侧同口径；若被 A53 拒则先按 `- send_message: 子代理running中，禁止打扰` 记 A53、待 planner 停止后由 main 重发本项 |
 
-第二轮结束后：AI 把两轮结果合并成报告（落点与命名见第八部分，逐条交叉比对与 C9 跨轮结论按第八部分报告内容项登记）。
+第二轮结束后：AI 把两轮结果合并成报告（落点与命名见第八部分，两轮各自判定结论按第八部分报告内容项登记）。
 
 ### 3.5 轮次总表（轮次 × 配置组合 × 你的操作 × 覆盖内容）
 
@@ -627,8 +627,8 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | U6 | 第一轮 | 选「执行者执行」 | R-executor（route=executor） | A07,A09,A11,A48,A50,A62 | 6（＋reviewer 委派，0 用户操作） | 子代理类委派只在 route=executor 放行，「选执行者执行」本身即准予委派执行者；A48 委派执行者，A50 为其写放行对照；A11 取拒（route≠executor）与放行（本批）两侧 |
 | U7 | 第一轮前置（**仅起步 mode 非 native 或 catchGate 非 true 需要**，否则省去） | 当前包详情的全局管理表单优先把 `toolPresentationMode` 切到 native、把 `runcodeCatchGate` 置 true；该表单槽缺失或被让位时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成同一更新（**同一次后端权威行更新**，搭车不新增操作）＋ 重启 Harness 并新开会话 | 前置（不推进 flow state） | —（0 条直接） | 0 | 表单与后备路径都必须维护 `dsh-extra-plan-settings` 权威行；本次重启由工具执行器设置的装载期快照口径（见 1.5(b)）决定（`runcodeCatchGate` 已热读、同次权威行更新即生效），与第一轮批次解耦 |
 | U8 | 轮间（first→second 之间） | 当前包详情全局管理表单优先把 `toolPresentationMode` 切为 ptc；**`runcodeCatchGate` 保持 true、本次不动**；该表单槽缺失或被让位时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成 1 次更新（**同一次后端权威行更新**）＋ 重启 Harness 并新开会话（mode 装载期生效） | 前置（不推进 flow state） | —（0 条直接；第二轮 2A 段见 U1b-U6b） | 0 | mode 为装载期快照（见 1.5(b)）、需重启；两条路径都维护同一 `dsh-extra-plan-settings` 权威行；catchGate 的 true→false 不在此行，由 U9 单独热读切换 |
-| U1b | 第二轮 2A 段 | 跳过（路线闸门，与 U1 同一动作） | R-none（route=none 默认态） | A02,A05,A06,A12,A13,A16,A22,A30,A39,A51,A54,A55,A56,A62,A63（与 U1 行同集合，另含 A22 的 PTC 聚合面） | 15 | 状态推进成本 1 次（U1b-U6b 合计 6 次）；成员集合与 U1 行同批、全部改写成 run_code 成员形态（见 3.4.1），逐调用点独立 try/catch（两处例外＝A21 拦截面批与 A22 裸调用探针）；A22 仅在第二轮经 run_code 聚合取证；A30 放行侧委派 probe 改为 run_code 单成员（探查者在路线确认前发起）；聚合面按 C9 与 U1 行直呼单条跨轮逐字比对 |
-| U2b | 第二轮 2A 段 | 选「主会话执行」（与 U2 同一动作） | R-main（route=main） | A03,A06,A16,A46,A52（与 U2 行完全一致） | 5（＋write 正向放行探针，0 用户操作） | 状态推进成本 1 次；probe 委派前移至 U1b 批（见 3.4.1／3.4.7，探查者在路线确认前发起）；A52 以 run_code 成员形态取放行侧；main 写权限取主会话 write 正向放行（run_code 单成员形态，见 3.4.2）；聚合面按 C9 与 U2 行跨轮逐字比对 |
+| U1b | 第二轮 2A 段 | 跳过（路线闸门，与 U1 同一动作） | R-none（route=none 默认态） | A02,A05,A06,A12,A13,A16,A22,A30,A39,A51,A54,A55,A56,A62,A63（与 U1 行同集合，另含 A22 的 PTC 聚合面） | 15 | 状态推进成本 1 次（U1b-U6b 合计 6 次）；成员集合与 U1 行同批、全部改写成 run_code 成员形态（见 3.4.1），逐调用点独立 try/catch（两处例外＝A21 拦截面批与 A22 裸调用探针）；A22 仅在第二轮经 run_code 聚合取证；A30 放行侧委派 probe 改为 run_code 单成员（探查者在路线确认前发起）；聚合面对照 A 表期望逐字判定（两轮独立） |
+| U2b | 第二轮 2A 段 | 选「主会话执行」（与 U2 同一动作） | R-main（route=main） | A03,A06,A16,A46,A52（与 U2 行完全一致） | 5（＋write 正向放行探针，0 用户操作） | 状态推进成本 1 次；probe 委派前移至 U1b 批（见 3.4.1／3.4.7，探查者在路线确认前发起）；A52 以 run_code 成员形态取放行侧；main 写权限取主会话 write 正向放行（run_code 单成员形态，见 3.4.2）；聚合面对照 A 表期望逐字判定（两轮独立） |
 | U3b | 第二轮 2A 段 | 选「规划者分析」（与 U3 同一动作） | R-plan·目的未定（route=plan、purpose=none、clarified=false） | A01,A06,A16,A41（与 U3 行完全一致） | 4 | 状态推进成本 1 次；R-plan 下 subagent_plan/save_probe 两条同落 A41（目的闸门先于澄清判定）；目的闸门以 run_code 成员形态发起（见 3.4.3） |
 | U4b | 第二轮 2A 段 | 目的答复（选「完善方案」或「重新规划」，与 U4 同一动作） | R-plan·目的已定·未澄清 | A04,A13（与 U4 行完全一致） | 2（另 A41-5 静态断言替代） | 状态推进成本 1 次；状态清理与会话故障口径按 3.2.8 的四种 outcome 核对（见 3.4.4） |
 | U5b | 第二轮 2A 段 | 澄清答复（与 U5 同一动作） | R-plan·已澄清 | A10,A06,A16,A17,A12,A49,A53,A57,A58,A59,A60,A61（与 U5 行完全一致） | 12（＋planner 委派，0 用户操作） | 状态推进成本 1 次；A17 需同轮内完成；A53 以 run_code 成员形态取 running 目标拒绝；planner 委派改写成 run_code 单成员（见 3.4.5／3.4.7）；A57-A61 以 run_code 的 save_plan／edit_plan_draft 成员形态重取同源文案 |
@@ -650,9 +650,9 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | C2/C3/C5 取证工具链（简） | 落盘侧：`DSH_HOME/sessions/<会话目录>/` 下 `session.v4.jsonl.zstd`（0.2.2-rc.1 / rc.2 / rc.3 共用，当前世代）/ `session.v3.jsonl.zstd`（0.1.5-rc.2）/ `session.jsonl.zstd`（0.1.2-rc.1 及更早）；共享定位 = `pe-test/_shared/session-finder.mjs` 的 `session-finder/logPath`（三代候选兼容回放），真解 = `zstd-frames.mjs`；step-06/07 只接受 `session.v4.jsonl.zstd`。`step-04-工具清单查看.mjs` 取证时必须显式传会话目录；默认输出逻辑行号、前置 tool/call 数、F/L、工具名、消息引用与 skill-catalog；F/L 归属以事件流为准（消息属于其后第一个 `request/header`），脚本的 `adjacentHeaderLine/phase/activeHeaderSeq` 只作辅助证据，追加 `--full` 才恢复精确 header.tools/system/message/MESSAGE/REQUEST 原文（文本命中不冒充 section 名）；其它只读视图为 `step-05-会话解码.mjs`、`step-06-真实会话查看.mjs`、`step-07-子代理模型与引导取证.mjs`。其中 step-07 必须显式传 `--session`+`--sessions-dir`（会话在宿主数据根时加 `--host-root`，取直接 child 加 `--discover-children`），并显式提供 `PLANNER_PROMPT_SUFFIX`（空串也算存在）；`SESSION_ID` 只作报告/输出字段。 |
 | C4 **判据口径（关键）** | **TOOL-ERROR/闸门拒绝 = v4 `tool/result` 事件的 `event.data.message.isError === true`**；文本来自 `event.data.message.content`，且不含 `data.error`；`data.error`/其它 `error` 事件按普通事件另看，不等同闸门拒绝；仍以卡片原文和日志为一手证据 |
 | C6/C7/C8（简） | 直接以 stdout/stderr 管道运行 step-07 等取证脚本（AI 用 pwsh 自动执行，非 HUMAN）可能在受限沙箱下 EPERM；一键step测试已用临时文件描述符收集 stdout/stderr 全量，若仍受限再由**用户在系统终端手动执行**，本流程不改任何 .mjs 脚本；被拒不烧预算（toolCallCount 按块级 isError!==true 配对计数）；聚合取证逐行对照（header「run_code 拆解预审未通过：工具组共 N 项（去重后），M 项触发闸门，任一触发即整体拒绝：」+ 逐行「- <标签>: <子文案>」，一次取证多条时逐行对照 A 表期望）。 |
-| C9 **聚合文案按行比对（硬判据②，跨轮）** | **跨轮硬判据**：只比对 `- <标签>: ` 之后子文案与 A 表期望**逐字一致**（aggregateRunCodeDenyReason 直接 push 闸门原返回值，**子文案与 native 单条逐字一致**）；**同轮内不可能同时取得直呼单条与聚合行**（native 轮顶层无 run_code、ptc 轮顶层仅 run_code 且直呼面不可达，直呼只会拿到 C10 的 unknown tool 早退文案），故**第一轮直呼单条卡片 ↔ 第二轮 run_code 聚合行必须跨轮逐字比对**，每轮各自只取一个观察面；header 与行前缀另立模板；**禁止整卡比对**（header 计数、标签改写、参数不可解析都会造成整卡差异）；**禁止同轮内比对** |
+| C9 **聚合文案按行比对（两轮独立判定）** | 只比对 `- <标签>: ` 之后子文案与 A 表期望**逐字一致**（aggregateRunCodeDenyReason 直接 push 闸门原返回值）；**两轮是两次独立测试**：native 轮直呼单条卡片与 ptc 轮 run_code 聚合行**各自对照 A 表期望判定、互不引用、不做跨轮比对**；每轮各自只取一个观察面（同轮内不可能同时取得两者；ptc 轮直呼只会拿到 C10 的 unknown tool 早退文案、不算闸门证据）；header 与行前缀另立模板；**禁止整卡比对**（header 计数、标签改写、参数不可解析都会造成整卡差异） |
 | C10 **unknown tool 陷阱（硬判据①）** | 直呼非 run_code 工具时宿主在 pre-execute 前早退，文案 `unknown tool "<name>": only run_code is callable directly — call <name> from inside a run_code program instead` **不算闸门证据**，不得记入任何 A 编号判定 |
-| C11 | 子代理模型/提供方分栏：显式 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`）与 `--discover-children` 运行 `node pe-test/tools/step-07-子代理模型与引导取证.mjs`；共享 `session-finder/logPath` 可按三代候选定位用于兼容回放；step-06/07 只接受 `session.v4.jsonl.zstd`，输出会话目录、JSONL 行号、解析失败计数、parentSession/origin/delegationDepth/descriptor.mode 及父 call/result child 关联。每个直接 child 分别记录 request/header.config.provider/model、request/context.provider/model/contextWindow、model/selection 辅助字段（均为 attempted route（尝试路由））与 assistant/message.source.kind=model 的 source.provider/model（actual provenance（实际来源））；前栏有而后栏无 = attempted-only（仅尝试），两栏均无 = no-log（无日志）；不按 provider/model 猜角色、不去重 repeated/resume/change/series；alias 多候选、多 child 目标或父子关联歧义逐条诊断并标记；只有唯一 child call/result 配对才可强关联，原始 call/result 或角色证据不足仍逐条输出 attempted-only/no-log/role-evidence-insufficient，不升级强关联 |
+| C11 | 子代理模型/提供方分栏：显式 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`）与 `--discover-children` 运行 `node pe-test/tools/step-07-子代理模型与引导取证.mjs`；`--sessions-dir` 指向**包含目标会话目录的直接父目录**（会话分组目录，如 `sessions/<分组名>/`）——定位只扫该目录的直接子层找 `<SESSION_ID>/session.v4.jsonl.zstd`，传更高层根会报 `SESSION_ID 未找到`（输入错误 exit 1）；共享 `session-finder/logPath` 可按三代候选定位用于兼容回放；step-06/07 只接受 `session.v4.jsonl.zstd`，输出会话目录、JSONL 行号、解析失败计数、parentSession/origin/delegationDepth/descriptor.mode 及父 call/result child 关联。每个直接 child 分别记录 request/header.config.provider/model、request/context.provider/model/contextWindow、model/selection 辅助字段（均为 attempted route（尝试路由））与 assistant/message.source.kind=model 的 source.provider/model（actual provenance（实际来源））；前栏有而后栏无 = attempted-only（仅尝试），两栏均无 = no-log（无日志）；不按 provider/model 猜角色、不去重 repeated/resume/change/series；alias 多候选、多 child 目标或父子关联歧义逐条诊断并标记；只有唯一 child call/result 配对才可强关联，原始 call/result 或角色证据不足仍逐条输出 attempted-only/no-log/role-evidence-insufficient，不升级强关联 |
 | C12 | pro规划额外引导与完整文本：同一部署配置快照显式提供 `PLANNER_PROMPT_SUFFIX`（允许显式空串），按 C11 显式选择运行 step-07；默认输出父 `subagent_plan` 关联、child 首个 source.kind=user/agent-message 文本块的行号/长度/hash 与索引；追加 `--full` 或从 raw 逐字回看 prompt、全部 text block 与行号。suffix 必须逐字匹配；父 prompt 不含 suffix、child 初始首 text block 命中且唯一 child 配对、child ID/continuable 链完整 = verified-injection（已验证注入）；alias/多 child 歧义或关联不足不得升级 verified-injection；父 prompt 已含或关联材料不足 = content-only（仅内容）；有规划请求无可判定消息 = attempted-only（仅尝试）；有可读消息但无精确 suffix = absent；child.role 非 `pro规划`（且非 `role-evidence-insufficient（角色证据不足）`）或 descriptor.mode 非 continuable = role-evidence-insufficient（角色证据不足）；无相关日志 = no-log（无日志）；budgetNotice、宿主 `Your parent agent id is …` guidance（宿主引导）、system/message 分栏完整输出且不计 suffix |
 | C13 deny 可见面 AI 比对口径 | 取证命令 `node pe-test/tools/step-04-工具清单查看.mjs <会话目录名>`（必须显式传会话目录）；AI read `assets/presets/extra-plan/agent.cordis.yml` 第二文档对应角色的 tools 行（当前角色 definition 真源），逐名比对脚本输出的 header.tools 全名清单（强证据）与 system/message L 段文本命中（弱证据）；结论分级、只给用户一行：「通过（强）：header.tools 无 <名单 N 项>；通过（弱）：system/message L 段文本无 <名单 N 项> 命中（证据：脚本输出行号）」——弱证据不得表述为「已证明不可见」；历史会话 textLength/textHits 不作命中证据，只认新建会话；**比对基线**：以包行为结构基线，工具名级差异按 1.5(g) 的 web 面判读（**角色侧**无 `web_fetch` 属注册级缺失：角色 definition 的 `tool-web.config.fetch` 恒 `false`，与主会话 `webFetch` 开关状态无关；主会话侧 `web_fetch` 有无由运行期 `restrict` 逐会话 deny 决定），**不得因角色缺 `web_fetch` 判失败** |
 | C14 子代理宿主 mode 取证 | 只读取证：对每个直接 child 会话日志按 `zstd-frames` 逐帧解码，筛出 `agent-preset/selected`（取 `data.agentPreset`）、全部 `sandbox/mode`（取 `seq`、`data.mode`、`data.source`）以及首个 `turn/start` 与首个 `tool/call` 的 `seq`，输出「角色 → 目标 mode → 实际事件序列 → 纠正 seq 是否早于首个 turn/tool」四栏；`step-05-会话解码` 默认只给事件类型计数，**不得**用其计数代替 mode 值，`step-04-工具清单查看` 只证明工具面、不证明宿主 mode。 |
@@ -732,7 +732,7 @@ node --input-type=module -e $js $dir
 6. 取证边界：session JSONL 通常只证明用户操作、工具结果、通知消息、`message.id`、`jobId`、`seq` 与 `isError`，不记录插件内部 `claimed` listener、Map 删除或 `consumed` Set。日志没有内部轨迹时必须如实写「HUMAN 行为证据；内部 helper 未由 session 日志直接证明」，禁止伪造 hook 已运行、Map 已清理等内部结论。保存 `START`、`END`、`ELAPSED_SECONDS`、`exitCode`、`sessionId`、复用 `jobId`、旧/新 `message.id`、Host 重启边界、事件 `seq`/`isError` 与原始报告路径。
 
 ④ A21 主语：A21 检查被测 run_code 内每个 tools.* 调用点各自的 try/catch；测试脚本自身的外层 try/catch 只是 harness 保护，不能替代被测代码合同。
-⑤ step-07 会话定位禁 auto：一律显式传 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`，直接 child 加 `--discover-children`）（auto 可能取到别的「按需规划模式」会话）；其他旧视图的 auto 结果不能用作 A42/A43 实机结论。
+⑤ step-07 会话定位禁 auto：一律显式传 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`，直接 child 加 `--discover-children`；`--sessions-dir` 指向包含目标会话目录的直接父目录/分组目录，传更高层根会报 `SESSION_ID 未找到`）（auto 可能取到别的「按需规划模式」会话）；其他旧视图的 auto 结果不能用作 A42/A43 实机结论。
 ⑥ 人眼项取证 EPERM：直接运行工具若遇 EPERM 可由用户在系统终端执行；一键step测试使用临时文件描述符保留全量 stdout/stderr（见 C6）。
 ⑦ 跳过与取消按 outcome 区分：跳过 = `outcome='skipped'`（selected 为空，answersLen 不保证为 0：补充要求可带自定义文本），**不改动既有字段**（route 停在原值）；取消/中断 = `outcome='cancelled'`，`route='none'`、`purpose='none'`、`clarified=false` 全复位；提问通道故障 = `outcome='channel-error'`（附 `error.code`），**不改动既有字段**、也不得据此判闸门异常。→ U1 用**跳过（点跳过按钮）**、不用 Esc；跳过由 UI 跳过按钮触发，不存在键盘回车入口（该 ask 只能点按钮）；若用户按 Esc 导致取消，属预期（cancelled 全复位）；Esc 行为列为**可选加测**；最近一条 user/message 仍切断旧事件窗并回三字段默认态。
 ⑧ 组拒零副作用：denies≥1 时 run_code 整体拒绝、成员不执行；放行侧成员默认只用只读工具（read/glob/grep/job_output/job_list/cordis_inspect_*——job_output 可重复读取；job_list 同轮第二次仍会被列表守卫拒绝（A55）），预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项例外，main 控制工具仍按 A53/A54 单独取证，防止真写盘 / 真委派误伤。
