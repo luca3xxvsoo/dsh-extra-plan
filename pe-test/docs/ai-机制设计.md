@@ -89,7 +89,7 @@
 | usage 账本由启动扫描覆盖式更新，按身份隔离且单调 | `lib/usage-ledger.js`；step-00 M6 |
 | job_kill 不受路线限制，仍交宿主校验归属 | step-04（直呼与 run_code 透传） |
 | send_message 主会话向 running 目标拒绝 | `mainGateReason`（gateCtx.getAgents）；step-04 |
-| job_list/list_agents 同锚点防轮询 | `pollGuardGateReason`/`recordPollGuardCall`；step-04 |
+| list_agents 同锚点防轮询 | `pollGuardGateReason`/`recordPollGuardCall`；step-04 |
 | 完成通知解除当前会话列表守卫，不限制作业重复读取 | `agent/inbox/claimed` + `tools/pre-execute` 的 durable fallback，共用 `consumeToolJobsNotice`；按会话内消息 ID 幂等；step-04 PG/CN |
 | 宿主变更先看当前台账，历史快照不作当前事实 | [ai-宿主耦合台账](ai-宿主耦合台账.md)；[宿主历史归档](ai-宿主耦合历史归档.md) |
 

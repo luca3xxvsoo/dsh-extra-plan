@@ -21,7 +21,7 @@
 | ask 与闸门工具结果返回用户层／返回链闸门 | lib/run-code-static.js | askOrGateReturnGateReason、reasonFor |
 | 单实例根调用点上限／实际子调用与循环放大 | lib/run-code-static.js、lib/runtime-lifecycle.js | runCodeSiteCount、noteRunCodeSubCall、runCodeDispatchCapText |
 | job_output 适用角色禁止前台等待；planner 非等待仍过通用额度，内容和作业状态交宿主 | lib/gate-decisions.js | jobOutputGateReason、plannerGateReason |
-| job_kill 不受插件路线限制／main send_message 目标解析与方向限制／job_list·list_agents 同锚点防轮询／child send_message 硬拒 | index.js、lib/gate-decisions.js | mainGateReason、messageTargetIdOf、finish、childControlGateReason、pollGuardGateReason、recordPollGuardCall |
+| job_kill 不受插件路线限制／main send_message 目标解析与方向限制／list_agents 同锚点防轮询／child send_message 硬拒 | index.js、lib/gate-decisions.js | mainGateReason、messageTargetIdOf、finish、childControlGateReason、pollGuardGateReason、recordPollGuardCall |
 | 原始 child 预审／直呼与 run_code 成员控制拒绝（unknown/断链也覆盖） | index.js、lib/agent-session.js、lib/gate-decisions.js | apply、isSubagentChild、childControlGateReason、runCodeGroupDenyReason |
 | 命令文本提取／写操作判定／只读角色 shell 拒绝文案／触发依据（write/拦截） | lib/shell-mutation.js、lib/gate-decisions.js、index.js、lib/run-code-static.js | commandTextOf、pwshCommandOf、bashCommandOf、mutationTextEvidence、pwshMutationEvidence、bashMutationEvidence、pwshMutationMatches、bashMutationMatches、withShellEvidence、shellMutationReason、runCodeTextOf、codeMutationHints |
 | 锚定引导／F-L 首轮极简／bootstrap／HN-HB-HP／F 段 tool:read 手写文案（bootstrapReadHint）／三路工具面裁剪诊断与即时失败 | index.js、lib/assembly-presentation.js | isBootstrapPhase、projectAssemblyForPresentation、anchoredDiagStateOf、toolRestrictionDiag、restrictionsSnapshotOf、armToolRestriction、releaseToolRestriction |
@@ -358,8 +358,8 @@
 | lib/gate-decisions.js | plannerGateReason | L388-407 | 规划者独立限制优先（控制、写入、前台等待）；其后所有非免计直呼含正常 job_output 共用额度判定，脚本成员不重复扣本轮额度。 |  |
 | lib/gate-decisions.js | childReadonlyGateReason | L411-421 | 只读子代理的写工具、shell 写命令与 job_output 闸门，按探查者或复核者挑选文案。 |  |
 | lib/gate-decisions.js | jobOutputGateReason | L424-431 | job_output 禁止适用角色前台等待；不单独限制同 ID 非等待读取；planner 额度由独立分支计算。 |  |
-| lib/gate-decisions.js | pollGuardGateReason | L437-450 | 同锚点周期内第二次调用 job_list 或 list_agents 即拒绝，无会话上下文时跳过查重。 |  |
-| lib/gate-decisions.js | recordPollGuardCall | L452-463 | 放行后把 job_list 或 list_agents 记入会话集合，参数不全时返回 false 且无副作用。 |  |
+| lib/gate-decisions.js | pollGuardGateReason | L437-450 | 同锚点周期内第二次调用 list_agents 即拒绝，无会话上下文时跳过查重。 |  |
+| lib/gate-decisions.js | recordPollGuardCall | L452-463 | 放行后把 list_agents 记入会话集合，参数不全时返回 false 且无副作用。 |  |
 | lib/gate-decisions.js | probeDisposalWarning | L466-469 | 正整数时报告尚未通过计数回退路径认领的记录，不推断探查者或后台任务状态；非正整数返回 null。 |  |
 | lib/gate-decisions.js | mainGateReason | L479-555 | 主会话工具闸门总入口，按 ask（普通 ask_user_question 直接放行）、写入（write/edit 与已识别 shell 写入均要求 main，宿主权限独立）、规划、委派与轮询顺序判定；send_message 通过可选 messageTargetIdOf 回调读取本轮目标 ID，running 目标拒绝，回调未提供时保留 agent_id 兼容路径，最后兜底放行。 | target callback 只读本轮解析结果；按目标参数形状分支，与共享安全规则分离。 |
 | lib/gate-decisions.js | runCodeGroupDenyReason | L567-641 | 根级脚本只拆一次，普通成员逐个判定，静态内层保留名明确拒绝；按成员、容错、调用点上限、预算聚合，满额复用原始根拆解；普通动态工具仍过实际 pre-execute。 |  |

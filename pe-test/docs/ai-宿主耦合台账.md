@@ -94,7 +94,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HK6b | `model-routing.js` prepareCall/stream | 候选使用正式候选档位，真实 OK probe 仍限额 1 并完整消费，超时/abort 独立；兜底不探测主会话，直接继承其模型及实际推理档位 | 【已核实·静态】 |
 | HK7 | `tools/pre-execute` | waterfall（瀑布式处理）；三锚点闸门（route/purpose/clarify）与组判定；next 默认 allow | 【已核实·静态】 |
 | HK8 | 七个钩子 `payload.agent` | agentEvents fused 形状 | 【已核实·静态】 |
-| HK9 | tool-jobs 通知 | `source.kind='tool-jobs'` 且 `form='notice'`；插件只用有效完成通知解除当前会话的 job_list/list_agents 查询限制，去重按消息 ID | 【已核实·静态；本次变更实机待验证】 |
+| HK9 | tool-jobs 通知 | `source.kind='tool-jobs'` 且 `form='notice'`；插件只用有效完成通知解除当前会话的 list_agents 查询限制，去重按消息 ID | 【已核实·静态；本次变更实机待验证】 |
 | HK10 | step-06 事件夹具 | 事件负载必须与真实 subagent/ask/tool 形状一致 | 【已核实·静态】 |
 | HK11 | `cordis.patch.yml` 单条 insert | 核心 patch 仅一条 `dsh-extra-plan-settings` 全局行；carrier、同步与官方 adapter 均归同一 owner 内部 | 【已核实·静态】 |
 | HK12 | package `dsh.bundle.patch` | 核心包只指向单一 `./cordis.patch.yml`，为单 settings 行；不存在额外的 preset patch 文件，definition 由 settings owner 读取生成资产后交官方 adapter | 【已核实·静态】 |

@@ -2930,7 +2930,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   checkTrue('TJ3 可变事件流 tool-jobs 通知后 job_output j1 → allow', r.kind === 'allow')
 }
 
-// ── ⑭f 四工具治理：job_list/list_agents 同锚点防轮询 + 双通道重置（v0.4.0） ──
+// ── ⑭f 列表治理：list_agents 同锚点防轮询 + 双通道重置（v0.4.0） ──
 {
   const sharedEvents = []
   const mutableMain2 = { session: { header: { id: 'mutable-main-2', cwd: 'C:/work' }, snapshotEvents: () => sharedEvents }, options: {}, ctx: undefined }
@@ -2938,7 +2938,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, mutableMain2, 'job_list', {})
   checkTrue('PG1 job_list 首次 → allow（recordPollGuardCall 生效）', r.kind === 'allow')
   r = preExecute(harness, mutableMain2, 'job_list', {})
-  checkTrue('PG2 job_list 同轮第二次 → deny 且含「禁止轮询子代理状态，停止操作并等待子代理通知」', r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知'))
+  checkTrue('PG2 job_list 同轮第二次 → allow', r.kind === 'allow')
   r = preExecute(harness, mutableMain2, 'list_agents', {})
   checkTrue('PG3 list_agents 首次 → allow（不同工具独立计数）', r.kind === 'allow')
   r = preExecute(harness, mutableMain2, 'list_agents', {})
@@ -2946,16 +2946,16 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   // 重置通道①：注入新 user 消息（锚点变化清整表）
   sharedEvents.push({ type: 'user/message', data: { id: 'pg-user-anchor', role: 'user', source: { kind: 'user' }, content: [] } })
   r = preExecute(harness, mutableMain2, 'job_list', {})
-  checkTrue('PG5 新 user 消息锚点重置后 job_list → allow（清整表）', r.kind === 'allow')
+  checkTrue('PG5 新 user 消息锚点后 job_list → allow', r.kind === 'allow')
   r = preExecute(harness, mutableMain2, 'list_agents', {})
   checkTrue('PG6 锚点重置后 list_agents → allow（清整表）', r.kind === 'allow')
   // 同轮第二次再拒
-  r = preExecute(harness, mutableMain2, 'job_list', {})
-  checkTrue('PG7 锚点重置后同轮 job_list 第二次 → deny 且含同文案', r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知'))
+  r = preExecute(harness, mutableMain2, 'list_agents', {})
+  checkTrue('PG7 锚点重置后同轮 list_agents 第二次 → deny 且含同文案', r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知'))
   // tool-jobs 通知解锁两种列表，不要求读过该作业。
   sharedEvents.push({ type: 'user/message', data: { id: 'pg-jx-notice', role: 'user', source: { kind: 'tool-jobs', form: 'notice' }, content: [{ type: 'text', text: 'background job jx (subagent: test) finished [status: completed]. Read its output with job_output.' }] } })
-  r = preExecute(harness, mutableMain2, 'job_list', {})
-  checkTrue('PG8 tool-jobs 通知后 job_list → allow（清 pollGuard）', r.kind === 'allow')
+  r = preExecute(harness, mutableMain2, 'list_agents', {})
+  checkTrue('PG8 tool-jobs 通知后 list_agents → allow（清 pollGuard）', r.kind === 'allow')
 }
 
 // ── ⑭g claimed 实时主入口：pre-durable 时序、幂等、隔离、坏输入与组拒副作用 ──
@@ -2980,16 +2980,16 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, claimedMain, 'job_list', {})
   const claimedWarmListFirst = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_list', {})
-  const claimedWarmListSecond = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
+  const claimedWarmListSecond = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_list', {})
-  const claimedWarmListThird = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
+  const claimedWarmListThird = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'list_agents', {})
   const claimedWarmAgentsFirst = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'list_agents', {})
   const claimedWarmAgentsSecond = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
   r = preExecute(harness, claimedMain, 'list_agents', {})
   const claimedWarmAgentsThird = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
-  checkTrue('CN1 无 durable：作业可重复读，两种列表各允许一次', claimedWarmOutputFirst && claimedWarmOutputSecond && claimedWarmOutputThird && claimedWarmListFirst && claimedWarmListSecond && claimedWarmListThird && claimedWarmAgentsFirst && claimedWarmAgentsSecond && claimedWarmAgentsThird)
+  checkTrue('CN1 无 durable：作业可重复读，job_list 三次均放行，list_agents 各允许一次', claimedWarmOutputFirst && claimedWarmOutputSecond && claimedWarmOutputThird && claimedWarmListFirst && claimedWarmListSecond && claimedWarmListThird && claimedWarmAgentsFirst && claimedWarmAgentsSecond && claimedWarmAgentsThird)
   checkTrue('CN2 claimed 前后 sharedEvents 始终为空（通知尚未落 durable）', sharedEvents.length === 0)
 
   // claimed 同步消费后立即解锁，未 await、未 append；每工具首调 allow，下一调恢复 deny。
@@ -3004,10 +3004,10 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, claimedMain, 'job_output', { job_id: 'j3' })
   const claimedPostOutputSecond = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_list', {})
-  const claimedPostListSecond = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
+  const claimedPostListSecond = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'list_agents', {})
   const claimedPostAgentsSecond = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
-  checkTrue('CN4 实时通知后仍可重复读，列表各恢复一次', claimedPostOutputFirst && claimedPostListFirst && claimedPostAgentsFirst && claimedPostOutputSecond && claimedPostListSecond && claimedPostAgentsSecond)
+  checkTrue('CN4 实时通知后仍可重复读，job_list 保持放行，list_agents 解锁一次后仍防轮询', claimedPostOutputFirst && claimedPostListFirst && claimedPostAgentsFirst && claimedPostOutputSecond && claimedPostListSecond && claimedPostAgentsSecond)
 
   // 锚点变化后重复 claimed + durable：同一 message.id 仍只允许一次状态迁移。
   sharedEvents.push({ type: 'user/message', data: { id: 'claimed-user-anchor', role: 'user', source: { kind: 'user' }, content: [] } })
@@ -3024,7 +3024,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, claimedMain, 'job_output', { job_id: 'j3' })
   const claimedDuplicateOutput = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'job_list', {})
-  const claimedDuplicateList = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
+  const claimedDuplicateList = r.kind === 'allow'
   r = preExecute(harness, claimedMain, 'list_agents', {})
   const claimedDuplicateAgents = r.kind === 'deny' && String(r.reason).includes('禁止轮询子代理状态，停止操作并等待子代理通知')
   checkTrue('CN5 同 id 跨通道/锚点幂等，不重复清列表计数', claimedAnchorReset && claimedAnchorWarmOutput && claimedAnchorWarmList && claimedAnchorWarmAgents && claimedDuplicateOutput && claimedDuplicateList && claimedDuplicateAgents && sharedEvents.length === 2)
@@ -3039,26 +3039,26 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
     const outputFirst = r.kind === 'allow'
     r = preExecute(harness, agent, 'job_output', { job_id: 'shared-job' })
     const outputSecond = r.kind === 'allow'
-    r = preExecute(harness, agent, 'job_list', {})
+    r = preExecute(harness, agent, 'list_agents', {})
     const listFirst = r.kind === 'allow'
-    r = preExecute(harness, agent, 'job_list', {})
+    r = preExecute(harness, agent, 'list_agents', {})
     const listSecond = r.kind === 'deny'
-    if (!(outputFirst && outputSecond && listFirst && listSecond)) { fail += 1; output.error('FAIL  CN7 同 session jobId/pollGuard 预热边界') }
+    if (!(outputFirst && outputSecond && listFirst && listSecond)) { fail += 1; output.error('FAIL  CN7 同 session jobId/list_agents 预热边界') }
   }
   emitClaimed(harness, sessionA, noticeOf('shared-job', 'session-a-shared-job'))
   r = preExecute(harness, sessionA, 'job_output', { job_id: 'shared-job' })
   const sessionAOutputReleased = r.kind === 'allow'
-  r = preExecute(harness, sessionA, 'job_list', {})
+  r = preExecute(harness, sessionA, 'list_agents', {})
   const sessionAListReleased = r.kind === 'allow'
   r = preExecute(harness, sessionB, 'job_output', { job_id: 'shared-job' })
   const sessionBOutputReadable = r.kind === 'allow'
-  r = preExecute(harness, sessionB, 'job_list', {})
+  r = preExecute(harness, sessionB, 'list_agents', {})
   const sessionBListStillDenied = r.kind === 'deny'
   checkTrue('CN7 会话隔离：A 通知不解锁 B 列表', sessionAOutputReleased && sessionAListReleased && sessionBOutputReadable && sessionBListStillDenied && sessionEventsA.length === 0 && sessionEventsB.length === 0)
   emitClaimed(harness, sessionB, noticeOf('shared-job', 'session-b-shared-job'))
   r = preExecute(harness, sessionB, 'job_output', { job_id: 'shared-job' })
   const sessionBOutputReleased = r.kind === 'allow'
-  r = preExecute(harness, sessionB, 'job_list', {})
+  r = preExecute(harness, sessionB, 'list_agents', {})
   const sessionBListReleased = r.kind === 'allow'
   checkTrue('CN8 B 收到自己的 claimed 后才解锁', sessionBOutputReleased && sessionBListReleased)
 
@@ -3072,7 +3072,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, badMain, 'job_list', {})
   const badWarmList = r.kind === 'allow'
   r = preExecute(harness, badMain, 'job_list', {})
-  const badWarmListDeny = r.kind === 'deny'
+  const badWarmListDeny = r.kind === 'allow'
   r = preExecute(harness, badMain, 'list_agents', {})
   const badWarmAgents = r.kind === 'allow'
   r = preExecute(harness, badMain, 'list_agents', {})
@@ -3100,10 +3100,10 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, badMain, 'job_output', { job_id: 'bad-job' })
   const badOutputReadable = r.kind === 'allow'
   r = preExecute(harness, badMain, 'job_list', {})
-  const badListStillDenied = r.kind === 'deny'
+  const badListStillDenied = r.kind === 'allow'
   r = preExecute(harness, badMain, 'list_agents', {})
   const badAgentsStillDenied = r.kind === 'deny'
-  checkTrue('CN9 坏输入不解除列表限制且不影响读取作业', !invalidThrew && badWarmOutput && badWarmOutputReadable && badWarmList && badWarmListDeny && badWarmAgents && badWarmAgentsDeny && badOutputReadable && badListStillDenied && badAgentsStillDenied && badEvents.length === 0)
+  checkTrue('CN9 坏输入不解除 list_agents 列表限制且不影响读取作业', !invalidThrew && badWarmOutput && badWarmOutputReadable && badWarmList && badWarmListDeny && badWarmAgents && badWarmAgentsDeny && badOutputReadable && badListStillDenied && badAgentsStillDenied && badEvents.length === 0)
 
   // run_code 组内整体 deny 不得预写成员计数；随后三者直接首调仍 allow。
   const groupEvents = []
@@ -3138,7 +3138,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   r = preExecute(harness, collisionMain, 'job_output', { job_id: collisionJobId })
   const collisionWarmOutputReadable = r.kind === 'allow'
   r = preExecute(harness, collisionMain, 'job_list', {})
-  const collisionWarmListDeny = r.kind === 'deny'
+  const collisionWarmListDeny = r.kind === 'allow'
   r = preExecute(harness, collisionMain, 'list_agents', {})
   const collisionWarmAgentsDeny = r.kind === 'deny'
   const collisionNotice = noticeOf(collisionJobId, collisionNewNoticeId)
@@ -3149,8 +3149,8 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   const collisionListSecond = preExecute(harness, collisionMain, 'job_list', {})
   const collisionAgentsFirst = preExecute(harness, collisionMain, 'list_agents', {})
   const collisionAgentsSecond = preExecute(harness, collisionMain, 'list_agents', {})
-  checkTrue('CN11 旧通知与新锚点：列表仍受限，作业可重复读', collisionHistoryBaseline && collisionAnchorAfterHistory && collisionWarmOutput && collisionWarmList && collisionWarmAgents && collisionWarmOutputReadable && collisionWarmListDeny && collisionWarmAgentsDeny && collisionOldNoticeId !== collisionNewNoticeId && collisionJobId === 'subagent-1')
-  checkTrue('CN12 新通知只解除列表限制，作业仍可重复读', collisionOutputFirst.kind === 'allow' && collisionOutputSecond.kind === 'allow' && collisionListFirst.kind === 'allow' && collisionListSecond.kind === 'deny' && collisionAgentsFirst.kind === 'allow' && collisionAgentsSecond.kind === 'deny')
+  checkTrue('CN11 旧通知与新锚点：list_agents 仍受限，作业可重复读', collisionHistoryBaseline && collisionAnchorAfterHistory && collisionWarmOutput && collisionWarmList && collisionWarmAgents && collisionWarmOutputReadable && collisionWarmListDeny && collisionWarmAgentsDeny && collisionOldNoticeId !== collisionNewNoticeId && collisionJobId === 'subagent-1')
+  checkTrue('CN12 新通知解除 list_agents 列表限制，作业仍可重复读', collisionOutputFirst.kind === 'allow' && collisionOutputSecond.kind === 'allow' && collisionListFirst.kind === 'allow' && collisionListSecond.kind === 'allow' && collisionAgentsFirst.kind === 'allow' && collisionAgentsSecond.kind === 'deny')
 
   // durable-only 对照：只追加新 notice-id，不经过 claimed，也必须解锁三类工具。
   const durableOnlyEvents = []
@@ -3167,7 +3167,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   const durableOnlyListSecond = preExecute(harness, durableOnlyMain, 'job_list', {})
   const durableOnlyAgentsFirst = preExecute(harness, durableOnlyMain, 'list_agents', {})
   const durableOnlyAgentsSecond = preExecute(harness, durableOnlyMain, 'list_agents', {})
-  checkTrue('CN13 durable-only 通知只解除列表限制', durableWarmOutput.kind === 'allow' && durableWarmList.kind === 'allow' && durableWarmAgents.kind === 'allow' && durableOnlyOutputFirst.kind === 'allow' && durableOnlyOutputSecond.kind === 'allow' && durableOnlyListFirst.kind === 'allow' && durableOnlyListSecond.kind === 'deny' && durableOnlyAgentsFirst.kind === 'allow' && durableOnlyAgentsSecond.kind === 'deny' && durableOnlyEvents.length === 1 && durableOnlyNotice.id === 'durable-only-notice-id' && durableOnlyNotice.role === 'user')
+  checkTrue('CN13 durable-only 通知只解除列表限制', durableWarmOutput.kind === 'allow' && durableWarmList.kind === 'allow' && durableWarmAgents.kind === 'allow' && durableOnlyOutputFirst.kind === 'allow' && durableOnlyOutputSecond.kind === 'allow' && durableOnlyListFirst.kind === 'allow' && durableOnlyListSecond.kind === 'allow' && durableOnlyAgentsFirst.kind === 'allow' && durableOnlyAgentsSecond.kind === 'deny' && durableOnlyEvents.length === 1 && durableOnlyNotice.id === 'durable-only-notice-id' && durableOnlyNotice.role === 'user')
 }
 
 // ── ⑭ R100-R105：runcodeCatchGate 开关 + safe 白名单 + 容器计费 + 实例上限 ──
@@ -3261,12 +3261,12 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   const events = []
   const agent = { session: { header: { id: 'p4-cn-behavior', cwd: 'C:/work' }, snapshotEvents: () => events }, options: {}, ctx: undefined }
   const notice = (id) => ({ id, role: 'user', source: { kind: 'tool-jobs', form: 'notice' }, content: [{ type: 'text', text: 'background job p4-cn-job (subagent: test) finished [status: completed]. Read its output with job_output.' }] })
-  const first = preExecute(behaviorHarness, agent, 'job_list', {})
-  const warmDeny = preExecute(behaviorHarness, agent, 'job_list', {})
+  const first = preExecute(behaviorHarness, agent, 'list_agents', {})
+  const warmDeny = preExecute(behaviorHarness, agent, 'list_agents', {})
   emitClaimed(behaviorHarness, agent, notice('p4-cn-notice'))
-  const released = preExecute(behaviorHarness, agent, 'job_list', {})
+  const released = preExecute(behaviorHarness, agent, 'list_agents', {})
   emitClaimed(behaviorHarness, agent, notice('p4-cn-notice'))
-  const duplicate = preExecute(behaviorHarness, agent, 'job_list', {})
+  const duplicate = preExecute(behaviorHarness, agent, 'list_agents', {})
   return first.kind === 'allow' && warmDeny.kind === 'deny' && released.kind === 'allow' && duplicate.kind === 'deny' && events.length === 0
 })())
 

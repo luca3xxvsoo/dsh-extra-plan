@@ -104,6 +104,14 @@ PTC 子调用被拒时，宿主曾把中文闸门 reason 包进英文 `code run 
 - 代码地图人工节清理：`## 意图速查` 是人工维护节，生成器 `extractKeepSection` 整节原样保留，其中 step-99 关键符号段的 24 个行号全部过时（该 CLI 已从 767 行涨到 1148 行，且生成根默认不含 `pe-test/tools`）。因该节设计上只放「意图词 → 函数名」（标题即写明行号去函数索引取），改为纯符号名清单并补漏掉的 `TOKEN_KEYS`，不再维护行号。
 - 环境记录：跑回归必须用 `node --import ./pe-test/_shared/host-preload.mjs`；`NODE_PATH` 对 ESM 无效，不能用来解析 `@deepseek-ai/dsh-llm`。本机 Node 已为 v26.13.0。
 
+### 2026-12-07：job_list 防轮询闸门撤销
+
+动机：会话确认发现当前宿主 job_list 已是通用后台作业列表工具（dsh-tool-jobs，列出本会话全部后台作业，不涉子代理），v0.4.0 引入的 job_list/list_agents 同锚点防轮询共用文案「禁止轮询子代理状态，停止操作并等待子代理通知」对 list_agents（子代理树列表工具）贴切、对 job_list 语义漂移。用户决策撤销 job_list 一侧防轮询；list_agents 保留防轮询与文案不变；job_output 的 wait:true 前台等待拦截（防主会话无意义等待设计）与 job_kill 直行放行均不变。
+
+- 实现：pollGuardGateReason/recordPollGuardCall 判定与记账名单收敛为仅 list_agents，mainGateReason 接线同步；step-04 PG2/PG5/PG7/PG8、CN1/CN4/CN5/CN7/CN8/CN9/CN11/CN12/CN13、P4-0 共 31 行断言期望同步（job_list 期望改 allow，list_agents 断言与通知解锁链换用 list_agents 承载）。
+- 实机口径：A55 改为 job_list 放行对照项（同轮两次均放行）、A56 保留 deny 期望；H-JOB 专项判定与陷阱⑧⑫⑬同步为 list_agents 口径。
+- 来源：用户决策与本会话探查结论（宿主 dsh-tool-jobs schema 与插件 lib/gate-decisions.js 静态核实）；正式文档同步进概览/机制设计/代码地图/维护手册/实机流程/宿主耦合台账。
+
 ## 历史批次与标签
 
 - P0-2/P0-3：注册失败分类、journal 阶段语义、当前 entries 形状与恢复边界。
