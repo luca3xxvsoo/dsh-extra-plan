@@ -37,13 +37,13 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | 编号 | 本仓位置 | 当前契约/升级敏感点 | 状态 |
 |:--|:--|:--|:--|
 | HS1 | `lib/settings.js` Config + `settings.configure` | 12 项（11 项热读 + 1 项宿主值）`.volatile()`；全局 owner 由 ConfigForms 管理 describe/update/replace/mutate，并统一拥有同步与 adapter；`settings.configure({ auto: false }, ctx.fiber)` 以宿主 fiber 为第二参绑定生命周期，`auto:false` 表示不参与自动表单投影；此第二参与 fiber 语义属升级敏感面 | 【已核实·静态】 |
-| HS2 | settings 行 `dsh-extra-plan-settings` | 行 id 同时是命名空间、configForms key、插件行详情 key | 【已核实·静态】 |
+| HS2 | settings 行 `dsh-extra-plan-settings` | 行 id 同时是命名空间、configForms key；详情槽 id 实测 dsh-extra-plan-settings-global（lib/client.js L580） | 【已核实·静态】 |
 | HS3 | （已下线）原 `lib/settings.js` webServer prefix | 自建 `/api/dsh-extra-plan-settings` prefix 路由已随兼容插件下线删除；settings.js 不再申请 webServer 能力，设置页数据改由宿主注入 `props.configForm` | 【已核实·静态】 |
 | HS4 | `live-config.js` 路径决议 | `configPath → DSH_EXTRA_PLAN_CONFIG_PATH → configEditor.documentPath`；不读旧预设目录 | 【已核实·静态】 |
 | HS5 | `settings.js` owner → `preset-sync.js` `configEditor.edit` | 当前规范 settings 行缺项补齐/保存只 edit 唯一全局行；合法 12 项与 6 键 gateWords 重述不丢键；规范行持久化的 gateWords 缺失或非法时整组回落当前资产默认并补齐；资产损坏严格失败且零写。设置写入统一走宿主 ConfigForms `form.mutate`；自建写入端点已随兼容插件下线删除；插件不直写 patch | 【已核实·静态+专项】 |
 | HS6 | `preset-definition.generated.yml` | 纯 definition 的 id/name/description/order/plugins；由生成器维护，preset-sync 交官方 adapter | 【已核实·静态】 |
-| HS12 | 官方 spawn／四类 tool-subagent | 父路由继承；显式 `agentOptions` 覆盖；`agentPreset` 选择子角色组合 | 【已核实·静态】 |
-| HS13 | `preset-yaml.js` `loadYaml`/`parsePresetYaml` | 预设 YAML 解析归 `preset-yaml`；核心包自有 js-yaml，失败返回 null | 【已核实·静态】 |
+| HS12 | 官方 spawn／四类 tool-subagent | 父路由继承；本仓无显式 agentOptions 行配置（仅 agent.cordis.yml L283/L315 注释提及）；`agentPreset` 选择子角色组合 | 【已核实·静态】 |
+| HS13 | `preset-yaml.js` `loadYaml`/`parsePresetYaml` | 预设 YAML 解析归 `preset-yaml`；核心包自有 js-yaml；parsePresetYaml 仅空 documents 返回 undefined（lib/preset-yaml.js） | 【已核实·静态】 |
 | HS14 | `!!js` YAML 标签 | YAML_SCHEMA 对 `dshHomePath` 等表达式的解析 | 【已核实·静态】 |
 | HS15 | `settings-contract.js` `SETTING_DEFINITIONS` + `DEFAULT_SETTINGS` | 12 项 source/row/projection 定位与 11+1 分组；默认值来自生成对象，validator/合法性与 UI metadata 仍以合同手工声明 | 【已核实·静态】 |
 | HS16 | `tool-presentation` 行 → `tool-executor-native`/`-ptc` 行 | `tool-presentation` 行已退役为 `@deprecated` 兼容壳（内部 `ctx.plugin(执行器)`）；本预设改为按 `toolPresentationMode` 生成单行 `@deepseek-ai/dsh-tool-executor-native` 或 `-ptc`，mode 进入行身份而非 `config.mode`；主预设和每个角色按展开后的实际行数合计恰一条，拒绝同模式重复与混合重复；同 scope 只允许一个 executor（重复 `setExecutor` 抛错） | 【已核实·静态+代码】 |
@@ -65,9 +65,9 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HS32 | `ctx.get(sandboxPolicy)` 与 `overrideOf(session)` | 决定同一 child 的 `sandbox/mode` 是否重复 append，并作为 SD12 幂等判定来源 | 【已核实·静态】 |
 | HS33 | `inject:[systemPrompt]` 与 `ctx.systemPrompt.variable(name, provider)` | apply 期注册 gateWords 六变量；宿主严格渲染失败（缺变量或非法 provider）属升级敏感面 | 【已核实·静态】 |
 | HS34 | `ctx.get(ptcRuntime).language` | run_code 渲染语言来源；服务或字段缺失时默认 `typescript` | 【已核实·静态】 |
-| HS35 | `@deepseek-ai/schemastery` | Config 元数据 `.default/.volatile/.step/.union/.describe` 语义；不参与宿主 engines/peer 门控 | 【已核实·静态】 |
+| HS35 | `@deepseek-ai/schemastery` | Config 元数据本仓只用 `.step/.min/.max/.default/.volatile` 语义；不参与宿主 engines/peer 门控 | 【已核实·静态】 |
 | HS36 | `@deepseek-ai/dsh-llm` 具名导出 `createUserMessage`/`createDeveloperMessage` | v4 producer kind 消息构造符号契约；导出符号名变更属升级敏感面 | 【已核实·静态】 |
-| HS37 | `ctx.get(tools)` 方法面 `register/get/schemas/definitions` | 方法名级契约（形状归 SD18 与 SD19）；0.2.2 已移除 `sdkSchemas`/`modeFor`，SDK 取数改走 `tools.definitions(agent)`（与 HS30 一致）；任一方法缺失走降级分支 | 【已核实·静态】 |
+| HS37 | `ctx.get(tools)` 方法面 `register/schemas/definitions/view`（本仓无 tools.get( 调用） | 方法名级契约（形状归 SD18 与 SD19）；0.2.2 已移除 `sdkSchemas`/`modeFor`，SDK 取数改走 `tools.definitions(agent)`（与 HS30 一致）；任一方法缺失走降级分支 | 【已核实·静态】 |
 | HS38 | `@deepseek-ai/dsh-agent-preset` 包解析与 `default` export | 以 `installAnchor` 的 `createRequire` 解析后交 `child.plugin` 挂载 | 【已核实·静态】 |
 
 ### ②-A settings-only no-remount 生命周期合同
@@ -93,7 +93,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HK6a | `model-routing.js` listModels/listProviders | strict（严格）先枚举并验证原样 ID；原样均未通过时用本轮目录验证唯一的大小写变体；同层提供方排序不变，均未通过则直接继承原父路由；legacy（兼容）仅查原有单提供方，依次匹配原样、唯一变体 | 【已核实·静态】 |
 | HK6b | `model-routing.js` prepareCall/stream | 候选使用正式候选档位，真实 OK probe 仍限额 1 并完整消费，超时/abort 独立；兜底不探测主会话，直接继承其模型及实际推理档位 | 【已核实·静态】 |
 | HK7 | `tools/pre-execute` | waterfall（瀑布式处理）；三锚点闸门（route/purpose/clarify）与组判定；next 默认 allow | 【已核实·静态】 |
-| HK8 | 七个钩子 `payload.agent` | agentEvents fused 形状 | 【已核实·静态】 |
+| HK8 | 八个钩子 `payload.agent`（第 8 处 index.js:554） | agentEvents fused 形状；assemble 用 context.agent、工具钩子用 exec.agent | 【已核实·静态】 |
 | HK9 | tool-jobs 通知 | `source.kind='tool-jobs'` 且 `form='notice'`；插件只用有效完成通知解除当前会话的 list_agents 查询限制，去重按消息 ID | 【已核实·静态；本次变更实机待验证】 |
 | HK10 | step-06 事件夹具 | 事件负载必须与真实 subagent/ask/tool 形状一致 | 【已核实·静态】 |
 | HK11 | `cordis.patch.yml` 单条 insert | 核心 patch 仅一条 `dsh-extra-plan-settings` 全局行；carrier、同步与官方 adapter 均归同一 owner 内部 | 【已核实·静态】 |
@@ -104,7 +104,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HK16 | `!!js dshHomePath` | 宿主提供 dshHomePath 与标签 schema | 【已核实·静态】 |
 | HK17 | 四行 tool-subagent | 合法键仅 `provider`/`toolName`/`modelSelection`/`modelDiscovery`/`agentOptions`/`agentPreset`/`allowedAgentPresets`/`maxDepth`（宿主 Config 只有 `modelSelection` 与 `modelDiscovery`，无旧名键）；本预设四行各留三键（provider/toolName/agentPreset）并指向 4 个角色 id；persona/toolFilter 会被宿主抛错、backgroundMode 已无此键 | 【已核实·静态】 |
 | HK19 | tool-subagent-control 子路径 | 宿主 exports 子路径与行名 | 【已核实·静态】 |
-| HK20 | child 识别与四角色宿主 mode | `parentSession/origin/delegationDepth` 仍是 child 判据；角色仅按当前 Session 的精确 `session.header.agentPreset` 固定宿主 mode：`extra-plan-planner`/`extra-plan-prober`=`read-only`，`extra-plan-reviewer`/`extra-plan-executor`=`workspace-write`；`descriptor.mode` 恒 `continuable`，不参与角色判定；main、其它 child、unknown、断链不选角色 mode。 | 【已核实·静态/单元/装配】当前真实工具 OS、owner、父会话 read-only 等仍按实机流程 C14 取证；旧现场见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。 |
+| HK20 | child 识别与四角色宿主 mode | header.origin/delegationDepth + subagent/descriptor 才是 child 判据（parentSession 不参与）；角色仅按当前 Session 的精确 `session.header.agentPreset` 固定宿主 mode：`extra-plan-planner`/`extra-plan-prober`=`read-only`，`extra-plan-reviewer`/`extra-plan-executor`=`workspace-write`；`descriptor.mode` 恒 `continuable`，不参与角色判定；main、其它 child、unknown、断链不选角色 mode。 | 【已核实·静态/单元/装配】当前真实工具 OS、owner、父会话 read-only 等仍按实机流程 C14 取证；旧现场见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。 |
 | HK21 | run-code 子调用识别 | `exec.parent` 是宿主面；`exec.sub` 是本仓合成标记 | 【已核实·静态】 |
 | HK22 | shell mutation | 已解析 `ToolExecution.arguments.command` 与 pwsh/bash 写判定 | 【已核实·静态】 |
 | HK24 | client bridge/package | 相对路径行须满足 pathLike 扫描规则 | 【已核实·静态】 |
@@ -124,15 +124,15 @@ HK23 当前无定义，不补造编号；HS7-HS11、HS27 与 HK18 均为已退�
 | 编号 | 当前形状/入口 | 升级敏感点 |
 |:--|:--|:--|
 | SD1 | sessions 目录与 `parentSession` 首行 | step-07 定位直接 child；v4/v3/旧日志候选 |
-| SD2 | zstd MAGIC 与 `.jsonl.zstd` 三代文件名 | 解压/帧切分与代际判定 |
+| SD2 | zstd MAGIC 与 `.jsonl.zstd` 三代文件名（三代名清单只在 pe-test/_shared/session-finder.mjs 与 pe-test/_shared/v4-tool-result.mjs） | 解压/帧切分与代际判定 |
 | SD3 | user/message 锚点 | deriveFlowState 与 planner 预算起点 |
 | SD4 | tool/call turn/step/callId/name/arguments 字符串 | JSON.parse 与 ask 判定 |
 | SD5 | tool/result 与块级 `isError` | 被拒不烧预算 |
 | SD6 | assistant/message usage/source provider/model | usage ledger 字段来源 |
 | SD7 | PTC dispatch start/dispatch | root/parent/sub call 与 content/isError |
-| SD13 | v4 request/header 不落 system 字段；system 段以独立 system/message 事件落盘（source.kind=system-prompt） | F 段=bootstrap persona 与手写 tool:read 文案、L 段=宿主原文（含 run_code SDK 指引）；tools:sdk 判据观察面以 system/message 为准；旧现场见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文) |
+| SD13 | v4 request/header 不落 system 字段；system 段以独立 system/message 事件落盘（source.kind=system-prompt） | F 段=bootstrap persona 与手写 tool:read 文案、L 段=宿主原文（含 run_code SDK 指引）；代码对 system/message 零读取，真实判据是装配段名 tools:sdk / tools:ptc-only；旧现场见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文) |
 | SD10 | `session.seq` + `snapshotEvents(from,to)` | **已退役（改造 11）**：账本改为插件启动扫描会话日志，不再需要会话事件序号与增量区间读取，运行时折叠已删除；宿主该能力仍在，本插件不再依赖，仅作历史耦合记录 |
-| SD10-A | `ctx.get('sessionQuery')` 的会话观察租约 `observeSession(sessionId, options)`（宿主默认 `projectionMode` 为 `all`） | 返回 `SessionObservation`（extends `Disposable`，调用方 `finally` 释放）；**账本已不再经此租约（改造 11 起改为启动扫描会话日志）**，该租约现在只服务异步钩子的 gate 判定与预算计数；同步兜底（@deprecated `snapshotEvents`）的实际使用者只剩 `tools/pre-execute` 与未传 events 的 `isBootstrapPhase` |
+| SD10-A | `ctx.get('sessionQuery')` 的会话观察租约 `observeSession(sessionId)（本仓调用均不传 options）`（宿主默认 `projectionMode` 为 `all`） | 返回 `SessionObservation`（extends `Disposable`，调用方 `finally` 释放）；**账本已不再经此租约（改造 11 起改为启动扫描会话日志）**，该租约现在只服务异步钩子的 gate 判定与预算计数；同步兜底（@deprecated `snapshotEvents`）的实际使用者不止两处：闸门 getState（index.js:601）、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照（index.js:1044/1469） |
 | SD11 | `Session.requestHeader().config` | 顶层 provider/model 与 fallback（回退）来源 |
 | SD12 | sandbox/mode append | 旧 child floor 已删除；仅按当前 Session 的精确 `session.header.agentPreset` 固定四目标：`extra-plan-planner`/`extra-plan-prober`=`read-only`，`extra-plan-reviewer`/`extra-plan-executor`=`workspace-write`。三入口 `created`/`pre-step`/`pre-execute` 均先绑定后 `next`；Session隔离：本 child 的 mode 事件仅向当前 Session 追加 `mode=目标`、`source=delegation`，不读 parent/default、不共享 mode，显式 override 仅本 Session，已匹配幂等、漂移修复后 append（同一 child 通常先后出现两条 `sandbox/mode`：首条为宿主继承值、实测常为 `workspace-write`，第二条才是按角色纠正的目标值；判定须比对纠正事件 `seq` 早于首个 `tool/call`）；无 policy 仍追加，不以缺 service 跳过绑定。宿主 `workspace-write` 仅是宿主 mode，不授模型 write/edit、shell mutation、control/run_code 或 MJS 权；reviewer 仍受原 write/edit、shell mutation、control、run_code 硬拒，executor 仍受自身 control、run_code、路由批准门禁。mode 不授新 save 权；save例外保留为可信 Host atomicCommit 受控例外：planner 仅 `save_plan`、已认领 prober 仅 `save_probe`，executor/reviewer 无 save，原资格/合同/预算/cwd/链接/有限清理不变。证据按静态/单元/装配与普通Node落盘分层，真实工具OS/owner、真实Session工具隔离、真实只读保存及HUMAN均 `NOT-RUN`。
 | SD14 | agents.get(parentSession) | 父链与主会话 fallback（回退） |
@@ -150,7 +150,7 @@ HK23 当前无定义，不补造编号；HS7-HS11、HS27 与 HK18 均为已退�
 | SD25 | ToolExecution | callId/rootCallId/name/arguments/parent/signal |
 | SD26 | scoped 事件 subject 解析 | payload.agent/scope 注入 |
 | SD27 | LlmCallConfig | provider/model/reasoning/maxTokens 屏障 |
-| SD28 | TokenUsage | input/output/cache/reasoning 字段 |
+| SD28 | TokenUsage | input/output/cache 字段（reasoning 在 lib/usage-ledger.js 命中 0） |
 | SD29 | ToolResultBlock | 内容块与 isError 计费排除 |
 | SD30 | ToolSchema | name/description/parameters |
 | SD31 | AssembleContext | context.agent/scope |
@@ -183,7 +183,7 @@ SD8 与 SD36 已退役并移入历史归档、不补造定义；SD9 是历史缺
 | CF12 | `@deepseek-ai/*` 不进 dependencies；[核心插件 package.json](<../../package.json>)的 manifest `engines.dsh` 独占版本判定且优先于 peer，dsh/dsh-llm/dsh-agent-preset 三项 peer 与其均精确钉 `0.2.2-rc.1 \|\| 0.2.2-rc.2 \|\| 0.2.2-rc.3 \|\| 0.2.2-rc.4 \|\| 0.2.2-rc.5`；`schemastery ~3.19.0` 仍是另一口径；bundle 不兼容时是双层断裂、两门独立且同时成立：bundle 层由 `loadProfileDirectory` 抛出后进入 `skippedBundles` 并打印 `skipping profile bundle`；行层由 preflight 置 `row.disabled=true` 且 `row.group=false` 并打印 `disabling profile plugin`；宿主定位只写包名+包内相对路径+符号，不写固定行号 | 【当前声明·局部证据分层；实机与 profile 清理仍待 HUMAN】 |
 | CF13 | 客户端注册面 `exports.inject=["slots","locale","configForms"]` | 涉及 `ctx.slots.inject/entries`、`ctx.configForms.whileServed` 与 `plugins.detail.section` 让位判定 | 【已核实·静态】 |
 
-CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归档，不列当前安装合同。
+CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插件下线删除）已删除，作为历史归档，不列当前安装合同。
 
 ## ⑦ 版本声明下的风险与开放验证
 
@@ -227,11 +227,11 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 
 ## ⑨ 升级 checklist（核对清单，顺序固定）
 
-- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于各版本对应的只读依赖前缀。完整矩阵必须在源码、文档与地图冻结后，按待验证宿主版本分别取证，每轮依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 11（10 个脚本加 1 项代码地图 --check）；正式最终回归为 11 个脚本加 2 项 check，两者不混称。
+- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于各版本对应的只读依赖前缀。完整矩阵必须在源码、文档与地图冻结后，按待验证宿主版本分别取证，每轮依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 12（11 个脚本加 1 项代码地图 --check）；正式最终回归为 12 个脚本加 2 项 check，两者不混称。
 
 1. 针对本次待验证的每个版本，分别按 `dsh` 命令和安装 `package.json` 只读取得各自绝对依赖前缀后设置 `DSH_INSTALL_ROOT`（只写占位，不写死机器盘符）；版本声明范围为 `0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5`，每轮先核实际 `dsh`/解析到的 `dsh-llm` 版本匹配，没有对应依赖前缀记 `NOT-RUN`，证据不完整记 `INCOMPLETE`；不得借用其他版本的结果。真实 Web/GUI/Provider/模型/消息/重启与 PTC 实机仍 HUMAN/NOT-RUN。0.2.1 系列仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only（main 不承载）；既有安装专用 `--dsh-root` 若表示应用包根，不与 `DSH_INSTALL_ROOT` 混用，本轮不执行该安装。静态先行，SKIP/HUMAN 不销账。
 2. `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置页配置.mjs` 与同前缀的 `step-04-路由与写闸门.mjs`；确认全局 owner/configEditor 后端合同、detail.section 同页唯一表单（行列表之后）、A09/A10/A11 与工具执行器设置。
-3. `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`；AUTO 数量按实际数组为 11（10 个脚本加 1 项代码地图 --check），正式最终回归是 11 个脚本加 2 项 check，两者不混称；HUMAN/参数项按四态判读。
+3. `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`；AUTO 数量按实际数组为 12（11 个脚本加 1 项代码地图 --check），正式最终回归是 12 个脚本加 2 项 check，两者不混称；HUMAN/参数项按四态判读。
 4. 按 HS/HK/SD/CF 当前表，先钩子 mode，再服务方法，再事件/Session 形状，再 bundle/exports/patch/isolate 契约；旧 API 只作负向核对。
 5. `node pe-test/tools/代码地图生成.mjs --check`，退出码必须为 0；地图只读 W roots，临时测试 map 也在 W，人工描述/固定尾部另做对拍；纯文档改动不生成正式地图。
 6. 逐条复核本节两项 HUMAN；保留未核实状态，用户部署后再销账。
@@ -323,3 +323,58 @@ CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归
 **状态行**
 
 【已核实·静态（待部署复测）】：不作通过、不销任何 HUMAN 欠账。
+
+## ⑯ 宿主耦合收敛边界（围栏基线）
+
+**一、围栏脚本与运行口径**
+
+- 脚本：`pe-test/tools/step-00-宿主耦合边界围栏.mjs`（594 行），纯 W（只读扫描 + 打印结论）：只 import 内置模块、不 import `@deepseek-ai/*`、不 spawn 子进程、不写盘、不依赖 `DSH_INSTALL_ROOT`/host-preload 注入环境、不解析命令行选项（一键 runner 追加的 `--compact`/`--verbose`/`--full` 与 `--import` preload 均不改变判定）。直接运行：`node pe-test/tools/step-00-宿主耦合边界围栏.mjs`。
+- 一键注册：`pe-test/tools/一键step测试.mjs` 的 AUTO 首项即本脚本（L49 `['step-00-宿主耦合边界围栏.mjs', true, '']`）；AUTO 共 12 项（11 个脚本 + 1 项代码地图 `--check`，末项 L61）。
+- 扫描范围：`index.js` 与 `lib/**/*.js`（递归，当日 44 个文件）；输出合同末行严格匹配 `^通过 (\d+), 失败 (\d+)$`，失败数 > 0 时退出码 1。
+- 本台账是围栏基线的人工真源：任何基线变更必须「脚本 `BASELINE` 常量」与「本节数值」同改同审，二者不一致即判漂移。
+
+**二、R1-R5 基线（逐项固化，与脚本 `BASELINE` 同值）**
+
+- R1 宿主包静态 import 白名单（包级 + 文件级说明符多重集）：`index.js`＝`@deepseek-ai/dsh-llm` + `@deepseek-ai/schemastery`；`lib/model-routing.js`＝`@deepseek-ai/dsh-llm`；`lib/planner-budget.js`＝`@deepseek-ai/dsh-llm`；`lib/settings.js`＝`@deepseek-ai/schemastery`。
+- R2 createRequire 白名单（标识符出现次数）：`lib/assembly-presentation.js`、`lib/preset-sync.js`、`lib/preset-yaml.js` 各 2 处；非白名单 `createRequire` 基线 0。
+- R3 宿主读取点四元组（正则族 `/ctx\.get\(/`、`/ctx\.on\(/`、`/ctx\.effect\(/`、`/\binject\s*[:=]\s*\[/`，顺序固定 get/on/effect/inject）：`index.js` 11/11/1/1、`lib/settings.js` 1/0/3/1、`lib/client.js` 0/0/3/1、`lib/agent-session.js` 1/0/0/0、`lib/assembly-presentation.js` 1/0/0/0、`lib/live-config.js` 1/0/0/0、`lib/preset-sync.js` 1/0/0/0、`lib/runtime-lifecycle.js` 1/0/0/0、`lib/client-carrier.js` 0/0/0/1；合计 get 17/on 11/effect 7/inject 4＝39。禁止扫裸 `ctx.` 成员（`lib/gate-decisions.js` 的 34 处 `ctx.x` 是项目自有 options 包）。
+- R4 宿主事件字面量（带引号精确 token 计数，13 项显式清单）：`tool/call`、`tool/result`、`user/message`、`assistant/message`、`system/message`、`developer/message`、`request/header`、`sandbox/mode`、`subagent/descriptor`、`subagent/catalog`、`turn/end`、`tool/ptc-dispatch`、`tool/ptc-dispatch-start`（`tool/ptc-dispatch` 不吸收 `-start`）。基线：`index.js` 5（user/message×2、developer/message×1、request/header×1、turn/end×1）、`lib/gate-decisions.js` 7（tool/call×3、tool/result×1、user/message×1、tool/ptc-dispatch-start×1、tool/ptc-dispatch×1）、`lib/planner-budget.js` 4（tool/call×1、tool/result×1、user/message×2）、`lib/usage-ledger.js` 5（assistant/message×2、request/header×3）、`lib/agent-runtime.js` 1（sandbox/mode）、`lib/agent-session.js` 1（subagent/descriptor）。
+- R4 排除项（不计入 R4）：`agent/*` 与 `tools/*` 钩子名——agent/created、agent/pre-step、agent/request-error、agent/disposed、agent/request、agent/inbox/claimed、agent/error、system-prompt/assemble、tools/pre-execute、tools/post-execute、model/selection、internal/update、plugin-manager/operation（钩子名已被 R3 的 `ctx.on(` 计数覆盖，纳入还会把 `lib/runtime-diagnostics.js` 与 `lib/preset-sync.js` 拖进白名单）；以及血缘行 agent-preset/selected（usage 侧自证，纳入会使 usage-ledger 基线变成 11）。
+- R5 零触点 23 文件（R1-R4 全部必须 0 命中）：`lib/gate-words.js`、`lib/log-retention.js`、`lib/path-policy.js`、`lib/plan-draft-tool.js`、`lib/preset-defaults.generated.js`、`lib/preset-settings.js`、`lib/role-contract.js`、`lib/run-code-scanner.js`、`lib/runtime-static.js`、`lib/save-contract.js`、`lib/save-persistence.js`、`lib/save-plan-markdown-parser.js`、`lib/save-plan-model-summary.js`、`lib/save-plan-render.js`、`lib/save-plan-shared-checks.js`、`lib/save-plan-spec.js`、`lib/save-plan-validation-diagnostics.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/sdk-text-cache.js`、`lib/settings-contract.js`、`lib/usage-ledger-background.js`、`lib/usage-ledger-worker.js`。
+
+**三、合法耦合目录（A 阶段预留）**
+
+- `lib/host/**` 前缀在 R1-R4 一律免检：它是 A 阶段预留的合法宿主耦合目录，当前未建（本轮不建目录、不建契约文件）。启用后其内文件不受 R1-R5 约束，也不得被 R5 零触点清单吸收。
+
+**四、本轮 16 项登记与修正状态**
+
+- 登记口径：16 项登记＝15 项漂移＋1 项澄清（CF13）；15 项漂移＝13 项改正文（HS 5／HK 2／SD 4 含 SD10-A 拆两点／CF 2：CF11 与 settings-contract 注释）＋2 项不改文件（client.js 行数 596/595 属主会话口述更正、CF13 为澄清项）；改文件共 14 处修改点（SD10-A 拆两点使 SD 段 5 处）。
+- 已修正（14 处修改点，逐项现行口径）：
+1. HS2（台账 L40）：行 id 同时是命名空间、configForms key；详情槽 id 实测 `dsh-extra-plan-settings-global`（lib/client.js L580）——已修正。
+2. HS12（台账 L45）：父路由继承；本仓无显式 agentOptions 行配置（仅 agent.cordis.yml L283/L315 注释提及）——已修正。
+3. HS13（台账 L46）：`parsePresetYaml` 仅空 documents 返回 undefined（lib/preset-yaml.js）——已修正。
+4. HS35（台账 L68）：Config 元数据本仓只用 `.step/.min/.max/.default/.volatile` 语义——已修正。
+5. HS37（台账 L70）：`ctx.get(tools)` 方法面 `register/schemas/definitions/view`，本仓无 tools.get( 调用——已修正。
+6. HK8（台账 L96）：八个钩子 `payload.agent`（第 8 处 index.js:554），assemble 用 context.agent、工具钩子用 exec.agent——已修正。
+7. HK20（台账 L107）：child 判据为 header.origin/delegationDepth + subagent/descriptor，parentSession 不参与——已修正。
+8. SD2（台账 L127）：三代名清单只在 pe-test/_shared/session-finder.mjs 与 pe-test/_shared/v4-tool-result.mjs——已修正。
+9. SD13（台账 L133）：代码对 system/message 零读取，真实判据是装配段名 tools:sdk / tools:ptc-only——已修正。
+10. SD10-A 第 1 处（台账 L135）：`observeSession(sessionId)`，本仓调用均不传 options——已修正。
+11. SD10-A 第 2 处（台账 L135）：同步兜底的实际使用者不止两处——闸门 getState（index.js:601）、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照（index.js:1044/1469）——已修正。
+12. SD28（台账 L153）：`TokenUsage` 为 input/output/cache 字段（reasoning 在 lib/usage-ledger.js 命中 0）——已修正。
+13. CF11（台账 L186）：退役说明行与 L33 总表同口径——CF1/CF2 与 CF11（已随兼容插件下线删除）已删除，作为历史归档，不列当前安装合同——已修正。
+14. settings-contract 注释（`lib/settings-contract.js` L162）：注释已为「11 项 UI 设置」——已修正（任务4 执行，本任务只登记未改该文件）。
+- 不改文件（2 项）：client.js 行数 596/595——主会话口述更正，台账与围栏都不以行数为判据，不改文件；CF13（客户端注册面 `exports.inject=[slots,locale,configForms]`）——澄清项，CF 表已按现口径记录，不改正文，计入「＋1 项澄清」。
+
+**五、探查证据（五份报告 + 本轮线索）**
+
+- 本轮线索：`.extra-plan/线索-宿主耦合围栏完善-session3-20261208194615123-14556-0.md`
+- HS 段：`.extra-plan/线索-HS宿主服务注册面盘点-32f1c073-20261208193738041-14556-0.md`
+- HK 段：`.extra-plan/线索-HK段钩子与组合契约盘点-8cb8f2aa-20261208193840370-14556-0.md`
+- SD 段：`.extra-plan/线索-SD段宿主读取点盘点-8f136f40-20261208194038467-14556-0.md`
+- CF 段：`.extra-plan/线索-CF段与非JS宿主载体盘点-9c070eda-20261208194049802-14556-0.md`
+- 基础设施/围栏：`.extra-plan/线索-宿主耦合边界围栏-基础设施盘点-253de0ce-20261208193823297-14556-0.md`
+
+**状态行**
+
+【已核实·静态】：围栏基线于当日代码全绿；不作通过、不销任何 HUMAN 欠账。

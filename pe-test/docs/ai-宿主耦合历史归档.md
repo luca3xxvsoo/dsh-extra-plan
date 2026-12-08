@@ -140,6 +140,36 @@
 > ⑤ A37 路径分支证据状态与 A 表统一口径：格式/上限分支与路径分支分列登记，2026-11 已取得「路径不存在」与「路径未授权」两类实机证据（见本清单①与 3.2.6.2 第 2 步），A 表 A37 行按同一口径记，不再笼统记 `NOT-RUN`，也不得把两类证据合并成一条分支结论。
 > ⑥ BUG-1 修复遗漏 hideCordis：C=0 的 Cordis 展示工具裁剪已改走 agent 作用域 `restrict({ deny })`（装配投影对 tools 无效果，只剥离 `tool:cordis` 段与 SDK 文本）；判据以 `request.tools` 的实际 deny 生效结果为准，投影副本不作判据，step-04 装配矩阵与宿主回归均已覆盖。
 
+## 宿主耦合边界围栏批次（2026-12-08）：台账漂移修正旧文
+
+本批改文件共 14 处修改点：修正前旧文只存于本归档，当前态见 [ai-宿主耦合台账](ai-宿主耦合台账.md)。16 项登记＝15 项漂移＋1 项澄清（CF13）；client.js 行数 596/595 属主会话口述更正、CF13 为澄清项，均不改文件。
+
+**14 处修改点的旧文 → 新文**
+
+- HS2（台账 L40）：旧「行 id 同时是命名空间、configForms key、插件行详情 key」→ 新「行 id 同时是命名空间、configForms key；详情槽 id 实测 dsh-extra-plan-settings-global（lib/client.js L580）」。
+- HS12（台账 L45）：旧「父路由继承；显式 `agentOptions` 覆盖；`agentPreset` 选择子角色组合」→ 新「父路由继承；本仓无显式 agentOptions 行配置（仅 agent.cordis.yml L283/L315 注释提及）；`agentPreset` 选择子角色组合」。
+- HS13（台账 L46）：旧「预设 YAML 解析归 `preset-yaml`；核心包自有 js-yaml，失败返回 null」→ 新「预设 YAML 解析归 `preset-yaml`；核心包自有 js-yaml；`parsePresetYaml` 仅空 documents 返回 undefined（lib/preset-yaml.js）」。
+- HS35（台账 L68）：旧「Config 元数据 `.default/.volatile/.step/.union/.describe` 语义；不参与宿主 engines/peer 门控」→ 新「Config 元数据本仓只用 `.step/.min/.max/.default/.volatile` 语义；不参与宿主 engines/peer 门控」。
+- HS37（台账 L70，本仓位置列）：旧「`ctx.get(tools)` 方法面 `register/get/schemas/definitions`」→ 新「`ctx.get(tools)` 方法面 `register/schemas/definitions/view`（本仓无 tools.get( 调用）」。
+- HK8（台账 L96）：旧「七个钩子 `payload.agent`」＋「agentEvents fused 形状」→ 新「八个钩子 `payload.agent`（第 8 处 index.js:554）」＋「agentEvents fused 形状；assemble 用 context.agent、工具钩子用 exec.agent」。
+- HK20（台账 L107）：旧「`parentSession/origin/delegationDepth` 仍是 child 判据」→ 新「header.origin/delegationDepth + subagent/descriptor 才是 child 判据（parentSession 不参与）」。
+- SD2（台账 L127）：旧「zstd MAGIC 与 `.jsonl.zstd` 三代文件名」→ 新「zstd MAGIC 与 `.jsonl.zstd` 三代文件名（三代名清单只在 pe-test/_shared/session-finder.mjs 与 pe-test/_shared/v4-tool-result.mjs）」。
+- SD13（台账 L133，升级敏感点列）：旧「tools:sdk 判据观察面以 system/message 为准」→ 新「代码对 system/message 零读取，真实判据是装配段名 tools:sdk / tools:ptc-only」。
+- SD10-A 第 1 处（台账 L135，形状列）：旧「`observeSession(sessionId, options)`」→ 新「`observeSession(sessionId)（本仓调用均不传 options）`」。
+- SD10-A 第 2 处（台账 L135，升级敏感点列）：旧「同步兜底（@deprecated `snapshotEvents`）的实际使用者只剩 `tools/pre-execute` 与未传 events 的 `isBootstrapPhase`」→ 新「同步兜底的实际使用者不止两处：闸门 getState（index.js:601）、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照（index.js:1044/1469）」。
+- SD28（台账 L153）：旧「input/output/cache/reasoning 字段」→ 新「input/output/cache 字段（reasoning 在 lib/usage-ledger.js 命中 0）」。
+- CF11（台账 L186）：旧「CF1/CF2（extra-plan postinstall/distribute-preset）已删除，作为历史归档，不列当前安装合同。」→ 新「CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插件下线删除）已删除，作为历史归档，不列当前安装合同。」。
+- settings-contract 注释（`lib/settings-contract.js` L162）：旧「/** 10 项 UI 设置（权威值落 settings 行；= live-config 热读键集合）。 */」→ 新「/** 11 项 UI 设置（权威值落 settings 行；= live-config 热读键集合）。 */」（仅「10 项」→「11 项」，同句其余逐字不变）。
+
+**探查证据（五份报告 + 本轮线索）**
+
+- 本轮线索：`.extra-plan/线索-宿主耦合围栏完善-session3-20261208194615123-14556-0.md`
+- HS 段：`.extra-plan/线索-HS宿主服务注册面盘点-32f1c073-20261208193738041-14556-0.md`
+- HK 段：`.extra-plan/线索-HK段钩子与组合契约盘点-8cb8f2aa-20261208193840370-14556-0.md`
+- SD 段：`.extra-plan/线索-SD段宿主读取点盘点-8f136f40-20261208194038467-14556-0.md`
+- CF 段：`.extra-plan/线索-CF段与非JS宿主载体盘点-9c070eda-20261208194049802-14556-0.md`
+- 基础设施/围栏：`.extra-plan/线索-宿主耦合边界围栏-基础设施盘点-253de0ce-20261208193823297-14556-0.md`
+
 ## 当前入口
 
 rc.5 的旧 E 盘根、六脚本 2088/0/1 与旧 summary 引用仅作历史迁存；相关原工件现已缺失，不能作为本轮新验收或当前可复核 PASS。
