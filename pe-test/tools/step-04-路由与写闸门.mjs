@@ -3484,12 +3484,18 @@ function functionBodyOfSource(source, signature) {
 }
 {
   const indexSource = readFileSync(PLUGIN_PATH, 'utf8')
-  const restrictCallSites = indexSource.match(/restrict\(/g) ?? []
+  // 唯一裁剪调用点判据（B5-2 迁移后调用名是宿主适配层的 restrictTools(，不再是 tools 服务直呼 restrict(）
+  const restrictToolsCallSites = indexSource.match(/restrictTools\(/g) ?? []
+  const countOfText = (text, needle) => text.split(needle).length - 1
   const armBody = functionBodyOfSource(indexSource, 'function armToolRestriction(')
   const bootstrapArmBody = functionBodyOfSource(indexSource, 'function armAnchoredToolRestriction(')
   const cordisArmBody = functionBodyOfSource(indexSource, 'function armCordisPresentationRestriction(')
-  checkTrue('S1 index.js 的 restrict 调用点恰 1 处且只位于 armToolRestriction 内',
-    restrictCallSites.length === 1 && armBody.includes('restrict(') && !bootstrapArmBody.includes('restrict(') && !cordisArmBody.includes('restrict('))
+  // 「位置约束」：restrictTools( 与 tools.restrict( 都不得出现在 armToolRestriction 之外（用整文件计数减去函数体内计数）
+  const restrictToolsOutsideArm = countOfText(indexSource, 'restrictTools(') - countOfText(armBody, 'restrictTools(')
+  const toolsRestrictOutsideArm = countOfText(indexSource, 'tools.restrict(') - countOfText(armBody, 'tools.restrict(')
+  checkTrue('S1 index.js 的 restrictTools 调用点恰 1 处且只位于 armToolRestriction 内（无 tools.restrict 直呼外泄）',
+    restrictToolsCallSites.length === 1 && armBody.includes('restrictTools(') && restrictToolsOutsideArm === 0 &&
+    toolsRestrictOutsideArm === 0 && !bootstrapArmBody.includes('restrictTools(') && !cordisArmBody.includes('restrictTools('))
   checkTrue('S2 两个开关的 arm 适配函数都调用 armToolRestriction（可见面裁剪同源不分支）',
     bootstrapArmBody.includes('armToolRestriction(') && cordisArmBody.includes('armToolRestriction('))
   checkTrue('S3 裁剪存储与释放单一来源（单一 toolRestrictions WeakMap，无第二套 cordis/anchored 存储）',
@@ -4252,9 +4258,17 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   checkTrue('T9-3m exploreBudget descriptor 为整数字段默认 18，settings schema 统一使用 z.number().step(1).min(1)',
     exploreDefinition !== undefined && exploreDefinition.scalarType === 'integer' && exploreDefinition.defaultValue === 18 && exploreDefinition.ui.min === 1 && exploreDefinition.ui.step === 1 && settingsCodeOnly.includes('field = z.number().step(1).min(1)'))
   const settingsCode = settingsCodeOnly
-  checkTrue('T9-3n settings.js 代码段无 settings.register / ExtraPlanSettingsSchema / 旧预设目录写入',
+  // B2 后设置域不再本地实现 profile 事实：路径事实委托 lib/host/paths.js、服务键委托 lib/host/services.js。
+  // 判据：①仍无 legacy settings.register / ExtraPlanSettingsSchema / 旧预设目录写入；②确实委托 host 层且无本地重复实现；
+  // ③settings 策略仍经统一服务键配置（SERVICES.settings，不写裸 child.settings）。
+  checkTrue('T9-3n settings.js 代码段委托 lib/host/paths.js 与 lib/host/services.js、无本地 profile 事实重复实现与 legacy settings.register/旧预设目录写入',
     !settingsCode.includes('settings.register') && !settingsCode.includes('ExtraPlanSettingsSchema') &&
-    !settingsCode.includes('.agent-presets') && settingsCode.includes("child.settings.configure({ auto: false }, ctx.fiber)"))
+    !settingsCode.includes('.agent-presets') &&
+    settingsCode.includes("from './host/paths.js'") && settingsCode.includes("from './host/services.js'") &&
+    settingsCode.includes('settingsPathContext(') && settingsCode.includes('absoluteRoot(serviceGet(ctx, SERVICES.profileContext)') &&
+    !settingsCode.includes('profileHomeFact') && !settingsCode.includes('profilePatchFact') && !settingsCode.includes('installAnchorFact') &&
+    !/function\s+(?:absoluteRoot|rootFact|documentFact|sameRoot|settingsPathContext|configEditorServiceOf)\s*\(/.test(settingsCode) &&
+    settingsCode.includes('child[SERVICES.settings].configure({ auto: false }, ctx.fiber)') && !settingsCode.includes('child.settings.configure('))
   check('T9-3o descriptor 分组：extra-plan 恰 11 项、host-rows 恰 1 项', EXTRA_PLAN_SETTING_DEFINITIONS_E.length + '|' + SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.HOST_ROWS).length, '11|1')
   checkTrue('T9-3p 新载体行 id/name 常量与当前规范一致', SETTINGS_ROW_ID_E === 'dsh-extra-plan-settings' && SETTINGS_ROW_NAME_E === 'dsh-extra-plan/settings')
   // ④ 读取 preset-sync 源码，供下方官方 adapter 接线核对。

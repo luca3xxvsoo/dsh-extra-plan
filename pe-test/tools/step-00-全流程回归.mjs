@@ -3203,6 +3203,14 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     mkdirSync(layoutLib, { recursive: true })
     mkdirSync(layoutOtherCwd, { recursive: true })
     for (const name of ['usage-ledger.js', 'usage-ledger-background.js', 'usage-ledger-worker.js', 'path-policy.js', 'role-contract.js', 'runtime-static.js']) copyFileSync(join('lib', name), join(layoutLib, name))
+    // 复制闭包补齐 lib/host/：lib/usage-ledger.js 现 import './host/usage-log.js'（B7 引入），
+    // 只复制上述 6 个扁平文件会让被复制包解析不到该说明符（ERR_MODULE_NOT_FOUND）；宿主目录整体带上，
+    // 后续 import 链新增宿主模块也无需再改这里。判据不变：仍是同目录 type布局 + 不同 cwd 下加载并归档。
+    mkdirSync(join(layoutLib, 'host'), { recursive: true })
+    for (const name of readdirSync(join('lib', 'host'))) {
+      if (!name.endsWith('.js')) continue
+      copyFileSync(join('lib', 'host', name), join(layoutLib, 'host', name))
+    }
     writeFileSync(join(layoutRoot, 'node_modules', 'fixture-ledger', 'package.json'), JSON.stringify({ type: 'module' }), 'utf8')
     let layoutResult
     const originalCwd = process.cwd()

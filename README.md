@@ -45,6 +45,15 @@ dsh-extra-plan/
 │   ├── preset-definition-extra-plan-prober.generated.yml     # 探查者角色预设 definition（生成物）
 │   └── preset.yml                                            # 预设元信息（GUI 显示名称与描述）
 ├── lib/                                                      # 模块目录
+│   ├── host/                                                 # 宿主耦合适配层：唯一允许直接接触宿主的目录（围栏 R1／R2／R3／R4／R6 免检）
+│   │   ├── assembly.js                                       # 装配投影：PromptAssembly 形状与宿主 SDK 渲染入口的唯一读取点
+│   │   ├── contract.js                                       # 事件与会话 DTO 契约：形状真源与纯校验函数
+│   │   ├── paths.js                                          # 宿主路径事实：profile 事实与 hostCapabilities 的唯一实现
+│   │   ├── services.js                                       # 宿主服务访问：15 个服务键与统一 getter
+│   │   ├── session-events.js                                 # 会话事件：宿主原始事件行 → DTO 的唯一适配器
+│   │   ├── tool-execution.js                                 # 工具执行对象：ToolExecution → 16 键 DTO 的唯一转换点
+│   │   ├── tools.js                                          # 工具面方法：register／schemas／definitions／view／restrict 的唯一取用点
+│   │   └── usage-log.js                                      # 会话日志：zstd 多帧解帧与 v4 JSONL 行解析
 │   ├── agent-runtime.js                                      # 角色运行态：createAgentRuntime 的 per-apply 判定与缓存
 │   ├── agent-session.js                                      # 角色判定：sessionEvents/isSubagentChild 唯一来源
 │   ├── assembly-presentation.js                              # 展示投影：A/C/M 投影与 skill catalog
@@ -121,6 +130,7 @@ dsh-extra-plan/
 │       ├── 一键step测试.mjs
 │       ├── step-00-跨平台写拦截.mjs
 │       ├── step-00-全流程回归.mjs
+│       ├── step-00-宿主耦合边界围栏.mjs
 │       ├── step-01-设置迁移.mjs
 │       ├── step-01-设置页配置.mjs
 │       ├── step-01-预设完整性.mjs

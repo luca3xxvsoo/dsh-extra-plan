@@ -104,8 +104,11 @@ export const decisions = {
 export const name = 'extra-plan'
 export const inject = ['systemPrompt']
 
-import { dirname, resolve as pathResolve } from 'node:path'
-import { createPathContext, resolveHostPath } from './lib/path-policy.js'
+import { resolveHostPath } from './lib/path-policy.js'
+import { absoluteRoot, profileFacts, pathContextFor, installAnchorOf } from './lib/host/paths.js'
+import { SERVICES, serviceGetUncaught, serviceGetOrProperty } from './lib/host/services.js'
+import { TOOLS_METHODS, hasToolsMethod, registerTool, restrictTools, restrictableNamesOf } from './lib/host/tools.js'
+import { toolExecutionOf } from './lib/host/tool-execution.js'
 import { createRuntimeDiagnostics } from './lib/runtime-diagnostics.js'
 import { PROBE_LIMITS, sanitizeTaskName, timestamp, renderSavePlan, renderSaveProbe, renderProbeMarkdown, extractProbeEvidenceRefs } from './lib/save-contract.js'
 import { validateProbe } from './lib/save-probe-validation.js'
@@ -229,140 +232,10 @@ function malformedRecovery(payload) {
   }
 }
 
-function safeContextGet(ctx, key) {
-  try {
-    return ctx !== undefined && ctx !== null && typeof ctx.get === 'function' ? ctx.get(key) : undefined
-  } catch (error) {
-    return undefined
-  }
-}
-
-function absoluteRoot(value) {
-  if (typeof value !== 'string' || value.trim() === '') return null
-  try {
-    return createPathContext({ workspaceRoot: value }).workspaceRoot
-  } catch {
-    return null
-  }
-}
-
-function rootFact(value, present) {
-  if (present !== true) return { state: 'missing', path: null }
-  const normalized = absoluteRoot(value)
-  return normalized === null ? { state: 'invalid', path: null } : { state: 'valid', path: normalized }
-}
-
-function sameRoot(left, right) {
-  if (left === null || right === null) return false
-  const a = pathResolve(left)
-  const b = pathResolve(right)
-  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
-}
-
-function configEditorServiceOf(ctx) {
-  const editor = safeContextGet(ctx, 'configEditor')
-  return editor !== undefined && editor !== null && typeof editor.configuration === 'function' && typeof editor.edit === 'function' ? editor : null
-}
-
-function documentFact(value, present) {
-  if (present !== true || value === undefined || value === null || value === '') return { state: 'missing', path: null }
-  const normalized = absoluteRoot(value)
-  return normalized === null ? { state: 'invalid', path: null } : { state: 'valid', path: normalized }
-}
-
-function profileFactsOf(ctx) {
-  const profile = safeContextGet(ctx, 'profileContext')
-  const has = (key) => profile !== undefined && profile !== null && Object.prototype.hasOwnProperty.call(profile, key)
-  const profileHomeFact = rootFact(profile?.home, has('home'))
-  const profilePatchFact = rootFact(profile?.patchPath, has('patchPath'))
-  const installAnchorFact = rootFact(profile?.installAnchor, has('installAnchor'))
-  const editor = configEditorServiceOf(ctx)
-  let editorDocumentFact = { state: 'missing', path: null }
-  if (editor !== null) {
-    try { editorDocumentFact = documentFact(editor.documentPath, editor.documentPath !== undefined) } catch (error) { editorDocumentFact = { state: 'invalid', path: null } }
-  }
-  let documentState = 'missing'
-  let documentPath = null
-  let documentCapability = null
-  if (profilePatchFact.state === 'invalid' || editorDocumentFact.state === 'invalid') documentState = 'invalid'
-  else if (profilePatchFact.state === 'valid' && editorDocumentFact.state === 'valid' && !sameRoot(profilePatchFact.path, editorDocumentFact.path)) documentState = 'conflict'
-  else if (editorDocumentFact.state === 'valid') {
-    documentState = 'valid'
-    documentPath = editorDocumentFact.path
-    documentCapability = profilePatchFact.state === 'valid' ? 'profilePatch' : 'editorDocument'
-  } else if (profilePatchFact.state === 'valid') {
-    documentState = 'valid'
-    documentPath = profilePatchFact.path
-    documentCapability = 'profilePatch'
-  }
-  const homeProvider = safeContextGet(ctx, 'dshHomePath')
-  let dshHomeFact = { state: 'missing', path: null }
-  if (typeof homeProvider === 'function') {
-    try { dshHomeFact = rootFact(homeProvider(), true) } catch (error) { dshHomeFact = { state: 'invalid', path: null } }
-  }
-  const envPresent = Object.prototype.hasOwnProperty.call(process.env, 'DSH_HOME')
-  const envHomeFact = rootFact(process.env.DSH_HOME, envPresent)
-  const trustedSources = [profileHomeFact, dshHomeFact]
-  const invalidTrustedSource = trustedSources.some((item) => item.state === 'invalid')
-  const validSources = trustedSources.filter((item) => item.state === 'valid')
-  const trustedConflict = validSources.some((item) => !sameRoot(item.path, validSources[0]?.path))
-  const envConflict = validSources.length > 0 && envHomeFact.state === 'valid' && !sameRoot(envHomeFact.path, validSources[0]?.path)
-  const envInvalidWithTrustedRoot = validSources.length > 0 && envHomeFact.state === 'invalid'
-  const hostConflict = trustedConflict || envConflict
-  const hostState = invalidTrustedSource || envInvalidWithTrustedRoot ? 'invalid' : hostConflict ? 'conflict' : validSources.length === 0 ? 'missing' : 'valid'
-  const hostDataRoot = hostState === 'valid' ? validSources[0].path : null
-  return {
-    hostDataRoot,
-    hostState,
-    profilePatch: profilePatchFact.state === 'valid' ? profilePatchFact.path : null,
-    documentState,
-    documentPath,
-    documentCapability,
-    installAnchor: installAnchorFact.state === 'valid' ? installAnchorFact.path : null,
-  }
-}
-
-function installAnchorOf(ctx) {
-  return profileFactsOf(ctx).installAnchor
-}
-
-// 0.2.2-rc.1 修复（BUG-3）：授权根重叠判定（大小写不敏感、双向包含）。
-// 只读代码根与 W/H 任一方向重叠时必须跳过注册，否则只读能力会把工作区或数据根变成全域禁写。
-function pathRootsOverlap(left, right) {
-  if (typeof left !== 'string' || typeof right !== 'string') return false
-  if (left === '' || right === '') return false
-  const sep = left.includes('\\') || right.includes('\\') ? '\\' : '/'
-  const a = left.replace(/[\\/]+$/, '').toLowerCase()
-  const b = right.replace(/[\\/]+$/, '').toLowerCase()
-  if (a === '' || b === '') return false
-  return a === b || a.startsWith(b + sep) || b.startsWith(a + sep)
-}
-
-function pathContextFor(ctx, cwd) {
-  const facts = profileFactsOf(ctx)
-  const workspaceRoot = absoluteRoot(cwd)
-  const capabilities = {}
-  if (facts.profilePatch !== null) capabilities.profilePatch = { path: facts.profilePatch, type: 'file', access: 'write', purpose: 'config-editor' }
-  if (facts.documentCapability === 'editorDocument' && facts.documentPath !== null) capabilities.editorDocument = { path: facts.documentPath, type: 'file', access: 'read', purpose: 'config-editor' }
-  if (facts.installAnchor !== null) capabilities.installAnchor = { path: facts.installAnchor, type: 'file', access: 'read', purpose: 'install-anchor' }
-  // 0.2.2-rc.1 修复（BUG-3）：宿主只读代码根（installAnchor 所在安装目录）作为 probe-reference
-  // 证据根，供探查者引用宿主源码取证。只读；与 workspaceRoot / hostDataRoot 重叠时跳过注册。
-  if (facts.installAnchor !== null) {
-    const installRootPath = dirname(facts.installAnchor)
-    const hostDataRootPath = facts.hostState === 'valid' && facts.hostDataRoot !== null ? facts.hostDataRoot : null
-    if (!pathRootsOverlap(installRootPath, workspaceRoot) && !pathRootsOverlap(installRootPath, hostDataRootPath)) {
-      capabilities.installRoot = { path: installRootPath, type: 'directory', access: 'read', purpose: 'probe-reference' }
-    }
-  }
-  const options = { hostCapabilities: capabilities }
-  if (workspaceRoot !== null) options.workspaceRoot = workspaceRoot
-  if (facts.hostState === 'valid' && facts.hostDataRoot !== null) options.hostDataRoot = facts.hostDataRoot
-  if (options.workspaceRoot === undefined && options.hostDataRoot === undefined && Object.keys(capabilities).length === 0) return null
-  try { return createPathContext(options) } catch (error) { return null }
-}
-
+// profile 事实、绝对根、hostCapabilities 与路径上下文统一由 lib/host/paths.js 提供（B2 收敛）：
+// 本地重复的 profile 事实解析与路径上下文构造已删除，相关能力改为导入（含 installAnchorOf）。
 function resolveDocumentTargetFor(ctx, agent) {
-  const facts = profileFactsOf(ctx)
+  const facts = profileFacts(ctx)
   if (facts.documentState === 'invalid') throw new Error('配置文档事实非法，拒绝热读')
   if (facts.documentState === 'conflict') throw new Error('配置文档事实矛盾，拒绝热读')
   if (facts.documentPath === null || facts.documentCapability === null) return ''
@@ -380,7 +253,7 @@ function sessionCwdOf(agent) {
 const { prepareDiagnosticPath, appendDiagnostic, recordAgentError } = createRuntimeDiagnostics({
   sessionCwdOf,
   pathContextFor,
-  profileFactsOf,
+  profileFactsOf: profileFacts,
   absoluteRoot,
   defaultDiagnosticFile: DEFAULT_DIAG_FILE,
 })
@@ -473,9 +346,9 @@ export function apply(ctx, config) {
   // 账本默认路径经 settings root effect 由 Worker 调用 startupArchive：
   // lib/usage-ledger.js 的 LEDGER_DIRECTORY（'logs/dsh-extra-plan'）与 ARCHIVE_FILE_NAME
   // （'extra-plan-usage-ledger.jsonl'）经 Host 路径授权解析为 <host 根>/logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl。
-  const sandboxPolicy = ctx.get('sandboxPolicy')
+  const sandboxPolicy = serviceGetUncaught(ctx, SERVICES.sandboxPolicy)
   const { isChild, isPlannerChild, isReviewerChild, toolSchemasOf, childBaseline } = createAgentRuntime({
-    getAgents: () => ctx.get('agents'),
+    getAgents: () => serviceGetUncaught(ctx, SERVICES.agents),
     sandboxPolicy,
     warn: (...args) => console.warn(...args),
   })
@@ -489,8 +362,8 @@ export function apply(ctx, config) {
     getOtherAgentModel: (agent) => otherAgentModel(agent),
     getCrossProviderPlannerModel: (agent) => crossProviderPlannerModel(agent),
     getModelProbeTimeoutSeconds: modelProbeTimeoutSeconds,
-    getLlm: () => ctx.get('llm'),
-    getAgents: () => ctx.get('agents'),
+    getLlm: () => serviceGetUncaught(ctx, SERVICES.llm),
+    getAgents: () => serviceGetUncaught(ctx, SERVICES.agents),
     getDiagPath: (agent) => prepareDiagnosticPath(ctx, agent, diagPath),
   })
 
@@ -561,14 +434,14 @@ export function apply(ctx, config) {
     try {
       const scoped = agent !== undefined && agent !== null ? agent.ctx : undefined
       if (scoped !== undefined && scoped !== null && typeof scoped.get === 'function') {
-        const service = scoped.get('userQuestions')
+        const service = serviceGetOrProperty(scoped, SERVICES.userQuestions)
         if (service !== undefined && service !== null && typeof service.ask === 'function') return service
       }
     } catch (error) {
       // 落到 apply 级 ctx 兜底
     }
     try {
-      const fallback = typeof ctx.get === 'function' ? ctx.get('userQuestions') : undefined
+      const fallback = serviceGetUncaught(ctx, SERVICES.userQuestions)
       if (fallback !== undefined && fallback !== null && typeof fallback.ask === 'function') return fallback
     } catch (error) {
       return undefined
@@ -605,23 +478,36 @@ export function apply(ctx, config) {
   // 闸门工具必须随时可调）；子代理不可见由调用点的 !isSubagentChild 条件保证。
   function registerGateTool(agent) {
     if (gateToolRegistered.has(agent)) return
-    const tools = toolsServiceOf(agent)
-    if (tools === undefined || tools === null || typeof tools.register !== 'function') {
+    // B5：注册经 lib/host/tools.js 取用（方法名不在此出现）；是否注册、幂等与重名/错误分类仍全部在此。
+    // 服务取不到或 register 非函数时沿用迁移前的合并判据与原文案：只 warn、不注册。
+    if (!hasToolsMethod(agent, TOOLS_METHODS.register)) {
       console.warn('extra-plan: tools service unavailable — extra_plan_gate not registered')
       return
     }
+    let outcome
     try {
-      tools.register(gateToolFactories.defineGateTool(agent))
-      gateToolRegistered.add(agent)
+      outcome = registerTool(agent, gateToolFactories.defineGateTool(agent))
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      if (error instanceof Error && message.includes('already registered')) {
-        gateToolRegistered.add(agent)
-        console.warn('extra-plan: extra_plan_gate already registered in this scope — keeping the existing tool, no retry')
-        return
-      }
-      console.error('extra-plan: extra_plan_gate registration failed: ' + message)
+      // 定义构造自身抛出：迁移前它与 register 抛出同处一个 try、走同一套分类，此处折叠进同一分类入口。
+      outcome = { ok: false, reason: 'threw', value: undefined, error }
     }
+    if (outcome.ok) {
+      gateToolRegistered.add(agent)
+      return
+    }
+    if (outcome.reason !== 'threw') {
+      // 探测与调用之间服务消失：沿用「服务不可用」原文案与不注册语义（迁移前同一分支）。
+      console.warn('extra-plan: tools service unavailable — extra_plan_gate not registered')
+      return
+    }
+    const error = outcome.error
+    const message = error instanceof Error ? error.message : String(error)
+    if (error instanceof Error && message.includes('already registered')) {
+      gateToolRegistered.add(agent)
+      console.warn('extra-plan: extra_plan_gate already registered in this scope — keeping the existing tool, no retry')
+      return
+    }
+    console.error('extra-plan: extra_plan_gate registration failed: ' + message)
   }
   // 1) agent/created：子代理基线（角色 + 固定宿主模式）；规划子代理与主会话注册 save_plan/edit_plan_draft
   //    （主会话侧任意路由态放行：受限规划工件，判定在 mainGateReason 兜底）；主会话与探查子代理
@@ -652,7 +538,7 @@ export function apply(ctx, config) {
         const parentId = agent.session !== undefined && agent.session !== null && agent.session.header !== undefined && agent.session.header !== null
           ? agent.session.header.parentSession
           : undefined
-        const agentsService = typeof ctx.get === 'function' ? ctx.get('agents') : undefined
+        const agentsService = serviceGetUncaught(ctx, SERVICES.agents)
         const parent = parentId !== undefined && agentsService !== undefined && agentsService !== null ? agentsService.get(parentId) : undefined
         const header = parent !== undefined && parent.session !== undefined && typeof parent.session.requestHeader === 'function' ? parent.session.requestHeader() : undefined
         const pcfg = header !== undefined && header !== null && header.config !== undefined && header.config !== null ? header.config : null
@@ -722,33 +608,11 @@ export function apply(ctx, config) {
   // 单一存储：agent → (source → { disposer, filter })；同 agent 同 source 已 arm 即幂等返回。
   const toolRestrictions = new WeakMap()
   const anchoredDiagState = new WeakMap()
-  function toolsServiceOf(agent) {
-    try {
-      const scoped = agent !== undefined && agent !== null ? agent.ctx : undefined
-      if (scoped === undefined || scoped === null) return undefined
-      if (scoped.tools !== undefined && scoped.tools !== null) return scoped.tools
-      if (typeof scoped.get === 'function') {
-        const tools = scoped.get('tools')
-        if (tools !== undefined && tools !== null) return tools
-      }
-      return undefined
-    } catch (error) {
-      return undefined
-    }
-  }
+  // 工具面收编（B5）：tools 服务取数、可收窄名快照、注册与 restrict 取用一律经 lib/host/tools.js，
+  // 本文件不再出现 register/view/restrict 方法名。取数口径与 B4 已迁移的 register/schemas 消费点一致：
+  // 服务取不到、get 不存在或 get 抛错一律折叠为「不可用」，绝不因此抛出。
   // 可收窄名快照：view(agent).restrictableNames 是 restrict 前的可收窄名集合（宿主 view 语义）；
   // 取不到时返回 null，由调用方按「名单无法校验」处理（restrict 对未知名整次抛错）。
-  function restrictableNamesOf(agent) {
-    const tools = toolsServiceOf(agent)
-    if (tools === undefined || tools === null || typeof tools.view !== 'function') return null
-    try {
-      const view = tools.view(agent)
-      if (view !== undefined && view !== null && view.restrictableNames instanceof Set) return view.restrictableNames
-    } catch (error) {
-      return null
-    }
-    return null
-  }
   function restrictableSnapshotOf(agent) {
     const names = restrictableNamesOf(agent)
     return names === null ? null : [...names].sort()
@@ -837,16 +701,8 @@ export function apply(ctx, config) {
   // 引导期 allow 仅由 bootstrapShellTools 与 bootstrapCommonTools 组成，不再补齐
   // extra_plan_gate；闸门工具在首个 tool/call 后自然可见。
   function anchoredAllowNamesOf(agent) {
-    let names = null
-    const tools = toolsServiceOf(agent)
-    if (tools !== undefined && typeof tools.view === 'function') {
-      try {
-        const view = tools.view(agent)
-        if (view !== undefined && view !== null && view.restrictableNames instanceof Set) names = view.restrictableNames
-      } catch (error) {
-        // view 取不到时退回 schemas 兜底
-      }
-    }
+    // 可收窄名快照经 lib/host/tools.js 取用；取不到（无 view／无 restrictableNames）时退回 schemas 兜底。
+    let names = restrictableNamesOf(agent)
     if (names === null) {
       const schemas = toolSchemasOf(agent)
       if (Array.isArray(schemas)) {
@@ -887,8 +743,7 @@ export function apply(ctx, config) {
       toolRestrictionDiag(agent, source, 'skip-already-armed', filter, trigger, {})
       return
     }
-    const tools = toolsServiceOf(agent)
-    if (tools === undefined || tools === null || typeof tools.restrict !== 'function') {
+    if (!hasToolsMethod(agent, TOOLS_METHODS.restrict)) {
       toolRestrictionDiag(agent, source, 'skip-no-restrict', filter, trigger, {})
       return
     }
@@ -909,7 +764,7 @@ export function apply(ctx, config) {
       return
     }
     try {
-      const disposer = tools.restrict(filter)
+      const disposer = restrictTools(agent, filter)
       if (typeof disposer === 'function') {
         slot.set(source, { disposer, filter })
         toolRestrictionDiag(agent, source, 'arm-ok', filter, trigger, { ...filterFields, restrictable: restrictableSnapshot })
@@ -1327,7 +1182,7 @@ export function apply(ctx, config) {
         let language = 'typescript'
         try {
           // ptcRuntime 服务由 @deepseek-ai/dsh-ptc-runtime-node 提供（宿主 patch 行 id: ptc-runtime）。
-          const runtime = typeof ctx.get === 'function' ? ctx.get('ptcRuntime') : undefined
+          const runtime = serviceGetUncaught(ctx, SERVICES.ptcRuntime)
           if (runtime !== undefined && runtime !== null && typeof runtime.language === 'string') language = runtime.language
         } catch (error) { /* 缺少 ptcRuntime 时按测试/兼容默认使用 TypeScript renderer */ }
         try {
@@ -1435,7 +1290,7 @@ export function apply(ctx, config) {
       try { if (agent.session?.requestHeader?.() != null) return resolved } catch {}
     }
     let agents
-    try { agents = ctx.get('agents') } catch (error) { agents = undefined }
+    try { agents = serviceGetUncaught(ctx, SERVICES.agents) } catch (error) { agents = undefined }
     const sources = resolveAgentRouteSources(agent, agents)
     let maxTokens
     if (isPlannerChild(agent)) {
@@ -1454,8 +1309,16 @@ export function apply(ctx, config) {
   // 单实例子调用上限与 PTC 拒绝记录由 runtime-lifecycle.js 持有。
   // 5) 硬闸门（tools/pre-execute）：规划子代理只读 + 探查硬上限；主会话三锚点（route、purpose、clarified）。
   ctx.on('tools/pre-execute', (exec, next) => {
-    if (exec.agent === undefined) return next()
-    const agent = exec.agent
+    // 宿主 ToolExecution 形状只在 lib/host/tool-execution.js 读取（唯一入口 toolExecutionOf）：
+    // 本判定链一律经 DTO 取事实，判决与 deny 文案仍由既有闸门函数决定。
+    const call = toolExecutionOf(exec)
+    if (exec === null || exec === undefined) {
+      // 与迁移前同口径：null/undefined 入参旧实现在此取 agent 字段即上抛（不放行）；其它非对象入参
+      // 旧实现取不到 agent 即放行，仍由 DTO 的 hasAgent=false 覆盖。
+      throw new TypeError('extra-plan: tools/pre-execute 需要宿主 ToolExecution 对象')
+    }
+    if (call.hasAgent !== true) return next()
+    const agent = call.agentRef
     // 0.2.2-rc.1 修复（BUG-1）：引导期工具面收窄在首个工具调用前释放，使下一步装配
     // （宿主 assemble 早于 agent/pre-step）即为 L 段完整工具面。
     // 释放逻辑单一来源 releaseAnchoredToolRestriction（含诊断落盘），此处不内联释放实现。
@@ -1503,8 +1366,8 @@ export function apply(ctx, config) {
     // 1b 硬拒：闸门与用户提问只属于主会话。用原始 subagentChild 判定（含 unknown/断链 child），
     // 且置于全部角色闸门之前——否则 planner 会先被 plannerGateReason 以别的文案拒绝，
     // 执行者与断链 child 也会走进各自分支；这里统一给同一句主会话归属说明。
-    if (subagentChild && (exec.name === 'ask_user_question' || exec.name === 'extra_plan_gate')) {
-      const gateUserDenyReason = '子代理不得调用「' + exec.name + '」：闸门与用户提问只属于主会话，如需澄清请把问题写进最终回复由主会话转达'
+    if (subagentChild && (call.toolName === 'ask_user_question' || call.toolName === 'extra_plan_gate')) {
+      const gateUserDenyReason = '子代理不得调用「' + call.toolName + '」：闸门与用户提问只属于主会话，如需澄清请把问题写进最终回复由主会话转达'
       recordRunCodeDeny(agent, exec, gateUserDenyReason)
       return { kind: 'deny', reason: gateUserDenyReason }
     }
@@ -1516,7 +1379,7 @@ export function apply(ctx, config) {
       return { kind: 'deny', reason: controlReason }
     }
     // 执行者与断链 child 的 run_code 先只做控制成员预审，再进入既有角色/root 闸门。
-    if (subagentChild && exec.name === 'run_code') {
+    if (subagentChild && call.toolName === 'run_code') {
       const controlRunReason = runCodeGroupDenyReason(undefined, exec, { kind: 'child' }, { controlOnly: true, gateRuntime })
       if (controlRunReason !== null) {
         recordRunCodeDeny(agent, exec, controlRunReason)
@@ -1528,7 +1391,7 @@ export function apply(ctx, config) {
     // 置于 planner/child 判定之前，但闸门函数内首先按角色拒绝 planner（T5）：
     // subagent_probe 仅主会话可委派；放行时挂「待认领计数」，由探查子会话在 agent/created 或 pre-step
     // 按身份优先认领，仅缺失字符串身份时按父会话计数兼容回退；此处只记录放行，不改变探查资格。
-    if (exec.name === 'subagent_probe') {
+    if (call.toolName === 'subagent_probe') {
       const reason = subagentProbeGateReason(exec, planner ? 'planner' : subagentChild ? 'child' : 'main')
       if (reason !== null) {
         recordRunCodeDeny(agent, exec, reason)
@@ -1543,12 +1406,12 @@ export function apply(ctx, config) {
       // 预算耗尽时 run_code 不在此直拒：plannerGateReason 对 run_code 仅可能因预算耗尽返回非 null
       // （run_code 非 write/edit/pwsh/bash/job_output），置 null 让预算判定进入组判定——组判定内按白名单把关：
       // 成员组非空且全部 ∈ FREE_TOOLS 才放行；含非白名单成员或空组/动态访问 → 拒绝（动态拼接文案）。
-      if (exec.name === 'run_code' && reason !== null) reason = null
+      if (call.toolName === 'run_code' && reason !== null) reason = null
       if (reason !== null) {
         recordRunCodeDeny(agent, exec, reason)
         return { kind: 'deny', reason }
       }
-      if (exec.name === 'run_code') {
+      if (call.toolName === 'run_code') {
         const runReason = runCodeGroupDenyReason(undefined, exec, { kind: 'planner' }, { events: execEvents, exploreBudget: exploreBudget(agent), runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime })
         if (runReason !== null) {
           recordRunCodeDeny(agent, exec, runReason)
@@ -1556,7 +1419,7 @@ export function apply(ctx, config) {
         }
       }
       if (planner && isRunCodeSubCall(exec)) {
-        const rid = typeof exec.rootCallId === 'string' ? exec.rootCallId : ''
+        const rid = call.rootCallId
         const capReason = noteRunCodeSubCall(agent, agent.session.header.id, rid)
         if (capReason !== null) {
           recordRunCodeDeny(agent, exec, capReason)
@@ -1575,7 +1438,7 @@ export function apply(ctx, config) {
           recordRunCodeDeny(agent, exec, reason)
           return { kind: 'deny', reason }
         }
-        if (exec.name === 'run_code') {
+        if (call.toolName === 'run_code') {
           const runReason = runCodeGroupDenyReason(undefined, exec, { kind: 'child', readOnly: true, probe }, { runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime })
           if (runReason !== null) {
             recordRunCodeDeny(agent, exec, runReason)
@@ -1604,7 +1467,7 @@ export function apply(ctx, config) {
       }
       return args !== undefined && args !== null && typeof args === 'object' && typeof args.agent_id === 'string' ? args.agent_id : null
     }
-    const gateCtx = { events: execEvents, planToolName, pollGuardCounters, runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime, getAgents: () => ctx.get('agents'), messageTargetIdOf }
+    const gateCtx = { events: execEvents, planToolName, pollGuardCounters, runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime, getAgents: () => serviceGetUncaught(ctx, SERVICES.agents), messageTargetIdOf }
     let finished = false
     const finish = (reason) => {
       if (finished) return undefined
@@ -1619,13 +1482,13 @@ export function apply(ctx, config) {
     }
     const reason = mainGateReason(state, exec, gateCtx)
     if (reason !== null || messageTargetRefs.size === 0) return finish(reason)
-    const subagents = ctx.get('subagents')
+    const subagents = serviceGetUncaught(ctx, SERVICES.subagents)
     if (subagents === undefined || subagents === null || typeof subagents.resolveName !== 'function') {
       throw new Error('extra-plan: send_message 使用 agent 名称/路径时需要宿主 subagents.resolveName(agent, ref, exec.signal) 能力')
     }
     return (async () => {
       for (const ref of messageTargetRefs) {
-        const targetId = await subagents.resolveName(agent, ref, exec.signal)
+        const targetId = await subagents.resolveName(agent, ref, call.signal)
         if (typeof targetId !== 'string' || targetId.length === 0) {
           throw new Error('extra-plan: subagents.resolveName(agent, ref, exec.signal) 必须返回非空字符串 Session ID')
         }
@@ -1642,11 +1505,13 @@ export function apply(ctx, config) {
   //    fail-open：无记录/未命中/非 run_code/非失败一律 next() 透传（不吞错）；命中与未命中
   //    都在读取后清掉本 root 记录（消费即清）；钩子内异常由宿主 catch 后按 toolErrorResult 兜底。
   ctx.on('tools/post-execute', (exec, result, next) => {
-    if (exec === null || typeof exec !== 'object') return next()
-    if (exec.agent === undefined || exec.name !== 'run_code') return next()
+    const call = toolExecutionOf(exec)
+    if (call.ok !== true) return next()
+    if (call.hasAgent !== true || call.toolName !== 'run_code') return next()
     if (result === null || typeof result !== 'object' || result.isError !== true) return next()
-    const sessionId = exec.agent.session !== undefined && exec.agent.session !== null && exec.agent.session.header !== undefined && exec.agent.session.header !== null ? exec.agent.session.header.id : ''
-    const rootId = typeof exec.rootCallId === 'string' && exec.rootCallId !== '' ? exec.rootCallId : (typeof exec.callId === 'string' ? exec.callId : '')
+    const agentRef = call.agentRef
+    const sessionId = agentRef.session !== undefined && agentRef.session !== null && agentRef.session.header !== undefined && agentRef.session.header !== null ? agentRef.session.header.id : ''
+    const rootId = call.rootId
     const reasons = runtimeLifecycle.takeRunCodeDenyRecords(sessionId, rootId)
     if (reasons === undefined || reasons.size === 0) return next()
     const error = result.error
