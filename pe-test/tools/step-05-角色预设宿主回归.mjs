@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { symlinkSync } from 'node:fs'
 import { createIsolatedEnv, makeFixtureDir } from '../_shared/workspace-paths.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
+import { createHostPort } from '../../lib/host/port.js'
 import { registerHostDeps } from '../_shared/host-deps.mjs'
 
 
@@ -199,15 +200,32 @@ async function runMode(mode, defaultSandboxMode) {
         writes += 1
         entry.options.config = change(entry.options.config, {})
       } }
-      const stop = mountPresetSync({ configEditor: editor, profileContext: root.profileContext, on(event, callback) {
-        callbacks.set(event, callback)
-        return () => callbacks.delete(event)
-      }, async plugin(adapter, definition) {
-        registers += 1
-        const fiber = await root.plugin(adapter, definition)
-        if (registers === EXPECTED_ROSTER.length) ready.resolve()
-        return { async dispose() { releases += 1; await fiber.dispose() } }
-      } }, { onAdapterError(diagnostic) {
+      // 夹具宿主作用域：mountPresetSync 只吃 lib/host 的 port，服务一律经 get 解析（configEditor/profileContext
+      // 取值与迁移前一致），事件订阅与插件登记仍落在真实 cordis Context 上。宿主 ctx.plugin 同步交出 fiber
+      // （thenable + dispose），故 plugin 同步返回可释放句柄，等待语义落在句柄 dispose 上。
+      const fixtureFibers = []
+      const syncScope = {
+        get(name) {
+          if (name === 'configEditor') return editor
+          if (name === 'profileContext') return root.profileContext
+          return undefined
+        },
+        on(event, callback) {
+          callbacks.set(event, callback)
+          return () => callbacks.delete(event)
+        },
+        plugin(adapter, definition) {
+          registers += 1
+          const fiber = root.plugin(adapter, definition)
+          fixtureFibers.push(Promise.resolve(fiber))
+          // 五份都交给宿主登记后，就绪仍以宿主 fiber 装载完成为准（等价迁移前的逐次 await）。
+          if (fixtureFibers.length === EXPECTED_ROSTER.length) {
+            void Promise.all(fixtureFibers).then(() => ready.resolve(), (error) => ready.reject(error))
+          }
+          return { async dispose() { releases += 1; await fiber.dispose() } }
+        },
+      }
+      const stop = mountPresetSync(createHostPort(syncScope), { onAdapterError(diagnostic) {
         diagnostics.push(diagnostic)
         ready.reject(new Error(diagnostic.phase + ': ' + diagnostic.message))
       } })

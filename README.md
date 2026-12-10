@@ -45,10 +45,17 @@ dsh-extra-plan/
 │   ├── preset-definition-extra-plan-prober.generated.yml     # 探查者角色预设 definition（生成物）
 │   └── preset.yml                                            # 预设元信息（GUI 显示名称与描述）
 ├── lib/                                                      # 模块目录
-│   ├── host/                                                 # 宿主耦合适配层：唯一允许直接接触宿主的目录（围栏 R1／R2／R3／R4／R6 免检）
+│   ├── host/                                                 # 宿主耦合适配层：唯一允许直接接触宿主的目录
+│   │   ├── agent-preset.js                                   # 官方 AgentPreset adapter 动态加载的唯一出口：createRequire 与 @deepseek-ai/dsh-agent-preset 的加载只在本文件
 │   │   ├── assembly.js                                       # 装配投影：PromptAssembly 形状与宿主 SDK 渲染入口的唯一读取点
 │   │   ├── contract.js                                       # 事件与会话 DTO 契约：形状真源与纯校验函数
-│   │   ├── paths.js                                          # 宿主路径事实：profile 事实与 hostCapabilities 的唯一实现
+│   │   ├── llm-message.js                                    # dsh-llm 消息构造的唯一出口：宿主消息工厂只在本文件引用
+│   │   ├── paths.js                                          # 宿主路径事实：profile 事实与 hostCapabilities 的唯一实现（纯路径规范化在 path-policy.js）
+│   │   ├── plugin-mount.js                                   # 插件挂载与宿主 fiber 形状的唯一真源（lib/host 之外不得直接触达 fiber）
+│   │   ├── port.js                                           # 宿主作用域入口：port 是项目自有且冻结的对象，host 外只持有它、不持有宿主作用域
+│   │   ├── prune-state.js                                    # 诊断日志清理状态的唯一登记处：状态在模块级 WeakMap，键为 scope-registry 取到的真 root
+│   │   ├── schema.js                                         # 宿主 schemastery 的唯一出口：业务层只见 F 构造器与 boxed 链式 API，宿主 z 本体不外露
+│   │   ├── scope-registry.js                                 # 作用域对象与真 root 的唯一登记处（仅 lib/host 内部使用，host 外不得 import）
 │   │   ├── services.js                                       # 宿主服务访问：15 个服务键与统一 getter
 │   │   ├── session-events.js                                 # 会话事件：宿主原始事件行 → DTO 的唯一适配器
 │   │   ├── tool-execution.js                                 # 工具执行对象：ToolExecution → 16 键 DTO 的唯一转换点
@@ -65,7 +72,7 @@ dsh-extra-plan/
 │   ├── live-config.js                                        # 热修改支持模块
 │   ├── log-retention.js                                      # 日志裁剪：除账本外的日志2天前数据删除
 │   ├── model-routing.js                                      # 子代理模型选择：planner/非 planner 路由解析
-│   ├── path-policy.js                                        # 路径安全策略闸门
+│   ├── path-policy.js                                        # 路径安全策略闸门；含迁移前绝对根规范化 absoluteRoot
 │   ├── plan-draft-tool.js                                    # edit_plan_draft：修改草稿、复验并转正
 │   ├── planner-budget.js                                     # 探查预算：用量计数与提醒/耗尽文案
 │   ├── preset-defaults.generated.js                          # 构建期生成：11 项 DEFAULT_SETTINGS 默认值（含 exploreBudget）

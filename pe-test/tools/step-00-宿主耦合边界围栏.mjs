@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
-// 扫描范围：index.js 与 lib 下全部 .js（递归）。lib/host/ 前缀（含 lib/host 文件本身）在 R1／R2／R3／R4／R6／R7 一律免检（A 阶段合法耦合目录；R7 的 lib/host 导出登记表是它自身的封闭约束，与免检不冲突）；
+// 扫描范围：index.js 与 lib 下全部 .js（递归）。lib/host/ 前缀（含 lib/host 文件本身）在 R1／R2／R3／R4／R6／R7／R8／R9 一律免检（A 阶段合法耦合目录；R7 的 lib/host 导出登记表是它自身的封闭约束，与免检不冲突）；
 // R5 不扫全量文件，只按零触点清单逐文件判定，lib/host/ 不得被该清单吸收。
 const HOST_SCOPE_FILE = 'lib/host'
 const HOST_SCOPE_PREFIX = 'lib/host/'
@@ -43,35 +43,102 @@ const R3_RULES = [
 
 // dispatchNote 基线（主会话独立统计复核，逐项字面量固定）：任何漂移都必须先改本表再改代码，
 // 禁止用台账编号字符串或 Markdown 表格反推数值。
+// ── R8／R9 采集器支撑：fs 方法名集合、第一实参五形态分类、宿主事实骨架正则 ─────────────────────
+// 路径位方法 17 名（第一实参是路径）与 fd 位方法 10 名（第一实参是文件描述符）；
+// BASELINE.R9.fdPositionMethods 必须与 FS_FD_METHODS 逐项同值。
+const FS_PATH_METHODS = ['readFileSync', 'writeFileSync', 'appendFileSync', 'readdirSync', 'mkdirSync', 'rmSync', 'unlinkSync', 'statSync', 'lstatSync', 'existsSync', 'openSync', 'copyFileSync', 'renameSync', 'createReadStream', 'createWriteStream', 'cpSync', 'realpathSync']
+const FS_FD_METHODS = ['closeSync', 'fchmodSync', 'fchownSync', 'fdatasyncSync', 'fstatSync', 'fsyncSync', 'ftruncateSync', 'futimesSync', 'readSync', 'writeSync']
+// fs 调用三形态：裸名 readFileSync( ／ fs.statSync( ／ ops.writeFileSync( ／ fsOps.readFileSync(（成员形态兼容 ?. 可选链）。
+// 只跑在剥码行上：字符串与注释里的同名文本不产生记录。第一实参区间同样在剥码行上定界、原文按等长偏移回读。
+const FS_CALL_RE = new RegExp('(?<![\\w$.])(?:(?:fs|ops|fsOps)\\s*\\??\\.\\s*)?(' + FS_PATH_METHODS.concat(FS_FD_METHODS).join('|') + ')\\s*\\(', 'g')
+// node:path 构造族：这几个 callee 的产物是「当场构造的路径」，不算授权函数产物，归 computed。
+const PATH_BUILDER_CALLEES = ['join', 'resolve', 'dirname', 'basename', 'normalize', 'relative', 'parse', 'format']
+// process.env 两副骨架：点访问的变量名直接在剥码行上取；方括号访问按等长偏移回读原文（字符串已剥成空格）。
+const ENV_DOT_RE = /process\.env\s*\.\s*([A-Za-z_$][\w$]*)/g
+const ENV_BRACKET_RE = /process\.env\s*\[/g
+// 宿主根标识符：裸引用判红，obj.dshHomePath 成员访问不产生（前置断言排除 . 与词字符）。
+const HOST_IDENTIFIER_RE = /(?<![\w$.])(dshHomePath|dshDataRoot)\b/g
+// pathContext 对象字面量：同一行内 pathContext 紧跟 = 或 : 与 {，且花括号内出现三个宿主根键之一才算。
+const PATH_CONTEXT_LITERAL_RE = /(?<![\w$.])pathContext\s*[=:]\s*\{([^{}]*)\}/g
+const PATH_CONTEXT_KEYS = ['workspaceRoot', 'hostDataRoot', 'hostCapabilities']
+
+// 纯函数：从剥码文本第 start 个字符起切出第一实参区间（按括号深度走查到同级 , 或 )）。
+function firstArgRange(code, start) {
+  let depth = 0
+  let index = start
+  while (index < code.length) {
+    const char = code[index]
+    if (char === '(' || char === '[' || char === '{') depth += 1
+    else if (char === ')' || char === ']' || char === '}') {
+      if (depth === 0) return { start: start, end: index }
+      depth -= 1
+    } else if (char === ',' && depth === 0) return { start: start, end: index }
+    index += 1
+  }
+  return { start: start, end: code.length }
+}
+
+// 纯函数：原文引号串定界（process.env['NAME'] 形态：剥码后只剩骨架，名字按等长偏移回读原文）。
+function quotedNameAt(text, at) {
+  let index = at
+  while (index < text.length && (text[index] === ' ' || text[index] === '\t')) index += 1
+  const quote = text[index]
+  if (quote !== "'" && quote !== '"' && quote !== '`') return null
+  let name = ''
+  index += 1
+  while (index < text.length && text[index] !== quote) {
+    if (text[index] === '\\') {
+      name += text[index + 1] === undefined ? '' : text[index + 1]
+      index += 2
+      continue
+    }
+    name += text[index]
+    index += 1
+  }
+  if (index >= text.length) return null
+  return name
+}
+
+// 纯函数：第一实参五形态分类 —— literal（引号串／模板串）／member（裸标识符点链）／variable（裸标识符）／
+// call（裸标识符后紧跟 (，回读 callee 名；node:path 构造族归 computed）／computed（其余一切表达式）。
+// argCode 是剥码后的实参文本，argRaw 是原文同一偏移的实参文本（判字面量用，剥码后字符串已是空格）。
+function classifyPathArg(argCode, argRaw) {
+  const code = String(argCode).trim()
+  const raw = String(argRaw).trim()
+  if (raw.length === 0) return { form: 'literal', callee: '' }
+  if (raw.charAt(0) === "'" || raw.charAt(0) === '"' || raw.charAt(0) === '`') return { form: 'literal', callee: '' }
+  if (/^[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)+$/.test(code)) return { form: 'member', callee: '' }
+  if (/^[A-Za-z_$][\w$]*$/.test(code)) return { form: 'variable', callee: '' }
+  const call = /^([A-Za-z_$][\w$]*)\s*\(/.exec(code)
+  if (call !== null) {
+    if (PATH_BUILDER_CALLEES.indexOf(call[1]) >= 0) return { form: 'computed', callee: call[1] }
+    return { form: 'call', callee: call[1] }
+  }
+  return { form: 'computed', callee: '' }
+}
+
 const BASELINE = {
   R1: {
     // 外部包静态 import 包级白名单（非相对、非 node: 说明符；node: 内建归宿主地盘侧规则，本表不纳管）。（同时约束文件级说明符多重集）。
-    allowedPackages: ['@deepseek-ai/dsh-llm', '@deepseek-ai/schemastery'],
+    allowedPackages: [],
     whitelist: {
-      'index.js': ['@deepseek-ai/dsh-llm', '@deepseek-ai/schemastery'],
-      'lib/model-routing.js': ['@deepseek-ai/dsh-llm'],
-      'lib/planner-budget.js': ['@deepseek-ai/dsh-llm'],
-      'lib/settings.js': ['@deepseek-ai/schemastery'],
     },
   },
   R2: {
     // createRequire 白名单：标识符出现次数（import 声明 1 处 + 调用 1 处 = 2）。
     whitelist: {
-      'lib/preset-sync.js': 2,
       'lib/preset-yaml.js': 2,
     },
   },
   R3: {
     // 二元组顺序固定为 ctx/inject；合计数值见下方 total 字段（观测型，由 --update 生成，本注释不再手维护）。
     whitelist: {
-      'index.js': [13, 1],
-      'lib/settings.js': [12, 1],
-      'lib/client.js': [13, 1],
-      'lib/agent-session.js': [2, 0],
-      'lib/preset-sync.js': [3, 0],
+      'index.js': [0, 1],
+      'lib/settings.js': [0, 1],
+      'lib/client.js': [11, 1],
       'lib/client-carrier.js': [0, 1],
     },
-    total: { ctx: 43, inject: 4 },
+    total: { ctx: 11, inject: 4 },
   },
   R4: {
     // 宿主事件字面量：13 项显式清单（带引号精确 token 计数，tool/ptc-dispatch 不吸收 -start）。
@@ -148,10 +215,10 @@ const BASELINE = {
     allowedFiles: ['lib/host/tool-execution.js'],
   },
   R7: {
-    // lib/host 导出封闭白名单：allowedExports 是策略型（8 文件导出名逐项现抽取后人工登记，--update 永不回写）；
+    // lib/host 导出封闭白名单：allowedExports 是策略型（14 文件导出名逐项现抽取后人工登记，--update 永不回写）；
     // imports 是观测型（非 host 文件从 lib/host 导入的 hostFile:name 多重集，--update 从扫描事实回写）。
     allowedExports: {
-      'lib/host/paths.js': ['absoluteRoot', 'rootFact', 'documentFact', 'sameRoot', 'pathRootsOverlap', 'profileFacts', 'hostCapabilitiesOf', 'pathContextFor', 'settingsPathContext', 'installAnchorOf'],
+      'lib/host/paths.js': ['rootFact', 'documentFact', 'sameRoot', 'pathRootsOverlap', 'profileFacts', 'hostCapabilitiesOf', 'pathContextFor', 'settingsPathContext', 'installAnchorOf'],
       'lib/host/services.js': ['SERVICES', 'SERVICE_KEYS', 'SERVICE_COUNT', 'serviceGet', 'serviceGetUncaught', 'serviceGetOrProperty', 'probeService', 'hasService', 'configEditorOf', 'dshHomeProviderOf', 'appReadyOf', 'toolsRegistryOf', 'userQuestionsOf'],
       'lib/host/contract.js': ['CONTRACT_VERSION', 'EVENT', 'EVENT_KINDS', 'SPEAKER', 'SPEAKER_VALUES', 'SESSION_ORIGIN', 'DESCRIPTOR_MODE', 'SESSION_HEADER_KEYS', 'USAGE_KEYS', 'SESSION_EVENT_BASE_KEYS', 'EVENT_FIELDS', 'isSessionHeader', 'isUsage', 'sessionEventProblems', 'isSessionEvent', 'isSessionEventSequence'],
       'lib/host/session-events.js': ['HOST_EVENT_KINDS', 'toSessionEventDto', 'toSessionEventDtos', 'sessionEventDtosOfLease', 'sessionEventDtosOfSnapshot', 'filterSessionEventDtos', 'countSessionEventDtos'],
@@ -159,21 +226,78 @@ const BASELINE = {
       'lib/host/assembly.js': ['ASSEMBLY_SHAPE_FIELDS', 'assemblyPresentationInputOf', 'withPresentationParts', 'toolRegistryOf', 'toolSchemaSourceOf', 'dshToolsEntryPath', 'loadSdkRendererModule', 'sdkRenderFunctionOf'],
       'lib/host/usage-log.js': ['SESSION_LOG_FILE_NAME', 'SESSION_LOG_VERSION', 'USAGE_TOKEN_KEYS', 'SESSION_LOG_EVENT_TYPES', 'USAGE_ROW_KEYS', 'SESSION_FACTS_KEYS', 'SESSION_LOG_PARSE_KEYS', 'USAGE_ERROR_ROW_KEYS', 'USAGE_ROLE', 'FIRST_FRAME_IDENTITY_KEYS', 'zstdFrameEndAt', 'logLinesOf', 'firstFrameRangeWithin', 'emptySessionIdentityOf', 'firstFrameSessionOf', 'sessionFactsOf', 'resolvedSessionFactsOf', 'usageRowOf', 'parseSessionLogText', 'usageErrorRowOf', 'usageErrorLineOf'],
       'lib/host/tool-execution.js': ['TOOL_EXECUTION_FIELDS', 'TOOL_EXECUTION_FIELD_KEYS', 'TOOL_EXECUTION_FIELD_COUNT', 'ARGS_STATE', 'TOOL_EXECUTION_DTO_KEYS', 'toolExecutionOf', 'toolNameOf', 'toolArgsOf', 'toolCallIdsOf', 'isSubToolCall'],
+      'lib/host/port.js': ['createHostPort', 'createScopedPort', 'scopedPortOf'],
+      'lib/host/schema.js': ['F', 'fieldOf', 'toHostSchema'],
+      'lib/host/llm-message.js': ['userMessageOf', 'developerMessageOf'],
+      'lib/host/plugin-mount.js': ['mountPlugin', 'disposePlugins', 'bindPresentationPolicy'],
+      'lib/host/agent-preset.js': ['loadAgentPresetAdapter'],
+      'lib/host/prune-state.js': ['pruneStateOf'],
     },
     imports: {
-      'lib/agent-runtime.js': ['lib/host/tools.js:toolSchemas', 'lib/host/tools.js:toolsServiceOf'],
-      'lib/agent-session.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SESSION_ORIGIN', 'lib/host/session-events.js:toSessionEventDtos'],
+      'lib/agent-runtime.js': ['lib/host/tools.js:toolSchemas', 'lib/host/tools.js:toolsServiceOf', 'lib/host/port.js:scopedPortOf'],
+      'lib/agent-session.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SESSION_ORIGIN', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/port.js:scopedPortOf'],
       'lib/assembly-presentation.js': ['lib/host/assembly.js:assemblyPresentationInputOf', 'lib/host/assembly.js:dshToolsEntryPath', 'lib/host/assembly.js:loadSdkRendererModule', 'lib/host/assembly.js:sdkRenderFunctionOf', 'lib/host/assembly.js:toolRegistryOf', 'lib/host/assembly.js:toolSchemaSourceOf', 'lib/host/assembly.js:withPresentationParts'],
       'lib/extra-plan-gate-tool.js': ['lib/host/tool-execution.js:toolExecutionOf'],
       'lib/gate-decisions.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:EVENT_KINDS', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDto', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
-      'lib/planner-budget.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDtos'],
+      'lib/planner-budget.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/llm-message.js:userMessageOf'],
       'lib/run-code-static.js': ['lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
       'lib/runtime-lifecycle.js': ['lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:registerTool'],
       'lib/save-source-verification.js': ['lib/host/tool-execution.js:toolExecutionOf'],
       'lib/save-tool-factories.js': ['lib/host/tool-execution.js:toolExecutionOf'],
-      'lib/settings.js': ['lib/host/paths.js:absoluteRoot', 'lib/host/paths.js:settingsPathContext', 'lib/host/services.js:SERVICES', 'lib/host/services.js:appReadyOf', 'lib/host/services.js:serviceGet', 'lib/host/services.js:serviceGetOrProperty'],
+      'lib/settings.js': ['lib/host/paths.js:settingsPathContext', 'lib/host/services.js:SERVICES', 'lib/host/services.js:appReadyOf', 'lib/host/services.js:serviceGet', 'lib/host/plugin-mount.js:bindPresentationPolicy', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/port.js:createHostPort', 'lib/host/prune-state.js:pruneStateOf', 'lib/host/schema.js:F', 'lib/host/schema.js:fieldOf', 'lib/host/schema.js:toHostSchema'],
       'lib/shell-mutation.js': ['lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
       'lib/usage-ledger.js': ['lib/host/usage-log.js:SESSION_LOG_FILE_NAME', 'lib/host/usage-log.js:SESSION_LOG_VERSION', 'lib/host/usage-log.js:USAGE_TOKEN_KEYS', 'lib/host/usage-log.js:emptySessionIdentityOf', 'lib/host/usage-log.js:firstFrameRangeWithin', 'lib/host/usage-log.js:firstFrameSessionOf', 'lib/host/usage-log.js:logLinesOf', 'lib/host/usage-log.js:parseSessionLogText', 'lib/host/usage-log.js:usageErrorLineOf'],
+      'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/port.js:scopedPortOf', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetOrProperty', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:registerTool', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf'],
+      'lib/model-routing.js': ['lib/host/llm-message.js:userMessageOf'],
+      'lib/preset-sync.js': ['lib/host/agent-preset.js:loadAgentPresetAdapter', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/services.js:SERVICES'],
+    },
+  },
+  R8: {
+    // 宿主事实旁路守卫：策略型 forbiddenSpecifiers／forbiddenIdentifiers／allowedEnvReads 只能人工评审后手改，--update 永不回写。
+    // 观测型 facts：非 host 文件的 kind:value 多重集（specifier:node:os／env:DSH_*／identifier:dshHomePath），--update 从扫描事实回写。
+    forbiddenSpecifiers: ['node:os'],
+    forbiddenIdentifiers: ['dshHomePath', 'dshDataRoot'],
+    allowedEnvReads: {
+      'lib/live-config.js': ['DSH_EXTRA_PLAN_CONFIG_PATH'],
+    },
+    facts: {
+      'lib/live-config.js': ['env:DSH_EXTRA_PLAN_CONFIG_PATH'],
+    },
+  },
+  R9: {
+    // 路径授权链守卫：策略型 fdPositionMethods／allowedPathArgs／allowedCallees 只能人工评审后手改，--update 永不回写。
+    // fd 位变量是 fd 位的唯一豁免登记：lib/save-persistence.js 的 fd 变量来自同文件 ops.openSync(path, 'wx') 的返回值，
+    // 它的 openSync 路径位调用由同文件的 allowedPathArgs 登记覆盖，故 fd 位置只登记 fd 这一个变量名。
+    // writeFileSync 不进 fdPositionMethods：放进 fd 位会放过 usage-ledger 的真实路径写点，改 writeSync 又引入部分写入语义风险。
+    // 观测型 callFacts：非 host 文件的 method/argForm 多重集，--update 从扫描事实回写。
+    fdPositionMethods: ['closeSync', 'fchmodSync', 'fchownSync', 'fdatasyncSync', 'fstatSync', 'fsyncSync', 'ftruncateSync', 'futimesSync', 'readSync', 'writeSync'],
+    allowedPathArgs: {
+      'lib/live-config.js': ['path'],
+      'lib/log-retention.js': ['realPath'],
+      'lib/model-routing.js': ['diagPath'],
+      'lib/path-policy.js': ['cursor', 'rootRealPath'],
+      'lib/plan-draft-tool.js': ['draftPath', 'path'],
+      'lib/preset-sync.js': ['installAnchor'],
+      'lib/runtime-diagnostics.js': ['path'],
+      'lib/save-persistence.js': ['dir', 'fd', 'path', 'restoreTmp', 'temp'],
+      'lib/save-source-verification.js': ['realPath'],
+      'lib/usage-ledger.js': ['filePath', 'lockPath', 'readPath', 'temp'],
+    },
+    allowedCallees: {
+      'lib/preset-sync.js': ['assetReadTarget', 'resourceReadTarget'],
+      'lib/usage-ledger.js': ['sessionReadPath'],
+    },
+    callFacts: {
+      'lib/live-config.js': ['readFileSync/member', 'statSync/variable', 'statSync/variable'],
+      'lib/log-retention.js': ['createReadStream/member', 'createReadStream/variable', 'createWriteStream/member', 'existsSync/member', 'readdirSync/member', 'renameSync/member', 'statSync/variable', 'unlinkSync/member'],
+      'lib/model-routing.js': ['appendFileSync/variable'],
+      'lib/path-policy.js': ['lstatSync/variable', 'realpathSync/member', 'realpathSync/member', 'realpathSync/variable', 'statSync/member', 'statSync/variable'],
+      'lib/plan-draft-tool.js': ['readFileSync/variable', 'unlinkSync/variable'],
+      'lib/preset-sync.js': ['readFileSync/call', 'readFileSync/call', 'readFileSync/call'],
+      'lib/runtime-diagnostics.js': ['appendFileSync/variable', 'mkdirSync/member'],
+      'lib/save-persistence.js': ['closeSync/variable', 'existsSync/member', 'existsSync/member', 'existsSync/member', 'existsSync/member', 'existsSync/member', 'existsSync/variable', 'fstatSync/variable', 'lstatSync/member', 'lstatSync/variable', 'mkdirSync/variable', 'mkdirSync/variable', 'openSync/variable', 'readFileSync/member', 'readFileSync/member', 'renameSync/member', 'renameSync/member', 'renameSync/variable', 'unlinkSync/member', 'unlinkSync/variable', 'unlinkSync/variable', 'writeFileSync/member', 'writeFileSync/member', 'writeFileSync/variable'],
+      'lib/save-source-verification.js': ['readFileSync/member', 'readFileSync/member', 'statSync/variable'],
+      'lib/usage-ledger.js': ['appendFileSync/member', 'closeSync/variable', 'closeSync/variable', 'fstatSync/variable', 'lstatSync/member', 'mkdirSync/member', 'openSync/variable', 'openSync/variable', 'readFileSync/call', 'readFileSync/variable', 'readFileSync/variable', 'readSync/variable', 'renameSync/variable', 'statSync/call', 'statSync/call', 'unlinkSync/member', 'unlinkSync/variable', 'writeFileSync/variable', 'writeSync/variable'],
     },
   },
 }
@@ -187,6 +311,8 @@ const OBSERVED_FIELDS = [
   ['R3', 'total'],
   ['R4', 'whitelist'],
   ['R7', 'imports'],
+  ['R8', 'facts'],
+  ['R9', 'callFacts'],
 ]
 // 策略型不得自动化：--update 永不回写，必须人工评审后手改；否则新增一个宿主包 import 会被自动写进白名单，围栏将自我废掉。
 const POLICY_FIELDS = [
@@ -196,6 +322,12 @@ const POLICY_FIELDS = [
   ['R5', 'zeroTouchFiles'],
   ['R6', 'allowedFiles'],
   ['R7', 'allowedExports'],
+  ['R8', 'forbiddenSpecifiers'],
+  ['R8', 'forbiddenIdentifiers'],
+  ['R8', 'allowedEnvReads'],
+  ['R9', 'fdPositionMethods'],
+  ['R9', 'allowedPathArgs'],
+  ['R9', 'allowedCallees'],
 ]
 
 // 纯函数：把 [路径, 文本] 列表归一化为扫描范围（index.js + lib/**/*.js）内的 Map，analyze 与基线观测共用。
@@ -249,6 +381,23 @@ function canonicalJson(value) {
     return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + canonicalJson(value[key])).join(',') + '}'
   }
   return JSON.stringify(value)
+}
+
+// 多重集字段清单：这四项的值是 file → string[] 多重集，写盘走 orderedValues（既有顺序优先、新值字典序追加），
+// 与扫描事实里的数组顺序本就不同，只能在「回写后是否等价」比较里排序，不能据此判定被改动。
+// 不得改成让 canonicalJson 对数组一律排序：R3.whitelist 的值是有序二元组 [ctx, inject]，排序会破坏语义。
+const MULTISET_OBSERVED_FIELDS = new Set(['R1.whitelist', 'R7.imports', 'R8.facts', 'R9.callFacts'])
+
+// 比较视图：多重集字段的每个值数组先 slice().sort() 成新数组再交给比较；其余情况原样返回。不改入参，不参与判定。
+function compareViewOf(value, multiset) {
+  if (!multiset) return value
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const view = {}
+  for (const key of Object.keys(value)) {
+    const entry = value[key]
+    view[key] = Array.isArray(entry) ? entry.slice().sort() : entry
+  }
+  return view
 }
 
 function failureOf(rule, file, line, message, text) {
@@ -399,9 +548,11 @@ function stripNonCode(text) {
   }
   return out.join('')
 }
-// R7 说明符归一化：'./host/x.js' 与 '../host/x.js' 一律归一为 'lib/host/x.js'（扫描范围只含 lib 下文件）。
+// R7 说明符归一化：扫描范围含根目录与 lib 下文件，两种写法都识别 —— lib 下文件的 './host/x.js'／'../host/x.js'
+// 与根目录文件的 './lib/host/x.js' 一律归一为 'lib/host/x.js'。
 function r7HostFileOf(spec) {
   const cleaned = String(spec).replace(/^(?:\.{1,2}\/)+/, '')
+  if (cleaned.slice(0, HOST_SCOPE_PREFIX.length) === HOST_SCOPE_PREFIX) return cleaned
   if (cleaned.slice(0, 5) !== 'host/') return ''
   return HOST_SCOPE_PREFIX + cleaned.slice(5)
 }
@@ -491,6 +642,10 @@ function scanOne(file, text, eventPolicy) {
   const r3Hits = []
   const r4Hits = []
   const r6Hits = []
+  const bypassHits = []
+  const fsCalls = []
+  const pathContextHits = []
+  const hostScoped = isHostScoped(file)
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
     const lineNo = index + 1
@@ -509,6 +664,8 @@ function scanOne(file, text, eventPolicy) {
       if (sideEffect !== null) specs.push(sideEffect[2])
       // 剔除非相对说明符以外的：以 . 开头的是相对路径，node: 开头的是内建（归宿主地盘侧规则），两者都不进 R1 登记表。
       for (const spec of specs) {
+        // R8：node:os 说明符必须在 node: 被 continue 丢弃之前先记进宿主事实旁路（lib/host/ 前缀整块跳过）。
+        if (spec === 'node:os' && !hostScoped) bypassHits.push({ kind: 'specifier', value: 'node:os', line: lineNo, text: line.trim() })
         if (spec.charAt(0) === '.' || spec.startsWith('node:')) continue
         imports.push({ spec, line: lineNo, text: line.trim() })
       }
@@ -546,6 +703,47 @@ function scanOne(file, text, eventPolicy) {
         }
       }
     }
+
+    // R8／R9 采集：只跑非 host 文件（lib/host/ 前缀整块跳过），且一律在剥码行上定形态、原文按等长偏移回读。
+    if (!hostScoped) {
+      // R8：DSH_ 前缀环境变量直读。点访问在剥码行上取变量名；方括号访问按等长偏移回读原文的引号串。
+      ENV_DOT_RE.lastIndex = 0
+      let envHit = ENV_DOT_RE.exec(code)
+      while (envHit !== null) {
+        if (envHit[1].indexOf('DSH_') === 0) bypassHits.push({ kind: 'env', value: envHit[1], line: lineNo, text: line.trim() })
+        envHit = ENV_DOT_RE.exec(code)
+      }
+      ENV_BRACKET_RE.lastIndex = 0
+      let bracketHit = ENV_BRACKET_RE.exec(code)
+      while (bracketHit !== null) {
+        const envName = quotedNameAt(line, bracketHit.index + bracketHit[0].length)
+        if (envName !== null && envName.indexOf('DSH_') === 0) bypassHits.push({ kind: 'env', value: envName, line: lineNo, text: line.trim() })
+        bracketHit = ENV_BRACKET_RE.exec(code)
+      }
+      // R8：宿主根标识符裸引用（成员访问 obj.dshHomePath 由前置断言排除）。
+      HOST_IDENTIFIER_RE.lastIndex = 0
+      let identifierHit = HOST_IDENTIFIER_RE.exec(code)
+      while (identifierHit !== null) {
+        bypassHits.push({ kind: 'identifier', value: identifierHit[1], line: lineNo, text: line.trim() })
+        identifierHit = HOST_IDENTIFIER_RE.exec(code)
+      }
+      // R9：fs 调用三形态（方法名 + 第一实参形态；fd 位方法同样进事实表，豁免发生在 checkR9）。
+      FS_CALL_RE.lastIndex = 0
+      let fsHit = FS_CALL_RE.exec(code)
+      while (fsHit !== null) {
+        const argRange = firstArgRange(code, fsHit.index + fsHit[0].length)
+        const argShape = classifyPathArg(code.slice(argRange.start, argRange.end), line.slice(argRange.start, argRange.end))
+        fsCalls.push({ method: fsHit[1], argForm: argShape.form, argText: code.slice(argRange.start, argRange.end).trim(), callee: argShape.callee, line: lineNo, text: line.trim() })
+        fsHit = FS_CALL_RE.exec(code)
+      }
+      // R9：pathContext 对象字面量构造（花括号内含宿主根三键之一才记，空对象与三元默认值不记）。
+      PATH_CONTEXT_LITERAL_RE.lastIndex = 0
+      let contextHit = PATH_CONTEXT_LITERAL_RE.exec(code)
+      while (contextHit !== null) {
+        if (PATH_CONTEXT_KEYS.some((key) => contextHit[1].indexOf(key) >= 0)) pathContextHits.push({ line: lineNo, text: line.trim() })
+        contextHit = PATH_CONTEXT_LITERAL_RE.exec(code)
+      }
+    }
   }
   // R7：host 文件抽导出名单（登记表比对用），非 host 文件抽 lib/host 导入事实。
   const hostExports = []
@@ -561,7 +759,7 @@ function scanOne(file, text, eventPolicy) {
   } else {
     r7Imports = r7ImportFacts(codeText, String(text))
   }
-  return { file, imports, createRequires, r3Hits, r4Hits, r6Hits, r7Imports, hostExports }
+  return { file, imports, createRequires, r3Hits, r4Hits, r6Hits, r7Imports, hostExports, bypassHits, fsCalls, pathContextHits }
 }
 
 // 带引号精确 token（含反引号），避免 tool/ptc-dispatch 吸收 tool/ptc-dispatch-start。
@@ -764,6 +962,78 @@ function checkR6(scanned, baseline) {
   return failures
 }
 
+// R8：宿主事实旁路守卫。三条判据都跑在非 host 文件上（lib/host/ 前缀免检，与 R1/R2/R3/R4/R6/R7 同口径）：
+// node:os 说明符导入（OS 事实）、DSH_ 前缀环境变量直读（环境事实）、宿主根标识符裸引用（根事实）。
+// 策略型三清单只能人工评审后手改；观测型 facts 只判 missing（源码已无此命中＝观测基线过期，需重跑 --update），extra 不判红。
+function checkR8(scanned, baseline) {
+  const failures = []
+  const forbiddenSpecifiers = baseline.R8.forbiddenSpecifiers
+  const forbiddenIdentifiers = baseline.R8.forbiddenIdentifiers
+  const allowedEnvReads = baseline.R8.allowedEnvReads === undefined ? {} : baseline.R8.allowedEnvReads
+  const facts = baseline.R8.facts === undefined ? {} : baseline.R8.facts
+  for (const entry of scanned.values()) {
+    if (isHostScoped(entry.file)) continue
+    const envAllowed = allowedEnvReads[entry.file] === undefined ? [] : allowedEnvReads[entry.file]
+    for (const hit of entry.bypassHits) {
+      if (hit.kind === 'specifier' && forbiddenSpecifiers.indexOf(hit.value) >= 0) {
+        failures.push(failureOf('R8', entry.file, hit.line, '宿主事实旁路：直接导入 ' + hit.value + '（OS 事实只允许经 lib/host 取）', hit.text))
+        continue
+      }
+      if (hit.kind === 'env' && envAllowed.indexOf(hit.value) < 0) {
+        failures.push(failureOf('R8', entry.file, hit.line, '宿主事实旁路：直读环境变量 ' + hit.value + '（未在 R8.allowedEnvReads 登记，环境事实只允许经 lib/host 取）', hit.text))
+        continue
+      }
+      if (hit.kind === 'identifier' && forbiddenIdentifiers.indexOf(hit.value) >= 0) {
+        failures.push(failureOf('R8', entry.file, hit.line, '宿主事实旁路：裸引用宿主根标识符 ' + hit.value + '（宿主根事实只允许经 lib/host 取）', hit.text))
+      }
+    }
+    // 文件级多重集只判 missing：新增命中只要过上面三条判据即合法，已由逐条检查覆盖。
+    const expected = facts[entry.file] === undefined ? [] : facts[entry.file]
+    const drift = multisetDiff(entry.bypassHits.map((hit) => hit.kind + ':' + hit.value), expected)
+    for (const key of drift.missing) failures.push(failureOf('R8', entry.file, 0, 'R8.facts 观测基线已过期，需重跑 --update：' + key, ''))
+  }
+  return failures
+}
+
+// R9：路径授权链守卫。非 host 文件的 fs 调用按第一实参形态判：fd 位方法豁免 → member 放过 →
+// call 形态取 callee 名（登记进 allowedCallees 才放过）→ variable 形态按变量名查 allowedPathArgs →
+// literal 与 computed（当场构造：join/拼接等）一律判红。pathContext 对象字面量每条判红。
+// 观测型 callFacts 只判 missing，extra 不判红。
+function checkR9(scanned, baseline) {
+  const failures = []
+  const fdPositionMethods = baseline.R9.fdPositionMethods
+  const allowedPathArgs = baseline.R9.allowedPathArgs === undefined ? {} : baseline.R9.allowedPathArgs
+  const allowedCallees = baseline.R9.allowedCallees === undefined ? {} : baseline.R9.allowedCallees
+  const callFacts = baseline.R9.callFacts === undefined ? {} : baseline.R9.callFacts
+  for (const entry of scanned.values()) {
+    if (isHostScoped(entry.file)) continue
+    const argAllowed = allowedPathArgs[entry.file] === undefined ? [] : allowedPathArgs[entry.file]
+    const calleeAllowed = allowedCallees[entry.file] === undefined ? [] : allowedCallees[entry.file]
+    for (const hit of entry.fsCalls) {
+      if (fdPositionMethods.indexOf(hit.method) >= 0) continue
+      if (hit.argForm === 'member') continue
+      if (hit.argForm === 'call') {
+        if (calleeAllowed.indexOf(hit.callee) >= 0) continue
+        failures.push(failureOf('R9', entry.file, hit.line, 'fs 路径实参来自未登记 callee ' + hit.callee + '()：' + hit.method + '（授权函数产物必须登记进 R9.allowedCallees 才能作路径实参）', hit.text))
+        continue
+      }
+      if (hit.argForm === 'variable') {
+        if (argAllowed.indexOf(hit.argText) >= 0) continue
+        failures.push(failureOf('R9', entry.file, hit.line, 'fs 路径实参是未登记变量 ' + hit.argText + '：' + hit.method + '（变量名必须登记进 R9.allowedPathArgs）', hit.text))
+        continue
+      }
+      failures.push(failureOf('R9', entry.file, hit.line, 'fs 路径实参是' + (hit.argForm === 'literal' ? '字面量' : '当场构造表达式（computed）') + '：' + hit.method + '（路径必须来自授权函数产物或登记变量）', hit.text))
+    }
+    for (const hit of entry.pathContextHits) {
+      failures.push(failureOf('R9', entry.file, hit.line, 'pathContext 对象字面量构造：含 workspaceRoot／hostDataRoot／hostCapabilities 键的 pathContext 只能经 lib/host 的 pathContextFor( 取，不得当场构造', hit.text))
+    }
+    const expected = callFacts[entry.file] === undefined ? [] : callFacts[entry.file]
+    const drift = multisetDiff(entry.fsCalls.map((hit) => hit.method + '/' + hit.argForm), expected)
+    for (const key of drift.missing) failures.push(failureOf('R9', entry.file, 0, 'R9.callFacts 观测基线已过期，需重跑 --update：' + key, ''))
+  }
+  return failures
+}
+
 // 纯函数：入参是可注入的 [路径, 文本] 列表（路径用 / 分隔、相对仓库根）与可注入基线；不做 IO、不读环境、不写盘。
 // 基线默认真实 BASELINE；自测显式传合成基线，自测结果因此与真实基线数值完全无关。
 function analyze(sources, baseline = BASELINE) {
@@ -776,6 +1046,8 @@ function analyze(sources, baseline = BASELINE) {
     { id: 'R5', title: '零触点文件', failures: checkR5(scanned, baseline) },
     { id: 'R6', title: 'exec 形状直读守卫', failures: checkR6(scanned, baseline) },
     { id: 'R7', title: 'lib/host 导出封闭白名单', failures: checkR7(scanned, baseline) },
+    { id: 'R8', title: '宿主事实旁路守卫', failures: checkR8(scanned, baseline) },
+    { id: 'R9', title: '路径授权链守卫', failures: checkR9(scanned, baseline) },
   ]
   const checks = rules.map((rule) => ({ id: rule.id, title: rule.title, ok: rule.failures.length === 0, failures: rule.failures }))
   const failures = []
@@ -864,6 +1136,20 @@ function selfTestBaseline() {
       allowedExports: { 'lib/host/synth-tools.js': ['synthAlpha', 'synthBeta'] },
       imports: { 'lib/synth-host-import-ok.js': ['lib/host/synth-tools.js:synthAlpha'] },
     },
+    R8: {
+      // 合成基线四字段齐备（缺任一字段 checkR8 读 undefined 抛异常，整组自测会记「analyze 抛出异常」的红）。
+      forbiddenSpecifiers: ['node:os'],
+      forbiddenIdentifiers: ['dshHomePath', 'dshDataRoot'],
+      allowedEnvReads: {},
+      facts: {},
+    },
+    R9: {
+      // 合成基线四字段齐备；fdPositionMethods 与真实 BASELINE.R9.fdPositionMethods 逐项同值；allowedCallees 只登记 synthAuthorize。
+      fdPositionMethods: ['closeSync', 'fchmodSync', 'fchownSync', 'fdatasyncSync', 'fstatSync', 'fsyncSync', 'ftruncateSync', 'futimesSync', 'readSync', 'writeSync'],
+      allowedPathArgs: {},
+      allowedCallees: { 'lib/synth-zero-r9-ok.js': ['synthAuthorize'] },
+      callFacts: {},
+    },
   }
 }
 
@@ -915,7 +1201,7 @@ function selfTestCases() {
   const base = synthWorld()
   const baseline = selfTestBaseline()
   const cases = [
-    { name: '合成世界全绿（R1-R7 合成基线自洽）', sources: base, expect: [] },
+    { name: '合成世界全绿（R1-R9 合成基线自洽）', sources: base, expect: [] },
     {
       name: '零触点文件注入 ctx.get( 判红（R3/R5）',
       sources: injectLines(base, 'lib/synth-zero-r3.js', ["const leak = ctx.get('svc')"]),
@@ -1051,6 +1337,26 @@ function selfTestCases() {
       ]),
       expect: [],
     },
+    {
+      name: 'R8 反例：node:os 与 DSH_ env 与宿主根标识符三形态判红',
+      sources: injectLines(base, 'lib/synth-zero-r8.js', ["import os from 'node:os'", 'const home = process.env.DSH_HOME', 'const root = dshHomePath']),
+      expect: ['R8'],
+    },
+    {
+      name: 'R8 正例：非 DSH_ 前缀 env 读取不报',
+      sources: injectLines(base, 'lib/synth-zero-r8-ok.js', ['const env = process.env.PATH']),
+      expect: [],
+    },
+    {
+      name: 'R9 反例：当场构造路径、未登记 callee 调用与 pathContext 对象字面量判红',
+      sources: injectLines(base, 'lib/synth-zero-r9.js', ["const data = readFileSync(join(base, 'x'), 'utf8')", 'const bad = readFileSync(evilHelper())', 'const pathContext = { workspaceRoot: root }']),
+      expect: ['R9'],
+    },
+    {
+      name: 'R9 正例：成员实参、登记 callee 与 fd 位方法不报',
+      sources: injectLines(base, 'lib/synth-zero-r9-ok.js', ['const data = readFileSync(target.realPath)', "const ok = statSync(synthAuthorize('lib/x'))", 'closeSync(fd)']),
+      expect: [],
+    },
   ]
   return cases.map((item) => ({ name: item.name, sources: item.sources, baseline, expect: item.expect }))
 }
@@ -1096,6 +1402,8 @@ function observeBaseline(scanned) {
   const r3Total = { ctx: 0, inject: 0 }
   const r4 = {}
   const r7 = {}
+  const r8 = {}
+  const r9 = {}
   const files = Array.from(scanned.keys()).sort()
   for (const file of files) {
     if (isHostScoped(file)) continue
@@ -1111,8 +1419,13 @@ function observeBaseline(scanned) {
     if (Object.keys(events).length > 0) r4[file] = events
     const hostFacts = r7FactsOf(entry.r7Imports).sort()
     if (hostFacts.length > 0) r7[file] = hostFacts
+    // R8／R9 观测事实：kind:value 与 method/argForm 多重集（值排序；空文件不计键）。
+    const bypassFacts = entry.bypassHits.map((hit) => hit.kind + ':' + hit.value).sort()
+    if (bypassFacts.length > 0) r8[file] = bypassFacts
+    const callRecords = entry.fsCalls.map((hit) => hit.method + '/' + hit.argForm).sort()
+    if (callRecords.length > 0) r9[file] = callRecords
   }
-  return { R1: { whitelist: r1 }, R2: { whitelist: r2 }, R3: { whitelist: r3, total: r3Total }, R4: { whitelist: r4 }, R7: { imports: r7 } }
+  return { R1: { whitelist: r1 }, R2: { whitelist: r2 }, R3: { whitelist: r3, total: r3Total }, R4: { whitelist: r4 }, R7: { imports: r7 }, R8: { facts: r8 }, R9: { callFacts: r9 } }
 }
 
 function quoteCode(value) {
@@ -1181,6 +1494,28 @@ function formatR7Imports(previous, observed) {
   return lines
 }
 
+// R8.facts：文件键 → kind:value 多重集（排版与 R7.imports 同风格；值序沿用当前基线，新值按字典序追加）。
+function formatR8Facts(previous, observed) {
+  const lines = ['    facts: {']
+  for (const file of orderedKeys(previous, Object.keys(observed))) {
+    const facts = orderedValues(previous[file] === undefined ? [] : previous[file], observed[file] === undefined ? [] : observed[file])
+    lines.push('      ' + quoteCode(file) + ': [' + facts.map((fact) => quoteCode(fact)).join(', ') + '],')
+  }
+  lines.push('    },')
+  return lines
+}
+
+// R9.callFacts：文件键 → method/argForm 多重集（排版同上）。
+function formatR9CallFacts(previous, observed) {
+  const lines = ['    callFacts: {']
+  for (const file of orderedKeys(previous, Object.keys(observed))) {
+    const calls = orderedValues(previous[file] === undefined ? [] : previous[file], observed[file] === undefined ? [] : observed[file])
+    lines.push('      ' + quoteCode(file) + ': [' + calls.map((call) => quoteCode(call)).join(', ') + '],')
+  }
+  lines.push('    },')
+  return lines
+}
+
 const OBSERVED_RENDERERS = {
   'R1.whitelist': formatR1Whitelist,
   'R2.whitelist': formatR2Whitelist,
@@ -1188,6 +1523,8 @@ const OBSERVED_RENDERERS = {
   'R3.total': formatR3Total,
   'R4.whitelist': formatR4Whitelist,
   'R7.imports': formatR7Imports,
+  'R8.facts': formatR8Facts,
+  'R9.callFacts': formatR9CallFacts,
 }
 
 // 在 BASELINE 源码中定位某字段占据的行区间（含端点）；返回 null 表示源码结构已漂移。
@@ -1304,8 +1641,9 @@ function verifyRewritten(selfPath, before, after, observed) {
   if (parsed === null || typeof parsed !== 'object') return '回写后 BASELINE 字面量不是对象'
   for (const pair of OBSERVED_FIELDS) {
     const id = pair[0] + '.' + pair[1]
-    const expected = canonicalJson(observed[pair[0]][pair[1]])
-    const actual = canonicalJson(parsed[pair[0]] === undefined ? undefined : parsed[pair[0]][pair[1]])
+    const multiset = MULTISET_OBSERVED_FIELDS.has(id)
+    const expected = canonicalJson(compareViewOf(observed[pair[0]][pair[1]], multiset))
+    const actual = canonicalJson(compareViewOf(parsed[pair[0]] === undefined ? undefined : parsed[pair[0]][pair[1]], multiset))
     if (actual !== expected) return '回写后观测型字段 ' + id + ' 与扫描事实不一致'
   }
   for (const pair of POLICY_FIELDS) {
@@ -1376,8 +1714,8 @@ function runUpdate() {
 // ── B1-1 --print-doc：只打印台账 ⑯ 数值表，不写盘 ──────────────────────────────────
 // 沿用 scripts/generate-runtime-defaults.mjs 的成对标记范式：两个常量各在台账中恰好出现一次。
 const DOC_PATH = 'pe-test/docs/ai-宿主耦合台账.md'
-const DOC_BEGIN_MARKER = '<!-- BEGIN GENERATED: ⑯-R1-R7-BASELINE（由围栏脚本 --print-doc 生成，手改无效） -->'
-const DOC_END_MARKER = '<!-- END GENERATED: ⑯-R1-R7-BASELINE -->'
+const DOC_BEGIN_MARKER = '<!-- BEGIN GENERATED: ⑯-R1-R9-BASELINE（由围栏脚本 --print-doc 生成，手改无效） -->'
+const DOC_END_MARKER = '<!-- END GENERATED: ⑯-R1-R9-BASELINE -->'
 
 function countMarker(text, marker) {
   let count = 0
@@ -1400,7 +1738,7 @@ function readDocText() {
 // R4 排除项里唯一属于「血缘行」的钩子名：在台账 ⑯ 中单独成句说明，其余排除项按清单列举。
 const LINEAGE_HOOK = 'agent-preset/selected'
 
-// 台账 ⑯ 数值表文本：字段顺序与台账 ⑯ 节一致（R1 → R2 → R3 → R4 事件 → R4 排除项 → R5）。
+// 台账 ⑯ 数值表文本：字段顺序与台账 ⑯ 节一致（R1 → R2 → R3 → R4 事件 → R4 排除项 → R5 → R6 → R7 → R8 → R9）。
 function formatDocBlock(baseline) {
   const code = (value) => '`' + String(value) + '`'
   const lines = []
@@ -1442,6 +1780,8 @@ function formatDocBlock(baseline) {
   const r7Files = Object.keys(baseline.R7.allowedExports)
   const r7Count = r7Files.reduce((sum, file) => sum + baseline.R7.allowedExports[file].length, 0)
   lines.push('- R7 lib/host 导出封闭白名单（策略型 allowedExports ' + r7Count + ' 项 + 观测型 imports）：非 host 文件只能导入登记导出，lib/host 新增导出必须人工登记；允许清单只能人工改，`--update` 不回写 allowedExports。')
+  lines.push('- R8 宿主事实旁路守卫（策略型 forbiddenSpecifiers／forbiddenIdentifiers／allowedEnvReads + 观测型 facts）：非 host 文件禁止 node:os 导入、禁止 DSH_ 前缀环境变量直读与宿主根标识符；允许清单只能人工改，`--update` 不回写策略型三字段；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检。')
+  lines.push('- R9 路径授权链守卫（策略型 fdPositionMethods／allowedPathArgs／allowedCallees + 观测型 callFacts）：fs 路径实参必须来自授权函数产物（member 形态或已登记 callee 的 call 形态）或登记变量（variable 形态），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法豁免；pathContext 不得以含 workspaceRoot/hostDataRoot/hostCapabilities 键的对象字面量构造；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检。')
   return lines
 }
 

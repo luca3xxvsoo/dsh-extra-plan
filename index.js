@@ -104,8 +104,8 @@ export const decisions = {
 export const name = 'extra-plan'
 export const inject = ['systemPrompt']
 
-import { resolveHostPath } from './lib/path-policy.js'
-import { absoluteRoot, profileFacts, pathContextFor, installAnchorOf } from './lib/host/paths.js'
+import { resolveHostPath, absoluteRoot } from './lib/path-policy.js'
+import { profileFacts, pathContextFor, installAnchorOf } from './lib/host/paths.js'
 import { SERVICES, serviceGetUncaught, serviceGetOrProperty } from './lib/host/services.js'
 import { TOOLS_METHODS, hasToolsMethod, registerTool, restrictTools, restrictableNamesOf } from './lib/host/tools.js'
 import { toolExecutionOf } from './lib/host/tool-execution.js'
@@ -131,39 +131,40 @@ import { createRuntimeLifecycle } from './lib/runtime-lifecycle.js'
 import { GATE_WORD_FIELDS, createGateRuntime } from './lib/gate-words.js'
 import { PROBER_PRESET_ID } from './lib/role-contract.js'
 import { createLiveConfig } from './lib/live-config.js'
-import { createDeveloperMessage } from '@deepseek-ai/dsh-llm'
-import z from '@deepseek-ai/schemastery'
+import { developerMessageOf } from './lib/host/llm-message.js'
+import { F, toHostSchema } from './lib/host/schema.js'
+import { createHostPort, scopedPortOf } from './lib/host/port.js'
 
 const DEFAULT_DIAG_FILE = 'extra-plan-request-errors.jsonl'
 
 // 主插件 Config 对应 id=extra-plan；lib/settings.js 的 Config 对应 id=dsh-extra-plan-settings。
 // 二者不复用、不互相导入；settings Config 仍独立维护 12 个 volatile 字段。
-export const Config = z.object({
-  gateWords: z.dict(z.string()).required(),
-  planTool: z.string().default('subagent_plan'),
-  savePlanDir: z.string().default('.extra-plan'),
-  plannerModel: z.string().default(DEFAULT_SETTINGS.plannerModel),
-  otherAgentModel: z.string().default(DEFAULT_SETTINGS.otherAgentModel),
-  reviewerUsesPlannerModel: z.boolean().default(DEFAULT_SETTINGS.reviewerUsesPlannerModel),
-  exploreBudget: z.number().step(1).min(1).default(DEFAULT_SETTINGS.exploreBudget),
-  modelProbeTimeoutSeconds: z.number().step(1).min(1).max(30).default(DEFAULT_SETTINGS.modelProbeTimeoutSeconds),
-  plannerPromptSuffix: z.string().default(DEFAULT_SETTINGS.plannerPromptSuffix),
-  anchoredBootstrap: z.boolean().default(DEFAULT_SETTINGS.anchoredBootstrap),
-  creativeMode: z.boolean().default(DEFAULT_SETTINGS.creativeMode),
-  webFetch: z.boolean().default(DEFAULT_SETTINGS.webFetch),
-  runcodeCatchGate: z.boolean().default(DEFAULT_SETTINGS.runcodeCatchGate),
-  crossProviderPlannerModel: z.boolean().default(DEFAULT_SETTINGS.crossProviderPlannerModel),
-  bootstrapPersona: z.string().default('You are a helpful software engineer assistant.'),
-  bootstrapReadHint: z.string().default(BOOTSTRAP_READ_HINT_FALLBACK),
-  bootstrapShellTools: z.array(z.string()).default(['bash', 'pwsh']),
-  bootstrapCommonTools: z.array(z.string()).default(['read']),
+export const Config = toHostSchema(F.objectOf({
+  gateWords: F.stringDict().required(),
+  planTool: F.string().default('subagent_plan'),
+  savePlanDir: F.string().default('.extra-plan'),
+  plannerModel: F.string().default(DEFAULT_SETTINGS.plannerModel),
+  otherAgentModel: F.string().default(DEFAULT_SETTINGS.otherAgentModel),
+  reviewerUsesPlannerModel: F.boolean().default(DEFAULT_SETTINGS.reviewerUsesPlannerModel),
+  exploreBudget: F.number({ min: 1, step: 1 }).default(DEFAULT_SETTINGS.exploreBudget),
+  modelProbeTimeoutSeconds: F.number({ min: 1, step: 1, max: 30 }).default(DEFAULT_SETTINGS.modelProbeTimeoutSeconds),
+  plannerPromptSuffix: F.string().default(DEFAULT_SETTINGS.plannerPromptSuffix),
+  anchoredBootstrap: F.boolean().default(DEFAULT_SETTINGS.anchoredBootstrap),
+  creativeMode: F.boolean().default(DEFAULT_SETTINGS.creativeMode),
+  webFetch: F.boolean().default(DEFAULT_SETTINGS.webFetch),
+  runcodeCatchGate: F.boolean().default(DEFAULT_SETTINGS.runcodeCatchGate),
+  crossProviderPlannerModel: F.boolean().default(DEFAULT_SETTINGS.crossProviderPlannerModel),
+  bootstrapPersona: F.string().default('You are a helpful software engineer assistant.'),
+  bootstrapReadHint: F.string().default(BOOTSTRAP_READ_HINT_FALLBACK),
+  bootstrapShellTools: F.stringArray().default(['bash', 'pwsh']),
+  bootstrapCommonTools: F.stringArray().default(['read']),
   // 已退役：无运行期消费者，仅作旧配置兼容（保留字段与默认值，旧配置文件带该键时不改变行为）。
-  usageLedger: z.object({
-    enabled: z.boolean().default(false),
-    path: z.string().default(''),
+  usageLedger: F.objectOf({
+    enabled: F.boolean().default(false),
+    path: F.string().default(''),
   }).default({ enabled: false, path: '' }),
-  diagFile: z.string().default(DEFAULT_DIAG_FILE),
-})
+  diagFile: F.string().default(DEFAULT_DIAG_FILE),
+}))
 
 // ── save_probe/任意工具参数截断 → MALFORMED_RESPONSE 整轮致命的限次自愈（v0.3.1） ──────
 // 机制：宿主 dsh-llm-deepseek 在消息流结束处对每个 tool-call 参数严格 JSON.parse，失败抛
@@ -220,7 +221,7 @@ function malformedRecovery(payload) {
     // { kind: 'retry' }，使自愈主路径不因注入条件不满足而失效。
     if (Number.isInteger(payload.turn) && payload.turn >= 1 && Number.isInteger(payload.step) && payload.step >= 1) {
       try {
-        const message = createDeveloperMessage({ content: [{ type: 'text', text: MALFORMED_RETRY_HINT }], source: { kind: 'plugin:dsh-extra-plan' } })
+        const message = developerMessageOf({ content: [{ type: 'text', text: MALFORMED_RETRY_HINT }], source: { kind: 'plugin:dsh-extra-plan' } })
         agent.session.append('developer/message', { turn: payload.turn, step: payload.step, message }, { surfaceOp: 'append' })
       } catch (error) {
         console.warn(`extra-plan: malformed retry hint append failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -234,12 +235,12 @@ function malformedRecovery(payload) {
 
 // profile 事实、绝对根、hostCapabilities 与路径上下文统一由 lib/host/paths.js 提供（B2 收敛）：
 // 本地重复的 profile 事实解析与路径上下文构造已删除，相关能力改为导入（含 installAnchorOf）。
-function resolveDocumentTargetFor(ctx, agent) {
-  const facts = profileFacts(ctx)
+function resolveDocumentTargetFor(host, agent) {
+  const facts = profileFacts(host)
   if (facts.documentState === 'invalid') throw new Error('配置文档事实非法，拒绝热读')
   if (facts.documentState === 'conflict') throw new Error('配置文档事实矛盾，拒绝热读')
   if (facts.documentPath === null || facts.documentCapability === null) return ''
-  const context = pathContextFor(ctx, sessionCwdOf(agent))
+  const context = pathContextFor(host, sessionCwdOf(agent))
   if (context === null) return ''
   return resolveHostPath(context, facts.documentPath, { capability: facts.documentCapability, purpose: 'config-editor' })
 }
@@ -262,16 +263,19 @@ export { PROBE_LIMITS, extractProbeEvidenceRefs, malformedRecovery, recordAgentE
 
 export function apply(ctx, config) {
   const cfg = config !== null && typeof config === 'object' ? config : {}
+  // 宿主边界（port 收口）：apply 内一切宿主接触一律经 port，不在本函数内再持有宿主作用域对象。
+  const host = createHostPort(ctx)
   // 闸门词表（唯一值源 = 本次 apply 的 YAML config.gateWords）：缺失/非法同步抛出，
   // 阻止该预设被使用（不回退到任何内置旧词）。必须在任何工具/监听器/服务副作用之前求值。
   const gateRuntime = createGateRuntime(cfg.gateWords)
   // prompt variable 注册（当前 agent scope，恰好 6 个）：persona 的 {{extra_plan_*}} 依赖它。
   // provider 返回本次 apply 捕获的值（改 YAML 后普通重启即生效）；effect 随 scope 释放，
   // 不注册全局变量、不跨 apply 缓存。
-  ctx.effect(() => {
+  host.effect(() => {
     const disposers = []
+    const promptVariables = host.promptVariable()
     for (const item of GATE_WORD_FIELDS) {
-      const dispose = ctx.systemPrompt.variable(item.variable, () => gateRuntime.words[item.field])
+      const dispose = promptVariables === undefined ? undefined : promptVariables.variable(item.variable, () => gateRuntime.words[item.field])
       if (typeof dispose === 'function') disposers.push(dispose)
     }
     return () => {
@@ -284,14 +288,14 @@ export function apply(ctx, config) {
     savePlanDir,
     atomicCommit,
     atomicReplace,
-    getPathContext: (cwd) => pathContextFor(ctx, cwd),
+    getPathContext: (cwd) => pathContextFor(host, cwd),
   })
   // edit_plan_draft（草稿修复工具）与 save_plan 并列接线：草稿工厂独立实例，不塞进 save 工厂内部。
   const { defineEditPlanDraft } = createPlanDraftToolFactories({
     savePlanDir,
     atomicCommit,
     atomicReplace,
-    getPathContext: (cwd) => pathContextFor(ctx, cwd),
+    getPathContext: (cwd) => pathContextFor(host, cwd),
   })
   // ── 配置热读：11 项设置从「apply 期一次性常量」改为「消费点现场取值」 ──────
   // 设置页改 YAML 后同会话即时生效（无需重启）；取值经 mtime+size 变更检测缓存，
@@ -301,8 +305,8 @@ export function apply(ctx, config) {
   const liveConfig = createLiveConfig({
     // 路径决议（T6）：只消费真实ctx服务/可信profile事实生成的精确Host目标；
     // 不把裸 configEditor.documentPath 交给通用H根，也不由普通路径形状自授能力。
-    resolveDocumentTarget: (agent) => resolveDocumentTargetFor(ctx, agent),
-    getPathContext: (agent) => pathContextFor(ctx, sessionCwdOf(agent)),
+    resolveDocumentTarget: (agent) => resolveDocumentTargetFor(host, agent),
+    getPathContext: (agent) => pathContextFor(host, sessionCwdOf(agent)),
     fallbackDefaults: {
       plannerModel: typeof cfg.plannerModel === 'string' ? cfg.plannerModel : DEFAULT_SETTINGS.plannerModel,
       otherAgentModel: typeof cfg.otherAgentModel === 'string' ? cfg.otherAgentModel.trim() : DEFAULT_SETTINGS.otherAgentModel,
@@ -346,9 +350,9 @@ export function apply(ctx, config) {
   // 账本默认路径经 settings root effect 由 Worker 调用 startupArchive：
   // lib/usage-ledger.js 的 LEDGER_DIRECTORY（'logs/dsh-extra-plan'）与 ARCHIVE_FILE_NAME
   // （'extra-plan-usage-ledger.jsonl'）经 Host 路径授权解析为 <host 根>/logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl。
-  const sandboxPolicy = serviceGetUncaught(ctx, SERVICES.sandboxPolicy)
+  const sandboxPolicy = serviceGetUncaught(host, SERVICES.sandboxPolicy)
   const { isChild, isPlannerChild, isReviewerChild, toolSchemasOf, childBaseline } = createAgentRuntime({
-    getAgents: () => serviceGetUncaught(ctx, SERVICES.agents),
+    getAgents: () => serviceGetUncaught(host, SERVICES.agents),
     sandboxPolicy,
     warn: (...args) => console.warn(...args),
   })
@@ -362,9 +366,9 @@ export function apply(ctx, config) {
     getOtherAgentModel: (agent) => otherAgentModel(agent),
     getCrossProviderPlannerModel: (agent) => crossProviderPlannerModel(agent),
     getModelProbeTimeoutSeconds: modelProbeTimeoutSeconds,
-    getLlm: () => serviceGetUncaught(ctx, SERVICES.llm),
-    getAgents: () => serviceGetUncaught(ctx, SERVICES.agents),
-    getDiagPath: (agent) => prepareDiagnosticPath(ctx, agent, diagPath),
+    getLlm: () => serviceGetUncaught(host, SERVICES.llm),
+    getAgents: () => serviceGetUncaught(host, SERVICES.agents),
+    getDiagPath: (agent) => prepareDiagnosticPath(host, agent, diagPath),
   })
 
   // ── C=1 创造模式的官方 skill 面（T5-3 取径订正）────────────────────────────
@@ -423,7 +427,7 @@ export function apply(ctx, config) {
     consumed.add(noticeId)
     return true
   }
-  ctx.on('agent/inbox/claimed', (payload) => {
+  host.on('agent/inbox/claimed', (payload) => {
     consumeToolJobsNotice(payload?.agent, payload?.message)
   })
   // ── 闸门工具 extra_plan_gate 的接线（1b）──────────────────────────────
@@ -432,7 +436,7 @@ export function apply(ctx, config) {
   // 服务侧 assertLiveRoot 对子代理回 DELEGATED_CALLER，与本文件 pre-execute 硬拒同口径。
   function userQuestionsServiceOf(agent) {
     try {
-      const scoped = agent !== undefined && agent !== null ? agent.ctx : undefined
+      const scoped = agent !== undefined && agent !== null ? scopedPortOf(agent) : undefined
       if (scoped !== undefined && scoped !== null && typeof scoped.get === 'function') {
         const service = serviceGetOrProperty(scoped, SERVICES.userQuestions)
         if (service !== undefined && service !== null && typeof service.ask === 'function') return service
@@ -441,7 +445,7 @@ export function apply(ctx, config) {
       // 落到 apply 级 ctx 兜底
     }
     try {
-      const fallback = serviceGetUncaught(ctx, SERVICES.userQuestions)
+      const fallback = serviceGetUncaught(host, SERVICES.userQuestions)
       if (fallback !== undefined && fallback !== null && typeof fallback.ask === 'function') return fallback
     } catch (error) {
       return undefined
@@ -538,7 +542,7 @@ export function apply(ctx, config) {
         const parentId = agent.session !== undefined && agent.session !== null && agent.session.header !== undefined && agent.session.header !== null
           ? agent.session.header.parentSession
           : undefined
-        const agentsService = serviceGetUncaught(ctx, SERVICES.agents)
+        const agentsService = serviceGetUncaught(host, SERVICES.agents)
         const parent = parentId !== undefined && agentsService !== undefined && agentsService !== null ? agentsService.get(parentId) : undefined
         const header = parent !== undefined && parent.session !== undefined && typeof parent.session.requestHeader === 'function' ? parent.session.requestHeader() : undefined
         const pcfg = header !== undefined && header !== null && header.config !== undefined && header.config !== null ? header.config : null
@@ -667,7 +671,7 @@ export function apply(ctx, config) {
         else if (eventText.startsWith('skip-')) sourceState.skip = snapshot
       }
       if (event !== 'arm-failed' && event !== 'release-failed') return
-      appendDiagnostic(ctx, agent, 'extra-plan-anchored.jsonl', {
+      appendDiagnostic(host, agent, 'extra-plan-anchored.jsonl', {
         ts: new Date().toISOString(),
         sessionId: typeof agent?.session?.header?.id === 'string' ? agent.session.header.id : '',
         event,
@@ -878,7 +882,7 @@ export function apply(ctx, config) {
     armToolRestriction(agent, { source: WAIT_AGENT_SOURCE, trigger, filter: { deny: [WAIT_AGENT_TOOL_NAME] } })
   }
 
-  ctx.on('agent/created', async (payload) => {
+  host.on('agent/created', async (payload) => {
     const agent = payload !== undefined && payload !== null ? payload.agent : undefined
     if (agent === undefined) return
     try {
@@ -946,7 +950,7 @@ export function apply(ctx, config) {
     preStepWarned = true
     console.warn('extra-plan: agent/pre-step 后处理失败（已尽可能保留源过滤结果）：' + (error instanceof Error ? error.message : String(error)))
   }
-  ctx.on('agent/pre-step', async (payload, next) => {
+  host.on('agent/pre-step', async (payload, next) => {
     const decision = await next()
     // 首轮相位判定改用 observeSession 租约快照（改造8：异步钩子不再经 deprecated 同步通道）；
     // 租约拿不到时退化为未传 events，由 isBootstrapPhase 内部兜底，判定逻辑不变。
@@ -977,7 +981,7 @@ export function apply(ctx, config) {
     }
   }, { prepend: true })
 
-  ctx.on('agent/pre-step', async (payload, next) => {
+  host.on('agent/pre-step', async (payload, next) => {
     // 每次 pre-step 在 await next() 前捕获自己的 Agent；不得使用 apply 级共享引用。
     const agent = payload !== undefined && payload !== null ? payload.agent : undefined
     let initializationFailed = false
@@ -1074,7 +1078,7 @@ export function apply(ctx, config) {
         ...(payload.failure !== undefined && payload.failure !== null && payload.failure.code !== undefined ? { code: String(payload.failure.code) } : {}),
         causeChain: causeChainOf(payload.failure, 8),
       }
-      if (!appendDiagnostic(ctx, payload.agent, diagPath, row, { reportPreparationError: true })) throw new Error('request diagnostics root unavailable')
+      if (!appendDiagnostic(host, payload.agent, diagPath, row, { reportPreparationError: true })) throw new Error('request diagnostics root unavailable')
     } catch (error) {
       if (!diagWarned) {
         diagWarned = true
@@ -1083,7 +1087,7 @@ export function apply(ctx, config) {
     }
   }
 
-  ctx.on('agent/request-error', async (payload, next) => {
+  host.on('agent/request-error', async (payload, next) => {
     let action
     try {
       action = await next()
@@ -1098,7 +1102,7 @@ export function apply(ctx, config) {
   // console，由 recordAgentError 逐字落盘诊断文件供根因定位
   // （含子代理"腰斩"的流建立失败等 runTurn 级错误）；recordAgentError 内部全吞错、
   // 写失败仅一次性告警，监听器绝不放大故障。
-  ctx.on('agent/error', (payload) => recordAgentError(payload, { ctx }))
+  host.on('agent/error', (payload) => recordAgentError(payload, { ctx: host }))
 
   // 4) 会话销毁：同步状态回收 + 单会话状态回收。必须保持同步回调——agent/disposed 是
   //    emit/void，宿主调用监听器后只对返回的 Promise 挂 catch、不等待完成。
@@ -1109,7 +1113,7 @@ export function apply(ctx, config) {
   //    sessionId 依次回收 lastSessionAnchors、toolJobsNoticesConsumed、
   //    subCallCounters 与 malformedRetried（MALFORMED 自愈限次账本）。
   //    重复 disposed 幂等；其它 session 的同名 rootCallId 与计数均不受影响。
-  ctx.on('agent/disposed', (payload) => {
+  host.on('agent/disposed', (payload) => {
     const agent = payload.agent
     anchoredDiagState.delete(agent)
     const sessionId = agent?.session?.header?.id
@@ -1138,7 +1142,7 @@ export function apply(ctx, config) {
   const readOnlyChildren = new WeakSet()
   // 0.2.2-rc.1 修复（BUG-1）诊断：每个 agent 按当前 apply 的 first/later 各保留一次成功装配判定，
   // 用于区分「工具面被宿主并集覆盖」与「引导分支根本没进入」这两种同源症状。
-  ctx.on('system-prompt/assemble', async (assembly, context, next) => {
+  host.on('system-prompt/assemble', async (assembly, context, next) => {
     const result = await next()
     const agent = context.agent
     if (agent === undefined) return result
@@ -1182,13 +1186,13 @@ export function apply(ctx, config) {
         let language = 'typescript'
         try {
           // ptcRuntime 服务由 @deepseek-ai/dsh-ptc-runtime-node 提供（宿主 patch 行 id: ptc-runtime）。
-          const runtime = serviceGetUncaught(ctx, SERVICES.ptcRuntime)
+          const runtime = serviceGetUncaught(host, SERVICES.ptcRuntime)
           if (runtime !== undefined && runtime !== null && typeof runtime.language === 'string') language = runtime.language
         } catch (error) { /* 缺少 ptcRuntime 时按测试/兼容默认使用 TypeScript renderer */ }
         try {
           const effectiveSchemas = toolSdkSchemasOf(agent) ?? schemas
           const rendererInput = sdkSchemasForRendering(effectiveSchemas)
-          const renderer = await resolveToolsSdkRenderer(language, installAnchorOf(ctx))
+          const renderer = await resolveToolsSdkRenderer(language, installAnchorOf(host))
           sdkText = await sdkTextCache.getOrCreate(agent, rendererInput, language, renderer)
         } catch (error) {
           console.warn('extra-plan: filtered tools:sdk render failed (' + (error instanceof Error ? error.message : String(error)) + ')')
@@ -1249,7 +1253,7 @@ export function apply(ctx, config) {
         } finally {
           if (typeof lease?.[Symbol.dispose] === 'function') lease[Symbol.dispose]()
         }
-        if (appendDiagnostic(ctx, agent, 'extra-plan-anchored.jsonl', {
+        if (appendDiagnostic(host, agent, 'extra-plan-anchored.jsonl', {
           ts: new Date().toISOString(),
           sessionId: typeof agent?.session?.header?.id === 'string' ? agent.session.header.id : '',
           event: 'assemble-diag',
@@ -1279,7 +1283,7 @@ export function apply(ctx, config) {
   })
 
   // 正式请求不得再选路：只保留启动期失败屏障和原有的额度继承。
-  ctx.on('agent/request', async (payload, next) => {
+  host.on('agent/request', async (payload, next) => {
     const resolved = await next()
     const agent = payload.agent
     if (agent === undefined || !isSubagentChild(agent)) return resolved
@@ -1290,7 +1294,7 @@ export function apply(ctx, config) {
       try { if (agent.session?.requestHeader?.() != null) return resolved } catch {}
     }
     let agents
-    try { agents = serviceGetUncaught(ctx, SERVICES.agents) } catch (error) { agents = undefined }
+    try { agents = serviceGetUncaught(host, SERVICES.agents) } catch (error) { agents = undefined }
     const sources = resolveAgentRouteSources(agent, agents)
     let maxTokens
     if (isPlannerChild(agent)) {
@@ -1308,7 +1312,7 @@ export function apply(ctx, config) {
 
   // 单实例子调用上限与 PTC 拒绝记录由 runtime-lifecycle.js 持有。
   // 5) 硬闸门（tools/pre-execute）：规划子代理只读 + 探查硬上限；主会话三锚点（route、purpose、clarified）。
-  ctx.on('tools/pre-execute', (exec, next) => {
+  host.on('tools/pre-execute', (exec, next) => {
     // 宿主 ToolExecution 形状只在 lib/host/tool-execution.js 读取（唯一入口 toolExecutionOf）：
     // 本判定链一律经 DTO 取事实，判决与 deny 文案仍由既有闸门函数决定。
     const call = toolExecutionOf(exec)
@@ -1467,7 +1471,7 @@ export function apply(ctx, config) {
       }
       return args !== undefined && args !== null && typeof args === 'object' && typeof args.agent_id === 'string' ? args.agent_id : null
     }
-    const gateCtx = { events: execEvents, planToolName, pollGuardCounters, runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime, getAgents: () => serviceGetUncaught(ctx, SERVICES.agents), messageTargetIdOf }
+    const gateCtx = { events: execEvents, planToolName, pollGuardCounters, runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime, getAgents: () => serviceGetUncaught(host, SERVICES.agents), messageTargetIdOf }
     let finished = false
     const finish = (reason) => {
       if (finished) return undefined
@@ -1482,7 +1486,7 @@ export function apply(ctx, config) {
     }
     const reason = mainGateReason(state, exec, gateCtx)
     if (reason !== null || messageTargetRefs.size === 0) return finish(reason)
-    const subagents = serviceGetUncaught(ctx, SERVICES.subagents)
+    const subagents = serviceGetUncaught(host, SERVICES.subagents)
     if (subagents === undefined || subagents === null || typeof subagents.resolveName !== 'function') {
       throw new Error('extra-plan: send_message 使用 agent 名称/路径时需要宿主 subagents.resolveName(agent, ref, exec.signal) 能力')
     }
@@ -1504,7 +1508,7 @@ export function apply(ctx, config) {
   //    不再进入模型上下文。只改 content（PostToolDecision 禁止对失败结果替换 value）。
   //    fail-open：无记录/未命中/非 run_code/非失败一律 next() 透传（不吞错）；命中与未命中
   //    都在读取后清掉本 root 记录（消费即清）；钩子内异常由宿主 catch 后按 toolErrorResult 兜底。
-  ctx.on('tools/post-execute', (exec, result, next) => {
+  host.on('tools/post-execute', (exec, result, next) => {
     const call = toolExecutionOf(exec)
     if (call.ok !== true) return next()
     if (call.hasAgent !== true || call.toolName !== 'run_code') return next()

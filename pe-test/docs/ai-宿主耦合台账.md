@@ -333,11 +333,11 @@ CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插�
 - 扫描范围：`index.js` 与 `lib/**/*.js`（递归，文件数随代码增减，不在此写死）；输出合同末行严格匹配 `^通过 (\d+), 失败 (\d+)$`，失败数 > 0 时退出码 1。
 - 基线真源是脚本 `BASELINE`：观测型由 `--update` 生成，策略型人工维护；本节数值表是它的生成副本（手改无效），二者不一致即判漂移。
 
-**二、R1-R7 基线（由脚本 `BASELINE` 生成，手改无效）**
+**二、R1-R9 基线（由脚本 `BASELINE` 生成，手改无效）**
 
-- 本节数值表是生成内容：先 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --update` 回写观测型基线，再 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --print-doc`，把输出整段粘贴到下方成对生成标记之间；策略型字段（`R1.allowedPackages`、`R4.events`、`R4.excludedHooks`、`R5.zeroTouchFiles`、`R6.allowedFiles`、`R7.allowedExports`）只能人工改。
+- 本节数值表是生成内容：先 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --update` 回写观测型基线，再 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --print-doc`，把输出整段粘贴到下方成对生成标记之间；策略型字段（`R1.allowedPackages`、`R4.events`、`R4.excludedHooks`、`R5.zeroTouchFiles`、`R6.allowedFiles`、`R7.allowedExports`、`R8.forbiddenSpecifiers`、`R8.forbiddenIdentifiers`、`R8.allowedEnvReads`、`R9.fdPositionMethods`、`R9.allowedPathArgs`、`R9.allowedCallees`）只能人工改。
 
-<!-- BEGIN GENERATED: ⑯-R1-R7-BASELINE（由围栏脚本 --print-doc 生成，手改无效） -->
+<!-- BEGIN GENERATED: ⑯-R1-R9-BASELINE（由围栏脚本 --print-doc 生成，手改无效） -->
 - R1 外部包静态 import 白名单（非相对、非 node: 说明符；node: 内建不纳入，归宿主地盘侧规则）（包级 + 文件级说明符多重集）：`index.js`＝`@deepseek-ai/dsh-llm` + `@deepseek-ai/schemastery`；`lib/model-routing.js`＝`@deepseek-ai/dsh-llm`；`lib/planner-budget.js`＝`@deepseek-ai/dsh-llm`；`lib/settings.js`＝`@deepseek-ai/schemastery`。
 - R2 createRequire 白名单（标识符出现次数）：`lib/preset-sync.js`、`lib/preset-yaml.js` 各 2 处；非白名单 `createRequire` 基线 0。
 - R3 宿主读取点二元组（正则族 `/(?<![\w$.])ctx(?!\w)\s*[.\[]/`、`/\binject\s*[:=]\s*\[/`，顺序固定 ctx/inject；先剥码（剥离注释与字符串字面量）再计数，与 R6 同口径）：`index.js` 13/1、`lib/settings.js` 12/1、`lib/client.js` 13/1、`lib/agent-session.js` 2/0、`lib/preset-sync.js` 3/0、`lib/client-carrier.js` 0/1；合计 ctx 43/inject 4＝47。lib/gate-decisions.js 的项目自有 options 包已改名 ctxPkg，不计入 R3。
@@ -346,12 +346,16 @@ CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插�
 - R5 零触点 23 文件（R1-R4 全部必须 0 命中）：`lib/gate-words.js`、`lib/log-retention.js`、`lib/path-policy.js`、`lib/plan-draft-tool.js`、`lib/preset-defaults.generated.js`、`lib/preset-settings.js`、`lib/role-contract.js`、`lib/run-code-scanner.js`、`lib/runtime-static.js`、`lib/save-contract.js`、`lib/save-persistence.js`、`lib/save-plan-markdown-parser.js`、`lib/save-plan-model-summary.js`、`lib/save-plan-render.js`、`lib/save-plan-shared-checks.js`、`lib/save-plan-spec.js`、`lib/save-plan-validation-diagnostics.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/sdk-text-cache.js`、`lib/settings-contract.js`、`lib/usage-ledger-background.js`、`lib/usage-ledger-worker.js`。
 - R6 exec 形状直读守卫（策略型：exec 形状只允许宿主适配层读）：先剥离注释与字符串字面量，再按五类形态（任意成员 exec.x、计算成员 exec[x]、解构 const { x } = exec、展开 ...exec、遍历 Object.keys(exec) 与 for-of exec）判红；`lib/host/` 前缀免检，允许清单＝`lib/host/tool-execution.js`（清单只能人工改，`--update` 永不回写）。
 - R7 lib/host 导出封闭白名单（策略型 allowedExports 98 项 + 观测型 imports）：非 host 文件只能导入登记导出，lib/host 新增导出必须人工登记；允许清单只能人工改，`--update` 不回写 allowedExports。
-<!-- END GENERATED: ⑯-R1-R7-BASELINE -->
+- R8 宿主事实旁路守卫（策略型 forbiddenSpecifiers／forbiddenIdentifiers／allowedEnvReads + 观测型 facts）：非 host 文件禁止 node:os 导入、禁止 DSH_ 前缀环境变量直读与宿主根标识符；允许清单只能人工改，`--update` 不回写策略型三字段；`lib/host/` 前缀免检。
+- R9 路径授权链守卫（策略型 fdPositionMethods／allowedPathArgs／allowedCallees + 观测型 callFacts）：fs 路径实参必须来自授权函数产物（member 形态或已登记 callee 的 call 形态）或登记变量（variable 形态），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法豁免；pathContext 不得以含 workspaceRoot/hostDataRoot/hostCapabilities 键的对象字面量构造；`lib/host/` 前缀免检。
+<!-- END GENERATED: ⑯-R1-R9-BASELINE -->
 
 **三、合法耦合目录（A 阶段预留）**
 
-- `lib/host/**` 前缀在 R1／R2／R3／R4／R6／R7 一律免检：它是 A 阶段合法耦合目录（已随 A 阶段建立，围栏免检）；其内文件不受 R1-R6 约束，也不得被 R5 零触点清单吸收。
+- `lib/host/**` 前缀在 R1／R2／R3／R4／R6／R7／R8／R9 一律免检：它是 A 阶段合法耦合目录（已随 A 阶段建立，围栏免检）；其内文件不受 R1-R6 与 R8-R9 约束，也不得被 R5 零触点清单吸收。
 - R7 的导出封闭约束：非 host 文件只能导入 `lib/host` 的登记导出（`R7.allowedExports`，策略型人工维护），`lib/host` 新增导出必须人工登记；`export * from lib/host` 不可登记、一律判红；`R7.imports` 是观测型导入事实表，由 `--update` 回写。
+- R8 的三类旁路事实：`node:os` 导入（OS 事实）、`process.env` 的 `DSH_` 前缀直读（环境事实）、宿主根标识符 `dshHomePath`／`dshDataRoot` 裸引用（根事实）；非 host 文件三类命中一律判红，策略型 `R8.forbiddenSpecifiers`／`R8.forbiddenIdentifiers`／`R8.allowedEnvReads` 只能人工评审后手改，观测型 `R8.facts` 由 `--update` 回写（只判 missing），`lib/host/**` 前缀免检。
+- R9 的路径授权链：非 host 文件的 fs 路径实参必须来自授权函数产物（member 形态或已登记 `R9.allowedCallees` 的 call 形态）或登记变量（variable 形态，登记在 `R9.allowedPathArgs`），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法（`R9.fdPositionMethods`）豁免；pathContext 不得以含 workspaceRoot／hostDataRoot／hostCapabilities 键的对象字面量构造；观测型 `R9.callFacts` 由 `--update` 回写（只判 missing），`lib/host/**` 前缀免检。
 
 **四、本轮 16 项登记与修正状态**
 

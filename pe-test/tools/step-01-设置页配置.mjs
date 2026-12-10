@@ -1,13 +1,16 @@
 // 设置页同页配置、HTTP 写闸门与真实 lazy client 保存回归；只使用内存 editor/slot/React 夹具。
 import { createHash } from 'node:crypto'
-import { createRequire, registerHooks, syncBuiltinESMExports } from 'node:module'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { isDeepStrictEqual } from 'node:util'
 import fs from 'node:fs'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { createIsolatedEnv, makeFixtureDir } from '../_shared/workspace-paths.mjs'
+import { registerHostDeps } from '../_shared/host-deps.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createHostPort } from '../../lib/host/port.js'
+import { pruneStateOf } from '../../lib/host/prune-state.js'
+import { fileURLToPath } from 'node:url'
 import { createOutput } from '../_shared/test-output.mjs'
 import { runInNewContext } from 'node:vm'
 
@@ -82,16 +85,7 @@ for (const key of settingsEnvKeys) {
   if (value === undefined) delete process.env[key]
   else process.env[key] = value
 }
-try {
-  const anchor = createRequire(INSTALL_ANCHOR)
-  const schemaUrl = pathToFileURL(anchor.resolve('@deepseek-ai/schemastery')).href
-  const yamlUrl = pathToFileURL(anchor.resolve('js-yaml')).href
-  if (typeof registerHooks === 'function') registerHooks({ resolve(specifier, context, next) {
-    if (specifier === '@deepseek-ai/schemastery') return { url: schemaUrl, shortCircuit: true }
-    if (specifier === 'js-yaml') return { url: yamlUrl, shortCircuit: true }
-    return next(specifier, context)
-  } })
-} catch { /* 静态合同仍可执行；宿主缺依赖时运行时项会明确失败 */ }
+try { await registerHostDeps() } catch { /* 静态合同仍可执行；宿主缺依赖时运行时项会明确失败 */ }
 let patch
 const presetSettings = await import('../../lib/preset-settings.js')
 const { parsePresetYaml, SETTING_DEFINITIONS } = presetSettings
@@ -237,6 +231,16 @@ async function start(editor, options = {}) {
   const childForInjection = () => {
     const childTarget = {
       ...(mode === 'child-missing-configEditor' ? {} : { configEditor: editor }),
+      // 注入子作用域的服务读取口：lib/host/port 的三个服务读取族一律走 child.get(name)（等价迁移前
+      // 按成员读取 child.configEditor／child.profileContext 的取值）；缺 configEditor 时按「服务不存在」返回 undefined。
+      get: (name) => {
+        if (name === 'configEditor') {
+          if (mode === 'child-missing-configEditor') { trace.push('child-configEditor-missing'); return undefined }
+          return editor
+        }
+        if (name === 'profileContext') return profileContext
+        return undefined
+      },
       on: (event, callback, listenerOptions) => {
         if (event === 'plugin-manager/operation') {
           lifecycle.operation = callback
@@ -248,21 +252,33 @@ async function start(editor, options = {}) {
         trace.push('child-on-internal/update')
         return () => { lifecycle.update = undefined; trace.push('child-cleanup') }
       },
-      plugin: async (...args) => {
+      // 宿主 ctx.plugin(plugin, config) 同步交出可释放句柄（fiber），等待语义落在句柄 dispose 上；
+      // fixture 必须同形——登记点返回 Promise 会被 host 层判成「宿主未返回可释放句柄」。
+      plugin: (...args) => {
         if (matrixStats !== undefined) matrixStats.register += 1
         trace.push('adapter-start')
+        let fiber
         try {
-          const fiber = typeof options.plugin === 'function' ? await options.plugin(...args) : { dispose: async () => {} }
-          trace.push('adapter-resolved')
-          return {
-            dispose: async () => {
-              if (matrixStats !== undefined) matrixStats.dispose += 1
-              if (fiber !== undefined && typeof fiber.dispose === 'function') await fiber.dispose()
-            },
-          }
+          fiber = typeof options.plugin === 'function' ? options.plugin(...args) : { dispose: async () => {} }
         } catch (error) {
           trace.push(options.adapterFailureEvent || 'adapter-rejected')
           throw error
+        }
+        // 适配器工厂为异步时只影响释放时机：登记不等它，释放时才等装载结果（与宿主 fiber 同口径）。
+        const settled = Promise.resolve(fiber).then((resolved) => {
+          trace.push('adapter-resolved')
+          return resolved
+        }, (error) => {
+          trace.push(options.adapterFailureEvent || 'adapter-rejected')
+          throw error
+        })
+        settled.catch(() => {})
+        return {
+          dispose: async () => {
+            if (matrixStats !== undefined) matrixStats.dispose += 1
+            const resolved = await settled
+            if (resolved !== undefined && typeof resolved.dispose === 'function') await resolved.dispose()
+          },
         }
       },
       effect: (fn) => { lifecycle.cleanup = fn(); return lifecycle.cleanup },
@@ -312,9 +328,25 @@ async function start(editor, options = {}) {
       const request = { deps: [...deps], outcome: 'requested' }
       injectRequests.push(request)
       trace.push('inject:' + name)
-      if (name === 'loader') { request.outcome = 'callback'; callback({ get: () => undefined, loader: { builtins: {} }, effect: (fn) => fn() }); return }
-      if (name === 'settings') { request.outcome = 'callback'; callback({ settings: { configure: (policy, owner) => { policies.push({ policy, owner }); return () => {} } }, effect: (fn) => fn() }); return }
-      if (name === 'webServer') { request.outcome = 'callback'; callback({ webServer: { register: () => () => {} }, effect: (fn) => fn() }); return }
+      // 三个固定注入子作用域都补 get(name)：lib/host/port 的服务读取族先走 child.get，成员属性保留同值（旧读取口）。
+      if (name === 'loader') {
+        const loaderService = { builtins: {} }
+        request.outcome = 'callback'
+        callback({ get: (key) => key === 'loader' ? loaderService : undefined, loader: loaderService, effect: (fn) => fn() })
+        return
+      }
+      if (name === 'settings') {
+        const settingsService = { configure: (policy, owner) => { policies.push({ policy, owner }); return () => {} } }
+        request.outcome = 'callback'
+        callback({ get: (key) => key === 'settings' ? settingsService : undefined, settings: settingsService, effect: (fn) => fn() })
+        return
+      }
+      if (name === 'webServer') {
+        const webServerService = { register: () => () => {} }
+        request.outcome = 'callback'
+        callback({ get: (key) => key === 'webServer' ? webServerService : undefined, webServer: webServerService, effect: (fn) => fn() })
+        return
+      }
       if (name === 'configEditor') {
         if (options.mount !== true) { request.outcome = 'not-mounted'; return }
         if (mode === 'inject-throws') {
@@ -1733,9 +1765,19 @@ const { mountPresetSync, editSettingsConfig } = await import('../../lib/preset-s
   const notificationErrors = []
   let update, registered = 0
   const tick = () => new Promise((resolve) => setImmediate(resolve))
-  const dispose = mountPresetSync({ configEditor: { configuration: () => rows }, on(event, callback) {
-    if (event === 'internal/update') update = callback
-  }, plugin: async () => { registered += 1; return { dispose() {} } } }, {
+  // 夹具作用域：mountPresetSync 只吃 lib/host 的 port，服务经 get 解析（configEditor 取值与迁移前一致）；
+  // 宿主 ctx.plugin 同步交出可释放句柄，故 plugin 同步返回 handle（不得返回 Promise）。
+  const syncScope = {
+    get: (name) => (name === 'configEditor' ? { configuration: () => rows } : undefined),
+    on(event, callback) {
+      if (event === 'internal/update') update = callback
+    },
+    plugin() {
+      registered += 1
+      return { dispose() {} }
+    },
+  }
+  const dispose = mountPresetSync(createHostPort(syncScope), {
     installAnchor: INSTALL_ANCHOR,
     async onSettledSettings(snapshot) {
       snapshots.push(structuredClone(snapshot))
@@ -1933,13 +1975,20 @@ for (const preflightFailure of [true, false]) {
   let update
   let reads = 0
   const tick = () => new Promise((resolve) => setImmediate(resolve))
-  const dispose = mountPresetSync({ configEditor: { configuration: () => { reads += 1; return rows } }, on(event, callback) {
-    if (event === 'internal/update') update = callback
-  }, async plugin(_adapter, definition) {
-    attempts.push(definition.id)
-    if (!preflightFailure && attempts.length === 2) throw new Error('fixture register rejection')
-    return { dispose() { released.push(definition.id) } }
-  } }, { installAnchor: INSTALL_ANCHOR, onAdapterError: (diagnostic) => diagnostics.push(diagnostic) })
+  // 夹具作用域：mountPresetSync 只吃 lib/host 的 port；宿主 ctx.plugin 同步登记，登记失败即同步抛错，
+  // 故失败注入点仍在这一登记回调里（等价迁移前 await 登记的拒绝点）。
+  const syncScope = {
+    get: (name) => (name === 'configEditor' ? { configuration: () => { reads += 1; return rows } } : undefined),
+    on(event, callback) {
+      if (event === 'internal/update') update = callback
+    },
+    plugin(_adapter, definition) {
+      attempts.push(definition.id)
+      if (!preflightFailure && attempts.length === 2) throw new Error('fixture register rejection')
+      return { dispose() { released.push(definition.id) } }
+    },
+  }
+  const dispose = mountPresetSync(createHostPort(syncScope), { installAnchor: INSTALL_ANCHOR, onAdapterError: (diagnostic) => diagnostics.push(diagnostic) })
   try {
     await tick()
     await tick()
@@ -1964,15 +2013,18 @@ for (const cancelMount of [false, true]) {
   const attempted = []
   const stats = { register: 0, dispose: 0 }
   const firstError = new Error('fixture disposer rejection')
-  let reached, resume
+  let reached
   const target = cancelMount ? 3 : 5
   const started = new Promise((resolve) => { reached = resolve })
-  const barrier = new Promise((resolve) => { resume = resolve })
-  const run = await start(editor, { mount: true, matrixStats: stats, plugin: async () => {
+  let cancelDispose
+  const run = await start(editor, { mount: true, matrixStats: stats, plugin: () => {
+    // 宿主 ctx.plugin 同步交出可释放句柄：登记阶段同步执行，等待语义落在 handle.dispose 上。
     const index = stats.register
     if (index === target) {
       reached()
-      if (cancelMount) await barrier
+      // 取消挂载：卸载可以在宿主登记回调里同步发生（卸载从不排队等挂载）。此时登记点必须在下一项
+      // 之前停下，只交出已获句柄、剩余项不再登记；夹具留下这次卸载的 Promise，用来等待在途结算。
+      if (cancelMount) cancelDispose = run.lifecycle.cleanup()
     }
     return { dispose: async () => {
       attempted.push(index)
@@ -1981,21 +2033,17 @@ for (const cancelMount of [false, true]) {
   } })
   try {
     await started
-    if (cancelMount) {
-      run.lifecycle.update()
-      run.lifecycle.update()
-    } else {
-      // reached 只代表第五项 plugin 已进入；等句柄返回并交给 owner，才是真正的正常卸载。
+    if (!cancelMount) {
+      // reached 只代表第五项 plugin 已进入；等句柄交回 owner，才是真正的正常卸载。
       await new Promise((resolve) => setImmediate(resolve))
     }
-    const closing = run.lifecycle.cleanup().catch((error) => error)
-    resume()
+    // 取消分支的卸载已在登记回调里发起，这里等同一份在途结算；正常分支在此发起卸载。
+    const closing = Promise.resolve(cancelMount ? cancelDispose : run.lifecycle.cleanup()).catch((error) => error)
     const outcome = await closing
     const expected = Array.from({ length: target }, (_, i) => target - i)
     check('G5 ' + (cancelMount ? '取消挂载' : '正常卸载') + ' 中首个 disposer 失败仍尝试剩余逆序释放', stats.register === target && stats.dispose === target && attempted.join(',') === expected.join(','))
     check('G5 ' + (cancelMount ? '取消挂载' : '正常卸载') + ' 保留首错诊断且重复关闭不再释放', (cancelMount ? outcome === undefined : outcome === firstError) && await run.lifecycle.cleanup() === undefined && attempted.length === target)
   } finally {
-    resume()
     await run.disposeRoot()
     rmSync(fixture.root, { recursive: true, force: true })
   }
@@ -2223,9 +2271,13 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
     if (item === undefined) return
     item.invoke(late)
   }
-  const diagnosticStateOf = (root) => root !== null && (typeof root === 'object' || typeof root === 'function')
-    ? root[Symbol.for('dsh-extra-plan.diagnostic-prune-state')]
-    : undefined
+  // 诊断清理状态的唯一真源已收进 lib/host/prune-state.js（模块级 WeakMap，key 是真 root，root 上不再写符号键）。
+  // 夹具按同一 root 身份另取一条 host port 的 rootToken（scope-registry 的 root→token 映射对同 root 幂等、只读），
+  // 再经 pruneStateOf(token) 取到与实现同一份状态实例——观察口径等价，且不再依赖已被移除的符号键形状。
+  const diagnosticStateOf = (root) => {
+    if (root === null || (typeof root !== 'object' && typeof root !== 'function')) return undefined
+    try { return pruneStateOf(createHostPort({ root, get: () => undefined }).rootToken()) } catch { return undefined }
+  }
   const diagnosticKeyOf = (fixture) => {
     const normalized = resolve(fixture.root)
     return process.platform === 'win32' ? normalized.toLowerCase() : normalized

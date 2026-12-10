@@ -4249,26 +4249,49 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   checkTrue('T9-3k definition plugins 文本逐字保留作者源注释/缩进语义', stripped === assetTop)
   // ③ settings 行 Config：12 字段全 volatile（源码文本静态核对，10 项 extra-plan + 1 项装载期宿主行）+ 1 项装载期宿主行 descriptor 分组
   const settingsText = readFileSyncE(fileURLToPath(new URL('../../lib/settings.js', import.meta.url)), 'utf8')
+  // 宿主字段链（default/volatile/step/min）的唯一实现已收进 lib/host/schema.js 的 fieldOf：
+  // settings.js 只做「descriptor → schemaField → fieldOf」的委托，故两段源码都要核对（同样只取代码行）。
+  const hostSchemaText = readFileSyncE(fileURLToPath(new URL('../../lib/host/schema.js', import.meta.url)), 'utf8')
+  const hostPluginMountText = readFileSyncE(fileURLToPath(new URL('../../lib/host/plugin-mount.js', import.meta.url)), 'utf8')
+  const codeLinesOf = (text) => text.split('\n').filter((line) => !line.trim().startsWith('//')).join('\n')
   // 只取代码行（剥注释），避免注释里的示例（如官方 maxParallelToolCalls 习语）混进字段集合。
-  const settingsCodeOnly = settingsText.split('\n').filter((line) => !line.trim().startsWith('//')).join('\n')
+  const settingsCodeOnly = codeLinesOf(settingsText)
+  const hostSchemaCodeOnly = codeLinesOf(hostSchemaText)
+  const hostPluginMountCodeOnly = codeLinesOf(hostPluginMountText)
   const extraDefinitions = SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.EXTRA_PLAN)
   const exploreDefinition = SETTING_DEFINITIONS_E.find((item) => item.key === 'exploreBudget')
+  // 与迁移前等价：12 项 descriptor 仍逐个经 schemaField 映射成宿主字段，默认值取 descriptor、字段仍 volatile；
+  // 只是 default/volatile 的字段链改由 lib/host/schema.js 的 fieldOf 承接（settings.js 内不得再出现第二份字段链）。
   checkTrue('T9-3l settings 行 Config 由 12 项 descriptor 映射构造，extra-plan 11 项均经 schemaField volatile',
-    extraDefinitions.length === 11 && settingsCodeOnly.includes('function schemaField(definition)') && settingsCodeOnly.includes('SETTING_DEFINITIONS.map') && settingsCodeOnly.includes('return field.default(definition.defaultValue).volatile()'))
+    extraDefinitions.length === 11 &&
+    settingsCodeOnly.includes('function schemaField(definition)') &&
+    settingsCodeOnly.includes('SETTING_DEFINITIONS.map') &&
+    /\breturn\s+fieldOf\(definition\)/.test(settingsCodeOnly) &&
+    /toHostSchema\(\s*F\.objectOf\(/.test(settingsCodeOnly) &&
+    hostSchemaCodeOnly.includes('return boxed(field.default(definition.defaultValue).volatile())') &&
+    !settingsCodeOnly.includes('.volatile()'))
+  // 与迁移前等价：integer 字段仍带整数步进与下界，只是该约束由 fieldOf 的 integer 分支给出；
+  // settings.js 侧必须仍把 descriptor 交给 fieldOf（既丢委托也丢约束都会红）。
   checkTrue('T9-3m exploreBudget descriptor 为整数字段默认 18，settings schema 统一使用 z.number().step(1).min(1)',
-    exploreDefinition !== undefined && exploreDefinition.scalarType === 'integer' && exploreDefinition.defaultValue === 18 && exploreDefinition.ui.min === 1 && exploreDefinition.ui.step === 1 && settingsCodeOnly.includes('field = z.number().step(1).min(1)'))
+    exploreDefinition !== undefined && exploreDefinition.scalarType === 'integer' && exploreDefinition.defaultValue === 18 && exploreDefinition.ui.min === 1 && exploreDefinition.ui.step === 1 && settingsCodeOnly.includes('fieldOf(definition)') && hostSchemaCodeOnly.includes('field = z.number().step(1).min(1)'))
   const settingsCode = settingsCodeOnly
   // B2 后设置域不再本地实现 profile 事实：路径事实委托 lib/host/paths.js、服务键委托 lib/host/services.js。
   // 判据：①仍无 legacy settings.register / ExtraPlanSettingsSchema / 旧预设目录写入；②确实委托 host 层且无本地重复实现；
-  // ③settings 策略仍经统一服务键配置（SERVICES.settings，不写裸 child.settings）。
+  // ③settings 策略仍经统一服务键配置（SERVICES.settings，不写裸 child.settings），fiber 仍取自宿主作用域
+  //   （fiber 绑定随 bindPresentationPolicy 一起收进 lib/host/plugin-mount.js，故该处源码一并核对）。
   checkTrue('T9-3n settings.js 代码段委托 lib/host/paths.js 与 lib/host/services.js、无本地 profile 事实重复实现与 legacy settings.register/旧预设目录写入',
     !settingsCode.includes('settings.register') && !settingsCode.includes('ExtraPlanSettingsSchema') &&
     !settingsCode.includes('.agent-presets') &&
     settingsCode.includes("from './host/paths.js'") && settingsCode.includes("from './host/services.js'") &&
-    settingsCode.includes('settingsPathContext(') && settingsCode.includes('absoluteRoot(serviceGet(ctx, SERVICES.profileContext)') &&
+    settingsCode.includes('settingsPathContext(') &&
+    /\babsoluteRoot\(\s*serviceGet\(\s*[A-Za-z_$][\w$]*\s*,\s*SERVICES\.profileContext\s*\)/.test(settingsCode) &&
     !settingsCode.includes('profileHomeFact') && !settingsCode.includes('profilePatchFact') && !settingsCode.includes('installAnchorFact') &&
     !/function\s+(?:absoluteRoot|rootFact|documentFact|sameRoot|settingsPathContext|configEditorServiceOf)\s*\(/.test(settingsCode) &&
-    settingsCode.includes('child[SERVICES.settings].configure({ auto: false }, ctx.fiber)') && !settingsCode.includes('child.settings.configure('))
+    settingsCode.includes('bindPresentationPolicy(settingsService, host, { auto: false })') &&
+    settingsCode.includes('scope.serviceOrProperty(SERVICES.settings)') &&
+    !settingsCode.includes('child.settings.configure(') &&
+    hostPluginMountCodeOnly.includes('const fiber = rawScope.fiber') &&
+    hostPluginMountCodeOnly.includes('return settingsService.configure(presentation, fiber)'))
   check('T9-3o descriptor 分组：extra-plan 恰 11 项、host-rows 恰 1 项', EXTRA_PLAN_SETTING_DEFINITIONS_E.length + '|' + SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.HOST_ROWS).length, '11|1')
   checkTrue('T9-3p 新载体行 id/name 常量与当前规范一致', SETTINGS_ROW_ID_E === 'dsh-extra-plan-settings' && SETTINGS_ROW_NAME_E === 'dsh-extra-plan/settings')
   // ④ 读取 preset-sync 源码，供下方官方 adapter 接线核对。
@@ -4391,8 +4414,16 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
       mr10FailA !== null && mr10FailB !== null && mr10FailA.provider === 'mr10-provider' && mr10FailA.model === 'mr10-model-a' && mr10FailB.provider === 'mr10-provider' && mr10FailB.model === 'mr10-model-b')
   }
 
-  const officialPresetAwait = /\bawait\s+[\w$]+\.plugin\(\s*[\w$]*official[\w$]*agent[\w$]*preset\b/i.test(presetSyncSource)
-  checkTrue('T9-3t preset-sync 通过 mountPresetSync/官方 adapter await 挂载，不实现 registry', presetSyncSource.includes('export function mountPresetSync') && officialPresetAwait && presetSyncSource.includes('@deepseek-ai/dsh-agent-preset') && !presetSyncSource.includes('agentPresets.register('))
+  // 登记点从「await child.plugin(officialAgentPreset)」收进 lib/host/plugin-mount.js 的 mountPlugin（宿主 ctx.plugin
+  // 同步交出可释放句柄，等待语义落在句柄 dispose 上），官方包的动态加载收进 lib/host/agent-preset.js。
+  // 判据与迁移前等价：preset-sync 仍把官方 adapter 交给唯一挂载点、仍由 host 层加载官方包并 await 释放，
+  // 且仍无自建 registry——丢挂载、丢官方 adapter、自建 registry 都会红。
+  const hostAgentPresetText = readFileSyncE(fileURLToPath(new URL('../../lib/host/agent-preset.js', import.meta.url)), 'utf8')
+  const officialAdapterMount = /\bmountPlugin\(\s*port\s*,\s*officialAgentPreset\s*,/.test(presetSyncSource)
+  const officialAdapterLoad = /\bloadAgentPresetAdapter\(\s*installAnchor\s*\)/.test(presetSyncSource) && presetSyncSource.includes("from './host/agent-preset.js'")
+  const officialAdapterRegistration = /\brawScope\.plugin\(\s*plugin\s*(?:,\s*config\s*)?\)/.test(hostPluginMountCodeOnly)
+  const officialAdapterDispose = presetSyncSource.includes('disposeAdapterHandles(mounted)')
+  checkTrue('T9-3t preset-sync 通过 mountPresetSync/官方 adapter 经 lib/host 挂载，不实现 registry', presetSyncSource.includes('export function mountPresetSync') && officialAdapterMount && officialAdapterLoad && officialAdapterRegistration && officialAdapterDispose && hostAgentPresetText.includes("'@deepseek-ai/dsh-agent-preset'") && !presetSyncSource.includes('agentPresets.register('))
 }
 
 // ── M9：验收者取消/重试/双signal/迟到及生产预审接线补证 ───────────────
