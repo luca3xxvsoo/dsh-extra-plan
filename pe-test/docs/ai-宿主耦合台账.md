@@ -330,29 +330,29 @@ CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插�
 
 - 脚本：`pe-test/tools/step-00-宿主耦合边界围栏.mjs`（行数以源文件为准，不在此写死），纯 W 静态能力（默认只读扫描 + 打印结论）：只 import 内置模块、不 import `@deepseek-ai/*`、不 spawn 子进程、默认不写盘（唯一写盘路径是 `--update` 回写自身观测型基线）、不依赖 `DSH_INSTALL_ROOT`/host-preload 注入环境、默认不解析选项，仅识别 `--update` 与 `--print-doc`（一键 runner 追加的 `--compact`/`--verbose`/`--full` 与 `--import` preload 均不改变判定，未知参数一律忽略）。直接运行：`node pe-test/tools/step-00-宿主耦合边界围栏.mjs`；刷新观测型基线：`node pe-test/tools/step-00-宿主耦合边界围栏.mjs --update`；打印 ⑯ 数值表：`node pe-test/tools/step-00-宿主耦合边界围栏.mjs --print-doc`。
 - 一键注册：`pe-test/tools/一键step测试.mjs` 的 AUTO 首项即本脚本（即 AUTO 表中 `['step-00-宿主耦合边界围栏.mjs', true, '']` 一项）；末项为代码地图 `--check`；AUTO 的项数与各项行号以 `pe-test/tools/一键step测试.mjs` 的 AUTO 表为准，不在此写死。
-- 扫描范围：`index.js` 与 `lib/**/*.js`（递归，文件数随代码增减，不在此写死）；输出合同末行严格匹配 `^通过 (\d+), 失败 (\d+)$`，失败数 > 0 时退出码 1。
+- 扫描范围：`index.js` 与 `lib/**/*.js`（递归，文件数随代码增减，不在此写死）；输出合同末行严格匹配 `^通过 (\d+), 失败 (\d+)$`，失败数 > 0 时退出码 1。脚本同时自带自测（`selfTestCases` 合成世界 + 逐规则反例）：自测组数与 `selfTestCases` 表同源、随 case 增减，不在此写死；自测组数出现在输出首部那行（`…规则 R1/R2/R3/R4/R5/R6/R7/R8/R9，自测 N 组…`），末行固定为「通过 N, 失败 M」形状（N ＝ 规则条数 ＋ 自测组数）。
 - 基线真源是脚本 `BASELINE`：观测型由 `--update` 生成，策略型人工维护；本节数值表是它的生成副本（手改无效），二者不一致即判漂移。
 
 **二、R1-R9 基线（由脚本 `BASELINE` 生成，手改无效）**
 
-- 本节数值表是生成内容：先 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --update` 回写观测型基线，再 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --print-doc`，把输出整段粘贴到下方成对生成标记之间；策略型字段（`R1.allowedPackages`、`R4.events`、`R4.excludedHooks`、`R5.zeroTouchFiles`、`R6.allowedFiles`、`R7.allowedExports`、`R8.forbiddenSpecifiers`、`R8.forbiddenIdentifiers`、`R8.allowedEnvReads`、`R9.fdPositionMethods`、`R9.allowedPathArgs`、`R9.allowedCallees`）只能人工改。
+- 本节数值表是生成内容：先 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --update` 回写观测型基线，再 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --print-doc`，把输出整段粘贴到下方成对生成标记之间；策略型字段（`R1.allowedPackages`、`R3.allowedCtx`、`R4.events`、`R4.excludedHooks`、`R5.zeroTouchFiles`、`R6.allowedFiles`、`R7.allowedExports`、`R8.forbiddenSpecifiers`、`R8.forbiddenIdentifiers`、`R8.allowedEnvReads`、`R9.fdPositionMethods`、`R9.allowedPathArgs`、`R9.allowedCallees`）只能人工改。
 
 <!-- BEGIN GENERATED: ⑯-R1-R9-BASELINE（由围栏脚本 --print-doc 生成，手改无效） -->
-- R1 外部包静态 import 白名单（非相对、非 node: 说明符；node: 内建不纳入，归宿主地盘侧规则）（包级 + 文件级说明符多重集）：`index.js`＝`@deepseek-ai/dsh-llm` + `@deepseek-ai/schemastery`；`lib/model-routing.js`＝`@deepseek-ai/dsh-llm`；`lib/planner-budget.js`＝`@deepseek-ai/dsh-llm`；`lib/settings.js`＝`@deepseek-ai/schemastery`。
-- R2 createRequire 白名单（标识符出现次数）：`lib/preset-sync.js`、`lib/preset-yaml.js` 各 2 处；非白名单 `createRequire` 基线 0。
-- R3 宿主读取点二元组（正则族 `/(?<![\w$.])ctx(?!\w)\s*[.\[]/`、`/\binject\s*[:=]\s*\[/`，顺序固定 ctx/inject；先剥码（剥离注释与字符串字面量）再计数，与 R6 同口径）：`index.js` 13/1、`lib/settings.js` 12/1、`lib/client.js` 13/1、`lib/agent-session.js` 2/0、`lib/preset-sync.js` 3/0、`lib/client-carrier.js` 0/1；合计 ctx 43/inject 4＝47。lib/gate-decisions.js 的项目自有 options 包已改名 ctxPkg，不计入 R3。
+- R1 外部包静态 import 白名单（非相对、非 node: 说明符；node: 内建不纳入，归宿主地盘侧规则）（包级 + 文件级说明符多重集）：当前无登记项。
+- R2 createRequire 白名单（标识符出现次数）：`lib/preset-yaml.js` 各 2 处；非白名单 `createRequire` 基线 0。
+- R3 宿主读取点位置白名单（先剥码（剥离注释与字符串字面量）再判定，与 R6 同口径）：ctx 侧不按成员访问计数，改为逐站点位置判定 —— 位置标记四类：`apply`／`createHostPort`／`createClientHost`（作为第一实参的括号前标识符）、`body:<函数名>`（该登记函数的函数体内）、`spread`（把 ctx 对象本身展开出去：`{ ...ctx }`／`[...ctx]`／`f(...ctx)`，属真实逃逸、不可登记，登记即等于放行一次真实泄漏，故命中即判红）、以及其余一律判红的未登记位置；对象键位置的 `ctx`（`{ ctx: host }`）是键名、不携带宿主对象，不产出站点。inject 侧仍按 `inject = [...]` 声明计数（合计 4 处）。登记：`index.js` ctx 位置＝`apply`、`createHostPort`，inject 1 处、`lib/settings.js` ctx 位置＝`apply`、`createHostPort`，inject 1 处、`lib/client.js` ctx 位置＝`apply`、`createClientHost`、`body:createClientHost`，inject 1 处、`lib/client-carrier.js` ctx 位置＝无（该文件不持有宿主 ctx），inject 1 处。项目的自有 options 包（`ctxPkg`）是成员访问形态，不产出 ctx 站点，不登记。
 - R4 宿主事件字面量（带引号精确 token 计数，13 项显式清单）：`tool/call`、`tool/result`、`user/message`、`assistant/message`、`system/message`、`developer/message`、`request/header`、`sandbox/mode`、`subagent/descriptor`、`subagent/catalog`、`turn/end`、`tool/ptc-dispatch`、`tool/ptc-dispatch-start`（`tool/ptc-dispatch` 不吸收 `-start`）。基线：`index.js` 5（user/message×2、developer/message×1、request/header×1、turn/end×1）、`lib/agent-runtime.js` 1（sandbox/mode）。
-- R4 排除项（不计入 R4）：`agent/*` 与 `tools/*` 钩子名——agent/created、agent/pre-step、agent/request-error、agent/disposed、agent/request、agent/inbox/claimed、agent/error、system-prompt/assemble、tools/pre-execute、tools/post-execute、model/selection、internal/update、plugin-manager/operation（钩子名已被 R3 的 ctx 成员访问计数覆盖，`ctx.on(` 只是其中一种，故不单列）；以及血缘行 agent-preset/selected（usage 侧自证，纳入会使 usage-ledger 基线变成 11）。
+- R4 排除项（不计入 R4）：`agent/*` 与 `tools/*` 钩子名——agent/created、agent/pre-step、agent/request-error、agent/disposed、agent/request、agent/inbox/claimed、agent/error、system-prompt/assemble、tools/pre-execute、tools/post-execute、model/selection、internal/update、plugin-manager/operation（这些钩子名不进 R4 事件清单，也不单独登记 R3 位置：R3 只看 ctx 站在哪个位置，不看钩子名字面量）；以及血缘行 agent-preset/selected（usage 侧自证，由 usage-ledger 侧单独判定，不并入本表）。
 - R5 零触点 23 文件（R1-R4 全部必须 0 命中）：`lib/gate-words.js`、`lib/log-retention.js`、`lib/path-policy.js`、`lib/plan-draft-tool.js`、`lib/preset-defaults.generated.js`、`lib/preset-settings.js`、`lib/role-contract.js`、`lib/run-code-scanner.js`、`lib/runtime-static.js`、`lib/save-contract.js`、`lib/save-persistence.js`、`lib/save-plan-markdown-parser.js`、`lib/save-plan-model-summary.js`、`lib/save-plan-render.js`、`lib/save-plan-shared-checks.js`、`lib/save-plan-spec.js`、`lib/save-plan-validation-diagnostics.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/sdk-text-cache.js`、`lib/settings-contract.js`、`lib/usage-ledger-background.js`、`lib/usage-ledger-worker.js`。
-- R6 exec 形状直读守卫（策略型：exec 形状只允许宿主适配层读）：先剥离注释与字符串字面量，再按五类形态（任意成员 exec.x、计算成员 exec[x]、解构 const { x } = exec、展开 ...exec、遍历 Object.keys(exec) 与 for-of exec）判红；`lib/host/` 前缀免检，允许清单＝`lib/host/tool-execution.js`（清单只能人工改，`--update` 永不回写）。
-- R7 lib/host 导出封闭白名单（策略型 allowedExports 98 项 + 观测型 imports）：非 host 文件只能导入登记导出，lib/host 新增导出必须人工登记；允许清单只能人工改，`--update` 不回写 allowedExports。
+- R6 exec 形状直读守卫（策略型：exec 形状只允许宿主适配层读）：先剥离注释与字符串字面量，再按五类形态（任意成员 exec.x、计算成员 exec[x]、解构 const { x } = exec、展开 ...exec、遍历 Object.keys(exec) 与 for-of exec）判红；`lib/host/` 前缀免检，当前无额外豁免（仅 `lib/host/` 前缀；清单只能人工改，`--update` 永不回写）。
+- R7 lib/host 导出封闭白名单（策略型 allowedExports 110 项 + 观测型 imports）：非 host 文件只能导入登记导出，lib/host 新增导出必须人工登记；允许清单只能人工改，`--update` 不回写 allowedExports。
 - R8 宿主事实旁路守卫（策略型 forbiddenSpecifiers／forbiddenIdentifiers／allowedEnvReads + 观测型 facts）：非 host 文件禁止 node:os 导入、禁止 DSH_ 前缀环境变量直读与宿主根标识符；允许清单只能人工改，`--update` 不回写策略型三字段；`lib/host/` 前缀免检。
 - R9 路径授权链守卫（策略型 fdPositionMethods／allowedPathArgs／allowedCallees + 观测型 callFacts）：fs 路径实参必须来自授权函数产物（member 形态或已登记 callee 的 call 形态）或登记变量（variable 形态），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法豁免；pathContext 不得以含 workspaceRoot/hostDataRoot/hostCapabilities 键的对象字面量构造；`lib/host/` 前缀免检。
 <!-- END GENERATED: ⑯-R1-R9-BASELINE -->
 
 **三、合法耦合目录（A 阶段预留）**
 
-- `lib/host/**` 前缀在 R1／R2／R3／R4／R6／R7／R8／R9 一律免检：它是 A 阶段合法耦合目录（已随 A 阶段建立，围栏免检）；其内文件不受 R1-R6 与 R8-R9 约束，也不得被 R5 零触点清单吸收。
+- `lib/host/**` 前缀在 R1／R2／R3／R4／R6／R8／R9 免检：它是 A 阶段合法耦合目录（已随 A 阶段建立，围栏免检）；其内文件不受 R1-R4、R6、R8、R9 约束。R7 只对 `lib/host` 免导入侧、不免导出侧：非 host 文件只能导入 `lib/host` 登记导出这条导入侧约束对 `lib/host` 自身不适用，而「`lib/host` 新增导出必须人工登记」这条导出侧约束仍然约束 `lib/host` 自己（见下一条）。R5 对 `lib/host` 没有任何豁免逻辑，`lib/host` 也不得被 R5 零触点清单吸收。
 - R7 的导出封闭约束：非 host 文件只能导入 `lib/host` 的登记导出（`R7.allowedExports`，策略型人工维护），`lib/host` 新增导出必须人工登记；`export * from lib/host` 不可登记、一律判红；`R7.imports` 是观测型导入事实表，由 `--update` 回写。
 - R8 的三类旁路事实：`node:os` 导入（OS 事实）、`process.env` 的 `DSH_` 前缀直读（环境事实）、宿主根标识符 `dshHomePath`／`dshDataRoot` 裸引用（根事实）；非 host 文件三类命中一律判红，策略型 `R8.forbiddenSpecifiers`／`R8.forbiddenIdentifiers`／`R8.allowedEnvReads` 只能人工评审后手改，观测型 `R8.facts` 由 `--update` 回写（只判 missing），`lib/host/**` 前缀免检。
 - R9 的路径授权链：非 host 文件的 fs 路径实参必须来自授权函数产物（member 形态或已登记 `R9.allowedCallees` 的 call 形态）或登记变量（variable 形态，登记在 `R9.allowedPathArgs`），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法（`R9.fdPositionMethods`）豁免；pathContext 不得以含 workspaceRoot／hostDataRoot／hostCapabilities 键的对象字面量构造；观测型 `R9.callFacts` 由 `--update` 回写（只判 missing），`lib/host/**` 前缀免检。
@@ -374,7 +374,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插�
 11. SD10-A 第 2 处（台账 L135）：同步兜底的实际使用者不止两处——闸门 getState（index.js:601）、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照（index.js:1044/1469）——已修正。
 12. SD28（台账 L153）：`TokenUsage` 为 input/output/cache 字段（reasoning 在 lib/usage-ledger.js 命中 0）——已修正。
 13. CF11（台账 L186）：退役说明行与 L33 总表同口径——CF1/CF2 与 CF11（已随兼容插件下线删除）已删除，作为历史归档，不列当前安装合同——已修正。
-14. settings-contract 注释（`lib/settings-contract.js` L162）：注释已为「11 项 UI 设置」——已修正（任务4 执行，本任务只登记未改该文件）。
+14. settings-contract 注释（`lib/settings-contract.js` L162）：注释已为「11 项 UI 设置」——已修正；该项是实际改了文件的修改点：同一提交里已把该行注释的「10 项」改成「11 项」（git 记录可查），不是仅登记。
 - 不改文件（2 项）：client.js 行数 596/595——主会话口述更正，台账与围栏都不以行数为判据，不改文件；CF13（客户端注册面 `exports.inject=[slots,locale,configForms]`）——澄清项，CF 表已按现口径记录，不改正文，计入「＋1 项澄清」。
 
 **五、探查证据（五份报告 + 本轮线索）**

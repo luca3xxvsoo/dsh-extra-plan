@@ -34,7 +34,9 @@ const R7_HOST_IMPORT_RE = /(?:^|[\n;])[ \t]*(import|export)\b/g
 // 导出提取：覆盖 export const/let/var/class/function 声明，含 async function 与 function* 生成器两种函数形态。
 const R7_HOST_EXPORT_RE = /export\s+(?:async\s+)?(?:const|function\s*\*?|class|let|var)\s+([A-Za-z_$][\w$]*)/g
 
-// R3 正则族：ctx 成员访问 + inject 数组声明二元组计数（跑在剥离注释与字符串后的代码行上，与 R6 同口径）。
+// R3 观测正则族：ctx 成员访问 + inject 数组声明二元组计数（跑在剥离注释与字符串后的代码行上，与 R6 同口径）。
+// 注意：ctx 正则只产观测事实（r3Hits.ctx：供 --update 回写、R5 判红与位置对照），不参与 R3 的 ctx 判定——ctx 判据见 collectCtxSites 与 BASELINE.R3.allowedCtx；
+//       inject 正则仍是 R3 判据的一部分（文件 whitelist 第二分量与 total.inject 双重判红，见 checkR3），r3Hits.inject 同时供 --update 回写与 R5 判红。
 const R3_KEYS = ['ctx', 'inject']
 const R3_RULES = [
   { key: 'ctx', re: /(?<![\w$.])ctx(?!\w)\s*[.\[]/g, label: 'ctx 成员访问' },
@@ -76,6 +78,105 @@ function firstArgRange(code, start) {
     index += 1
   }
   return { start: start, end: code.length }
+}
+
+// 纯函数：从第 openIndex 个左花括号按深度走查到匹配的右花括号（跨行）；越界或未闭合一律返回到文本末尾。
+function braceRangeOf(code, openIndex) {
+  const text = String(code)
+  if (text[openIndex] !== '{') return { start: openIndex, end: text.length }
+  let depth = 0
+  let index = openIndex
+  while (index < text.length) {
+    const char = text[index]
+    if (char === '{') depth += 1
+    else if (char === '}') {
+      depth -= 1
+      if (depth === 0) return { start: openIndex, end: index }
+    }
+    index += 1
+  }
+  return { start: openIndex, end: text.length }
+}
+
+// 纯函数：R3 的 ctx 站点采集（跑在剥离注释与字符串后的等长代码文本上，与 R6 同口径）。
+// 位置标记四类：① 第一实参位 —— 前邻（跳过空白）是 ( 且括号前标识符是 apply／createHostPort／createClientHost 时取该标识符；
+// ② body:<函数名> —— 落在登记函数（标记取自 allowedMarks）的函数体内；③ other —— 其余一切位置。
+// ④ spread —— 把 ctx 对象本身展开出去（{ ...ctx }／[...ctx]／f(...ctx)），是真实逃逸，单独一遍采集。
+// spread 不在可登记标记集合内：allowedCtx 的登记项只描述 ①②③ 三类位置，把 spread 登记进去等于放行一次真实泄漏，
+// 故 spread 永不登记、命中即判红（checkR3 按 marks.indexOf(position) < 0 判红，无需改判据）。
+// 对象键豁免：前邻（跳过空白）是 { 或 , 且后邻（跳过空白）是 : 的 ctx 是键名、不携带宿主对象，不产出站点；
+// { ctx } 简写（后邻为 }）与 { ctx: ctx } 的值位仍产出站点。返回 [{ offset, line, position }]（四类站点按 offset 升序合并）。
+function collectCtxSites(codeText, allowedMarks) {
+  const text = String(codeText)
+  const marks = Array.isArray(allowedMarks) ? allowedMarks : []
+  const callPositions = ['apply', 'createHostPort', 'createClientHost']
+  const isBlank = (char) => char === ' ' || char === '\t' || char === '\n' || char === '\r'
+  const isNameChar = (char) => /^[A-Za-z0-9_$]$/.test(char)
+  const bodyRanges = []
+  for (const mark of marks) {
+    if (typeof mark !== 'string' || mark.indexOf('body:') !== 0) continue
+    const name = mark.slice('body:'.length)
+    if (/^[A-Za-z_$][\w$]*$/.test(name) === false) continue
+    const declaration = new RegExp('function\\s+' + name + '\\s*\\(').exec(text)
+    if (declaration === null) continue
+    const openIndex = text.indexOf('{', declaration.index + declaration[0].length)
+    if (openIndex < 0) continue
+    bodyRanges.push({ name: name, range: braceRangeOf(text, openIndex) })
+  }
+  const sites = []
+  const token = /(?<![\w$.])ctx(?!\w)/g
+  let match = token.exec(text)
+  while (match !== null) {
+    const at = match.index
+    let before = at - 1
+    while (before >= 0 && isBlank(text[before])) before -= 1
+    let after = at + 3
+    while (after < text.length && isBlank(text[after])) after += 1
+    const previous = before >= 0 ? text[before] : ''
+    const next = after < text.length ? text[after] : ''
+    if ((previous === '{' || previous === ',') && next === ':') {
+      match = token.exec(text)
+      continue
+    }
+    let position = 'other'
+    if (previous === '(') {
+      let tail = before - 1
+      while (tail >= 0 && isBlank(text[tail])) tail -= 1
+      const nameEnd = tail + 1
+      while (tail >= 0 && isNameChar(text[tail])) tail -= 1
+      const callee = text.slice(tail + 1, nameEnd)
+      if (callPositions.indexOf(callee) >= 0) position = callee
+    }
+    if (position === 'other') {
+      for (const body of bodyRanges) {
+        if (at > body.range.start && at < body.range.end) {
+          position = 'body:' + body.name
+          break
+        }
+      }
+    }
+    let line = 1
+    for (let cursor = 0; cursor < at; cursor += 1) {
+      if (text[cursor] === '\n') line += 1
+    }
+    sites.push({ offset: at, line: line, position: position })
+    match = token.exec(text)
+  }
+  // ④ spread 是独立的一遍采集：`...ctx` 里的 ctx 前邻是 .，会被上面 token 的前置断言排除，
+  //    故单独扫一遍；位置标记为 spread（不在可登记标记集合内），最后与既有站点按 offset 升序合并。
+  const spreadToken = /\.\.\.\s*ctx(?![\w$])/g
+  let spreadMatch = spreadToken.exec(text)
+  while (spreadMatch !== null) {
+    const at = spreadMatch.index + (spreadMatch[0].length - 'ctx'.length)
+    let line = 1
+    for (let cursor = 0; cursor < at; cursor += 1) {
+      if (text[cursor] === '\n') line += 1
+    }
+    sites.push({ offset: at, line: line, position: 'spread' })
+    spreadMatch = spreadToken.exec(text)
+  }
+  sites.sort((left, right) => left.offset - right.offset)
+  return sites
 }
 
 // 纯函数：原文引号串定界（process.env['NAME'] 形态：剥码后只剩骨架，名字按等长偏移回读原文）。
@@ -132,6 +233,16 @@ const BASELINE = {
   },
   R3: {
     // 二元组顺序固定为 ctx/inject；合计数值见下方 total 字段（观测型，由 --update 生成，本注释不再手维护）。
+    // ctx 侧判据是「位置白名单」：allowedCtx 登记允许持有宿主 ctx 的位置标记 —— 第一实参位（apply／createHostPort／createClientHost）
+    // 或 body:<函数名> 的函数体内位置；站点不在登记表里即判红（报「ctx 出现在未登记位置」）。
+    // 对象键位置的 ctx（host.on('agent/error', (payload) => recordAgentError(payload, { ctx: host }))）是键名、不携带宿主对象，靠对象键豁免不产出站点。
+    // allowedCtx 是策略型：--update 永不回写，新增合法位置必须人工评审后逐项登记（登记内容必须与代码真实位置一致，禁止放宽迎合现状）。
+    // whitelist 的 ctx 分量与 total.ctx 已不参与判定，仅由 --update 维护保留为对照（inject 分量与 total.inject 仍是计数判据）。
+    allowedCtx: {
+      'index.js': ['apply', 'createHostPort'],
+      'lib/settings.js': ['apply', 'createHostPort'],
+      'lib/client.js': ['apply', 'createClientHost', 'body:createClientHost'],
+    },
     whitelist: {
       'index.js': [0, 1],
       'lib/settings.js': [0, 1],
@@ -157,7 +268,7 @@ const BASELINE = {
       'tool/ptc-dispatch',
       'tool/ptc-dispatch-start',
     ],
-    // 排除项：agent/* 与 tools/* 钩子名（已被 R3 的 ctx.on( 计数覆盖）、内部钩子名与血缘行。
+    // 排除项：agent/* 与 tools/* 钩子名（不进 R4 事件清单，也不单独登记 R3 位置）、内部钩子名与血缘行。
     excludedHooks: [
       'agent/created',
       'agent/pre-step',
@@ -212,7 +323,8 @@ const BASELINE = {
     // exec 形状直读守卫：除 lib/host/ 前缀（免检）外，exec.<字段> 直读一律判红。
     // 策略型：允许读取的位置是人的决定，不是可观测计数 —— 本清单只能人工评审后手改，--update 永不回写。
     // 现口径：exec 形状知识只有宿主适配层一处真源，其余模块一律经 toolExecutionOf(exec) 取 DTO。
-    allowedFiles: ['lib/host/tool-execution.js'],
+    // 当前无额外豁免：exec 形状只允许 lib/host 前缀内读取；该清单为策略型，将来若确有非 host 文件需要豁免再人工登记。
+    allowedFiles: [],
   },
   R7: {
     // lib/host 导出封闭白名单：allowedExports 是策略型（14 文件导出名逐项现抽取后人工登记，--update 永不回写）；
@@ -317,6 +429,7 @@ const OBSERVED_FIELDS = [
 // 策略型不得自动化：--update 永不回写，必须人工评审后手改；否则新增一个宿主包 import 会被自动写进白名单，围栏将自我废掉。
 const POLICY_FIELDS = [
   ['R1', 'allowedPackages'],
+  ['R3', 'allowedCtx'],
   ['R4', 'events'],
   ['R4', 'excludedHooks'],
   ['R5', 'zeroTouchFiles'],
@@ -340,7 +453,7 @@ function scanSources(sources, baseline = BASELINE) {
     const file = normalizePath(entry[0])
     if (!isScannedPath(file)) continue
     const text = entry[1] === undefined || entry[1] === null ? '' : String(entry[1])
-    scanned.set(file, scanOne(file, text, baseline.R4))
+    scanned.set(file, scanOne(file, text, baseline.R4, baseline.R3.allowedCtx))
   }
   return scanned
 }
@@ -633,7 +746,8 @@ function r7FactsOf(r7Imports) {
 
 // 逐行扫描：只记录命中事实（行号 + 原文），不做断言、不读环境。
 // 事件口径（events／excludedHooks）一律由入参传入，不读全局 BASELINE —— 自测因此可注入合成基线。
-function scanOne(file, text, eventPolicy) {
+// allowedMarks 是该文件登记的 R3 ctx 位置标记（策略型 allowedCtx[file]），只在非 host 文件上采集站点。
+function scanOne(file, text, eventPolicy, allowedMarks) {
   const lines = String(text).split(/\r?\n/)
   const codeText = stripNonCode(text)
   const codeLines = codeText.split(/\r?\n/)
@@ -759,7 +873,16 @@ function scanOne(file, text, eventPolicy) {
   } else {
     r7Imports = r7ImportFacts(codeText, String(text))
   }
-  return { file, imports, createRequires, r3Hits, r4Hits, r6Hits, r7Imports, hostExports, bypassHits, fsCalls, pathContextHits }
+  // R3（位置白名单口径）：ctx 侧逐站点采集位置标记；lib/host 前缀零站点（免检），r3Hits 采集保持原样（checkR5 与自测依赖）。
+  const ctxSites = []
+  if (!hostScoped) {
+    const marks = allowedMarks !== null && typeof allowedMarks === 'object' && Array.isArray(allowedMarks[file]) ? allowedMarks[file] : []
+    for (const site of collectCtxSites(codeText, marks)) {
+      const lineText = lines[site.line - 1] === undefined ? '' : lines[site.line - 1].trim()
+      ctxSites.push({ offset: site.offset, line: site.line, position: site.position, text: lineText })
+    }
+  }
+  return { file, imports, createRequires, r3Hits, ctxSites, r4Hits, r6Hits, r7Imports, hostExports, bypassHits, fsCalls, pathContextHits }
 }
 
 // 带引号精确 token（含反引号），避免 tool/ptc-dispatch 吸收 tool/ptc-dispatch-start。
@@ -782,13 +905,16 @@ function checkR1(scanned, baseline) {
   const expectedFiles = Object.keys(whitelist)
   for (const entry of scanned.values()) {
     if (isHostScoped(entry.file)) continue
+    const expected = expectedFiles.indexOf(entry.file) >= 0 ? whitelist[entry.file].slice() : []
+    const diff = multisetDiff(entry.imports.map((item) => item.spec), expected)
+    // 两条判据（包级 allowedPackages 与文件级 whitelist 多重集）都保留，各自独立成立，只在报红层面去重：
+    // 同一条 import 若已由文件级 diff.extra 判红，包级循环就不再重复报「外部包未在 R1 登记表登记」，避免一处违规两行报错。
+    const extraSpecs = new Set(diff.extra)
     for (const item of entry.imports) {
-      if (baseline.R1.allowedPackages.indexOf(item.spec) < 0) {
+      if (baseline.R1.allowedPackages.indexOf(item.spec) < 0 && !extraSpecs.has(item.spec)) {
         failures.push(failureOf('R1', entry.file, item.line, '外部包未在 R1 登记表登记：' + item.spec, item.text))
       }
     }
-    const expected = expectedFiles.indexOf(entry.file) >= 0 ? whitelist[entry.file].slice() : []
-    const diff = multisetDiff(entry.imports.map((item) => item.spec), expected)
     for (const spec of diff.extra) {
       const hit = entry.imports.find((item) => item.spec === spec)
       failures.push(failureOf('R1', entry.file, hit === undefined ? 0 : hit.line, '非白名单宿主包静态 import：' + spec, hit === undefined ? '' : hit.text))
@@ -827,36 +953,41 @@ function checkR2(scanned, baseline) {
   return failures
 }
 
+// R3（位置白名单口径）：ctx 侧逐站点判位置 —— 文件未在 allowedCtx 登记却有站点，或站点位置不在该文件的登记表里，一律判红并报出具体 position。
+// inject 侧仍按计数判定（文件 whitelist 第二分量 + total.inject）；total.ctx 的合计比对随 ctx 计数口径一并删除。
+// lib/host 前缀仍整块免检（合法耦合目录，lib/host 下有大量裸 ctx）；r3Hits 仍由 scanOne 采集，checkR5 与自测「R3/R5」依赖它。
 function checkR3(scanned, baseline) {
   const failures = []
   const whitelist = baseline.R3.whitelist
-  const total = { ctx: 0, inject: 0 }
+  const allowedCtx = baseline.R3.allowedCtx === null || typeof baseline.R3.allowedCtx !== 'object' ? {} : baseline.R3.allowedCtx
+  let injectTotal = 0
   for (const entry of scanned.values()) {
     if (isHostScoped(entry.file)) continue
-    const actual = R3_KEYS.map((key) => entry.r3Hits.filter((hit) => hit.key === key).length)
-    for (let index = 0; index < R3_KEYS.length; index += 1) total[R3_KEYS[index]] += actual[index]
-    const listed = Object.prototype.hasOwnProperty.call(whitelist, entry.file)
-    if (!listed) {
-      if (actual.some((value) => value > 0)) {
-        for (const hit of entry.r3Hits) {
-          failures.push(failureOf('R3', entry.file, hit.line, '非白名单文件出现 ' + hit.label + ' 命中（基线 0）', hit.text))
-        }
+    const injectCount = entry.r3Hits.filter((hit) => hit.key === 'inject').length
+    injectTotal += injectCount
+    const listed = Object.prototype.hasOwnProperty.call(allowedCtx, entry.file)
+    const marks = listed && Array.isArray(allowedCtx[entry.file]) ? allowedCtx[entry.file] : []
+    for (const site of entry.ctxSites) {
+      if (!listed) {
+        failures.push(failureOf('R3', entry.file, site.line, '非白名单文件出现 ctx 命中（基线 0）：位置 ' + site.position, site.text))
+        continue
       }
-      continue
+      if (marks.indexOf(site.position) < 0) {
+        const registered = marks.length === 0 ? '无' : marks.join('／')
+        failures.push(failureOf('R3', entry.file, site.line, 'ctx 出现在未登记位置：' + site.position + '（该文件已登记位置 ' + registered + '）', site.text))
+      }
     }
-    const expected = whitelist[entry.file]
-    if (actual.join('/') !== expected.join('/')) {
-      const first = entry.r3Hits.length > 0 ? entry.r3Hits[0] : { line: 0, text: '' }
-      failures.push(failureOf('R3', entry.file, first.line, '二元组 ctx/inject = ' + actual.join('/') + '，基线 ' + expected.join('/'), first.text))
+    const expectedInject = Object.prototype.hasOwnProperty.call(whitelist, entry.file) ? whitelist[entry.file][1] : 0
+    if (injectCount !== expectedInject) {
+      const first = entry.r3Hits.filter((hit) => hit.key === 'inject')[0]
+      failures.push(failureOf('R3', entry.file, first === undefined ? 0 : first.line, 'inject 计数 ' + injectCount + ' 与基线 ' + expectedInject + ' 不符', first === undefined ? '' : first.text))
     }
   }
   for (const file of Object.keys(whitelist)) {
     if (!scanned.has(file)) failures.push(failureOf('R3', file, 0, '基线白名单文件未出现在扫描范围', ''))
   }
-  for (const key of R3_KEYS) {
-    if (total[key] !== baseline.R3.total[key]) {
-      failures.push(failureOf('R3', '（全部文件合计）', 0, '二正则 ' + key + ' 合计 ' + total[key] + '，基线 ' + baseline.R3.total[key], ''))
-    }
+  if (injectTotal !== baseline.R3.total.inject) {
+    failures.push(failureOf('R3', '（全部文件合计）', 0, 'inject 合计 ' + injectTotal + '，基线 ' + baseline.R3.total.inject, ''))
   }
   return failures
 }
@@ -952,11 +1083,13 @@ function checkR7(scanned, baseline) {
 function checkR6(scanned, baseline) {
   const failures = []
   const allowed = baseline.R6.allowedFiles
+  // 空清单不得渲染成「只允许  与 lib/host 前缀接触」（双空格）：无登记项时整体写「仅 lib/host 前缀」，有则逐个列出后再接前缀。
+  const allowedText = allowed.length === 0 ? '仅 lib/host 前缀' : allowed.join('、') + ' 与 lib/host 前缀'
   for (const entry of scanned.values()) {
     if (isHostScoped(entry.file)) continue
     if (allowed.indexOf(entry.file) >= 0) continue
     for (const hit of entry.r6Hits) {
-      failures.push(failureOf('R6', entry.file, hit.line, 'exec 对象接触（' + hit.form + ' 形态）（exec 对象只允许 ' + allowed.join('、') + ' 与 lib/host 前缀接触，其余一律经 toolExecutionOf(exec) 取 DTO）', hit.text))
+      failures.push(failureOf('R6', entry.file, hit.line, 'exec 对象接触（' + hit.form + ' 形态）（exec 对象只允许 ' + allowedText + ' 接触，其余一律经 toolExecutionOf(exec) 取 DTO）', hit.text))
     }
   }
   return failures
@@ -1041,7 +1174,7 @@ function analyze(sources, baseline = BASELINE) {
   const rules = [
     { id: 'R1', title: '宿主包静态 import 白名单', failures: checkR1(scanned, baseline) },
     { id: 'R2', title: 'createRequire 白名单', failures: checkR2(scanned, baseline) },
-    { id: 'R3', title: '宿主读取点二元组基线', failures: checkR3(scanned, baseline) },
+    { id: 'R3', title: '宿主读取点位置白名单', failures: checkR3(scanned, baseline) },
     { id: 'R4', title: '宿主事件字面量基线', failures: checkR4(scanned, baseline) },
     { id: 'R5', title: '零触点文件', failures: checkR5(scanned, baseline) },
     { id: 'R6', title: 'exec 形状直读守卫', failures: checkR6(scanned, baseline) },
@@ -1080,14 +1213,24 @@ function collectSources(root) {
 }
 
 // 内置合成夹具：正例世界 + 逐规则反例（全部为合成文本，不使用真实源码作期望）。
+// R3 正例必须覆盖三类登记位置：apply 与 createHostPort 的第一实参位、createClientHost 的函数体内（body:createClientHost），
+// 因此生成的是带函数骨架的合法 JS 片段（花括号闭合）：ctx 控制函数体内的成员访问条数，inject 控制 inject 声明行数。
 function r3Lines(ctx, inject) {
   const lines = []
+  lines.push('export function apply(ctx, config) {')
+  lines.push('  const host = createHostPort(ctx)')
+  lines.push('  return host')
+  lines.push('}')
+  lines.push('function createClientHost(ctx) {')
+  lines.push('  const port = {}')
   for (let index = 0; index < ctx; index += 1) {
     const form = index % 3
-    if (form === 0) lines.push("const read" + index + " = ctx.get('k" + index + "')")
-    else if (form === 1) lines.push("ctx.on('hook" + index + "', function () {})")
-    else lines.push('ctx.effect(function () {})')
+    if (form === 0) lines.push("  port.read" + index + " = function () { return ctx.get('k" + index + "') }")
+    else if (form === 1) lines.push("  port.on" + index + " = function () { return ctx.on('hook" + index + "') }")
+    else lines.push('  port.slot' + index + ' = function () { return ctx.slots.entries() }')
   }
+  lines.push('  return Object.freeze(port)')
+  lines.push('}')
   for (let index = 0; index < inject; index += 1) lines.push("export const inject = ['svc" + index + "']")
   return lines
 }
@@ -1106,11 +1249,17 @@ function selfTestBaseline() {
     },
     R2: { whitelist: { 'lib/synth-require.js': 2 } },
     R3: {
-      whitelist: {
-        'index.js': [6, 1],
-        'lib/synth-settings.js': [3, 1],
+      // 位置白名单口径：ctx 侧登记合法位置标记，与 r3Lines 生成的骨架一一对应（whitelist 第一分量不参与判定，保留 0 表示不声明计数）。
+      allowedCtx: {
+        'index.js': ['apply', 'createHostPort', 'createClientHost', 'body:createClientHost'],
+        'lib/synth-settings.js': ['apply', 'createHostPort', 'createClientHost', 'body:createClientHost'],
       },
-      total: { ctx: 9, inject: 2 },
+      whitelist: {
+        'index.js': [0, 1],
+        'lib/synth-settings.js': [0, 1],
+      },
+      // ctx 合计已不参与判定，故只保留 inject 合计（＝两文件各 1 条 inject 声明）。
+      total: { inject: 2 },
     },
     R4: {
       // 事件清单里故意放一个同时列入 excludedHooks 的 token：验证「排除项优先于事件清单」。
@@ -1240,6 +1389,26 @@ function selfTestCases() {
       name: '白名单文件计数漂移判红（R3）',
       sources: injectLines(base, 'index.js', ["const drift = ctx.get('extra')"]),
       expect: ['R3'],
+    },
+    {
+      name: 'R3 反例：已登记文件出现未登记位置的 ctx 判红（位置白名单）',
+      sources: injectLines(base, 'lib/synth-settings.js', ["const leak = ctx.get('x')"]),
+      expect: ['R3'],
+    },
+    {
+      name: 'R3 正例：对象键位置的 ctx（{ ctx: hostPort }）不产出站点',
+      sources: injectLines(base, 'index.js', ['const diag = { ctx: hostPort }']),
+      expect: [],
+    },
+    {
+      name: 'R3 反例：已登记文件里展开 ctx（{ ...ctx }）照样判红（spread 不在可登记标记内）',
+      sources: injectLines(base, 'lib/synth-settings.js', ['const alias = { ...ctx }']),
+      expect: ['R3'],
+    },
+    {
+      name: 'R3 正例：成员访问形态 box.ctx 不产出站点（token 前置断言的排除行为不变）',
+      sources: injectLines(base, 'index.js', ['const boxed = box.ctx']),
+      expect: [],
     },
     {
       name: '零触点基线文件缺失判红（R5）',
@@ -1743,7 +1912,9 @@ function formatDocBlock(baseline) {
   const code = (value) => '`' + String(value) + '`'
   const lines = []
   const r1Files = Object.keys(baseline.R1.whitelist).map((file) => code(file) + '＝' + baseline.R1.whitelist[file].map((spec) => code(spec)).join(' + '))
-  lines.push('- R1 外部包静态 import 白名单（非相对、非 node: 说明符；node: 内建不纳入，归宿主地盘侧规则）（包级 + 文件级说明符多重集）：' + r1Files.join('；') + '。')
+  // 空列表不得渲染成「）：。」：白名单为空时给明确表述，非空时仍逐个渲染文件与说明符。
+  const r1Head = '- R1 外部包静态 import 白名单（非相对、非 node: 说明符；node: 内建不纳入，归宿主地盘侧规则）（包级 + 文件级说明符多重集）：'
+  lines.push(r1Files.length === 0 ? r1Head + '当前无登记项。' : r1Head + r1Files.join('；') + '。')
   const r2Files = Object.keys(baseline.R2.whitelist)
   const r2Counts = r2Files.map((file) => baseline.R2.whitelist[file])
   const r2Uniform = r2Counts.length > 0 && r2Counts.every((count) => count === r2Counts[0])
@@ -1751,11 +1922,15 @@ function formatDocBlock(baseline) {
     ? r2Files.map((file) => code(file)).join('、') + ' 各 ' + r2Counts[0] + ' 处'
     : r2Files.map((file) => code(file) + '＝' + baseline.R2.whitelist[file] + ' 处').join('、')
   lines.push('- R2 createRequire 白名单（标识符出现次数）：' + r2Text + '；非白名单 `createRequire` 基线 0。')
-  const regexText = R3_RULES.map((rule) => '`/' + rule.re.source + '/`').join('、')
-  const r3Files = Object.keys(baseline.R3.whitelist).map((file) => code(file) + ' ' + baseline.R3.whitelist[file].join('/'))
-  const total = baseline.R3.total
-  const totalSum = R3_KEYS.reduce((sum, key) => sum + total[key], 0)
-  lines.push('- R3 宿主读取点二元组（正则族 ' + regexText + '，顺序固定 ctx/inject；先剥码（剥离注释与字符串字面量）再计数，与 R6 同口径）：' + r3Files.join('、') + '；合计 ctx ' + total.ctx + '/inject ' + total.inject + '＝' + totalSum + '。lib/gate-decisions.js 的项目自有 options 包已改名 ctxPkg，不计入 R3。')
+  // R3 段（位置白名单口径）：ctx 侧输出各文件登记的位置标记清单（四类标记含义随行说明，其中 spread 不可登记、命中即判红），inject 侧仍按计数口径描述；
+  // 不再输出 R3_RULES 的正则源码，也不再输出 ctx/inject 二元组与合计。
+  const r3Allowed = baseline.R3.allowedCtx === undefined ? {} : baseline.R3.allowedCtx
+  const r3Files = Object.keys(baseline.R3.whitelist).map((file) => {
+    const marks = Object.prototype.hasOwnProperty.call(r3Allowed, file) ? r3Allowed[file] : []
+    const markText = marks.length === 0 ? '无（该文件不持有宿主 ctx）' : marks.map((mark) => code(mark)).join('、')
+    return code(file) + ' ctx 位置＝' + markText + '，inject ' + baseline.R3.whitelist[file][1] + ' 处'
+  })
+  lines.push('- R3 宿主读取点位置白名单（先剥码（剥离注释与字符串字面量）再判定，与 R6 同口径）：ctx 侧不按成员访问计数，改为逐站点位置判定 —— 位置标记四类：`apply`／`createHostPort`／`createClientHost`（作为第一实参的括号前标识符）、`body:<函数名>`（该登记函数的函数体内）、`spread`（把 ctx 对象本身展开出去：`{ ...ctx }`／`[...ctx]`／`f(...ctx)`，属真实逃逸、不可登记，登记即等于放行一次真实泄漏，故命中即判红）、以及其余一律判红的未登记位置；对象键位置的 `ctx`（`{ ctx: host }`）是键名、不携带宿主对象，不产出站点。inject 侧仍按 `inject = [...]` 声明计数（合计 ' + baseline.R3.total.inject + ' 处）。登记：' + r3Files.join('、') + '。项目的自有 options 包（`ctxPkg`）是成员访问形态，不产出 ctx 站点，不登记。')
   const events = baseline.R4.events
   const r4Files = Object.keys(baseline.R4.whitelist).map((file) => {
     const counts = baseline.R4.whitelist[file]
@@ -1769,14 +1944,18 @@ function formatDocBlock(baseline) {
   const lineageAt = excluded.indexOf(LINEAGE_HOOK)
   const ordinary = lineageAt >= 0 ? excluded.slice(0, lineageAt).concat(excluded.slice(lineageAt + 1)) : excluded
   let excludedText = '- R4 排除项（不计入 R4）：`agent/*` 与 `tools/*` 钩子名——' + ordinary.join('、')
-  excludedText += '（钩子名已被 R3 的 ctx 成员访问计数覆盖，`ctx.on(` 只是其中一种，故不单列）'
-  if (lineageAt >= 0) excludedText += '；以及血缘行 ' + LINEAGE_HOOK + '（usage 侧自证，纳入会使 usage-ledger 基线变成 11）'
+  excludedText += '（这些钩子名不进 R4 事件清单，也不单独登记 R3 位置：R3 只看 ctx 站在哪个位置，不看钩子名字面量）'
+  if (lineageAt >= 0) excludedText += '；以及血缘行 ' + LINEAGE_HOOK + '（usage 侧自证，由 usage-ledger 侧单独判定，不并入本表）'
   excludedText += '。'
   lines.push(excludedText)
   const zeroTouch = baseline.R5.zeroTouchFiles
   lines.push('- R5 零触点 ' + zeroTouch.length + ' 文件（R1-R4 全部必须 0 命中）：' + zeroTouch.map((file) => code(file)).join('、') + '。')
   const r6Allowed = baseline.R6.allowedFiles
-  lines.push('- R6 exec 形状直读守卫（策略型：exec 形状只允许宿主适配层读）：先剥离注释与字符串字面量，再按五类形态（任意成员 exec.x、计算成员 exec[x]、解构 const { x } = exec、展开 ...exec、遍历 Object.keys(exec) 与 for-of exec）判红；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检，允许清单＝' + r6Allowed.map((file) => code(file)).join('、') + '（清单只能人工改，`--update` 永不回写）。')
+  // 空清单不得渲染成「允许清单＝（…）」空挂：无登记项时写明当前无额外豁免，非空时仍逐个列出（与 R1 的空列表分支同口径）。
+  const r6AllowedText = r6Allowed.length === 0
+    ? '当前无额外豁免（仅 ' + code(HOST_SCOPE_PREFIX) + ' 前缀；清单只能人工改，`--update` 永不回写）'
+    : '允许清单＝' + r6Allowed.map((file) => code(file)).join('、') + '（清单只能人工改，`--update` 永不回写）'
+  lines.push('- R6 exec 形状直读守卫（策略型：exec 形状只允许宿主适配层读）：先剥离注释与字符串字面量，再按五类形态（任意成员 exec.x、计算成员 exec[x]、解构 const { x } = exec、展开 ...exec、遍历 Object.keys(exec) 与 for-of exec）判红；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检，' + r6AllowedText + '。')
   const r7Files = Object.keys(baseline.R7.allowedExports)
   const r7Count = r7Files.reduce((sum, file) => sum + baseline.R7.allowedExports[file].length, 0)
   lines.push('- R7 lib/host 导出封闭白名单（策略型 allowedExports ' + r7Count + ' 项 + 观测型 imports）：非 host 文件只能导入登记导出，lib/host 新增导出必须人工登记；允许清单只能人工改，`--update` 不回写 allowedExports。')
