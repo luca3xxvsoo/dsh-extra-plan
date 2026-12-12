@@ -132,7 +132,7 @@ if (TARGET_INSTALL_ROOT === undefined) {
   const dshVersion = targetDsh.value !== null && typeof targetDsh.value === 'object' ? targetDsh.value.version : undefined
   const dshLlmVersion = targetDshLlm.value !== null && typeof targetDshLlm.value === 'object' ? targetDshLlm.value.version : undefined
   console.log('INFO  HOST 真实 manifest dsh=' + String(dshVersion) + ' dsh-llm=' + String(dshLlmVersion) + ' root=' + TARGET_INSTALL_ROOT)
-  // 版本门改为语义门：以本包 package.json 声明的 peer/semver 范围判定宿主是否被支持，不硬编码版本号。
+  // 版本门是语义门：以本包 package.json 声明的 peer/semver 范围判定宿主是否被支持，不硬编码版本号。
   let semverModule = null
   try { semverModule = createRequire(join(TARGET_INSTALL_ROOT, 'package.json'))('semver') } catch { semverModule = null }
   let declaredDsh = null
@@ -231,8 +231,8 @@ async function start(editor, options = {}) {
   const childForInjection = () => {
     const childTarget = {
       ...(mode === 'child-missing-configEditor' ? {} : { configEditor: editor }),
-      // 注入子作用域的服务读取口：lib/host/port 的三个服务读取族一律走 child.get(name)（等价迁移前
-      // 按成员读取 child.configEditor／child.profileContext 的取值）；缺 configEditor 时按「服务不存在」返回 undefined。
+      // 注入子作用域的服务读取口：lib/host/port 的三个服务读取族一律走 child.get(name)；
+      // 缺 configEditor 时按「服务不存在」返回 undefined。
       get: (name) => {
         if (name === 'configEditor') {
           if (mode === 'child-missing-configEditor') { trace.push('child-configEditor-missing'); return undefined }
@@ -1121,7 +1121,7 @@ async function saveEdit(harness, key, value) {
   changeControl(harness, key, value)
   await harness.renderDetail().button.props.onClick()
 }
-// 六个 pro/通用开关的 descriptor hint 统一写「新会话/新子代理生效」；HINT_SCOPE_SUFFIXES 保留旧口径仅为兼容历史 descriptor。
+// 六个 pro/通用开关的 descriptor hint 统一写「新会话/新子代理生效」；HINT_SCOPE_SUFFIXES 保留以兼容既有 descriptor。
 const HINT_SCOPE_SUFFIXES = ['立即生效', '重启生效', '新会话/新子代理生效', '新子代理生效']
 const RESTART_SCOPE_KEYS = ['toolPresentationMode']
 function hintScopeOf(hint) {
@@ -1765,7 +1765,7 @@ const { mountPresetSync, editSettingsConfig } = await import('../../lib/preset-s
   const notificationErrors = []
   let update, registered = 0
   const tick = () => new Promise((resolve) => setImmediate(resolve))
-  // 夹具作用域：mountPresetSync 只吃 lib/host 的 port，服务经 get 解析（configEditor 取值与迁移前一致）；
+  // 夹具作用域：mountPresetSync 只吃 lib/host 的 port，服务经 get 解析；
   // 宿主 ctx.plugin 同步交出可释放句柄，故 plugin 同步返回 handle（不得返回 Promise）。
   const syncScope = {
     get: (name) => (name === 'configEditor' ? { configuration: () => rows } : undefined),
@@ -1976,7 +1976,7 @@ for (const preflightFailure of [true, false]) {
   let reads = 0
   const tick = () => new Promise((resolve) => setImmediate(resolve))
   // 夹具作用域：mountPresetSync 只吃 lib/host 的 port；宿主 ctx.plugin 同步登记，登记失败即同步抛错，
-  // 故失败注入点仍在这一登记回调里（等价迁移前 await 登记的拒绝点）。
+  // 故失败注入点仍在这一登记回调里。
   const syncScope = {
     get: (name) => (name === 'configEditor' ? { configuration: () => { reads += 1; return rows } } : undefined),
     on(event, callback) {
@@ -2273,7 +2273,7 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
   }
   // 诊断清理状态的唯一真源已收进 lib/host/prune-state.js（模块级 WeakMap，key 是真 root，root 上不再写符号键）。
   // 夹具按同一 root 身份另取一条 host port 的 rootToken（scope-registry 的 root→token 映射对同 root 幂等、只读），
-  // 再经 pruneStateOf(token) 取到与实现同一份状态实例——观察口径等价，且不再依赖已被移除的符号键形状。
+  // 再经 pruneStateOf(token) 取到与实现同一份状态实例——观察口径等价。
   const diagnosticStateOf = (root) => {
     if (root === null || (typeof root !== 'object' && typeof root !== 'function')) return undefined
     try { return pruneStateOf(createHostPort({ root, get: () => undefined }).rootToken()) } catch { return undefined }

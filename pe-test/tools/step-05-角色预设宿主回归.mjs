@@ -163,8 +163,8 @@ async function runMode(mode, defaultSandboxMode) {
       { id: 'web', name: '@deepseek-ai/dsh-web' },
       { id: 'cordis-host-runner', name: '@deepseek-ai/dsh-cordis-host-runner' },
       { id: 'tools', name: '@deepseek-ai/dsh-tools' },
-      // 真实预设主/四角色均挂载 dsh-tool-cordis（agent.cordis.yml L322）；夹具此前漏挂，
-      // 导致两名 cordis 展示工具从未注册、组8「schemas/get 保留」断言无对象可判。补齐同一行。
+      // 真实预设主/四角色均挂载 dsh-tool-cordis（agent.cordis.yml L322）；夹具补齐该挂载，
+      // 使两名 cordis 展示工具注册、组8「schemas/get 保留」断言有对象可判。
       { id: 'tool-cordis', name: '@deepseek-ai/dsh-tool-cordis' },
       { id: mode === 'native' ? 'tool-executor-native' : 'tool-executor-ptc', name: mode === 'native' ? '@deepseek-ai/dsh-tool-executor-native' : '@deepseek-ai/dsh-tool-executor-ptc' },
       { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: { personaPrefix: '' } },
@@ -201,7 +201,7 @@ async function runMode(mode, defaultSandboxMode) {
         entry.options.config = change(entry.options.config, {})
       } }
       // 夹具宿主作用域：mountPresetSync 只吃 lib/host 的 port，服务一律经 get 解析（configEditor/profileContext
-      // 取值与迁移前一致），事件订阅与插件登记仍落在真实 cordis Context 上。宿主 ctx.plugin 同步交出 fiber
+      // 取值），事件订阅与插件登记仍落在真实 cordis Context 上。宿主 ctx.plugin 同步交出 fiber
       // （thenable + dispose），故 plugin 同步返回可释放句柄，等待语义落在句柄 dispose 上。
       const fixtureFibers = []
       const syncScope = {
@@ -218,7 +218,7 @@ async function runMode(mode, defaultSandboxMode) {
           registers += 1
           const fiber = root.plugin(adapter, definition)
           fixtureFibers.push(Promise.resolve(fiber))
-          // 五份都交给宿主登记后，就绪仍以宿主 fiber 装载完成为准（等价迁移前的逐次 await）。
+          // 五份都交给宿主登记后，就绪仍以宿主 fiber 装载完成为准。
           if (fixtureFibers.length === EXPECTED_ROSTER.length) {
             void Promise.all(fixtureFibers).then(() => ready.resolve(), (error) => ready.reject(error))
           }
@@ -328,7 +328,7 @@ async function runMode(mode, defaultSandboxMode) {
     }
     const { createAgentRuntime } = await import('../../lib/agent-runtime.js')
     // createAgentRuntime({ getAgents, sandboxPolicy, warn }) 已不接受账本折叠回调（运行时同步折叠已移除），
-    // 此处不再传该残壳实参；工厂签名收敛属方案3 范围。
+    // 此处不传该残壳实参；工厂签名已收敛。
     const runtime = createAgentRuntime({ getAgents: () => root.agents, sandboxPolicy, warn: () => {} })
     const mainSessionId = 'role-preset-' + scenarioKey + '-main'
     const mainHandle = await root.agents.create({

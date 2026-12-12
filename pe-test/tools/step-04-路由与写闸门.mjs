@@ -31,7 +31,7 @@ const AGENT_RUNTIME_PATH = fileURLToPath(new URL('../../lib/agent-runtime.js', i
 const SHELL_MUTATION_PATH = fileURLToPath(new URL('../../lib/shell-mutation.js', import.meta.url))
 // 注：gate-decisions/usage-ledger/runtime-lifecycle 的路径锚点由生产模块定义，测试侧不做源码文本匹配。
 import { registerHostDeps } from '../_shared/host-deps.mjs'
-// 宿主契约：planner 身份判据是会话 header.agentPreset（插件 isPlannerChild 读该值，descriptor.mode 不再参与）。
+// 宿主契约：planner 身份判据是会话 header.agentPreset（插件 isPlannerChild 读该值）。
 const PLANNER_PRESET = 'extra-plan-planner'
 import { createOutput } from '../_shared/test-output.mjs'
 // host-deps 必须在隔离前完成解析：它按候选① DSH_HOME/profiles/web 锚定宿主真包，
@@ -494,7 +494,7 @@ const assetGateWords = assetExtraPlanConfig.gateWords
 const gateRuntime = createGateRuntime(assetGateWords)
 const ROUTE_CONFIRM_TEXT = gateRuntime.confirm.route
 function withGateWords(config) { return { gateWords: assetGateWords, ...config } }
-// tool-subagent 不再接受 persona/toolFilter（宿主 apply 直接抛错），原 deny 清单改由
+// tool-subagent 不接受 persona/toolFilter（宿主 apply 直接抛错），deny 清单由
 // 角色预设的工具面承载——「不可见」等价于「角色 definition 里不挂该工具」。断言编号保留。
 function checkRoleTools(roleId, mustInclude, mustExclude, label) {
   let definition
@@ -537,8 +537,8 @@ for (const [rowId, toolName, presetId] of [['tool-subagent', 'subagent', 'extra-
 }
 
 // ── ③ 真实监听器拦截行为（[任务5]，mock ctx 走插件 apply） ─────────────
-// 取径订正：C=1 创造 skill 面不再经 agentPresets.resolve('cordis') 运行期注册
-// （该 resolve 只返回 {id[,broken]}，path 恒 undefined），改为预设 skill-filesystem
+// C=1 创造 skill 面不经 agentPresets.resolve('cordis') 运行期注册
+// （该 resolve 只返回 {id[,broken]}，path 恒 undefined），由预设 skill-filesystem
 // 行 config.bundledSkillDir 静态注册——测试侧因此不需要 agentPresets/skills mock，也不为其设断言。
 function makeHarness(config = {}) {
   const listeners = {}
@@ -1592,7 +1592,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
 
 // ── ⑤ 探查子代理（subagent_probe）行为断言：工具面拒/放行（write、pwsh 只读、pwsh 包裹写、save_probe）
 // ── + 主会话闸门判定（route 的 none/main/executor/plan 四态、purpose 与 clarify 闸门）+ 无参 subagent_probe 放行与等价补记
-// ── + 待认领计数（C1 起认领）。后台参数放行的旧用例已删除，故本段不再主张「任意路由状态放行」。 ──
+// ── + 待认领计数。本段不主张「任意路由状态放行」。 ──
 // 事件构造辅助：user/message + extra_plan_gate 的结构化调用与返回（gate 取 route/purpose/clarify 三值）
 const umE = () => ({ type: 'user/message', data: { source: { kind: 'user' } } })
 const callE = (name, cid, argumentsStr = '{}') => ({ type: 'tool/call', data: { name, callId: cid, arguments: argumentsStr } })
@@ -2204,7 +2204,7 @@ checkTrue('R33 主会话 route 闸门 channel-error（通道故障）后状态�
 r = preExecute(harness, plannerAgent, 'run_code', readOnlyCode)
 checkTrue('R34 planner run_code 纯只读 → 放行', r.kind === 'allow')
 // 裸写拒句判据（S4）：期望依据由 lib 的 codeMutationHints 派生——只读角色的 run_code 裸写拒句必须
-// 引用本次命中的写模式特征（同族 R35/R36/R40 共用），不再比对中文正文片段；kind 判定保留。
+// 引用本次命中的写模式特征（同族 R35/R36/R40 共用）；kind 判定保留。
 const bareWriteDenyOk = (result) => {
   const hints = decisions.codeMutationHints(writeCode.code)
   return hints.length > 0 && result.kind === 'deny' && String(result.reason).includes(hints.join('、'))
@@ -2227,12 +2227,12 @@ checkTrue('R41 缓存未命中子代理 run_code → 放行（fail-open）', r.k
 const staticToolGroups = [
   ['write', "await tools.write({ file_path: 'x', content: '1', })", noneMain, '路由未确认', false],
   ['edit', "await tools.edit({ file_path: 'x', old_string: 'a', new_string: 'b', })", noneMain, '路由未确认', false],
-  // 两条后台标志判定已删除（委派恒立即返回），故 literal 参数用例改为放行侧。
+  // 委派恒立即返回，故 literal 参数用例落在放行侧。
   ['subagent', "await tools.subagent({ task: '执行', })", executorReadyMain, '', true],
   ['subagent_plan', "await tools.subagent_plan({ task: '规划', })", reselectPlanReadyMain, '', true],
   ['save_probe', "await tools.save_probe({ fileMap: [], focusAreas: [], exclusions: [], background: [], })", reselectPlanReadyMain, '', true],
   ['job_kill', "await tools.job_kill({ job_id: 'j1', })", mainRouteMain, '', true],
-  // 旧「中文选项 ask」literal 用例改为闸门工具的结构化调用（gate 字段 + 结果直接返回）
+  // 选项类用例走闸门工具的结构化调用（gate 字段 + 结果直接返回）
   ['extra_plan_gate', "return await tools.extra_plan_gate({ gate: 'route', })", noneMain, '', true],
 ]
 for (const [name, code, agent, expectedText, expectedAllow] of staticToolGroups) {
@@ -2585,7 +2585,7 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
 // ── ⑭b T3：主会话 save_plan 受限规划工件（任意路由态放行，D8-B 口径） ──────
 // 内容闸门与规划子代理共用同一 defineSavePlan 实现（强度一致），本节只锁路由闸门；
 // save_plan 已移除路由态限制：mainGateReason 无显式分支，由兜底 return null 放行 —— 逐态锁定。
-// 反面证据（不随本批放开）：write/edit → R29、写 shell/subagent_plan/执行委派各节照旧。
+// 反面证据：write/edit → R29、写 shell/subagent_plan/执行委派各节照旧。
 const planUnclarifiedMain = mainWithEvents([umE(), ...routeGateE('plan', 'a1')])
 r = preExecute(harness, mainRouteMain, 'save_plan', { plan: 'p', checklist: 'c' })
 checkTrue('T3-1 主会话 main 态 save_plan → allow（受限工件）', r.kind === 'allow')
@@ -3450,7 +3450,7 @@ function sectionText(assembly, name) {
   const section = Array.isArray(assembly.sections) ? assembly.sections.find((item) => item.name === name) : undefined
   return section !== undefined && typeof section.text === 'string' ? section.text : ''
 }
-// 旧 declarationNames（从官方单-read SDK 骨架里抽声明名）随 F 段改为手写文案而失去调用点，已删除。
+// 声明名取手写文案，不从 SDK 骨架抽取。
 function matrixCatalogDecision(creativeMode) {
   const entries = [
     ...MATRIX_ORDINARY_SKILLS.map((name) => ({ name, description: name === 'agent-experience' ? 'Ordinary agent experience skill.' : 'Ordinary skill kept in every catalog.' })),
@@ -3484,7 +3484,7 @@ function functionBodyOfSource(source, signature) {
 }
 {
   const indexSource = readFileSync(PLUGIN_PATH, 'utf8')
-  // 唯一裁剪调用点判据（调用名是宿主适配层的 restrictTools(，不再是 tools 服务直呼 restrict(）
+  // 唯一裁剪调用点判据（调用名是宿主适配层的 restrictTools(，不是 tools 服务直呼 restrict(）
   const restrictToolsCallSites = indexSource.match(/restrictTools\(/g) ?? []
   const countOfText = (text, needle) => text.split(needle).length - 1
   const armBody = functionBodyOfSource(indexSource, 'function armToolRestriction(')

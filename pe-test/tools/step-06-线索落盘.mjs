@@ -717,7 +717,7 @@ const savePlanDefinitionShape = (definition) => definition === undefined ? null 
 checkTrue('G3-H main/planner 共用同一save_plan合同', JSON.stringify(savePlanDefinitionShape(smokeMainPlanDef)) === JSON.stringify(savePlanDefinitionShape(smokePlannerPlanDef)))
 check('G3-H save_plan structured schema只声明paths', Object.keys(savePlanDef.output.schema.properties), ['paths'])
 const savePlanPublicDescription = String(savePlanDef.description || '')
-// 参数侧只声明一个 spec：旧 plan/checklist 字符串入参已移除，参数描述断言改为 spec 能力短语名单。
+// 参数侧只声明一个 spec：参数描述断言用 spec 能力短语名单。
 const savePlanParameters = savePlanDef.parameters !== null && typeof savePlanDef.parameters === 'object' ? savePlanDef.parameters : {}
 const savePlanParameterProperties = savePlanParameters.properties !== null && typeof savePlanParameters.properties === 'object' ? savePlanParameters.properties : {}
 const savePlanSpecParameter = savePlanParameterProperties.spec !== null && typeof savePlanParameterProperties.spec === 'object' ? savePlanParameterProperties.spec : {}
@@ -1085,7 +1085,7 @@ const g3SourceFixedMillis = 1893456000789
 class G3SourceFixedDate extends g3SourceRealDate {
   constructor(...args) { super(...(args.length === 0 ? [g3SourceFixedMillis] : args)) }
 }
-// 夹具改为 spec：草稿=渲染产物（normalize→锚点反查→渲染），不再与手写入参比对。
+// 夹具用 spec：草稿=渲染产物（normalize→锚点反查→渲染）。
 async function assertG3SourceFailure(label, fixture, expectedError, execCwd = work) {
   const sourceSpec = fixture.spec
   const pair = g3SpecRender(sourceSpec, execCwd)
@@ -1108,7 +1108,7 @@ async function assertG3SourceFailure(label, fixture, expectedError, execCwd = wo
   }
   if (!error.includes(expectedError)) console.error('G3-K-ERROR ' + JSON.stringify({ scope: 'G3-K-source-failure', label, expectedError, actualError: error, execCwd }))
   checkTrue('G3-K ' + label + ' 源失败错误分类', error.includes(expectedError))
-  // 新契约：失败不再零副作用，改为在 .extra-plan/draft/ 落两份 .md_mid 草稿；正式工件仍只能走 atomicCommit。
+  // 失败在 .extra-plan/draft/ 落两份 .md_mid 草稿；正式工件只能走 atomicCommit。
   // M1 补强（真写盘取证）：桩已把调用参数真实写入 execCwd 下的 draft 目录，故此处比对的是磁盘实际新增项——
   // 新增项只允许 draft 目录本身与两份 .md_mid；磁盘文件名必须与调用参数逐名一致、内容逐字一致。
   // 旧版此处只枚举「桩未写盘的树」→ 新增项恒为空、every 空真，本断言才恒真。
@@ -1131,9 +1131,9 @@ async function assertG3SourceFailure(label, fixture, expectedError, execCwd = wo
       && newFiles.length === 2
       && newFiles.every((entry) => entry.startsWith(draftRelativeDir + '/') && entry.endsWith('.md_mid'))
       && newFiles.map((entry) => entry.slice(draftRelativeDir.length + 1)).sort().join('|') === replaceFiles.map((file) => file.name).sort().join('|')
-      // 有齿性（已随待修区改版更新）：草稿正文是 spec-draft 封装 JSON，不再等于渲染产物。
+      // 有齿性：草稿正文是 spec-draft 封装 JSON，不等于渲染产物。
       // 桩写进盘的是 file.content，再读回与 file.content 相比等于自写自读、恒真零约束；故按 方案- 文件名推 base，
-      // 用 readSpecDraftPair 解回封装，断言语义等价于本次入参 spec，并反向钉住「正文不再是渲染产物」。
+      // 用 readSpecDraftPair 解回封装，断言语义等价于本次入参 spec，并反向钉住：正文不是渲染产物。
       && replaceFiles.map((file) => (file.name.startsWith('方案-') ? 'plan' : file.name.startsWith('验收-') ? 'checklist' : '')).sort().join('|') === 'checklist|plan'
       && (() => {
         const planFile = replaceFiles.find((file) => String(file.name).startsWith('方案-'))
@@ -1411,7 +1411,7 @@ const missingDeletePath = 'fixtures/missing-delete.txt'
 const missingDeletePair = g3OperationPair({ path: missingDeletePath, role: 'main', operation: '删除', points: [g3Point('M1', missingDeletePath, '删除')] })
 await assertG3SourceFailure('删除缺目标', missingDeletePair, '目标文件不存在')
 const escapePair = g3OperationPair({ path: '../outside.txt', role: 'main', operation: '修改', points: [g3Point('M1', '../outside.txt', '修改')] })
-// spec 化后越界路径在锚点反查阶段即被拒（早于合同校验），分类口径随之改为锚点反查失败。
+// 越界路径在锚点反查阶段即被拒（早于合同校验），分类为锚点反查失败。
 await assertG3SourceFailure('最近父目录越界', escapePair, '锚点未找到')
 const aliasLinkType = process.platform === 'win32' ? 'junction' : 'dir'
 const aliasCaseRoot = join(work, 'alias-case')

@@ -29,7 +29,7 @@ const DSH_INSTALL_ROOT = typeof process.env.DSH_INSTALL_ROOT === 'string' && pro
   : null
 // DSH_COMPAT_RC1：rc1兼容路径；仅在明确撤销授权且保留共享安全回归后删除。
 // DSH_CURRENT_RC2：最新路径（rc.2 与 rc.3 共用）；在rc.2与rc.3支持范围内保留，撤销边界同上。
-// TARGET_PEER_RANGE覆盖五个精确目标（rc.3 仍是当前目标，rc.4/rc.5 为新增兼容声明目标），不放宽到正式版、其它rc或旧版。
+// TARGET_PEER_RANGE覆盖五个精确目标（rc.3 仍是当前目标，rc.4/rc.5 为兼容声明目标），不放宽到正式版、其它rc或旧版。
 const TARGET_PEER_RANGE = '0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5'
 const LEGACY_HOST_VERSIONS = ['0.1.7-rc.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.0-rc.2']
 const TARGET_SCHEMASTERY_PEER = '~3.19.0'
@@ -670,7 +670,7 @@ if (probeRow !== undefined && probeRow.config.provider === 'spawn' && probeRow.c
   console.log('FAIL  subagent_probe 行缺失或配置不完整')
 }
 const pluginRow = all.find((row) => row.name === 'dsh-extra-plan')
-// T4：plannerModel 允许置空（空串 = 继承主会话模型）；键存在且为 string 即合法，
+// plannerModel 允许置空（空串 = 继承主会话模型）；键存在且为 string 即合法，
 // 不再要求非空（禁止项：空串误报为配置缺失回填资产默认）。
 const plannerModelRaw = pluginRow !== undefined && pluginRow.config ? pluginRow.config.plannerModel : undefined
 const plannerModel = typeof plannerModelRaw === 'string' ? plannerModelRaw : ''
@@ -821,7 +821,7 @@ if (DSH_INSTALL_ROOT === null || targetDsh === null || targetDshLlm === null) {
     try { semver = createRequire(manifestPath)('semver'); if (semver !== null) break } catch {}
   }
   semanticSemver = semver
-  // 版本门改为语义门：不再硬编码目标版本号，改由声明范围（peer for dsh/dsh-llm）判定宿主是否被支持。
+  // 版本门按声明范围判定宿主是否被支持。
   const declaredDsh = typeof pluginPeers['@deepseek-ai/dsh'] === 'string' ? pluginPeers['@deepseek-ai/dsh'] : ''
   const declaredLlm = typeof pluginPeers['@deepseek-ai/dsh-llm'] === 'string' ? pluginPeers['@deepseek-ai/dsh-llm'] : ''
   check('S2 语义门：HOST 真实 dsh/dsh-llm manifests 均落在声明范围（' + declaredDsh + ' / ' + declaredLlm + '）',

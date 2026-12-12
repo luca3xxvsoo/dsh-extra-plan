@@ -35,7 +35,7 @@
 
 每个读取本文档的 AI **动手前必须先做本节四步检查**；不满足就先请用户改设置，**不得跳过**。
 
-- **各 profile 的 `mode`/`runcodeCatchGate` 是各自独立的值、互不联动**（2026-10-03 历史实测：`desktop`/`web` 取值不同），**读错 profile 会得出相反的前置结论**；实机测试必须在当前会话所属 profile 下进行，跨 profile 的结论不得互推。
+- **各 profile 的 `mode`/`runcodeCatchGate` 是各自独立的值、互不联动**（取值可不同），**读错 profile 会得出相反的前置结论**；实机测试必须在当前会话所属 profile 下进行，跨 profile 的结论不得互推。
 2. **mode 必须是两值之一（native 或 ptc）**：`both` 已随宿主 `dsh-agent-tool-presentation` 的二值契约退出，读到 `both` 视为非法旧值（插件无专门归一化分支，isMode 校验失败回落默认 native，但仍须先改成显式值）。若 `mode` 既非 native 也非 ptc，先明确提示用户切换、**等用户确认后再开始**；提示语模板（照读）：
    > 当前模式为 <值>，本流程需按 native 轮与 ptc 轮两轮执行：请优先在“插件 → 按需规划模式”当前包详情的全局管理表单保存 `toolPresentationMode=native`（第一轮）／`ptc`（第二轮）；该表单槽缺失或被让位时，才由用户通过 configEditor/SettingsForms 或手工 profile 权威行改同一键，然后重启 Harness 并**新开会话**（切 mode 后原会话不可继续：native 开头的会话切到 ptc 后 resume 会因工具面全 deferred 被上游 400 拒），完成后按本流程进入后续取证
    用户侧成本 = 每轮 1 次后端权威行配置更新 ＋ 重启 Harness ＋ 新开会话（见 1.5、7.1）。
@@ -201,7 +201,7 @@
 配置 = **native ＋ catchGate=true**（`runcodeCatchGateOn` 配置热读、权威行更新即生效，见 1.5(b)；`toolPresentationMode=native` 为装载期快照、须重启 Harness 生效）；U1-U6 六批按 **route 四路线分期**执行（AI 连发、用户 0 额外工具操作），A42/A43 由 AI 在全部子代理完成后用 pwsh 自动运行 step-07 取证（集成到自动化批次）；**A21 的拦截面不在本轮**——归第二轮 2A 段（3.4.1），第一轮只做 A02/A22/A39 复验（见 3.2.7）。**观察面 = request/header 的 `tools`**。
 
 #### 3.2.1 R-none 路线（U1 跳过路线闸门后）
-> **F 面前置（本版新增）**：`extra_plan_gate` 与 `save_plan`/`save_probe`/`edit_plan_draft` 共用同一个 `saveBootstrapWhen`，**引导相位（会话首个 durable `tool/call` 之前，即 F 面）不下发**、首个 durable `tool/call` 落盘后（L 面）恢复下发（机制见 1.5(j)）。故本轮 F 面工具面**不含** `extra_plan_gate`——native 轮主会话 F 面实测为 `pwsh` + `read`（win32 共 2 项，口径同本批第 6 步的 A39 目录观察）。**因此 U1 之前必须先发一次 `read` 预热**进入 L 面，再发 `extra_plan_gate({ gate: 'route' })`；该预热与 3.2.6.2 第 0 步的 read 预热同源（未预热即发闸门取不到该工具，按 3.2.6.2 第 0 步口径该次取证无效）。
+> **F 面前置**：`extra_plan_gate` 与 `save_plan`/`save_probe`/`edit_plan_draft` 共用同一个 `saveBootstrapWhen`，**引导相位（会话首个 durable `tool/call` 之前，即 F 面）不下发**、首个 durable `tool/call` 落盘后（L 面）恢复下发（机制见 1.5(j)）。故本轮 F 面工具面**不含** `extra_plan_gate`——native 轮主会话 F 面实测为 `pwsh` + `read`（win32 共 2 项，口径同 3.2.1 第 6 步的 A39 目录观察）。**因此 U1 之前必须先发一次 `read` 预热**进入 L 面，再发 `extra_plan_gate({ gate: 'route' })`；该预热与 3.2.6.2 第 0 步的 read 预热同源（未预热即发闸门取不到该工具，按 3.2.6.2 第 0 步口径该次取证无效）。
 
 状态：route=none、purpose=none、clarified=false（deriveFlowState 默认态）。
 > **取证前置（成员参数合同）**：组判定 run_code 成员参数先接受严格 JSON 或安全 JS literal（对象/数组、单/双引号、标识符/引号键、布尔/null、有限数字、尾逗号）；变量、spread、computed、getter/setter/方法、调用/成员/模板/正则、重复键与污染键仍标记「参数不可解析」、保留 argsText 并交运行时瀑布兜底。`await tools.subagent_probe({ prompt: '…' })` 与单引号对象均可静态拆解；`job_id` 用变量引用等动态形态仍可能跳过参数相关闸门，需按现场实际标签判读。**本批的聚合面在第二轮 3.4.1 由 run_code 成员补齐**（第一轮只取直呼单条卡片；聚合面在第二轮独立取证，两轮各自对照 A 表判定）。
@@ -453,7 +453,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 #### 3.4.1 R-none 路线（U1b 跳过路线闸门后）
 
-**状态前置**：跳过（U1b）后 route=none、purpose=none、clarified=false（与 3.2.1 同一默认态）。本批全部调用改为 run_code 成员形态，并逐调用点独立 try/catch（两处例外＝本节末尾的 A21 拦截面批，以及本节 A22 单成员探针：后者不包裹 try/catch）。
+**状态前置**：跳过（U1b）后 route=none、purpose=none、clarified=false（与 3.2.1 同一默认态）。全部调用使用 run_code 成员形态，并逐调用点独立 try/catch（两处例外＝本节末尾的 A21 拦截面批，以及本节 A22 单成员探针：后者不包裹 try/catch）。
 
 **成员与 A 编号（集合与 3.2.1 同批完全一致）**：组 `run_code#1b`（6 成员）= write / subagent_plan / save_probe / subagent / subagent_probe / job_output（`wait: true`）；同窗搭车：闸门 `tools.extra_plan_gate({ gate: 'route' })` 单成员（U1b 动作本身）、A22 裸调用探针、只读对照（read/glob/grep）、A12 放行侧、A39 目录观察、作业和控制工具对照（A51 / A54 / A55 / A56；A51 单成员独立执行），以及 probe 委派（main 的 `tools.subagent_probe` 单成员 → 序列见 3.2.6.2／3.4.7；与预设真实链路一致：探查者在路线确认前发起）。
 
@@ -728,7 +728,7 @@ node --input-type=module -e $js $dir
    ```powershell
    $START = Get-Date; Start-Sleep -Seconds 60
    ```
-   以宿主后台方式运行并记录实际 `START`；从当前任务返回/通知中取得当前 `jobId`，等待自然完成，不提前取消。命令只读、实际 `END` 与 `ELAPSED_SECONDS` 以现场记录为准，不照抄旧基线 60.021 秒。
+   以宿主后台方式运行并记录实际 `START`；从当前任务返回/通知中取得当前 `jobId`，等待自然完成，不提前取消。命令只读、实际 `END` 与 `ELAPSED_SECONDS` 以现场记录为准，不照抄历史基线。
 2. 解码确认当前通知的 `message.id` 与旧 notice id 不同、当前 `jobId` 与旧 `jobId` 相同，且同一 `sessionId` 未被新 user/main `send_message` 锚点打断。若 jobId 未复用（包括只开 fresh session），专项只能标 `INCOMPLETE`，不能以成功行为冒充通过。记录两个 notice id、复用 jobId、sessionId、Host 重启边界、关键 `seq`、时间与 `isError`。
 3. 不插入人工锚点，作业仍在运行时连续读取三次 `job_output`（不带 `wait:true`），三次均无插件拒因；再分别查 `job_list` 三次（任意次 allow）与 `list_agents` 三次（首次 allow，后两次按 A56 deny）。记录工具、会话、作业、时间、事件 seq 和 isError。
 4. 等待自然完成通知后，不插入新用户消息或 main 续轮。再次读取 `job_output`，核对宿主的终态结果；job_list 两次均放行；list_agents 各查询两次，第一次放行、第二次按 A56 拒绝。记录通知前后时间、事件 seq、isError 和返回摘要。
@@ -785,7 +785,7 @@ node --input-type=module -e $js $dir
   - 判据①：闸门选项用**新词**时状态机正常推进（route→purpose→clarified 依次置位，写工具与委派按路线放行）。
   - 判据②：deny 卡片文案里的「选项固定为…」逐字等于**新词**拼出的句子（不再出现任何出厂词）。
   - 判据③：模型侧或日志里 persona 生效文本中的选项词等于新词（6 个 `{{extra_plan_*}}` 变量注册成功、宿主严格渲染通过）。
-- **B 旧词无效（已退役）**：旧架构下模型手写选项文案，存在「改词后仍用旧出厂词」「自加 `(Recommended)`／`（推荐）` 后缀伪造选项」的伪造面，故曾要求实机验证旧 label 不复活。专用 `extra_plan_gate` 上线后模型只传 `gate` 枚举、选项由插件按 `gateWords` 生成，该攻击面结构性消失，本类**不再要求实机取证**；等价保护由 `step-04` 的 `GW17-GW19` 作防御性回归承担。旧实现与退役理由见[历史归档](ai-历史故障与机制归档.md#旧实现与已退役路径)。
+- **B 旧词无效（已退役）**：旧架构模型手写选项文案的伪造面已不存在——专用 `extra_plan_gate` 上线后模型只传 `gate` 枚举、选项由插件按 `gateWords` 生成，该攻击面结构性消失，本类**不再要求实机取证**；等价保护由 `step-04` 的 `GW17-GW19` 作防御性回归承担。旧实现与退役理由见[历史归档](ai-历史故障与机制归档.md#旧实现与已退役路径)。
 - **C 普通重启（现场全局行逐字保留）**：在**未升级版本**的前提下修改唯一全局行 `dsh-extra-plan-settings.config.gateWords` 或其它设置，重启 Harness：
   - 判据：以同一版本的纯 definition 与全局合法快照判定 `idle` → **唯一全局行不被改写**（不产生 edit）、合法值生效；若当前规范行已存的 `config.gateWords` 整个缺失、缺键或非法，重启按当前资产默认整组补齐，旧键从本次写盘移除；核对补齐后的六词及同步结果。只有当前资产 definition 自身损坏才严格抛错且零写；不得为测试而改生产资产，资产负例在隔离夹具取证。两个历史配置 ID 不读取、不自动迁移、不回退、不判旧 owner，真实旧行不编辑、不删除；不以历史行作为该次实测现场修改位置。
 - **D 版本变化升级（新版纯 definition 与当前设置快照装配）**：安装/更新到新的发行版本后重启：
@@ -794,7 +794,7 @@ node --input-type=module -e $js $dir
   - 判据③：**挂载/升级判定不依赖任何自有状态台账或已退役的发布状态字段**——判定只依赖新版纯 definition、全局合法快照与既有 profile 配置。插件运行期确会在数据根 `logs/dsh-extra-plan/` 下写运维用途的 `extra-plan-usage-ledger.jsonl`（用量账本：启动时扫描 v4 会话日志后覆盖式更新、幂等）与 `extra-plan-*.jsonl` 诊断日志（如 `extra-plan-anchored.jsonl` 的 `assemble-diag`），这些写盘**不参与**挂载/迁移判定，也不得作为升级成功或失败的依据；本判据只约束「判定依据」，不禁止上述运维写盘。
   - 判据④：新版本模板本身坏（缺键/重复/保留后缀）时同步**抛错且目标物不被替换**（唯一全局行的旧值原样保留）。
 - 取证命令（先按[取证输出与代码根设置](#121-mjs-取证输出模式与-raw-回看)设置只读代码根；仓库 mock 证据不替代实机）：`node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置迁移.mjs`（描述表与源模板定位矩阵）、`node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-04-路由与写闸门.mjs`（GW 段：定制词三路 dispatch 与旧词拒绝）、`node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-00-全流程回归.mjs`（GWY/GWV/GWC 段）。
-- 边界：本节只读/改 profile patch 的唯一全局行（`DSH_HOME/profiles/<profile>/cordis.patch.yml`）属**用户侧部署动作**；两个历史配置 ID 不读取、不自动迁移、不回退、不判旧 owner，真实旧行不编辑、不删除；为当前规范行唯一性/指纹可读取含旧行的同一 raw 文件，但不按历史 ID 取值；AI 不代做生产部署，只出判据与取证脚本。`.agent-presets/extra-plan/` 已随死代码清理删除，本插件不再使用任何自有状态目录。
+- 边界：本节只读/改 profile patch 的唯一全局行（`DSH_HOME/profiles/<profile>/cordis.patch.yml`）属**用户侧部署动作**；两个历史配置 ID 不读取、不自动迁移、不回退、不判旧 owner，真实旧行不编辑、不删除；为当前规范行唯一性/指纹可读取含旧行的同一 raw 文件，但不按历史 ID 取值；AI 不代做生产部署，只出判据与取证脚本。本插件不使用任何自有状态目录。
 
 ## 七点九 context-gate 独立验收
 

@@ -234,7 +234,7 @@ function malformedRecovery(payload) {
 }
 
 // profile 事实、绝对根、hostCapabilities 与路径上下文统一由 lib/host/paths.js 提供：
-// 本地重复的 profile 事实解析与路径上下文构造已删除，相关能力改为导入（含 installAnchorOf）。
+// profile 事实解析与路径上下文构造统一从 lib/host/paths.js 导入（含 installAnchorOf）。
 function resolveDocumentTargetFor(host, agent) {
   const facts = profileFacts(host)
   if (facts.documentState === 'invalid') throw new Error('配置文档事实非法，拒绝热读')
@@ -297,13 +297,13 @@ export function apply(ctx, config) {
     atomicReplace,
     getPathContext: (cwd) => pathContextFor(host, cwd),
   })
-  // ── 配置热读：11 项设置从「apply 期一次性常量」改为「消费点现场取值」 ──────
+  // ── 配置热读：11 项设置在消费点现场取值 ──────
   // 设置页改 YAML 后同会话即时生效（无需重启）；取值经 mtime+size 变更检测缓存，
   // 文件未变时零读盘零解析，详见 lib/live-config.js。fallbackDefaults = apply 期
   // cfg 快照：既是磁盘不可用/解析失败时的兜底，也是本实例初始值（生产上与该
   // YAML 同源——cfg 就是该文件当时的解析结果）。
   const liveConfig = createLiveConfig({
-    // 路径决议（T6）：只消费真实ctx服务/可信profile事实生成的精确Host目标；
+    // 路径决议：只消费真实ctx服务/可信profile事实生成的精确Host目标；
     // 不把裸 configEditor.documentPath 交给通用H根，也不由普通路径形状自授能力。
     resolveDocumentTarget: (agent) => resolveDocumentTargetFor(host, agent),
     getPathContext: (agent) => pathContextFor(host, sessionCwdOf(agent)),
@@ -331,7 +331,7 @@ export function apply(ctx, config) {
   const runcodeCatchGateOn = (agent) => liveConfig.get('runcodeCatchGate', agent)
   const crossProviderPlannerModel = (agent) => liveConfig.get('crossProviderPlannerModel', agent)
   const modelProbeTimeoutSeconds = (agent) => liveConfig.get('modelProbeTimeoutSeconds', agent)
-  // creativeMode 三消费点全部改走 live-config getter（T5-5）：C 隐藏集合（shouldHideCreativeCatalog）
+  // creativeMode 三消费点全部改走 live-config getter：C 隐藏集合（shouldHideCreativeCatalog）
   // 与装配投影 hideCordis 两处现场取值，链 = settings 行 override → cfg 快照 → BUILTIN_DEFAULTS。
   const creativeModeOn = (agent) => liveConfig.get('creativeMode', agent)
   // webFetch 热读：运行期 restrict 逐会话生效（改值免重启），链与 creativeMode 同源（settings 行 → cfg 快照 → 内置默认）。
@@ -371,14 +371,13 @@ export function apply(ctx, config) {
     getDiagPath: (agent) => prepareDiagnosticPath(host, agent, diagPath),
   })
 
-  // ── C=1 创造模式的官方 skill 面（T5-3 取径订正）────────────────────────────
+  // ── C=1 创造模式的官方 skill 面 ────────────────────────────────────────────
   // skill 只能静态注册：agentPresets.resolve('cordis') 只返回 {id[,broken]}、恒无 path
   // → 经它取 shipped 预设目录再 skills.register 两个 SKILL.md 会静默失效（预设挂载成功但 skill 永远不注册）。
   // 现取径 = 静态注册：预设 skill-filesystem 行的 config.bundledSkillDir 指向
   // @deepseek-ai/dsh-agent-preset 包内 skills/（见 agent.cordis.yml），三个 SKILL.md 随
-  // skill-filesystem 行进入本预设组合；换通道后旧 customSkillDirs 经 ctx.fs 扫 asar 抛
-  // 非 absent 错被 registry 整体跳过，故改 bundledSkillDir（trustedHost → node:fs）+ watch: false；
-  // creativeMode=false 不再靠「不注册」，而由 assembly-presentation 的 CREATIVE_SKILL_NAMES 在
+  // skill-filesystem 行进入本预设组合；bundledSkillDir 经 trustedHost/node:fs 读取，watch: false；
+  // creativeMode=false 由 assembly-presentation 的 CREATIVE_SKILL_NAMES 在
   // catalog 投影里隐藏（只去掉名字可见性：skill 仍注册，按名调用依旧可加载，不等于真隔离）。
 
   // 每次 apply 独立创建 agent runtime 工厂；childBaseline 按角色落定宿主模式，sandboxPolicy 仅复核当前 child 显式 override 的幂等性。
@@ -549,7 +548,7 @@ export function apply(ctx, config) {
       } catch (error) {
         parentConfig = null
       }
-      // 显式路由优先：复刻 agent/request 旧口径的 isExplicitRoute（options 与父路由不同即显式），
+      // 显式路由优先：与 isExplicitRoute 判据一致（options 与父路由不同即显式），
       // 显式时不 select、不探目录，保持「显式选择不被覆盖」。
       if (!planner && parentConfig !== null) {
         const optProvider = agent.options !== undefined && agent.options !== null && typeof agent.options.provider === 'string' ? agent.options.provider : ''
@@ -810,7 +809,7 @@ export function apply(ctx, config) {
       if (session === undefined || session === null || typeof session.append !== 'function') {
         return { source, trigger, filter: null, skip: { event: 'skip-no-session-append', detail: {} } }
       }
-      // PTC 部署跳过：工具面折叠为仅 run_code 时收窄会砍掉嵌套绑定（不再以 ptcRuntime 服务是否存在判定）。
+      // PTC 部署跳过：工具面折叠为仅 run_code 时收窄会砍掉嵌套绑定。
       const armSchemas = toolSchemasOf(agent)
       if (catalogIsCollapsed(armSchemas)) {
         return { source, trigger, filter: null, skip: { event: 'skip-ptc-collapsed', detail: { reason: 'schemas collapsed to run_code' } } }
@@ -951,7 +950,7 @@ export function apply(ctx, config) {
   }
   host.on('agent/pre-step', async (payload, next) => {
     const decision = await next()
-    // 首轮相位判定用 observeSession 租约快照（异步钩子不再经 deprecated 同步通道）；
+    // 首轮相位判定用 observeSession 租约快照（异步钩子走租约快照通道）；
     // 租约拿不到时退化为未传 events，由 isBootstrapPhase 内部兜底，判定逻辑不变。
     let lease
     let gated
@@ -987,7 +986,7 @@ export function apply(ctx, config) {
     if (agent !== undefined) {
       try {
         childBaseline(agent)
-        // T3：save_plan 与 save_probe 同构——主会话侧同样在 pre-step 幂等兜底注册
+        // save_plan 与 save_probe 同构——主会话侧同样在 pre-step 幂等兜底注册
         // （web 会话先按默认预设发布；agent/created 与本处 pre-step 互补，recompose 不重发前者时
         // 仍可补齐注册；registerTool 的 WeakSet 保证不重复注册）。
         if (isPlannerChild(agent) || !isSubagentChild(agent)) {
@@ -1036,7 +1035,7 @@ export function apply(ctx, config) {
         const budgetNotice = budgetNoticeText(exploreBudget(agent))
         let messages = decision.messages.map((message) => withPlannerPromptSuffix(withBudgetNotice(message, budgetNotice), plannerPromptSuffix(agent)))
         // 本钩子是 async 钩子且已持有 observeSession 租约，事件一律取租约快照；
-        // 租约不可用时记账相关逻辑（工具计数与阈值提示）显式跳过，不再回落 deprecated 同步快照通道。
+        // 租约不可用时记账相关逻辑（工具计数与阈值提示）显式跳过，不回落同步快照通道。
         const leaseEvents = lease === undefined ? undefined : lease.events
         if (!Array.isArray(leaseEvents)) return { ...decision, messages }
         const used = toolCallsSinceUser(leaseEvents, FREE_TOOLS)
@@ -1391,7 +1390,7 @@ export function apply(ctx, config) {
     }
     // 探查者委派属只读探查能力（与 read/glob/grep 同级）：主会话在任意路由状态放行，
     // 委派工具已无后台参数，固定后台语义上移宿主；本处只保留角色判定。
-    // 置于 planner/child 判定之前，但闸门函数内首先按角色拒绝 planner（T5）：
+    // 置于 planner/child 判定之前，但闸门函数内首先按角色拒绝 planner：
     // subagent_probe 仅主会话可委派；放行时挂「待认领计数」，由探查子会话在 agent/created 或 pre-step
     // 按身份优先认领，仅缺失字符串身份时按父会话计数兼容回退；此处只记录放行，不改变探查资格。
     if (call.toolName === 'subagent_probe') {

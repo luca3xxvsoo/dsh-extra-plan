@@ -102,7 +102,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 |:--|:--|:--|:--|
 | HS1 | `lib/settings.js` Config + `settings.configure` | 12 项（11 项热读 + 1 项宿主值）`.volatile()`；全局 owner 由 ConfigForms 管理 describe/update/replace/mutate，并统一拥有同步与 adapter；`settings.configure({ auto: false }, ctx.fiber)` 以宿主 fiber 为第二参绑定生命周期，`auto:false` 表示不参与自动表单投影；此第二参与 fiber 语义属升级敏感面 | 【已核实·静态】 |
 | HS2 | settings 行 `dsh-extra-plan-settings` | 行 id 同时是命名空间、configForms key；详情槽 id 实测 dsh-extra-plan-settings-global（lib/client.js L580） | 【已核实·静态】 |
-| HS3 | （已下线）原 `lib/settings.js` webServer prefix | 自建 `/api/dsh-extra-plan-settings` prefix 路由已随兼容插件下线删除；settings.js 不再申请 webServer 能力，设置页数据改由宿主注入 `props.configForm` | 【已核实·静态】 |
+| HS3 | （已下线）原 `lib/settings.js` webServer prefix | settings.js 不再申请 webServer 能力，设置页数据改由宿主注入 `props.configForm` | 【已核实·静态】 |
 | HS4 | `live-config.js` 路径决议 | `configPath → DSH_EXTRA_PLAN_CONFIG_PATH → configEditor.documentPath`；不读旧预设目录 | 【已核实·静态】 |
 | HS5 | `settings.js` owner → `preset-sync.js` `configEditor.edit` | 当前规范 settings 行缺项补齐/保存只 edit 唯一全局行；合法 12 项与 6 键 gateWords 重述不丢键；规范行持久化的 gateWords 缺失或非法时整组回落当前资产默认并补齐；资产损坏严格失败且零写。设置写入统一走宿主 ConfigForms `form.mutate`；自建写入端点已随兼容插件下线删除；插件不直写 patch | 【已核实·静态+专项】 |
 | HS6 | `preset-definition.generated.yml` | 纯 definition 的 id/name/description/order/plugins；由生成器维护，preset-sync 交官方 adapter | 【已核实·静态】 |
@@ -157,7 +157,7 @@ rc.1、rc.2 是活动兼容目标，rc.3 是当前目标，rc.4、rc.5 是新增
 | HK6a | `model-routing.js` listModels/listProviders | strict（严格）先枚举并验证原样 ID；原样均未通过时用本轮目录验证唯一的大小写变体；同层提供方排序不变，均未通过则直接继承原父路由；legacy（兼容）仅查原有单提供方，依次匹配原样、唯一变体 | 【已核实·静态】 |
 | HK6b | `model-routing.js` prepareCall/stream | 候选使用正式候选档位，真实 OK probe 仍限额 1 并完整消费，超时/abort 独立；兜底不探测主会话，直接继承其模型及实际推理档位 | 【已核实·静态】 |
 | HK7 | `tools/pre-execute` | waterfall（瀑布式处理）；三锚点闸门（route/purpose/clarify）与组判定；next 默认 allow | 【已核实·静态】 |
-| HK8 | 八个钩子 `payload.agent`（第 8 处 index.js:554） | agentEvents fused 形状；assemble 用 context.agent、工具钩子用 exec.agent | 【已核实·静态】 |
+| HK8 | 八个钩子 `payload.agent` | agentEvents fused 形状；assemble 用 context.agent、工具钩子用 exec.agent | 【已核实·静态】 |
 | HK9 | tool-jobs 通知 | `source.kind='tool-jobs'` 且 `form='notice'`；插件只用有效完成通知解除当前会话的 list_agents 查询限制，去重按消息 ID | 【已核实·静态；本次变更实机待验证】 |
 | HK10 | step-06 事件夹具 | 事件负载必须与真实 subagent/ask/tool 形状一致 | 【已核实·静态】 |
 | HK11 | `cordis.patch.yml` 单条 insert | 核心 patch 仅一条 `dsh-extra-plan-settings` 全局行；carrier、同步与官方 adapter 均归同一 owner 内部 | 【已核实·静态】 |
@@ -195,10 +195,10 @@ HK23 当前无定义，不补造编号；HS7-HS11、HS27 与 HK18 均为已退�
 | SD6 | assistant/message usage/source provider/model | usage ledger 字段来源 |
 | SD7 | PTC dispatch start/dispatch | root/parent/sub call 与 content/isError |
 | SD13 | v4 request/header 不落 system 字段；system 段以独立 system/message 事件落盘（source.kind=system-prompt） | F 段=bootstrap persona 与手写 tool:read 文案、L 段=宿主原文（含 run_code SDK 指引）；代码对 system/message 零读取，真实判据是装配段名 tools:sdk / tools:ptc-only；旧现场见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文) |
-| SD10 | `session.seq` + `snapshotEvents(from,to)` | **已退役（改造 11）**：账本改为插件启动扫描会话日志，不再需要会话事件序号与增量区间读取，运行时折叠已删除；宿主该能力仍在，本插件不再依赖，仅作历史耦合记录 |
-| SD10-A | `ctx.get('sessionQuery')` 的会话观察租约 `observeSession(sessionId)（本仓调用均不传 options）`（宿主默认 `projectionMode` 为 `all`） | 返回 `SessionObservation`（extends `Disposable`，调用方 `finally` 释放）；**账本已不再经此租约（改造 11 起改为启动扫描会话日志）**，该租约现在只服务异步钩子的 gate 判定与预算计数；同步兜底（@deprecated `snapshotEvents`）的实际使用者不止两处：闸门 getState（index.js:601）、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照（index.js:1044/1469） |
+| SD10 | `session.seq` + `snapshotEvents(from,to)` | **已退役**：账本由插件启动扫描会话日志维护，不再需要会话事件序号与增量区间读取；宿主该能力仍在，本插件不再依赖，仅作历史耦合记录 |
+| SD10-A | `ctx.get('sessionQuery')` 的会话观察租约 `observeSession(sessionId)（本仓调用均不传 options）`（宿主默认 `projectionMode` 为 `all`） | 返回 `SessionObservation`（extends `Disposable`，调用方 `finally` 释放）；**账本不经此租约（由启动扫描会话日志维护）**，该租约现在只服务异步钩子的 gate 判定与预算计数；同步兜底（@deprecated `snapshotEvents`）的实际使用者不止两处：闸门 getState、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照 |
 | SD11 | `Session.requestHeader().config` | 顶层 provider/model 与 fallback（回退）来源 |
-| SD12 | sandbox/mode append | 旧 child floor 已删除；仅按当前 Session 的精确 `session.header.agentPreset` 固定四目标：`extra-plan-planner`/`extra-plan-prober`=`read-only`，`extra-plan-reviewer`/`extra-plan-executor`=`workspace-write`。三入口 `created`/`pre-step`/`pre-execute` 均先绑定后 `next`；Session隔离：本 child 的 mode 事件仅向当前 Session 追加 `mode=目标`、`source=delegation`，不读 parent/default、不共享 mode，显式 override 仅本 Session，已匹配幂等、漂移修复后 append（同一 child 通常先后出现两条 `sandbox/mode`：首条为宿主继承值、实测常为 `workspace-write`，第二条才是按角色纠正的目标值；判定须比对纠正事件 `seq` 早于首个 `tool/call`）；无 policy 仍追加，不以缺 service 跳过绑定。宿主 `workspace-write` 仅是宿主 mode，不授模型 write/edit、shell mutation、control/run_code 或 MJS 权；reviewer 仍受原 write/edit、shell mutation、control、run_code 硬拒，executor 仍受自身 control、run_code、路由批准门禁。mode 不授新 save 权；save例外保留为可信 Host atomicCommit 受控例外：planner 仅 `save_plan`、已认领 prober 仅 `save_probe`，executor/reviewer 无 save，原资格/合同/预算/cwd/链接/有限清理不变。证据按静态/单元/装配与普通Node落盘分层，真实工具OS/owner、真实Session工具隔离、真实只读保存及HUMAN均 `NOT-RUN`。
+| SD12 | sandbox/mode append | 仅按当前 Session 的精确 `session.header.agentPreset` 固定四目标：`extra-plan-planner`/`extra-plan-prober`=`read-only`，`extra-plan-reviewer`/`extra-plan-executor`=`workspace-write`。三入口 `created`/`pre-step`/`pre-execute` 均先绑定后 `next`；Session隔离：本 child 的 mode 事件仅向当前 Session 追加 `mode=目标`、`source=delegation`，不读 parent/default、不共享 mode，显式 override 仅本 Session，已匹配幂等、漂移修复后 append（同一 child 通常先后出现两条 `sandbox/mode`：首条为宿主继承值、实测常为 `workspace-write`，第二条才是按角色纠正的目标值；判定须比对纠正事件 `seq` 早于首个 `tool/call`）；无 policy 仍追加，不以缺 service 跳过绑定。宿主 `workspace-write` 仅是宿主 mode，不授模型 write/edit、shell mutation、control/run_code 或 MJS 权；reviewer 仍受原 write/edit、shell mutation、control、run_code 硬拒，executor 仍受自身 control、run_code、路由批准门禁。mode 不授新 save 权；save例外保留为可信 Host atomicCommit 受控例外：planner 仅 `save_plan`、已认领 prober 仅 `save_probe`，executor/reviewer 无 save；资格/合同/预算/cwd/链接/有限清理按既有口径执行，不因该例外放宽。证据按静态/单元/装配与普通Node落盘分层，真实工具OS/owner、真实Session工具隔离、真实只读保存及HUMAN均 `NOT-RUN`。
 | SD14 | agents.get(parentSession) | 父链与主会话 fallback（回退） |
 | SD15 | llm.listModels | legacy（兼容） advisory（建议）/strict（严格）候选 |
 | SD16 | skill-filesystem/bundledSkillDir（换通道：trustedHost=true → node:fs；watch:false；旧 customSkillDirs 因 ctx.fs 扫 asar 抛非 absent 错被 registry 整体跳过） | 当前 skill 载体；旧 customSkillDirs 静态注册与更旧 resolve/register 仅历史 |
@@ -273,7 +273,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插�
 | `0.2.2-rc.2`（活动兼容） | 既有冻结版本的定向隔离回归、设置/安装、v4 取证和限定复用的 context-gate 证据；该版物理载体为 `dsh-doc` | 仅限对应冻结版本和用例，不代表当前源码、完整矩阵或生产通过；其余未执行项记 `NOT-RUN`，实机仍 HUMAN |
 | `0.2.2-rc.3`（当前目标） | 有安装树静态源码对照；未执行该版本的定向隔离矩阵 | 运行证据 `NOT-RUN`；真实装载、重启及 PTC 等实机仍 HUMAN |
 | `0.2.2-rc.4`（兼容声明） | 无对应版本的运行证据，不借用 rc.5 或其他版本结果 | `NOT-RUN`；实机仍 HUMAN |
-| `0.2.2-rc.5`（兼容声明） | 显式 rc.5 只读安装代码根上的仓库隔离回归；2026-11-28 `step-04` 路由与写闸门专项 1048 通过、0 失败。 | 仅限当次冻结源码及用例；完整版本矩阵 `NOT-RUN`，真实装载、部署、GUI 与生产仍 HUMAN。 |
+| `0.2.2-rc.5`（兼容声明） | 显式 rc.5 只读安装代码根上的仓库隔离回归。 | 仅限当次冻结源码及用例；完整版本矩阵 `NOT-RUN`，真实装载、部署、GUI 与生产仍 HUMAN。 |
 
 ## ⑧ 两项 HUMAN 欠账（全部未销账）
 
@@ -371,7 +371,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插�
 
 **二、宿主事实（重复行不报错）**
 
-- Cordis Loader 对同 id 条目不做唯一性校验、不报错（静默共存）：历史取证（0.2.1-rc.2 安装根） `node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js` 的 `ensureId` 只为缺 id 的条目补随机 id（且仅避让 `store` 键），入口装载与 `resolve` 均无唯一性断言，因此 profile patch 里并列的两条 `- id: dsh-extra-plan-settings` 不会被宿主拒绝。
+- Cordis Loader 对同 id 条目不做唯一性校验、不报错（静默共存）：`ensureId` 只为缺 id 的条目补随机 id（且仅避让 `store` 键），入口装载与 `resolve` 均无唯一性断言，因此 profile patch 里并列的两条 `- id: dsh-extra-plan-settings` 不会被宿主拒绝。
 - 同 id 的旧/非规范行即使在 raw 中共存，也不按历史 ID 取值：当前 settings locator 先按 id + 规范 name 过滤；构造期多规范命中为 `ambiguous` 严格拒绝，运行期 fail-safe 仅沿用当前 apply 快照/内置默认，不能理解为旧行迁移。
 
 **三、装载期严格校验与运行期热读**
@@ -425,9 +425,9 @@ CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插�
 
 **四、批次登记与修正清单（已移入历史归档）**：16 项登记口径、14 处已修正修改点与「不改文件 2 项」的逐项清单整体见[历史故障与机制归档](ai-历史故障与机制归档.md#围栏完善批次登记与修正清单)；台账正文不再保留批次计数与完成过程。
 
-**五、探查证据（五份报告 + 本轮线索）**
+**五、探查证据（五份报告 + 线索）**
 
-- 本轮线索：`.extra-plan/线索-宿主耦合围栏完善-session3-20261208194615123-14556-0.md`
+- 线索：`.extra-plan/线索-宿主耦合围栏完善-session3-20261208194615123-14556-0.md`
 - HS 段：`.extra-plan/线索-HS宿主服务注册面盘点-32f1c073-20261208193738041-14556-0.md`
 - HK 段：`.extra-plan/线索-HK段钩子与组合契约盘点-8cb8f2aa-20261208193840370-14556-0.md`
 - SD 段：`.extra-plan/线索-SD段宿主读取点盘点-8f136f40-20261208194038467-14556-0.md`
@@ -436,4 +436,4 @@ CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插�
 
 **状态行**
 
-【已核实·静态】：围栏基线于当日代码全绿；不作通过、不销任何 HUMAN 欠账。
+【已核实·静态】：围栏基线代码全绿；不作通过、不销任何 HUMAN 欠账。
