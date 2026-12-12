@@ -394,7 +394,7 @@ export function apply(ctx, config) {
     registerSavePlan, registerSaveProbe, registerEditPlanDraft, probeClaimFor,
     lastSessionAnchors, pollGuardCounters,
     subCallCounters, toolJobsNoticesConsumed,
-    recordRunCodeDeny, takeRunCodeDenyRecords, recordProbeClaim,
+    recordRunCodeDeny, takeRunCodeDenyRecords, recordProbeClaim, saveBootstrapWhen,
   } = runtimeLifecycle
   const noteRunCodeSubCall = (agent, sessionId, rid) => runtimeLifecycle.noteRunCodeSubCall(sessionId, rid, exploreBudget(agent))
   const consumeToolJobsNotice = (agent, message) => {
@@ -478,8 +478,8 @@ export function apply(ctx, config) {
   const gateToolFactories = createGateToolFactories({ gateRuntime, ask: askGateUser, getState: (agent) => deriveFlowState(sessionEvents(agent !== undefined && agent !== null ? agent.session : undefined), gateRuntime) })
   const gateToolRegistered = new WeakSet()
   // 与 registerSavePlan/registerSaveProbe 同构的 per-apply 注册：幂等、服务缺失只 warn、
-  // 绝不向 agent/created 抛出。省略 when＝闸门工具不做相位屏蔽（save 工具引导期隐藏，
-  // 闸门工具必须随时可调）；子代理不可见由调用点的 !isSubagentChild 条件保证。
+  // 绝不向 agent/created 抛出。第三参复用 saveBootstrapWhen（与 save 三工具同一 when 引用，不复制函数体）：
+  // 引导相位不下发 extra_plan_gate，首个 durable tool/call 之后（L 相位）恢复下发；子代理不可见仍由调用点的 !isSubagentChild 条件保证。
   function registerGateTool(agent) {
     if (gateToolRegistered.has(agent)) return
     // B5：注册经 lib/host/tools.js 取用（方法名不在此出现）；是否注册、幂等与重名/错误分类仍全部在此。
@@ -490,7 +490,7 @@ export function apply(ctx, config) {
     }
     let outcome
     try {
-      outcome = registerTool(agent, gateToolFactories.defineGateTool(agent))
+      outcome = registerTool(agent, gateToolFactories.defineGateTool(agent), { when: saveBootstrapWhen })
     } catch (error) {
       // 定义构造自身抛出：迁移前它与 register 抛出同处一个 try、走同一套分类，此处折叠进同一分类入口。
       outcome = { ok: false, reason: 'threw', value: undefined, error }

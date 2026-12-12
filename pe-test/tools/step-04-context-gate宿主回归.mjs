@@ -853,6 +853,17 @@ try {
   const c0TraceLength = trace.length
   const c0LastToolNames = requestToolNamesOf(trace[c0TraceLength - 1])
   const c0Restrictable = root.tools.view(handle.agent).restrictableNames
+  // request.tools（F 面）：引导期 wire 面 = restrict allow（bootstrapShellTools ∪ bootstrapCommonTools）∩ 可收窄名。
+  // 期望值由环境自动推导：已注册的必须在场、平台未装的允许缺席；集合外出现即判白名单失效。
+  const F_FACE_ALLOWED_TOOL_NAMES = ['bash', 'pwsh', 'read']
+  const fFaceExpected = F_FACE_ALLOWED_TOOL_NAMES.filter((name) => c0Restrictable.has(name))
+  const fFaceToolNames = requestToolNamesOf(trace[0])
+  check('F阶段真实request.tools恰为引导允许集∩可收窄名（闸门/save工具相位屏蔽生效）',
+    trace.length >= 1
+      && fFaceExpected.length > 0
+      && fFaceToolNames.length === fFaceExpected.length
+      && fFaceExpected.every((name) => fFaceToolNames.includes(name)),
+    JSON.stringify({ fFaceToolNames, expected: fFaceExpected, allowed: F_FACE_ALLOWED_TOOL_NAMES }))
   check('C=0真实request.tools不含两个cordis展示工具且两名仍可收窄（restrict deny 生效）',
     c0LastToolNames.length > 0
       && CORDIS_FIXTURE_TOOL_NAMES.every((name) => !c0LastToolNames.includes(name))
