@@ -29,7 +29,7 @@ const makeTmpDir = (label) => { const dir = join(ROUTE_FIXTURE.home, 'tmp', Stri
 const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
 const AGENT_RUNTIME_PATH = fileURLToPath(new URL('../../lib/agent-runtime.js', import.meta.url))
 const SHELL_MUTATION_PATH = fileURLToPath(new URL('../../lib/shell-mutation.js', import.meta.url))
-// 注：gate-decisions/usage-ledger/runtime-lifecycle 的路径锚点随 M6 源码 includes 断言一并退役。
+// 注：gate-decisions/usage-ledger/runtime-lifecycle 的路径锚点由生产模块定义，测试侧不做源码文本匹配。
 import { registerHostDeps } from '../_shared/host-deps.mjs'
 // 宿主契约：planner 身份判据是会话 header.agentPreset（插件 isPlannerChild 读该值，descriptor.mode 不再参与）。
 const PLANNER_PRESET = 'extra-plan-planner'
@@ -539,7 +539,7 @@ for (const [rowId, toolName, presetId] of [['tool-subagent', 'subagent', 'extra-
 // ── ③ 真实监听器拦截行为（[任务5]，mock ctx 走插件 apply） ─────────────
 // 取径订正：C=1 创造 skill 面不再经 agentPresets.resolve('cordis') 运行期注册
 // （该 resolve 只返回 {id[,broken]}，path 恒 undefined），改为预设 skill-filesystem
-// 行 config.bundledSkillDir 静态注册——故 agentPresets/skills mock 与其断言整体退役。
+// 行 config.bundledSkillDir 静态注册——测试侧因此不需要 agentPresets/skills mock，也不为其设断言。
 function makeHarness(config = {}) {
   const listeners = {}
   const variables = []
@@ -1621,7 +1621,7 @@ const askQuestionsE = { questions: [{ id: 'q1', options: [{ label: '主会话探
   const concurrentHarness = makeHarness({ anchoredBootstrap: false, exploreBudget: concurrentExploreBudget })
   const plannerAEvents = [DESC, umE(), ...Array.from({ length: 8 }, (_, i) => [callE('read', 'pa-' + i), okE('pa-' + i, 'ok')]).flat()]
   const plannerBEvents = [DESC, umE()]
-  // 改造8 起 pre-step 预算提醒走 sessionQuery 租约（lib/agent-session.js observeSessionLeaseOf）：
+  // pre-step 预算提醒走 sessionQuery 租约（lib/agent-session.js observeSessionLeaseOf）：
   // mock agent 补一个最小租约服务，租约契约 = { events, [Symbol.dispose]() }（宿主 SessionObservation 同形）。
   const sessionQueryCtx = (events) => ({
     get: (name) => (name === 'sessionQuery'
@@ -1708,7 +1708,7 @@ for (const route of writeGateRoutes) {
 
 
 r = preExecute(harness, mainRouteMain, 'subagent_probe', {})
-// 委派工具参数表已无后台标志，原「缺后台即拒」断言退役 → 缺省参数同样放行（后台约束在宿主层）。
+// 委派工具参数表无后台标志，缺省参数即放行（后台约束在宿主层）。
 checkTrue('R19 主会话 main 态 subagent_probe(无后台参数) → 放行（后台闸门已上移宿主层）', r.kind === 'allow')
 // 待认领计数等价补记：原 R18/R20/R21 三次后台参数放行各挂 1 个待认领计数（供 C1/C2/C2b 认领，见 C1 区注释），随旧参数删除；此处补两次与 R19 同形的无参放行，维持 main-1 待认领计数=3（C1 消费 1、C2 不消费、C2b 仍可认领）。这两次调用的返回值不被读取，作用是维持 main-1 待认领计数为 3，供 C1、C2、C2b 消费。
 r = preExecute(harness, mainRouteMain, 'subagent_probe', {})
@@ -2663,7 +2663,7 @@ const hpReadText = hpRead !== undefined && typeof hpRead.text === 'string' ? hpR
 check('P1 HP0 主会话首轮 tools 恰为 [run_code]', hpMain.tools.map((tool) => tool.name), ['run_code'])
 check('P2 HP0 sections 恰为 persona/read 两项（宿主 tools:ptc-only 段已停用）', hpMain.sections.map((section) => section.name), ['extra-plan-bootstrap', 'tool:read'])
 checkTrue('P3 HP0 无顶层 read、无 SDK/Cordis，contexts 清空', !hpMain.tools.some((tool) => tool.name === 'read') && !hpMain.sections.some((section) => section.name === 'tools:sdk' || section.name === 'tool:cordis') && Array.isArray(hpMain.contexts) && hpMain.contexts.length === 0)
-// P4（与 P4a 重复的逐字等值断言）已于 S4 退役：文案正文契约由 P4a 的 hintReadOk 结构化判据覆盖。
+// P4 的文案正文契约由下方 P4a 的 hintReadOk 结构化判据覆盖，不再单设逐字等值断言。
 checkTrue('P4a HP0 tool:read 含核心要素（tools.read/file_path/run_code）且不含官方骨架与宿主原文',
   hintReadOk(hpReadText) && !hpReadText.includes('Use the read tool') && !CORDIS_PRESENTATION_TOOLS.some((name) => hpReadText.includes(name)))
 checkTrue('P4b HP0 tool:read 不是宿主直通骨架文本（不含「Use the read tool」且不等于直通夹具）', hpReadText !== HOST_READ_FIXTURE && !hpReadText.includes('Use the read tool'))
@@ -3254,8 +3254,8 @@ const captureFilteredSdkWarnings = async (fn) => {
   return messages
 }
 
-// P4-0/P4-2：行为层不变量（源码级 includes 断言已于 S4 退役：账本无灌表/单计数入口等事实
-// 已由 P4-0、P4-2 disposed/fold 行为用例覆盖，不再读 .js 源码做文本匹配）。
+// P4-0/P4-2：行为层不变量——账本无灌表/单计数入口等事实由 P4-0、P4-2 的 disposed/fold 行为用例
+// 覆盖，测试不读 .js 源码做文本匹配。
 checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id 幂等', (() => {
   const behaviorHarness = makeHarness({ anchoredBootstrap: false })
   const events = []
@@ -3484,7 +3484,7 @@ function functionBodyOfSource(source, signature) {
 }
 {
   const indexSource = readFileSync(PLUGIN_PATH, 'utf8')
-  // 唯一裁剪调用点判据（B5-2 迁移后调用名是宿主适配层的 restrictTools(，不再是 tools 服务直呼 restrict(）
+  // 唯一裁剪调用点判据（调用名是宿主适配层的 restrictTools(，不再是 tools 服务直呼 restrict(）
   const restrictToolsCallSites = indexSource.match(/restrictTools\(/g) ?? []
   const countOfText = (text, needle) => text.split(needle).length - 1
   const armBody = functionBodyOfSource(indexSource, 'function armToolRestriction(')
@@ -4038,6 +4038,9 @@ for (const generation of [['ptc', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch'
 }
 
 // 旧出厂词负例：定制 runtime 下路线只由 route 枚举推进，出厂词出现在 label 上也不改变状态，deny 文案只含当前定制词。
+// 防御性回归：模型手写 label／自加 (Recommended) 后缀的攻击面由专用 extra_plan_gate 收口
+// （见 pe-test/docs/ai-历史故障与机制归档.md 的「旧实现与已退役路径」第 6 条）；
+// GW17-GW19 保留用于锁死「状态机只认 route 枚举、不认 routeLabel 文本」这一实现不变量。
 const oldWordValue = { gate: 'route', route: 'none', routeLabel: '直接执行', purpose: null, note: '', noteLabel: '其他说明', outcome: 'answered' }
 const oldWordEvents = [umE(), callE('extra_plan_gate', 'o1', gateJson({ gate: 'route' })), okE('o1', gateJson(oldWordValue))]
 check('GW17 定制 runtime 下提交旧出厂词 label（route=none）→ route/purpose 全部未确认', decisions.deriveFlowState(oldWordEvents, customRuntime), { route: 'none', clarified: false, purpose: 'none' })
@@ -4260,7 +4263,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const hostPluginMountCodeOnly = codeLinesOf(hostPluginMountText)
   const extraDefinitions = SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.EXTRA_PLAN)
   const exploreDefinition = SETTING_DEFINITIONS_E.find((item) => item.key === 'exploreBudget')
-  // 与迁移前等价：12 项 descriptor 仍逐个经 schemaField 映射成宿主字段，默认值取 descriptor、字段仍 volatile；
+  // 12 项 descriptor 逐个经 schemaField 映射成宿主字段，默认值取 descriptor、字段仍 volatile；
   // 只是 default/volatile 的字段链改由 lib/host/schema.js 的 fieldOf 承接（settings.js 内不得再出现第二份字段链）。
   checkTrue('T9-3l settings 行 Config 由 12 项 descriptor 映射构造，extra-plan 11 项均经 schemaField volatile',
     extraDefinitions.length === 11 &&
@@ -4270,7 +4273,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     /toHostSchema\(\s*F\.objectOf\(/.test(settingsCodeOnly) &&
     hostSchemaCodeOnly.includes('return boxed(field.default(definition.defaultValue).volatile())') &&
     !settingsCodeOnly.includes('.volatile()'))
-  // 与迁移前等价：integer 字段仍带整数步进与下界，只是该约束由 fieldOf 的 integer 分支给出；
+  // integer 字段带整数步进与下界，该约束由 fieldOf 的 integer 分支给出；
   // settings.js 侧必须仍把 descriptor 交给 fieldOf（既丢委托也丢约束都会红）。
   checkTrue('T9-3m exploreBudget descriptor 为整数字段默认 18，settings schema 统一使用 z.number().step(1).min(1)',
     exploreDefinition !== undefined && exploreDefinition.scalarType === 'integer' && exploreDefinition.defaultValue === 18 && exploreDefinition.ui.min === 1 && exploreDefinition.ui.step === 1 && settingsCodeOnly.includes('fieldOf(definition)') && hostSchemaCodeOnly.includes('field = z.number().step(1).min(1)'))
@@ -4416,7 +4419,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
 
   // 登记点从「await child.plugin(officialAgentPreset)」收进 lib/host/plugin-mount.js 的 mountPlugin（宿主 ctx.plugin
   // 同步交出可释放句柄，等待语义落在句柄 dispose 上），官方包的动态加载收进 lib/host/agent-preset.js。
-  // 判据与迁移前等价：preset-sync 仍把官方 adapter 交给唯一挂载点、仍由 host 层加载官方包并 await 释放，
+  // 判据：preset-sync 把官方 adapter 交给唯一挂载点、由 host 层加载官方包并 await 释放，
   // 且仍无自建 registry——丢挂载、丢官方 adapter、自建 registry 都会红。
   const hostAgentPresetText = readFileSyncE(fileURLToPath(new URL('../../lib/host/agent-preset.js', import.meta.url)), 'utf8')
   const officialAdapterMount = /\bmountPlugin\(\s*port\s*,\s*officialAgentPreset\s*,/.test(presetSyncSource)

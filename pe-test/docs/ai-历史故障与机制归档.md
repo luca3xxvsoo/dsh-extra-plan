@@ -15,6 +15,7 @@
 3. **旧运行面**：`tool:cordis` 段、7 项 Cordis 工具、`codeRuntime`、`agentPresets.resolve/skills.register`、旧 workflow worker 包和旧工具结果信封不属于当前合同；旧 `customSkillDirs` 已被 `bundledSkillDir` 取代；当前只保留两项 Cordis 展示工具、`ptcRuntime` 与当前 PTC dispatch。
 4. **旧兼容面**：0.1.2-rc.1～0.1.5-rc.2 的同码兼容、旧 `session.jsonl.zstd` 主世代、旧 profile 副本和旧预设迁移链只作历史回放背景；该历史快照当时的 peer 范围为 0.1.7-rc.1/rc.2 与 0.2.0-rc.1/rc.2，0.2.0-rc.2 仅有用户提供的范围受限 HUMAN 基线（2026-10-01 rc2 兼容反馈批次），不能把该命名批次之外的修复说成已通过。
 5. **旧流程**：原 13 步流程已由主会话探查二选一、route→purpose→clarify、批准和执行/验收交接替换；旧步骤编号只用于历史报告配对。
+6. **旧普通 ask 闸门面（A14/A15/A41-1～A41-4 与 7.6-B 旧词无效退役）**：早期三类闸门（route/purpose/clarify）依赖模型手写普通 `ask_user_question` 的选项与问序，因而存在两类真实失败模式——模型用旧出厂词、模型自加 `(Recommended)`/`（推荐）` 后缀伪造选项；当时以 A14/A15（普通 ask 的选项与结构校验）、A41-1～A41-4（目的闸门选项形态与问序）、7.6-B（改词后旧 label 不得复活）作为实机判据。专用 `extra_plan_gate` 上线后，选项与问序一律由插件按当前 `gateWords` 生成，模型只传 `gate` 枚举参数、既不能也不需关心具体词，上述攻击面在结构上不可达：普通 ask 由 `mainGateReason` 直接放行且不推进任何字段，`recommended` 只接受与当前选项原文一致的值（否则 `INVALID_RECOMMENDED`）。故这 6 项按「已退役·放行（编号保留）」处理，编号不删除、不计入实机覆盖、不再要求实机取证；等价保护改由 `step-04` 直呼面静态断言承担——其中 `GW17-GW19` 保留作**防御性回归**，断言「状态机只认 `route` 枚举、不认 `routeLabel` 文本」，防止实现退化后文本伪造重新生效。
 
 ## 故障与修复时间线
 
@@ -383,6 +384,28 @@ PTC 子调用被拒时，宿主曾把中文闸门 reason 包进英文 `code run 
 - 六类注入的命中与漏判：同一行内条件打印命中，`if` 与打印跨行且块内有 pass 计数则漏判；恒真 `x===x` 与 `length>=0` 命中，裸 `true` 与 `obj` 非空判断漏判；`try/catch` 吞错命中，promise 的 `catch` 漏判；条件被注释掉且块内有 pass 计数漏判；同源自证 0 命中。
 - 结论：静态形态扫描不能作为防假绿门禁。本次实际出现的三类恒绿（同源自证、trap 未接线、S07-3 同源）零命中，新写的 step-06-08 共 318 行断言仅命中 1 条，对重构后的新式脚本基本失明。
 - 替代方向：改为注入式变异自检——向被测逻辑注入恒真、吞错、未接线等变异，验证对应断言确实能红；不再靠扩充形态词表判绿。
+
+## 围栏完善批次登记与修正清单
+
+自 [ai-宿主耦合台账](ai-宿主耦合台账.md) 迁入：原台账「四、本轮 16 项登记与修正状态」整节（16 项登记口径、已修正 14 处修改点、不改文件 2 项）。逐项编号与括号内的「台账 Lxx」均为修改前的行号口径，只作批次过程留痕，不作当前基线；各条结论的现行口径以台账对应 HS/HK/SD/CF 表行为准。
+
+- 登记口径：16 项登记＝15 项漂移＋1 项澄清（CF13）；15 项漂移＝13 项改正文（HS 5／HK 2／SD 4 含 SD10-A 拆两点／CF 2：CF11 与 settings-contract 注释）＋2 项不改文件（client.js 行数 596/595 属主会话口述更正、CF13 为澄清项）；改文件共 14 处修改点（SD10-A 拆两点使 SD 段 5 处）。
+- 已修正（14 处修改点，逐项现行口径）：
+1. HS2（台账 L40）：行 id 同时是命名空间、configForms key；详情槽 id 实测 `dsh-extra-plan-settings-global`（lib/client.js L580）——已修正。
+2. HS12（台账 L45）：父路由继承；本仓无显式 agentOptions 行配置（仅 agent.cordis.yml L283/L315 注释提及）——已修正。
+3. HS13（台账 L46）：`parsePresetYaml` 仅空 documents 返回 undefined（lib/preset-yaml.js）——已修正。
+4. HS35（台账 L68）：Config 元数据本仓只用 `.step/.min/.max/.default/.volatile` 语义——已修正。
+5. HS37（台账 L70）：`ctx.get(tools)` 方法面 `register/schemas/definitions/view`，本仓无 tools.get( 调用——已修正。
+6. HK8（台账 L96）：八个钩子 `payload.agent`（第 8 处 index.js:554），assemble 用 context.agent、工具钩子用 exec.agent——已修正。
+7. HK20（台账 L107）：child 判据为 header.origin/delegationDepth + subagent/descriptor，parentSession 不参与——已修正。
+8. SD2（台账 L127）：三代名清单只在 pe-test/_shared/session-finder.mjs 与 pe-test/_shared/v4-tool-result.mjs——已修正。
+9. SD13（台账 L133）：代码对 system/message 零读取，真实判据是装配段名 tools:sdk / tools:ptc-only——已修正。
+10. SD10-A 第 1 处（台账 L135）：`observeSession(sessionId)`，本仓调用均不传 options——已修正。
+11. SD10-A 第 2 处（台账 L135）：同步兜底的实际使用者不止两处——闸门 getState（index.js:601）、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照（index.js:1044/1469）——已修正。
+12. SD28（台账 L153）：`TokenUsage` 为 input/output/cache 字段（reasoning 在 lib/usage-ledger.js 命中 0）——已修正。
+13. CF11（台账 L186）：退役说明行与 L33 总表同口径——CF1/CF2 与 CF11（已随兼容插件下线删除）已删除，作为历史归档，不列当前安装合同——已修正。
+14. settings-contract 注释（`lib/settings-contract.js` L162）：注释已为「11 项 UI 设置」——已修正；该项是实际改了文件的修改点：同一提交里已把该行注释的「10 项」改成「11 项」（git 记录可查），不是仅登记。
+- 不改文件（2 项）：client.js 行数 596/595——主会话口述更正，台账与围栏都不以行数为判据，不改文件；CF13（客户端注册面 `exports.inject=[slots,locale,configForms]`）——澄清项，CF 表已按现口径记录，不改正文，计入「＋1 项澄清」。
 
 ## 旧实机取证样例与预算观察
 摘自修订前的实机闸门测试流程。没有明确版本或日期的样例不补造；以下数值不用于当前验收。

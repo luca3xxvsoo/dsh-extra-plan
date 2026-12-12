@@ -223,7 +223,7 @@ const skillFsConfigText = skillFsBlockText.slice(skillFsBlockText.indexOf('\n  c
 const skillFsRow = Array.isArray(rows) ? rows.find((row) => row.id === 'skill-filesystem') : undefined
 check('T1 skill-filesystem 行保留 watch:false 与 bundledSkillDir、不含 customSkillDirs', skillFsRow !== undefined && skillFsRow.config !== undefined && skillFsRow.config.watch === false && skillFsConfigText.includes('bundledSkillDir:') && !skillFsConfigText.includes('customSkillDirs:'))
 check('T1 作者源保留官方 preset registry 说明', agentText.includes('dsh-agent-preset-registry 会拒绝挂载'))
-// B2：YAML exploreBudget 是作者真源，生成模块只保存派生 fallback；非法 source 不覆盖 sentinel。
+// YAML exploreBudget 是作者真源，生成模块只保存派生 fallback；非法 source 不覆盖 sentinel。
 const packageJson = JSON.parse(readFileSync(coreManifestFile, 'utf8'))
 const generatedText = readFileSync(generatedFile, 'utf8')
 const EXPECTED_DEFAULT_SETTINGS = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头', exploreBudget: 18, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false }

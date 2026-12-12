@@ -327,7 +327,7 @@ async function runMode(mode, defaultSandboxMode) {
       return agent
     }
     const { createAgentRuntime } = await import('../../lib/agent-runtime.js')
-    // createAgentRuntime({ getAgents, sandboxPolicy, warn }) 已不接受账本折叠回调（运行时同步折叠随改造11删除），
+    // createAgentRuntime({ getAgents, sandboxPolicy, warn }) 已不接受账本折叠回调（运行时同步折叠已移除），
     // 此处不再传该残壳实参；工厂签名收敛属方案3 范围。
     const runtime = createAgentRuntime({ getAgents: () => root.agents, sandboxPolicy, warn: () => {} })
     const mainSessionId = 'role-preset-' + scenarioKey + '-main'

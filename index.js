@@ -6,7 +6,7 @@
 // 配置值来自宿主 live source；此处注释不是第二个真源。
 
 
-// F 段（HP 首轮）tool:read 的内置兜底文案（= 预设 agent.cordis.yml 的 bootstrapReadHint 示例，逐字一致）。
+// tool:read 的内置兜底文案（= 预设 agent.cordis.yml 的 bootstrapReadHint 示例，逐字一致）。
 // 除代码外用中文；要点保留：工具名 read 与程序内 tools.read(...) 调用形态、file_path 必填。
 // 参数默认值与返回形状由宿主 read 契约（dsh-tool-fs）单独承载，不写进本文案。
 // 与宿主 read 契约的人工核对见台账 HS26。
@@ -177,11 +177,11 @@ export const Config = toHostSchema(F.objectOf({
 // per-session 重试账本 malformedRetried 按 sessionId 分桶（本插件每个会话各持一份 apply
 // 实例，模块级 Map + sessionId 键在「模块共享/每会话独立」两种装载模型下语义一致），
 // disposed 时按 sessionId 回收（见 agent/disposed 监听器）。
-// 注入形状（已按当前宿主源码核实；2026-09-25 订正）：developer/message 在已知事件白名单
+// 注入形状（按当前宿主源码核实）：developer/message 在已知事件白名单
 // （dsh-session lib/types/known-event-types.js L36）；append 必须带 surfaceOp:'append'
 // （dsh-session lib/index.js L294-308）；message 需非空 id、role='developer'、source.kind
 // 非空字符串、content 数组（同文件 L1151-1176）；纯文本 content 不得带 headerSeq（L246-256）。
-// **原记「invariant.js 无该分支（故无需坐标）」已被宿主源码证伪**：v4 行准入要求
+// v4 行准入要求
 // developer/message 自带 turn/step 且均为 ≥1 的整数，宿主 append 只补 seq/time、绝不补坐标，
 // 坐标必须由调用方给出（实机报错为 SessionFormatError: developer/message turn must be a
 // non-negative safe integer）；关系校验 companion 未挂载于活动 profile，故只需满足行准入。
@@ -233,7 +233,7 @@ function malformedRecovery(payload) {
   }
 }
 
-// profile 事实、绝对根、hostCapabilities 与路径上下文统一由 lib/host/paths.js 提供（B2 收敛）：
+// profile 事实、绝对根、hostCapabilities 与路径上下文统一由 lib/host/paths.js 提供：
 // 本地重复的 profile 事实解析与路径上下文构造已删除，相关能力改为导入（含 installAnchorOf）。
 function resolveDocumentTargetFor(host, agent) {
   const facts = profileFacts(host)
@@ -337,7 +337,7 @@ export function apply(ctx, config) {
   // webFetch 热读：运行期 restrict 逐会话生效（改值免重启），链与 creativeMode 同源（settings 行 → cfg 快照 → 内置默认）。
   const webFetchOn = (agent) => liveConfig.get('webFetch', agent)
   const bootstrapPersona = typeof cfg.bootstrapPersona === 'string' ? cfg.bootstrapPersona : 'You are a helpful software engineer assistant.'
-  // 变量②：F 段（HP 首轮）tool:read 的手写文案；空串/非字符串一律回退内置同文案兜底。
+  // 变量②：F 段 tool:read 的手写文案；空串/非字符串一律回退内置同文案兜底。
   const bootstrapReadHint = typeof cfg.bootstrapReadHint === 'string' && cfg.bootstrapReadHint !== ''
     ? cfg.bootstrapReadHint
     : BOOTSTRAP_READ_HINT_FALLBACK
@@ -346,7 +346,7 @@ export function apply(ctx, config) {
   let bootstrapShellMissingWarned = false
   const sdkTextCache = createSdkTextCache()
 
-  // 改造11：createUsageLedger 工厂已删除（它只返回 {enabled,path,pathError}，且此处无消费者）。
+  // 此处不持有账本工厂与其 {enabled,path} 快照（本处无消费者）。
   // 账本默认路径经 settings root effect 由 Worker 调用 startupArchive：
   // lib/usage-ledger.js 的 LEDGER_DIRECTORY（'logs/dsh-extra-plan'）与 ARCHIVE_FILE_NAME
   // （'extra-plan-usage-ledger.jsonl'）经 Host 路径授权解析为 <host 根>/logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl。
@@ -372,9 +372,8 @@ export function apply(ctx, config) {
   })
 
   // ── C=1 创造模式的官方 skill 面（T5-3 取径订正）────────────────────────────
-  // 旧实现（0.1.2-rc.1~0.1.5-rc.2）在 apply 期经 agentPresets.resolve('cordis') 取 shipped
-  // 预设目录后 skills.register 两个 SKILL.md。宿主 resolve() 只返回 {id[,broken]}，
-  // 恒无 path → 整块静默失效（预设挂载成功但 skill 永远不注册）。
+  // skill 只能静态注册：agentPresets.resolve('cordis') 只返回 {id[,broken]}、恒无 path
+  // → 经它取 shipped 预设目录再 skills.register 两个 SKILL.md 会静默失效（预设挂载成功但 skill 永远不注册）。
   // 现取径 = 静态注册：预设 skill-filesystem 行的 config.bundledSkillDir 指向
   // @deepseek-ai/dsh-agent-preset 包内 skills/（见 agent.cordis.yml），三个 SKILL.md 随
   // skill-filesystem 行进入本预设组合；换通道后旧 customSkillDirs 经 ctx.fs 扫 asar 抛
@@ -482,8 +481,8 @@ export function apply(ctx, config) {
   // 引导相位不下发 extra_plan_gate，首个 durable tool/call 之后（L 相位）恢复下发；子代理不可见仍由调用点的 !isSubagentChild 条件保证。
   function registerGateTool(agent) {
     if (gateToolRegistered.has(agent)) return
-    // B5：注册经 lib/host/tools.js 取用（方法名不在此出现）；是否注册、幂等与重名/错误分类仍全部在此。
-    // 服务取不到或 register 非函数时沿用迁移前的合并判据与原文案：只 warn、不注册。
+    // 注册经 lib/host/tools.js 取用（方法名不在此出现）；是否注册、幂等与重名/错误分类仍全部在此。
+    // 服务取不到或 register 非函数时合并为同一判据：只 warn、不注册（文案固定 'extra-plan: tools service unavailable — extra_plan_gate not registered'）。
     if (!hasToolsMethod(agent, TOOLS_METHODS.register)) {
       console.warn('extra-plan: tools service unavailable — extra_plan_gate not registered')
       return
@@ -492,7 +491,7 @@ export function apply(ctx, config) {
     try {
       outcome = registerTool(agent, gateToolFactories.defineGateTool(agent), { when: saveBootstrapWhen })
     } catch (error) {
-      // 定义构造自身抛出：迁移前它与 register 抛出同处一个 try、走同一套分类，此处折叠进同一分类入口。
+      // 定义构造自身抛出与 register 抛出同处一个 try、走同一套分类，此处折叠进同一分类入口。
       outcome = { ok: false, reason: 'threw', value: undefined, error }
     }
     if (outcome.ok) {
@@ -500,7 +499,7 @@ export function apply(ctx, config) {
       return
     }
     if (outcome.reason !== 'threw') {
-      // 探测与调用之间服务消失：沿用「服务不可用」原文案与不注册语义（迁移前同一分支）。
+      // 探测与调用之间服务消失：与上一分支同语义——「服务不可用」原文案、不注册。
       console.warn('extra-plan: tools service unavailable — extra_plan_gate not registered')
       return
     }
@@ -612,8 +611,8 @@ export function apply(ctx, config) {
   // 单一存储：agent → (source → { disposer, filter })；同 agent 同 source 已 arm 即幂等返回。
   const toolRestrictions = new WeakMap()
   const anchoredDiagState = new WeakMap()
-  // 工具面收编（B5）：tools 服务取数、可收窄名快照、注册与 restrict 取用一律经 lib/host/tools.js，
-  // 本文件不再出现 register/view/restrict 方法名。取数口径与 B4 已迁移的 register/schemas 消费点一致：
+  // 工具面收编：tools 服务取数、可收窄名快照、注册与 restrict 取用一律经 lib/host/tools.js，
+  // 本文件不再出现 register/view/restrict 方法名。取数口径与 lib/host/tools.js 一致：
   // 服务取不到、get 不存在或 get 抛错一律折叠为「不可用」，绝不因此抛出。
   // 可收窄名快照：view(agent).restrictableNames 是 restrict 前的可收窄名集合（宿主 view 语义）；
   // 取不到时返回 null，由调用方按「名单无法校验」处理（restrict 对未知名整次抛错）。
@@ -952,7 +951,7 @@ export function apply(ctx, config) {
   }
   host.on('agent/pre-step', async (payload, next) => {
     const decision = await next()
-    // 首轮相位判定改用 observeSession 租约快照（改造8：异步钩子不再经 deprecated 同步通道）；
+    // 首轮相位判定用 observeSession 租约快照（异步钩子不再经 deprecated 同步通道）；
     // 租约拿不到时退化为未传 events，由 isBootstrapPhase 内部兜底，判定逻辑不变。
     let lease
     let gated
@@ -1036,7 +1035,7 @@ export function apply(ctx, config) {
         // 预算告知（先于 suffix 拼接，suffix 为空也生效）+ 阈值提示（剩余 ≤3 且未注入过时追加一条）。
         const budgetNotice = budgetNoticeText(exploreBudget(agent))
         let messages = decision.messages.map((message) => withPlannerPromptSuffix(withBudgetNotice(message, budgetNotice), plannerPromptSuffix(agent)))
-        // 改造8：本钩子是 async 钩子且已持有 observeSession 租约，事件一律取租约快照；
+        // 本钩子是 async 钩子且已持有 observeSession 租约，事件一律取租约快照；
         // 租约不可用时记账相关逻辑（工具计数与阈值提示）显式跳过，不再回落 deprecated 同步快照通道。
         const leaseEvents = lease === undefined ? undefined : lease.events
         if (!Array.isArray(leaseEvents)) return { ...decision, messages }
@@ -1106,8 +1105,8 @@ export function apply(ctx, config) {
 
   // 4) 会话销毁：同步状态回收 + 单会话状态回收。必须保持同步回调——agent/disposed 是
   //    emit/void，宿主调用监听器后只对返回的 Promise 挂 catch、不等待完成。
-  //    改造8 起没有 final usage fold：用量账本由插件启动时扫描会话日志维护（改造11 起收敛到
-  //    lib/usage-ledger.js 单文件），本监听器不读事件、不写账本，也不再持有任何 usage cursor。
+  //    本监听器不读事件、不写账本、不持有任何 usage cursor：用量账本由插件启动时扫描会话日志维护
+  //    （唯一实现为 lib/usage-ledger.js）。
   //    顺序不可换：① 先释放 sdkTextCache；② 保留 pendingProbeClaims 的剩余数量告警语义，再删除
   //    该 session 的待认领计数（含 runCodeDenyRecords 的 PTC 拒绝记录桶）；③ 最后按
   //    sessionId 依次回收 lastSessionAnchors、toolJobsNoticesConsumed、
@@ -1317,8 +1316,8 @@ export function apply(ctx, config) {
     // 本判定链一律经 DTO 取事实，判决与 deny 文案仍由既有闸门函数决定。
     const call = toolExecutionOf(exec)
     if (exec === null || exec === undefined) {
-      // 与迁移前同口径：null/undefined 入参旧实现在此取 agent 字段即上抛（不放行）；其它非对象入参
-      // 旧实现取不到 agent 即放行，仍由 DTO 的 hasAgent=false 覆盖。
+      // null/undefined 入参必须抛 TypeError（不放行）；其它非对象入参取不到 agent 即放行，
+      // 仍由 DTO 的 hasAgent=false 覆盖。
       throw new TypeError('extra-plan: tools/pre-execute 需要宿主 ToolExecution 对象')
     }
     if (call.hasAgent !== true) return next()
@@ -1327,11 +1326,11 @@ export function apply(ctx, config) {
     // （宿主 assemble 早于 agent/pre-step）即为 L 段完整工具面。
     // 释放逻辑单一来源 releaseAnchoredToolRestriction（含诊断落盘），此处不内联释放实现。
     releaseAnchoredToolRestriction(agent)
-    // 单次会话事件快照（P1-4）：本钩子内全部消费点（锚点扫描、tool-jobs 通知扫描、角色判定、
+    // 单次会话事件快照：本钩子内全部消费点（锚点扫描、tool-jobs 通知扫描、角色判定、
     // planner 闸门、main 闸门与状态推导）复用同一份快照引用，只取一次。宿主无参快照返回缓存全量
-    // 视图（无新事件即同一引用），故此处只做快照来源收敛与可读性整理——本批**不减少**各消费点
+    // 视图（无新事件即同一引用），故此处只做快照来源收敛与可读性整理——不减少各消费点
     // 各自的 O(n) 扫描次数（6 个独立循环各自保持 O(n)）。
-    // 改造8：tools/pre-execute 是同步钩子；普通路径仍同步取一次 execEvents，只有名称解析按需返回 Promise，
+    // tools/pre-execute 是同步钩子；普通路径仍同步取一次 execEvents，只有名称解析按需返回 Promise，
     // 不新增 deprecated 读取，也不把监听器整体异步化。
     const execEvents = sessionEvents(agent.session)
     // 新用户消息或 send_message 续轮时，仅重置当前会话的列表与 rootCall 计数。

@@ -60,10 +60,10 @@ import * as runtimeStatic from '../../lib/runtime-static.js'
 import * as agentRuntime from '../../lib/agent-runtime.js'
 const roleGenerator = await import('../../scripts/generate-runtime-defaults.mjs')
 const usageStats = await import('./step-99-用量统计.mjs')
-// 改造11：三账本模块已合并为唯一账本模块（usageArchiveModule），旧名别名不再保留。
+// 唯一账本模块（usageArchiveModule）是账本读写的唯一入口，不保留旧名别名。
 import * as usageArchiveModule from '../../lib/usage-ledger.js'
 import { startUsageLedgerBackground } from '../../lib/usage-ledger-background.js'
-// 改造11：旧 active→archive 路径推导入口已随三模块合并删除，测试内按唯一账本文件名本地拼接（与插件默认口径一致）。
+// active→archive 路径推导入口不由账本模块提供，测试内按唯一账本文件名本地拼接（与插件默认口径一致）。
 const STEP00_ARCHIVE_FILE_NAME = 'extra-plan-usage-ledger.jsonl'
 import { DEFAULT_EXPLORE_BUDGET as GENERATED_DEFAULT_EXPLORE_BUDGET, DEFAULT_PLANNER_PROMPT_SUFFIX as GENERATED_DEFAULT_PLANNER_PROMPT_SUFFIX } from '../../lib/preset-defaults.generated.js'
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, mkdirSync, mkdtempSync, writeFileSync, renameSync, unlinkSync, statSync, utimesSync } from 'node:fs'
@@ -2185,7 +2185,7 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
       assertArchiveRejected('M6 ' + label + '真实archiveLedger拒绝', text, code, 'dsh-m6-' + index + '-invalid-v2')
     }
 
-    // M6-B1：多行归档模块严格解析中途预算超时；阶段探针锚定 parse-archive（active 语义删除后由 parse-active 改锚）。
+    // 多行归档模块严格解析中途预算超时；阶段探针锚定 parse-archive。
     // 预算阈值刻意放宽（60000ms），超时唯一来源是 onCheck 阶段探针，不依赖真实时钟与机器速度。
     {
       const budgetDir = makeWTemp('dsh-g3-budget-parse')
@@ -2218,7 +2218,7 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
         checkTrue('M6-B1 多行解析首行处理后budget-timeout：命中parse-archive循环、零发布IO且旧账本字节不变', parseFailure !== undefined && parseFailure.code === 'budget-timeout' && parseChecks === 5 && parsePhaseChecks[0] === 'start' && parsePhaseChecks[1] === 'parse-archive' && parsePhaseChecks.slice(1).every((phase) => phase === 'parse-archive') && parseIo.write === 0 && parseIo.move === 0 && parseIo.remove === 0 && archiveBytesOf(budgetArchive) === parseBefore && archiveResiduals(budgetDir).length === 0)
       } finally { rmSync(budgetDir, { recursive: true, force: true }) }
     }
-    // M6-B2：多组 archiveTextOf 序列化中途预算超时；阶段探针锚定 serialize——只有序列化阶段才判超时且发布尚未开始。
+    // 多组 archiveTextOf 序列化中途预算超时；阶段探针锚定 serialize——只有序列化阶段才判超时且发布尚未开始。
     {
       const budgetDir = makeWTemp('dsh-g3-budget-archive-text')
       try {
@@ -2266,7 +2266,7 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
       } finally { rmSync(probeDir, { recursive: true, force: true }) }
     }
 
-    // M6-B3：唯一性阶段必须在入口后处理过至少一行，才在下一轮检查触发预算超时。
+    // 唯一性阶段必须在入口后处理过至少一行，才在下一轮检查触发预算超时。
     {
       const budgetDir = makeWTemp('dsh-g3-budget-unique')
       try {
@@ -2299,7 +2299,7 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
         checkTrue('M6-B3 唯一性阶段首行处理后budget-timeout：阶段顺序正确且无发布IO/账本不变/无锁残留', failure !== undefined && failure.code === 'budget-timeout' && uniqueChecks === 3 && phaseChecks[0] === 'start' && phaseChecks.indexOf('parse-archive') > 0 && phaseChecks.indexOf('unique') > phaseChecks.indexOf('parse-archive') && phaseChecks.slice(-3).every((phase) => phase === 'unique') && io.write === 0 && io.move === 0 && io.remove === 0 && archiveBytesOf(budgetArchive) === before && !existsSync((budgetArchive + '.lock')) && archiveResiduals(budgetDir).length === 0)
       } finally { rmSync(budgetDir, { recursive: true, force: true }) }
     }
-    // M6-B4：当前实现没有独立 archiveEntries 阶段，改用现有 publish 入口检查覆盖发布前拒绝。
+    // 当前实现没有独立 archiveEntries 阶段，发布前拒绝由现有 publish 入口检查覆盖。
     {
       const budgetDir = makeWTemp('dsh-g3-budget-publish')
       try {
@@ -2336,7 +2336,7 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     checkTrue('M6 archive预算超时循环在发布前拒绝且账本字节不变', budgetFailure !== undefined && budgetFailure.code === 'budget-timeout' && archiveBytesOf(archive) === budgetBefore && !existsSync((archive + '.lock')) && archiveResiduals(dir).length === 0)
 
     // 故障点按「IO 类型 + 该类型调用序号」注入，不依赖内部临时件命名（lib 改文件名不影响本组）。
-    // 改造11 发布只剩「写临时件 → rename 覆盖」两步且无备份/回滚，故故障点收敛为 2 个（写、rename）。
+    // 发布只经「写临时件 → rename 覆盖」两步且无备份/回滚，故故障点恰为 2 个（写、rename）。
     const publishFaultCases = [
       ['archive-temp-write', 'write', 1],
       ['archive-publish-move', 'move', 1],
@@ -3203,7 +3203,7 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     mkdirSync(layoutLib, { recursive: true })
     mkdirSync(layoutOtherCwd, { recursive: true })
     for (const name of ['usage-ledger.js', 'usage-ledger-background.js', 'usage-ledger-worker.js', 'path-policy.js', 'role-contract.js', 'runtime-static.js']) copyFileSync(join('lib', name), join(layoutLib, name))
-    // 复制闭包补齐 lib/host/：lib/usage-ledger.js 现 import './host/usage-log.js'（B7 引入），
+    // 复制闭包补齐 lib/host/：lib/usage-ledger.js 现 import './host/usage-log.js'，
     // 只复制上述 6 个扁平文件会让被复制包解析不到该说明符（ERR_MODULE_NOT_FOUND）；宿主目录整体带上，
     // 后续 import 链新增宿主模块也无需再改这里。判据不变：仍是同目录 type布局 + 不同 cwd 下加载并归档。
     mkdirSync(join(layoutLib, 'host'), { recursive: true })
@@ -5493,7 +5493,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     checkTrue('DRAFT-ADD 补写缺失的 groups 后全链转正', addDone.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0)
   }
   {
-    // DRAFT-L191：旧格式（普通 Markdown，无 spec-draft 封装）草稿一律拒绝——行级编辑与旧 Markdown 草稿都已退役。
+    // 旧格式（普通 Markdown，无 spec-draft 封装）草稿一律拒绝——行级编辑与旧 Markdown 草稿均不受支持。
     // 夹具正文取已回填「修改位置：」的合法方案，用来证明被拒理由是格式而不是正文内容。
     const root = makeWTemp('dsh-plan-repair-l191-plain')
     const exec = draftExecOf(root)
@@ -5546,7 +5546,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     const originalCheck = pair.checklist()
     check('DRAFT-S 待修区保留错类型与未知键的原值', JSON.parse(pair.envelope().json), spec)
     checkTrue('DRAFT-S 验收卷不重复数据，报错逐项指路', !originalCheck.includes('groups') && ['spec.tasks[0].expectations', 'spec.groups[0].reason', 'spec.extra'].every((part) => pair.error.includes(part)))
-    // 行级编辑已退役：任何 line/text/drop/insert（含与 jsonPath 并存）都整批拒绝且零写回。
+    // 行级编辑不受支持：任何 line/text/drop/insert（含与 jsonPath 并存）都整批拒绝且零写回。
     for (const [label, edits] of [
       ['空编辑', []],
       ['行级改文本', [{ line: 1, text: '- 派遣说明：伪装正文' }]],
@@ -5672,7 +5672,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   checkTrue('DRAFT14 非白名单路径全部被拒（根目录/空 base/非 draft 目录/缺 方案-验收- 前缀）且零落盘', draftRejectErrors.length === draftRejections.length && draftRejectErrors.every((message) => message.includes('edit_plan_draft') && message.includes('一律拒绝')) && JSON.stringify(draftTreeOf(draftEditRoot)) === JSON.stringify(draftBeforeReject))
   const draftMissing = await draftEditTools.draft.execute({ path: draftSavePlanDir + '/draft/方案-draft-missing.md_mid', edits: [{ jsonPath: 'tasks', value: [] }] }, draftExecOf(draftEditRoot))
   checkTrue('DRAFT15 白名单内但草稿不存在 → not-saved、返回请求路径且不创建文件', draftMissing !== null && typeof draftMissing === 'object' && draftMissing.status === 'not-saved' && Array.isArray(draftMissing.paths) && draftMissing.paths.length === 1 && draftSamePath(draftMissing.paths[0], join(draftEditDir, '方案-draft-missing.md_mid')) && draftMissing.lineCount === 0 && draftEditTools.io.length === 0 && !existsSync(join(draftEditDir, '方案-draft-missing.md_mid')) && !draftNamesOf(draftSavePlanRoot).some((name) => name.endsWith('.md')))
-  // ⑦ 行级编辑与旧 Markdown 草稿都已退役：普通正文草稿带行级 edits 一律 not-saved、零写回、零转正。
+  // ⑦ 行级编辑与旧 Markdown 草稿均不受支持：普通正文草稿带行级 edits 一律 not-saved、零写回、零转正。
   const draftEditOriginal = ['行一', '行二', '行三', '行四']
   const draftEditPlanName = '方案-' + draftEditBase + '.md_mid'
   const draftEditCheckName = '验收-' + draftEditBase + '.md_mid'

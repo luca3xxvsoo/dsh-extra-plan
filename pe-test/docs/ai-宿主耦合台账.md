@@ -230,7 +230,7 @@ HK23 当前无定义，不补造编号；HS7-HS11、HS27 与 HK18 均为已退�
 | SD42 | 宿主行 config 键真值表 | `maxBytes`、`sampleOverCapGlobResults`、`thresholdChars/headChars/tailChars`、`allowParallelInProgress`（宿主侧 `z.boolean().required()`）、`fetch/searchTimeoutMs`、`watch`、`bundledSkillDir` |
 | SD43 | ask 选项推荐后缀 | 宿主无结构化推荐字段（`AskUserQuestionOption` 只有 `label` 与 `description`），推荐等于 `label` 末尾后缀（`(Recommended)`、`(recommended)`、全角圆括号「（推荐）」、半角圆括号「(推荐)」四种写法），由 Web 端 `dsh-client-ui-user-questions` 的 `parseRecommendedLabel` 剥离后渲染推荐徽标；单选仅对首项预选、多选对全部推荐项预选，草稿与回答值都保留原 `label`（含后缀）；宿主工具 schema 原文要求推荐项排首位并追加 `(Recommended)`。状态【已核实·静态】 |
 
-SD8 与 SD36 已退役并移入历史归档、不补造定义；SD9 是历史缺定义编号、保留不补；SD34 是本插件不调用 `sessionProjections.stateOf` 的反向记录；SD13 已由 2026-10-23 实机核证定义为 system 段落盘形态合同。
+SD8 与 SD36 已退役并移入历史归档、不补造定义；SD9 是历史缺定义编号、保留不补；SD34 是本插件不调用 `sessionProjections.stateOf` 的反向记录；SD13 定义为 system 段落盘形态合同。
 
 ## ⑤ 当前 CF：安装配置面
 
@@ -423,25 +423,7 @@ CF1/CF2（extra-plan postinstall/distribute-preset）与 CF11（已随兼容插�
 - R8 的三类旁路事实：`node:os` 导入（OS 事实）、`process.env` 的 `DSH_` 前缀直读（环境事实）、宿主根标识符 `dshHomePath`／`dshDataRoot` 裸引用（根事实）；非 host 文件三类命中一律判红，策略型 `R8.forbiddenSpecifiers`／`R8.forbiddenIdentifiers`／`R8.allowedEnvReads` 只能人工评审后手改，观测型 `R8.facts` 由 `--update` 回写（只判 missing），`lib/host/**` 前缀免检。
 - R9 的路径授权链：非 host 文件的 fs 路径实参必须来自授权函数产物（member 形态或已登记 `R9.allowedCallees` 的 call 形态）或登记变量（variable 形态，登记在 `R9.allowedPathArgs`），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法（`R9.fdPositionMethods`）豁免；pathContext 不得以含 workspaceRoot／hostDataRoot／hostCapabilities 键的对象字面量构造；观测型 `R9.callFacts` 由 `--update` 回写（只判 missing），`lib/host/**` 前缀免检。
 
-**四、本轮 16 项登记与修正状态**
-
-- 登记口径：16 项登记＝15 项漂移＋1 项澄清（CF13）；15 项漂移＝13 项改正文（HS 5／HK 2／SD 4 含 SD10-A 拆两点／CF 2：CF11 与 settings-contract 注释）＋2 项不改文件（client.js 行数 596/595 属主会话口述更正、CF13 为澄清项）；改文件共 14 处修改点（SD10-A 拆两点使 SD 段 5 处）。
-- 已修正（14 处修改点，逐项现行口径）：
-1. HS2（台账 L40）：行 id 同时是命名空间、configForms key；详情槽 id 实测 `dsh-extra-plan-settings-global`（lib/client.js L580）——已修正。
-2. HS12（台账 L45）：父路由继承；本仓无显式 agentOptions 行配置（仅 agent.cordis.yml L283/L315 注释提及）——已修正。
-3. HS13（台账 L46）：`parsePresetYaml` 仅空 documents 返回 undefined（lib/preset-yaml.js）——已修正。
-4. HS35（台账 L68）：Config 元数据本仓只用 `.step/.min/.max/.default/.volatile` 语义——已修正。
-5. HS37（台账 L70）：`ctx.get(tools)` 方法面 `register/schemas/definitions/view`，本仓无 tools.get( 调用——已修正。
-6. HK8（台账 L96）：八个钩子 `payload.agent`（第 8 处 index.js:554），assemble 用 context.agent、工具钩子用 exec.agent——已修正。
-7. HK20（台账 L107）：child 判据为 header.origin/delegationDepth + subagent/descriptor，parentSession 不参与——已修正。
-8. SD2（台账 L127）：三代名清单只在 pe-test/_shared/session-finder.mjs 与 pe-test/_shared/v4-tool-result.mjs——已修正。
-9. SD13（台账 L133）：代码对 system/message 零读取，真实判据是装配段名 tools:sdk / tools:ptc-only——已修正。
-10. SD10-A 第 1 处（台账 L135）：`observeSession(sessionId)`，本仓调用均不传 options——已修正。
-11. SD10-A 第 2 处（台账 L135）：同步兜底的实际使用者不止两处——闸门 getState（index.js:601）、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照（index.js:1044/1469）——已修正。
-12. SD28（台账 L153）：`TokenUsage` 为 input/output/cache 字段（reasoning 在 lib/usage-ledger.js 命中 0）——已修正。
-13. CF11（台账 L186）：退役说明行与 L33 总表同口径——CF1/CF2 与 CF11（已随兼容插件下线删除）已删除，作为历史归档，不列当前安装合同——已修正。
-14. settings-contract 注释（`lib/settings-contract.js` L162）：注释已为「11 项 UI 设置」——已修正；该项是实际改了文件的修改点：同一提交里已把该行注释的「10 项」改成「11 项」（git 记录可查），不是仅登记。
-- 不改文件（2 项）：client.js 行数 596/595——主会话口述更正，台账与围栏都不以行数为判据，不改文件；CF13（客户端注册面 `exports.inject=[slots,locale,configForms]`）——澄清项，CF 表已按现口径记录，不改正文，计入「＋1 项澄清」。
+**四、批次登记与修正清单（已移入历史归档）**：16 项登记口径、14 处已修正修改点与「不改文件 2 项」的逐项清单整体见[历史故障与机制归档](ai-历史故障与机制归档.md#围栏完善批次登记与修正清单)；台账正文不再保留批次计数与完成过程。
 
 **五、探查证据（五份报告 + 本轮线索）**
 
