@@ -1,9 +1,12 @@
 # 按需规划模式 https://github.com/luca3xxvsoo/dsh-extra-plan
 
+## 升级须知
+
+升级版本前需要**停用插件**，否则会出现升级失败自动回退。升级后需重启DSH
+
 ## 诊断日志
 
-位于数据根下（Windows：`%USERPROFILE%\.dsh\logs\dsh-extra-plan\`）。
-每行一个 JSON，均为追加写入，**仅供排查问题，可随时删除，不影响插件功能**。
+位于数据根下（Windows：`%USERPROFILE%\.dsh\logs\dsh-extra-plan\`）
 
 | 文件 | 用途 |
 |:--|:--|
