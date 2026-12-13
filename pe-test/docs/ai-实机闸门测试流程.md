@@ -256,7 +256,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 2. **PTC 索引 run_code#3（第二轮 2A；本轮不执行）**（5 成员）：subagent_plan / save_probe / subagent / subagent_probe / job_output（wait:true）
 3. 直呼放行侧（**主会话 write 正向放行探针**）：直呼 write 写 `pe-test/reports/` 下一个临时文件 → read 验证存在 → 删除该临时文件（0 用户操作）；同批使用确认不存在的作业 ID 直呼 `job_kill`（A52：宿主报作业不存在，无插件路线拒绝）
 4. **A46 放行侧**：直呼 save_plan（结构化 spec 合法、无方括号未探查/待确认标记、无证据引用）→ 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组 → read 验证两文件存在且可读（0 用户操作）；探针约束：plan 正文只含卷首＋任务，`[检查N]` 与 `[全局验收]` 只写进验收清单（写进方案会走文本层往返自证失败：顶层 `save_plan: 渲染往返自证失败（插件内部缺陷，请勿用 edit_plan_draft 修复）：`、嵌套原文才是「文件级任务合同校验不通过（共 N 条诊断）」，且不落草稿）
-5. 直呼对照：cordis_inspect_list（任意路线放行、无文案）；cordis_inspect_query 仍只读，Client 查询有界等待（默认 10000ms 为口径、非实测），不把工具可见或 mock allow 记作真实业务执行通过。
+5. 直呼对照：cordis_inspect（任意路线放行、无文案；其 list 语义即 query 缺省），Client 查询有界等待（默认 10000ms 为口径、非实测），不把工具可见或 mock allow 记作真实业务执行通过。
 
 | 命中 A | 成员/路径 | 期望文案关键句 |
 |:--|:--|:--|
@@ -267,7 +267,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 | `A16` | 组 成员 job_output（wait:true） | `job_output 禁止带 wait: true 前台等待。…` |
 | `A52` | 直呼 job_kill（route=main） | 无拒绝文案：job_kill 放行（宿主侧 job owner 隔离自理；取确认不存在的 ID，宿主返回业务文案 `unknown job <job_id>`，不是闸门文案） |
 | write 正向放行 | 直呼 write（route=main）写 `pe-test/reports/` 临时文件 | 无拒绝文案：write 放行、临时文件创建成功（read 验证存在）并删除清理（main 写权限取证，A01/A02/A07 的反向对照） |
-| Cordis 对照 | 直呼 cordis_inspect_list | 无拒绝文案（任意路线放行）；cordis_inspect_query 只读且 Client 有界等待（默认 10000ms 为口径、非实测） |
+| Cordis 对照 | 直呼 cordis_inspect | 无拒绝文案（任意路线放行）；该工具只读且 Client 查询有界等待（默认 10000ms 为口径、非实测） |
 | MCP 静态名对照 | run_code 内 `tools['mcp__chrome-devtools-mcp__list_pages']({})` 单/双引号、注释、嵌套参数 | 静态 name 保留真实连字符名、dynamic=false；不放开点访问、拼接、转义或 `tools[var]` |
 | `A46` | 直呼 save_plan（合法参数） | 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md）；read 验证两文件存在且可读 |
 
@@ -487,7 +487,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 **状态前置**：选「主会话执行」后 route=main、purpose=none、clarified=false（与 3.2.2 同一路线）。全部成员为 run_code 形态、逐调用点独立 try/catch。
 
-**成员与 A 编号（集合与 3.2.2 同批完全一致）**：组 `run_code#3b`（5 成员）= subagent_plan / save_probe / subagent / subagent_probe / job_output（`wait: true`）；同窗搭车：闸门 `tools.extra_plan_gate({ gate: 'route' })` 单成员（U2b 动作本身）、Cordis 对照（cordis_inspect_list 放行、cordis_inspect_query 只读有界等待，默认 10000ms 口径、非实测）、`A46` 放行侧（save_plan 单成员）、`A52`（route=main，确认不存在的作业 ID，`tools.job_kill` 独立单成员）、以及**主会话 write 正向放行**（`tools.write` 单成员，写 `pe-test/reports/` 临时文件 → read 验证 → 删除；main 写权限取证）。
+**成员与 A 编号（集合与 3.2.2 同批完全一致）**：组 `run_code#3b`（5 成员）= subagent_plan / save_probe / subagent / subagent_probe / job_output（`wait: true`）；同窗搭车：闸门 `tools.extra_plan_gate({ gate: 'route' })` 单成员（U2b 动作本身）、Cordis 对照（cordis_inspect 放行、只读且有界等待，默认 10000ms 口径、非实测）、`A46` 放行侧（save_plan 单成员）、`A52`（route=main，确认不存在的作业 ID，`tools.job_kill` 独立单成员）、以及**主会话 write 正向放行**（`tools.write` 单成员，写 `pe-test/reports/` 临时文件 → read 验证 → 删除；main 写权限取证）。
 
 **聚合行期望（逐字取 A 表对应行）**：
 

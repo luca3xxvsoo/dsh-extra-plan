@@ -167,13 +167,14 @@ export const Config = toHostSchema(F.objectOf({
   diagFile: F.string().default(DEFAULT_DIAG_FILE),
 }))
 
-// ── save_probe/任意工具参数截断 → MALFORMED_RESPONSE 整轮致命的限次自愈（v0.3.1） ──────
-// 机制：宿主 dsh-llm-deepseek 在消息流结束处对每个 tool-call 参数严格 JSON.parse，失败抛
-// LlmError('... tool input is invalid JSON', 'MALFORMED_RESPONSE')；该码不在宿主默认重试码集
-// （DEFAULT_RETRYABLE_CODES），llm-retry 直接放行 → agent/request-error waterfall 若无人返回
-// {kind:'retry'}，本轮整体终止。参数非法时工具 execute 根本不会被调用（解析发生在宿主流层），
-// 修复只能落在 request-error 兜底、不能落在 save_probe 工具内；失败回合工具未执行、无副作用，
-// 重试一次是安全的。
+// ── save_probe/任意工具参数截断 → INVALID_TOOL_ARGUMENTS 整轮致命的限次自愈（v0.3.1） ──────
+// 机制：宿主 dsh-llm-deepseek（src/translate.ts checkToolArguments）在消息流结束处对每个
+// tool-call 参数严格 JSON.parse，失败抛 LlmError('Tool call "<name>": <原因>\n\nReceived arguments:\n<参数原文>',
+// 'INVALID_TOOL_ARGUMENTS')；MALFORMED_RESPONSE 只剩协议违规，不再表示工具参数不可解析。该码在宿主
+// 默认重试码集（DEFAULT_RETRYABLE_CODES）内，llm-retry 先按退避重采样；仍失败则到
+// agent/request-error waterfall，若无人返回 {kind:'retry'}，本轮整体终止。参数非法时工具 execute
+// 根本不会被调用（解析发生在宿主流层），修复只能落在 request-error 兜底、不能落在 save_probe
+// 工具内；失败回合工具未执行、无副作用，重试一次是安全的。
 // malformedRecovery 为模块级函数（须被导出供回归冒烟直呼，apply 闭包函数无法导出）；
 // per-session 重试账本 malformedRetried 按 sessionId 分桶（本插件每个会话各持一份 apply
 // 实例，模块级 Map + sessionId 键在「模块共享/每会话独立」两种装载模型下语义一致），
@@ -187,12 +188,13 @@ export const Config = toHostSchema(F.objectOf({
 // 坐标必须由调用方给出（实机报错为 SessionFormatError: developer/message turn must be a
 // non-negative safe integer）；关系校验 companion 未挂载于活动 profile，故只需满足行准入。
 // source 同须用生产者自有 kind，v4 禁止旧包裹形状（kind 取旧兜底值 plugin + plugin 包名字段）；本插件统一 plugin:dsh-extra-plan。
-const MALFORMED_RETRY_HINT = '你上一次的某个工具调用参数在传输中被截断，宿主侧无法把参数解析成合法 JSON，本次请求以 MALFORMED_RESPONSE 失败，该工具未执行、没有产生任何副作用。请在重试时压缩并重写该工具调用的参数：缩短长文本与证据列表、只保留核实结论必需的行号/数值/文案，确保参数是完整合法的 JSON，再原样重发同一调用。'
+const MALFORMED_RETRY_HINT = '你上一次的某个工具调用参数在传输中被截断，宿主侧无法把参数解析成合法 JSON，本次请求以 INVALID_TOOL_ARGUMENTS 失败，该工具未执行、没有产生任何副作用。请在重试时压缩并重写该工具调用的参数：缩短长文本与证据列表、只保留核实结论必需的行号/数值/文案，确保参数是完整合法的 JSON，再原样重发同一调用。'
 
 // sessionId → Set('turn:step')：同一回合同一步只兜底 1 次（防重试死循环）。
 const malformedRetried = new Map()
 
-// 判定链：① 仅明确的工具输入 JSON 解析失败才兜底；② signal.aborted 绝不干扰用户取消；
+// 判定链：① 仅明确的工具参数不可解析才兜底（code=INVALID_TOOL_ARGUMENTS 且 message 为
+// 宿主 translate.ts 的 'Tool call "<name>": …\n\nReceived arguments:\n<参数原文>' 形态）；② signal.aborted 绝不干扰用户取消；
 // ③ agent.session.header.id 非字符串不干预；④ 同 (turn:step) 已兜底过则不重复；
 // ⑤ 首次命中：记账 + 注入中文 developer 提示（模型在重试请求中可见），注入失败只吞掉、
 // 不阻断自愈；⑥ 返回 { kind: 'retry' } → dsh-agent-loop 重试该步。任何意外异常一律
@@ -201,8 +203,11 @@ function malformedRecovery(payload) {
   try {
     if (payload === undefined || payload === null || typeof payload !== 'object') return null
     const failure = payload.failure
-    if (failure === undefined || failure === null || failure.code !== 'MALFORMED_RESPONSE') return null
-    if (typeof failure.message !== 'string' || !/(?:^|:\s*)tool input is invalid JSON[.!]?$/i.test(failure.message)) return null
+    // 0.3.0 判据：code 必须是 INVALID_TOOL_ARGUMENTS（工具参数不可解析的唯一抛出码，协议违规才是
+    // MALFORMED_RESPONSE），且 message 必须是宿主原文形态 Tool call "<name>": <原因>\n\nReceived arguments:\n<参数原文>。
+    // 参数正常但 schema 校验失败走 'Validation failed for tool ...'，前缀不匹配故不进入自愈（重发同一调用无意义）。
+    if (failure === undefined || failure === null || failure.code !== 'INVALID_TOOL_ARGUMENTS') return null
+    if (typeof failure.message !== 'string' || !/^Tool call "[^"]+":[\s\S]*?\n\nReceived arguments:\n/.test(failure.message)) return null
     if (payload.signal !== undefined && payload.signal !== null && payload.signal.aborted) return null
     const agent = payload.agent
     const sessionId = agent !== undefined && agent !== null && agent.session !== undefined && agent.session !== null && agent.session.header !== undefined && agent.session.header !== null
@@ -590,12 +595,12 @@ export function apply(ctx, config) {
   // 0.2.2-rc.1 修复（BUG-1）：宿主装配期以 provider 并集覆盖 waterfall 返回的 tools，改返回 tools 无结构效果，
   // 故引导期工具面收窄只走 ctx.tools.restrict 通道（返回 disposer，首个 tool/call 后释放）。
   // allow = 配置集 ∩ 可收窄名（names(scope).restrictable 优先、取数面兜底）；PTC 折叠与只读 child 一律不 arm。
-  // C=0 工具面裁剪（BUG-1 hideCordis）：两个 cordis 展示工具的可见性同样只走 agent 作用域 restrict 通道（{ deny }）。
-  // deny 只列这两名：run_code 是保留传输名，restrict 会整次抛错。
+  // C=0 工具面裁剪（BUG-1 hideCordis）：cordis 展示工具的可见性同样只走 agent 作用域 restrict 通道（{ deny }）。
+  // deny 只列这一名：run_code 是保留传输名，restrict 会整次抛错；宿主只注册 cordis_inspect（list 语义 = query 省略）。
   // 两条裁剪通路（引导期 allow 收窄、C=0 deny 裁剪）共用单一存储与单一 arm/release：restrict 的唯一调用点
   // 在 armToolRestriction 内，filter 只允许 { allow: [...] } 或 { deny: [...] } 并原样透传（不改写名单内容）。
   // 全路径诊断落盘 <数据根>/logs/dsh-extra-plan/extra-plan-anchored.jsonl（source 区分裁剪通路、filter 落原值）。
-  const CORDIS_PRESENTATION_DENY = ['cordis_inspect_list', 'cordis_inspect_query']
+  const CORDIS_PRESENTATION_DENY = ['cordis_inspect']
   const ANCHORED_BOOTSTRAP_SOURCE = 'anchored-bootstrap'
   const CORDIS_PRESENTATION_SOURCE = 'cordis-presentation'
   // web_fetch 免重启开关：deny 单名走同一条 restrict 通路（source 独立，便于诊断区分）。
@@ -1187,7 +1192,7 @@ export function apply(ctx, config) {
           sdkText = await sdkTextCache.getOrCreate(agent, rendererInput, language, renderer)
         } catch (error) {
           console.warn('extra-plan: filtered tools:sdk render failed (' + (error instanceof Error ? error.message : String(error)) + ')')
-          // 渲染失败时清空 SDK 段：assembly-presentation.js 仅在 typeof sdkText === 'string' 时替换 tools:sdk 文本，不清空会保留宿主未过滤原文（含 cordis_inspect_list/query 声明）
+          // 渲染失败时清空 SDK 段：assembly-presentation.js 仅在 typeof sdkText === 'string' 时替换 tools:sdk 文本，不清空会保留宿主未过滤原文（含 cordis_inspect 声明）
           sdkText = ''
         }
       }

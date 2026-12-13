@@ -1222,7 +1222,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
   })
   const g2SchemasFor = (mode) => mode === 'ptc'
     ? [g2Tool('run_code')]
-    : ['read', 'pwsh', 'write', 'edit', 'cordis_inspect_list', 'cordis_inspect_query'].map((name) => g2Tool(name))
+    : ['read', 'pwsh', 'write', 'edit', 'cordis_inspect'].map((name) => g2Tool(name))
   const g2ToolsFor = (mode) => g2SchemasFor(mode).map((schema) => ({ ...schema }))
   const g2SectionsFor = (mode) => [
     { name: 'extra-plan-bootstrap', text: 'G2 persona sentinel' },
@@ -1233,8 +1233,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
   ]
   const g2AllRestrictableNames = (schemas) => new Set([
     ...schemas.map((schema) => schema.name),
-    'cordis_inspect_list',
-    'cordis_inspect_query',
+    'cordis_inspect',
   ])
   function makeG2Recorder(schemas, options = {}) {
     const recorder = makeArmRecorder(schemas)
@@ -1512,11 +1511,11 @@ function makeArmAgent(id, toolsStub, withAppend) {
   const g2ExactMissingFailure = (row) => row?.event === 'arm-failed'
     && row.source === 'cordis-presentation'
     && row.trigger === 'agent-created'
-    && isDeepStrictEqual(row.filter, { deny: ['cordis_inspect_list', 'cordis_inspect_query'] })
+    && isDeepStrictEqual(row.filter, { deny: ['cordis_inspect'] })
     && row.reason === 'missing-restrictable-names'
-    && isDeepStrictEqual(row.missing, ['cordis_inspect_list', 'cordis_inspect_query'])
+    && isDeepStrictEqual(row.missing, ['cordis_inspect'])
     && isDeepStrictEqual(row.restrictable, ['pwsh', 'read'])
-    && isDeepStrictEqual(row.deny, ['cordis_inspect_list', 'cordis_inspect_query'])
+    && isDeepStrictEqual(row.deny, ['cordis_inspect'])
     && g2FailureKeys(row) === 'deny|event|filter|missing|reason|restrictable|source|trigger'
   const g2ExactNonFunctionFailure = (row) => row?.event === 'arm-failed'
     && row.source === 'anchored-bootstrap'
@@ -2406,7 +2405,7 @@ r = preExecute(harness, planPurposeMain, 'subagent_plan', { task: '规划' })
 checkTrue('R81b subagent_plan 目的已定+无后台参数 → 放行（前台等待断言已随参数删除退役）', r.kind === 'allow')
 r = preExecute(harness, planPurposeMain, 'subagent_plan', {})
 checkTrue('R81c subagent_plan 目的已定+不传参 → allow', r.kind === 'allow')
-r = preExecute(harness, noneMain, 'cordis_inspect_query', {})
+r = preExecute(harness, noneMain, 'cordis_inspect', {})
 checkTrue('R82 cordis 只读族 → allow', r.kind === 'allow')
 r = await preExecute(harness, noneMain, 'run_code', smCode)
 checkTrue('R83 组内 send_message 成员 → allow（白名单已删除，组判定放行）', r.kind === 'allow')
@@ -3346,7 +3345,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
 // ── ⑮ 创造模式装配投影矩阵：2 × 2 × 2 × 2 × 5 = 80 ───────────────────────
 // 使用真实 registry schema 形状的 mock；只断言模型可见 assembly，不把隐藏误报为 runtime binding 安全隔离。
 // M12 独立协议期望：固定工具名不从被测 CORDIS_PRESENTATION_TOOLS 导出生成 fixture；导出相等另行断言。
-const MATRIX_CORDIS_TOOLS = ['cordis_inspect_list', 'cordis_inspect_query']
+const MATRIX_CORDIS_TOOLS = ['cordis_inspect']
 // 创造模式合成 catalog 只保留当前唯一创造 skill dsh-doc（0.3.0-rc.1 单版本路线）；rc.1 旧三名已随收窄删除，
 // agent-experience 是普通项，不进入隐藏集合。
 const MATRIX_CREATIVE_SKILLS = ['dsh-doc']
@@ -3532,7 +3531,7 @@ for (const anchoredBootstrap of matrixAnchoredOptions) {
           const cordisOk = c7Expected === MATRIX_CORDIS_TOOLS.length
             ? cordisSectionHits.length === 0 && (mode === 'ptc' ? topCordisHits.length === 0 : topCordisHits.length === MATRIX_CORDIS_TOOLS.length)
             : cordisSectionHits.length === 0 && topCordisHits.length === 0
-          // deny 通路断言（投影副本不作判据）：C=0 时 restrict({ deny }) 名单恰两名且可收窄名仍含两名
+          // deny 通路断言（投影副本不作判据）：C=0 时 restrict({ deny }) 名单恰为宿主真实单名 cordis_inspect 且可收窄名仍含该名
           // （宿主 names(scope).restrictable 为 restrict 之前集合，allow 收窄后仍可 deny）；C=1 时 deny 名单为空。
           const denyList = matrixDenyCalls.length === 1 && Array.isArray(matrixDenyCalls[0].deny) ? matrixDenyCalls[0].deny : []
           const cordisDenyOk = creativeMode
@@ -3541,7 +3540,7 @@ for (const anchoredBootstrap of matrixAnchoredOptions) {
               && denyList.length === MATRIX_CORDIS_TOOLS.length
               && MATRIX_CORDIS_TOOLS.every((name) => denyList.includes(name))
               && MATRIX_CORDIS_TOOLS.every((name) => matrixRestrictable.has(name))
-          checkTrue('M' + matrixSerial + ' A=' + (anchoredBootstrap ? '1' : '0') + ' C=' + (creativeMode ? '1' : '0') + ' M=' + mode + ' phase=' + phase + ' role=' + role + ' cordis restrict deny（C=0 恰两名且可收窄名保留，C=1 空）', cordisDenyOk)
+          checkTrue('M' + matrixSerial + ' A=' + (anchoredBootstrap ? '1' : '0') + ' C=' + (creativeMode ? '1' : '0') + ' M=' + mode + ' phase=' + phase + ' role=' + role + ' cordis restrict deny（C=0 恰为真实单名且可收窄名保留，C=1 空）', cordisDenyOk)
           const readText = sectionText(assembled, 'tool:read')
           let readOk
           if (anchoredPtc) {
@@ -3592,7 +3591,7 @@ for (const anchoredBootstrap of matrixAnchoredOptions) {
 // 二值化后矩阵总数 = 五维长度之积（anchoredBootstrap × creative × mode × phase × role）
 const expectedMatrixCases = matrixAnchoredOptions.length * matrixCreativeOptions.length * matrixModes.length * matrixPhases.length * matrixRoles.length
 check('装配矩阵案例总数（native/ptc 两轮）', matrixCases, expectedMatrixCases)
-checkTrue('M12 独立Cordis协议期望恰有2项且被测导出仅作独立对拍', MATRIX_CORDIS_TOOLS.length === 2 && new Set(MATRIX_CORDIS_TOOLS).size === 2 && CORDIS_PRESENTATION_TOOLS.length === MATRIX_CORDIS_TOOLS.length && MATRIX_CORDIS_TOOLS.every((name) => CORDIS_PRESENTATION_TOOLS.includes(name)))
+checkTrue('M12 独立Cordis协议期望恰有1项且被测导出仅作独立对拍', MATRIX_CORDIS_TOOLS.length === 1 && new Set(MATRIX_CORDIS_TOOLS).size === 1 && CORDIS_PRESENTATION_TOOLS.length === MATRIX_CORDIS_TOOLS.length && MATRIX_CORDIS_TOOLS.every((name) => CORDIS_PRESENTATION_TOOLS.includes(name)))
 const projectionSource = { tools: [{ name: 'read' }, { name: MATRIX_CORDIS_TOOLS[0] }], sections: [{ name: 'tool:cordis', text: 'hidden' }, { name: 'tools:sdk', text: 'old' }] }
 const projectionCopy = projectAssemblyForPresentation(projectionSource, projectionSource.tools, { sdkText: 'read:' })
 checkTrue('projectAssemblyForPresentation 返回新 assembly 且不原地修改', projectionCopy !== projectionSource && projectionSource.tools.length === 2 && projectionSource.sections[0].name === 'tool:cordis' && projectionCopy.tools.length === 1 && projectionCopy.tools[0].name === 'read' && sectionText(projectionCopy, 'tool:cordis') === '' && sectionText(projectionCopy, 'tools:sdk') === 'read:')
@@ -3801,12 +3800,22 @@ const p2BehaviorFullCalls = p2BehaviorCalls.filter((input) => input.length === p
 checkTrue('P2-18 缓存行为独立夹具：F 输入只渲染 read，L 完整输入只渲染一次且同 key 命中复用', p2BehaviorCalls.length === 2 && p2BehaviorCalls[0].length === 1 && p2BehaviorCalls[0][0].name === 'read' && p2BehaviorFullCalls.length === 1 && p2BehaviorL1 === p2BehaviorL2 && p2BehaviorFText !== p2BehaviorL1)
 const routeSdkAnchor = DSH_PACKAGE_MANIFEST
 if (routeSdkAnchor !== null) {
+  // 0.3.0 宿主 PTC 只有 typescript（内核语言闸只收 typescript，且 dsh-tool-registry-ptc 已移除 Python 导出）：
+  // typescript 必须解析到函数，python 必须抛 unsupported SDK renderer language python，不再要求 python 返回函数。
+  const p218bCaseName = 'P2-18b 实际SDK renderer 使用 language+installAnchor 文件锚（typescript 可解析；python 抛 unsupported）'
   try {
     const routeTsRenderer = await routeAssemblyPresentation.resolveToolsSdkRenderer('typescript', routeSdkAnchor)
-    const routePyRenderer = await routeAssemblyPresentation.resolveToolsSdkRenderer('python', routeSdkAnchor)
-    checkTrue('P2-18b 实际SDK renderer 使用 language+installAnchor 文件锚（typescript/python）', typeof routeTsRenderer === 'function' && typeof routePyRenderer === 'function')
+    let routePyUnsupported = false
+    try {
+      await routeAssemblyPresentation.resolveToolsSdkRenderer('python', routeSdkAnchor)
+    } catch (pythonError) {
+      const pythonMessage = String((pythonError && pythonError.message) || pythonError)
+      if (pythonMessage.includes('unsupported SDK renderer language python')) routePyUnsupported = true
+      else output.error('P2-18b python renderer 抛错文案不符预期: ' + pythonMessage)
+    }
+    checkTrue(p218bCaseName, typeof routeTsRenderer === 'function' && routePyUnsupported === true)
   } catch (error) {
-    checkTrue('P2-18b 实际SDK renderer 使用 language+installAnchor 文件锚（typescript/python）', false)
+    checkTrue(p218bCaseName, false)
     output.error('P2-18b renderer: ' + String(error && error.message || error))
   }
 } else {

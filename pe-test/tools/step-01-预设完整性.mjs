@@ -700,19 +700,19 @@ if (toolCordisRow !== undefined && toolCordisRow.name === '@deepseek-ai/dsh-tool
   fail += 1
   console.log('FAIL  T1 资产预设 tool-cordis 行被改动或形状不符')
 }
-// 结构化核对（不依赖 agent.cordis.yml 的注释原文）：静态集合恰为两个只读工具、
+// 结构化核对（不依赖 agent.cordis.yml 的注释原文）：静态集合恰为宿主真实单名只读工具 cordis_inspect、
 // tool-cordis 行不带 config、且任何 deny 清单都不列已不存在的执行口 cordis_run
 // （deny 未知名会让宿主 tools.restrict() 抛错）。
 const denyHasCordisRun = all.some((row) => row.config !== null && typeof row.config === 'object'
   && Array.isArray(row.config.deny) && row.config.deny.includes('cordis_run'))
 const toolCordisRowStructural = toolCordisRow !== undefined && toolCordisRow.config === undefined
-if (cordisTools.length === 2 && cordisTools.includes('cordis_run') === false
+if (cordisTools.length === 1 && cordisTools.includes('cordis_run') === false
   && toolCordisRowStructural && denyHasCordisRun === false) {
   pass += 1
-  console.log('PASS  Cordis 静态集合恰有 2 项只读工具、不含执行口，且 deny 清单未列 cordis_run')
+  console.log('PASS  Cordis 静态集合恰有 1 项只读工具、不含执行口，且 deny 清单未列 cordis_run')
 } else {
   fail += 1
-  console.log('FAIL  Cordis 静态集合不是 2 项、形状不符或 deny 列了执行口')
+  console.log('FAIL  Cordis 静态集合不是 1 项、形状不符或 deny 列了执行口')
 }
 
 // T1 主 definition executor 行：行身份由 id+name 同源承载、不带 config；同 scope 只允许一行（呈现模式由行身份派生）。

@@ -868,6 +868,15 @@ check('BR7d 两次调用 id 唯一', budgetReminderMessage(REMIND3).id !== msg.i
 // 全组用桩对象：桩 session.append 只记账、桩 agent.session.header.id 固定为 stub- 前缀且各例互不相同，
 // 既不写入任何真实会话，也不与共享重试账本（malformedRetried，按 sessionId 分桶）互相串味。
 const MR_SOURCE = 'plugin:dsh-extra-plan'
+// 0.3.0 真实失败形态（dsh-llm-deepseek src/translate.ts checkToolArguments）：工具参数 JSON.parse 失败
+// 抛 INVALID_TOOL_ARGUMENTS，message = 'Tool call "<工具名>": <解析原因>\n\nReceived arguments:\n<参数原文>'。
+// 旧夹具写死的是 0.2.2 时代的错误码与文案（现宿主源码零命中），继续沿用会让改完的自愈链变成假绿，
+// 故夹具必须与实机报错逐字一致。
+const MR_ARGS_RAW = '{"file_path": "notes.md", "content": "line1'
+const MR_TOOL_ARGUMENTS_FAILURE = Object.freeze({
+  code: 'INVALID_TOOL_ARGUMENTS',
+  message: 'Tool call "write": Unexpected end of JSON input\n\nReceived arguments:\n' + MR_ARGS_RAW,
+})
 function mrStub(tag, patch) {
   const appends = []
   const session = {
@@ -877,7 +886,7 @@ function mrStub(tag, patch) {
       output.detail('[MR-stub:' + tag + '] append ' + type + ' turn=' + payload.turn + ' step=' + payload.step)
     },
   }
-  return { appends, payload: Object.assign({ agent: { session }, failure: { code: 'MALFORMED_RESPONSE', message: 'DeepSeek Messages stream: tool input is invalid JSON' } }, patch) }
+  return { appends, payload: Object.assign({ agent: { session }, failure: MR_TOOL_ARGUMENTS_FAILURE }, patch) }
 }
 // MR1：合法坐标 → 注入一次且携带 ≥1 的 turn/step、source 为生产者自有 kind
 const mrLegal = mrStub('legal', { turn: 3, step: 2 })
@@ -922,12 +931,17 @@ check('MR4b 同 (turn:step) 二次调用返回 null', mrRepeatSecond, null)
 check('MR4c 二次调用不再注入', mrRepeat.appends.length, 1)
 // MR5/MR6：非目标失败码与用户取消一律不干预（透传 null、不注入）
 const mrOtherCode = mrStub('other-code', { turn: 1, step: 1, failure: { code: 'CHANNEL_BROKEN' } })
-check('MR5 非 MALFORMED_RESPONSE → null 不干预', plugin.malformedRecovery(mrOtherCode.payload), null)
+check('MR5 非 INVALID_TOOL_ARGUMENTS → null 不干预', plugin.malformedRecovery(mrOtherCode.payload), null)
 const mrAborted = mrStub('aborted', { turn: 1, step: 1, signal: { aborted: true } })
 check('MR6 signal.aborted → null 不干预', plugin.malformedRecovery(mrAborted.payload), null)
 const mrGeneric = mrStub('ordinary-malformed', { failure: { code: 'MALFORMED_RESPONSE', message: 'DeepSeek Messages SSE contains invalid JSON' } })
 const mrGenericResult = plugin.malformedRecovery(mrGeneric.payload)
 check('MR7 普通响应畸形 → 不重试且无工具提示', [mrGenericResult, mrGeneric.appends.length], [null, 0])
+// MR8/MR9：错误码对但文案不是宿主工具参数形态（如 schema 校验失败、协议文案）与 message 非字符串 → 一律不干预
+const mrNotArgsShape = mrStub('invalid-args-other', { turn: 1, step: 1, failure: { code: 'INVALID_TOOL_ARGUMENTS', message: 'Validation failed for tool "write":\n  - content: expected string' } })
+check('MR8 INVALID_TOOL_ARGUMENTS 但非工具参数形态 → 不重试且无工具提示', [plugin.malformedRecovery(mrNotArgsShape.payload), mrNotArgsShape.appends.length], [null, 0])
+const mrNonStringMessage = mrStub('invalid-args-nonstring', { turn: 1, step: 1, failure: { code: 'INVALID_TOOL_ARGUMENTS', message: { text: 'Tool call "write": broken' } } })
+check('MR9 INVALID_TOOL_ARGUMENTS 但 message 非字符串 → null 不抛错', plugin.malformedRecovery(mrNonStringMessage.payload), null)
 
 // ── DR 系列:deny 提示模板与闸门词表同源（词值一律从 gateRuntime 派生，不抄文案） ─────
 const DR = [
@@ -1001,6 +1015,31 @@ const D = [
 for (const [name, agent, agents, expected] of D) {
   check(name, isSubagentChild(agent) && isLiveDelegation(agent, agents), expected)
 }
+
+// ── E 系列:用量会话角色判定 resolvedSessionFactsOf（0.3.0 判据：isChild = delegationDepth>0 或 origin=subagent）──
+// 该函数（lib/host/usage-log.js）此前零测试覆盖；D 系列测的是 isSubagentChild/isLiveDelegation，两者无关，D 系列原样不动。
+// facts 形状 = sessionFactsOf 的输出（hasExplicitDepth 表示 header 是否显式给了 delegationDepth）；lineage 缺省即「无深度」。
+const { resolvedSessionFactsOf, USAGE_ROLE } = await import('../../lib/host/usage-log.js')
+const eFacts = (overrides) => Object.assign({
+  sessionId: 'e-session',
+  cwd: '',
+  createdAt: null,
+  parentSessionId: '',
+  delegationDepth: 0,
+  hasExplicitDepth: false,
+  agentPreset: '',
+  origin: '',
+  isChild: false,
+  role: USAGE_ROLE.MAIN,
+}, overrides)
+const eSubagent = resolvedSessionFactsOf(eFacts({ origin: 'subagent', delegationDepth: 1, hasExplicitDepth: true, parentSessionId: 'p1' }), '', undefined)
+checkTrue('E1 origin=subagent + delegationDepth=1 → isChild=true', eSubagent.isChild === true)
+const eSide = resolvedSessionFactsOf(eFacts({ origin: 'side', parentSessionId: 'p1' }), '', undefined)
+checkTrue('E2 origin=side + 有 parentSessionId + 无 delegationDepth → isChild=false 且 role 为主会话', eSide.isChild === false && eSide.role === USAGE_ROLE.MAIN && eSide.parentSessionId === 'p1')
+const eRewind = resolvedSessionFactsOf(eFacts({ origin: 'rewind' }), '', undefined)
+checkTrue('E3 origin=rewind + 无 delegationDepth → isChild=false', eRewind.isChild === false && eRewind.role === USAGE_ROLE.MAIN)
+const eDepthOnly = resolvedSessionFactsOf(eFacts({ delegationDepth: 2, hasExplicitDepth: true }), '', undefined)
+checkTrue('E4 无 origin 但 delegationDepth=2 → isChild=true', eDepthOnly.isChild === true)
 
 
 // ── AR 系列:createAgentRuntime 角色判定、快照和工具 schema ─────────────────
@@ -5186,7 +5225,7 @@ const AS = [
   ['AS3 main 调 extra_plan_gate(gate=route) route=none → allow（选项由插件生成，无前置条件）', (() => { const r = askPreExecute('extra_plan_gate', { gate: 'route' }, []); return r.kind === 'allow' })(), true],
   ['AS4 main 调 extra_plan_gate(gate=purpose) route=main → pre-execute 仍 allow（purpose 前置守卫在工具 execute 内）', (() => { const r = askPreExecute('extra_plan_gate', { gate: 'purpose' }, askRouteOkEvents); return r.kind === 'allow' })(), true],
   ['AS5 main 调 extra_plan_gate(gate=clarify) route=plan 已答目的 → allow', (() => { const r = askPreExecute('extra_plan_gate', { gate: 'clarify' }, askPurposeOkEvents); return r.kind === 'allow' })(), true],
-  ['AS6 cordis_inspect_list 路由未确认 → allow', (() => { const r = askPreExecute('cordis_inspect_list', {}); return r.kind === 'allow' })(), true],
+  ['AS6 cordis_inspect 路由未确认 → allow', (() => { const r = askPreExecute('cordis_inspect', {}); return r.kind === 'allow' })(), true],
   ['AS7 子代理调 ask_user_question → deny（只属主会话）', (() => { const r = askPreExecute('ask_user_question', { questions: [{ id: 'q1', question: '纯文本问题' }] }, [], askChildAgent); return r.kind === 'deny' })(), true],
   ['AS8 子代理调 extra_plan_gate → deny（只属主会话）', (() => { const r = askPreExecute('extra_plan_gate', { gate: 'route' }, [], askChildAgent); return r.kind === 'deny' })(), true],
   ['AS9 子代理硬拒文案说明闸门与用户提问归属', (() => { const r = askPreExecute('extra_plan_gate', { gate: 'route' }, [], askChildAgent); return typeof r.reason === 'string' && r.reason.includes('只属于主会话') })(), true],

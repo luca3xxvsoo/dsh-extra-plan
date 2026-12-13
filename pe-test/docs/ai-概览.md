@@ -24,7 +24,7 @@
 
 W/H 只决定路径归属，不改变上述五角色职责；隔离夹具、受控自动结果和静态 PASS 仍不等于实机部署或真实会话通过。
 
-main 保留 `send_message`、`list_agents`，通过官方开关不注册 `interrupt_agent`；四角色 definition 均不挂 control binding，运行时按 `isSubagentChild` 对 `send_message` 的直呼与 `run_code` 成员硬拒，覆盖 planner、只读 child、executor 及 unknown/断链 child。自动最终结果不受影响；child 遇阻塞疑问以最终回复返回，main 可向 idle child 续轮。四角色仍按各自 definition 保留只读 `cordis_inspect_list`/`cordis_inspect_query`；main 的 send 仅直属父子；中断由用户操作，真实消息/中断仍留部署后 HUMAN。
+main 保留 `send_message`、`list_agents`，通过官方开关不注册 `interrupt_agent`；四角色 definition 均不挂 control binding，运行时按 `isSubagentChild` 对 `send_message` 的直呼与 `run_code` 成员硬拒，覆盖 planner、只读 child、executor 及 unknown/断链 child。自动最终结果不受影响；child 遇阻塞疑问以最终回复返回，main 可向 idle child 续轮。四角色仍按各自 definition 保留只读 `cordis_inspect`；main 的 send 仅直属父子；中断由用户操作，真实消息/中断仍留部署后 HUMAN。
 
 ## save_plan 派遣与验收职责
 
