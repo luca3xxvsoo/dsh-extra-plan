@@ -1138,6 +1138,12 @@ export function apply(ctx, config) {
   //    另负责按真实 schemas 优先、未折叠装配目录回退识别非 planner child 的只读分类（含 prober/reviewer），写入 per-agent
   //    缓存，供 pre-execute 拦截复用；bootstrapOn=false 时仍记录分类，不据此承诺 C 投影或执行隔离。
   const readOnlyChildren = new WeakSet()
+  // 0.3.0 起宿主装配把 section 的 order 视为必填：缺省的段不再保证按序透传，
+  // 故给 extra-plan 自造的 bootstrap / read 两段显式定序。1050 落在宿主
+  // TOOL_PWSH(1010) 与 TOOL_READ(1100) 之间；两段相对顺序仍为 bootstrap 在前、read 在后。
+  const BOOTSTRAP_SECTION_ORDER = 1050
+  const READ_SECTION_ORDER = 1100
+
   // 0.2.2-rc.1 修复（BUG-1）诊断：每个 agent 按当前 apply 的 first/later 各保留一次成功装配判定，
   // 用于区分「工具面被宿主并集覆盖」与「引导分支根本没进入」这两种同源症状。
   host.on('system-prompt/assemble', async (assembly, context, next) => {
@@ -1226,15 +1232,15 @@ export function apply(ctx, config) {
         const bootstrapped = presented.tools.filter((tool) => tool !== null && typeof tool === 'object' && keep.has(tool.name))
         if (anchoredPtc) {
           const readSection = sectionOf(presented.sections, READ_SECTION_NAME)
-          narrowed = { sections: [{ name: 'extra-plan-bootstrap', text: bootstrapPersona }, ...(readSection === undefined ? [{ name: READ_SECTION_NAME, text: bootstrapReadHint }] : [{ ...readSection, text: bootstrapReadHint }])], contexts: [], tools: bootstrapped }
+          narrowed = { sections: [{ name: 'extra-plan-bootstrap', text: bootstrapPersona, order: BOOTSTRAP_SECTION_ORDER }, ...(readSection === undefined ? [{ name: READ_SECTION_NAME, text: bootstrapReadHint, order: READ_SECTION_ORDER }] : [{ ...readSection, text: bootstrapReadHint, order: READ_SECTION_ORDER }])], contexts: [], tools: bootstrapped }
         } else {
-          narrowed = { sections: [{ name: 'extra-plan-bootstrap', text: bootstrapPersona }], contexts: [], tools: bootstrapped }
+          narrowed = { sections: [{ name: 'extra-plan-bootstrap', text: bootstrapPersona, order: BOOTSTRAP_SECTION_ORDER }], contexts: [], tools: bootstrapped }
         }
       }
     } else if (anchoredFirst && !hasTools && anchoredPtc) {
-      narrowed = { sections: [{ name: 'extra-plan-bootstrap', text: bootstrapPersona }, { name: READ_SECTION_NAME, text: bootstrapReadHint }], contexts: [] }
+      narrowed = { sections: [{ name: 'extra-plan-bootstrap', text: bootstrapPersona, order: BOOTSTRAP_SECTION_ORDER }, { name: READ_SECTION_NAME, text: bootstrapReadHint, order: READ_SECTION_ORDER }], contexts: [] }
     } else if (anchoredFirst && !hasTools) {
-      narrowed = { sections: [{ name: 'extra-plan-bootstrap', text: bootstrapPersona }], contexts: [] }
+      narrowed = { sections: [{ name: 'extra-plan-bootstrap', text: bootstrapPersona, order: BOOTSTRAP_SECTION_ORDER }], contexts: [] }
     }
     // anchoredPtc 且 tools 缺失：仍按 persona 与手写 read 文案投影，tools 维持宿主原样
     const diagState = anchoredDiagStateOf(agent)

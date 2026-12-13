@@ -111,4 +111,4 @@ plugins:
   - id: tool-cordis
     name: '@deepseek-ai/dsh-tool-cordis'
   - id: tool-executor-native
-    name: '@deepseek-ai/dsh-tool-executor-native'
+    name: '@deepseek-ai/dsh-tool-registry-native'

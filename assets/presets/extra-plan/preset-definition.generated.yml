@@ -322,9 +322,9 @@ plugins:
       fetch: true
       searchTimeoutMs: 60000
 
-  # 执行器行按 toolPresentationMode 派生（native→tool-executor-native / ptc→tool-executor-ptc），同 scope 只允许一行
+  # 执行器行按 toolPresentationMode 派生（native→tool-registry-native / ptc→tool-registry-ptc），同 scope 只允许一行
   - id: tool-executor-native
-    name: '@deepseek-ai/dsh-tool-executor-native'
+    name: '@deepseek-ai/dsh-tool-registry-native'
 
   # ── cordis（官方创造模式工具集，只读引用官方包） ──────────────────────────
 
