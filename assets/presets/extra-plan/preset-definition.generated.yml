@@ -131,8 +131,8 @@ plugins:
 
   - id: skill-filesystem
     name: '@deepseek-ai/dsh-skill-filesystem'
-    # C=1 创造模式的官方 skill 面：静态根为 @deepseek-ai/dsh-agent-preset 包内 skills/（含
-    # editing-cordis-compositions、cordis-plugin-development、cordis-composition-reference 等 SKILL.md）。
+    # C=1 创造模式的官方 skill 面：静态根为 @deepseek-ai/dsh-agent-preset 包内 skills/（dsh-doc、
+    # dsh-upgrade-plugin 两个技能目录，各含 SKILL.md）。
     # 【换通道修法】旧 customSkillDirs 经 ctx.fs 扫 asar 内路径会抛非 absent 错误
     # （realpath.native 非 asar 感知 + stat bigint 混算），provider 被 registry 整体跳过 → catalog 一条不发
     # （官方 cordis 预设同坏，session-ffcf6cc8 实测）。故改用 bundledSkillDir：trustedHost=true → 走裸
@@ -264,7 +264,7 @@ plugins:
           interrupt: false
 
       # 执行者（非 planner child）：优先使用 otherAgentModel，空/未匹配/真实探针失败回退主会话；选定执行者路线后经 subagent 委派。
-      # 0.2.2 起宿主只认 provider/toolName/modelSelection/modelDiscovery/agentOptions/agentPreset/
+      # 宿主只认 provider/toolName/modelSelection/modelDiscovery/agentOptions/agentPreset/
       # allowedAgentPresets/maxDepth（modelSelectionSettings 已删，persona 与 toolFilter 仍会抛错，backgroundMode 无此键），
       # 故本行只留 provider/toolName 并由 agentPreset 指向角色预设；人设、deny 与只读面在角色预设里。
       - id: tool-subagent

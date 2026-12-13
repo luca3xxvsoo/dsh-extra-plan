@@ -18,8 +18,8 @@ import { DEFAULT_EXPLORE_BUDGET } from '../../lib/preset-defaults.generated.js'
 const ROUTE_FIXTURE = makeFixtureDir({ label: 'route-gate' })
 const DSH_HOME = ROUTE_FIXTURE.home.replaceAll('\\', '/')
 const ROUTE_INSTALL_ROOT = typeof process.env.DSH_INSTALL_ROOT === 'string' && process.env.DSH_INSTALL_ROOT.trim() !== '' ? process.env.DSH_INSTALL_ROOT.trim() : null
-// DSH_COMPAT_RC1（rc1 兼容路径）：rc.1 安装形态在 CLI 包 node_modules 下嵌套 dsh 自副本，副本存在时优先，保留 rc.1 取证兼容。
-// DSH_CURRENT_RC2（最新路径，rc.2 与 rc.3 共用该路径）：rc.3 安装形态不含嵌套自副本，以安装根 package.json 为锚点后备；删除边界=撤销 rc.1 兼容时移除嵌套候选。
+// 安装锚点候选①（rc.1 安装形态）：rc.1 在 CLI 包 node_modules 下嵌套 dsh 自副本，副本存在时优先。
+// 安装锚点候选②（无嵌套自副本的安装形态）：以安装根 package.json 为锚点后备。
 const DSH_PACKAGE_MANIFEST = ROUTE_INSTALL_ROOT === null
   ? null
   : existsSync(join(ROUTE_INSTALL_ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'))
@@ -559,6 +559,26 @@ function makeHarness(config = {}) {
       return undefined
     },
   }
+  // 根 ctx 的 tools 服务桩（0.3.0 inherited 通路的关键一环）：插件在 apply 顶层对自建 tool subset 调 tools.include
+  // 收编；mock 缺 include 时 includeRegistry 恒返回 no-service，inherited 通路（subset + include + set）永不被执行
+  // —— 这正是历史测试盲区。此处保存传入 registry 并返回幂等 disposer，用例可经 listeners.includedSubsets 观察该 subset。
+  const includedSubsets = []
+  const rootTools = {
+    include: (registry) => {
+      includedSubsets.push(registry)
+      let active = true
+      return () => {
+        if (!active) return
+        active = false
+        const at = includedSubsets.indexOf(registry)
+        if (at >= 0) includedSubsets.splice(at, 1)
+      }
+    },
+    registrations: { getAll: () => [] },
+    names: () => ({ restrictable: new Set(), known: new Set() }),
+    register: () => {},
+    restrict: () => () => {},
+  }
   const ctx = {
     systemPrompt,
     get: (name) => {
@@ -577,6 +597,8 @@ function makeHarness(config = {}) {
       if (name === 'subagents') return config.subagents
       if (name === 'profileContext') return { home: ROUTE_FIXTURE.home, installAnchor: DSH_PACKAGE_MANIFEST }
       if (name === 'dshHomePath') return (...parts) => join(ROUTE_FIXTURE.home, ...parts.map((part) => String(part)))
+      // 根作用域的 tools：插件只经它调 include（收编自建 subset）。其余取数面（registrations／names）按空集桩给出。
+      if (name === 'tools') return rootTools
       return undefined
     },
     on: (name, fn, options) => {
@@ -591,14 +613,19 @@ function makeHarness(config = {}) {
   }
   plugin.apply(ctx, withGateWords(config))
   listeners.variables = variables
+  // 收编的 subset（用例据此按 agent 观察名字集：subset.getAll(agent) 即该 agent 被 set 过的定义）
+  listeners.includedSubsets = includedSubsets
   return listeners
 }
-const harness = makeHarness({ anchoredBootstrap: false })
+// 0.3.0：send_message 目标只认 agent 名称/路径引用，解析一律经宿主 subagents.resolveName（旧 ID 参数已删除）。
+// 本用例族让解析结果等于引用本身（引用即 Session ID），随后的 running 判定仍走 agents 服务。
+const resolveNameAsRef = { resolveName: async (caller, ref) => ref }
+const harness = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef })
 const harnessBoot = makeHarness({ anchoredBootstrap: true })
 const harnessCatchOn = makeHarness({ runcodeCatchGate: true })
 // 四工具治理（v0.4.0）：agents 服务两个变体——running registry（指定 id 驻留 running）与 idle registry。
-const harnessAgents = makeHarness({ anchoredBootstrap: false, agents: { get: (id) => (id === '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a' || id === 'session-x') ? { status: 'running' } : undefined } })
-const harnessAgentsIdle = makeHarness({ anchoredBootstrap: false, agents: { get: () => ({ status: 'idle' }) } })
+const harnessAgents = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef, agents: { get: (id) => (id === '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a' || id === 'session-x') ? { status: 'running' } : undefined } })
+const harnessAgentsIdle = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef, agents: { get: () => ({ status: 'idle' }) } })
 
 const makeRouteSession = (header, events = []) => {
   const sourceEvents = typeof events === 'function' ? events : () => (Array.isArray(events) ? events : [])
@@ -888,17 +915,47 @@ async function fireAgentCreatedForArm(listeners, agent) {
   checkTrue('MR14 稳定严格失败和冷恢复仍阻断请求且不重复查询', firstFailure.message === PLANNER_BLOCKED_REASON && restoredFailure.message === PLANNER_BLOCKED_REASON && strictCalls === 1 && selected.length === beforeSelection)
 }
 
+// 0.3.0 宿主 tools 服务面的最小桩。生产取数面只剩三条（见 lib/host/tools.js）：
+//   registrations.getAll(scope) → 转调 registry.getAll(scope)：restriction 之后的定义列表（宿主 registrations 同形取数对象）
+//   names(scope)               → { restrictable: Set, known: Set }：restriction 之前的可收窄名，restrictable 必须是 Set，否则折叠为 null
+//   include(registry)          → 保存传入 registry 并返回幂等 disposer：宿主 tools.include 的收编语义（自建 subset 收编）
+// schemas／definitions／view 桩已随 G1 收窄删除：生产不再调用它们，留着只会让测试继续假绿（历史盲区）。
+function makeToolsServiceMock(schemas) {
+  const definitions = Array.isArray(schemas) ? schemas : []
+  const restrictable = new Set(definitions
+    .map((schema) => (schema !== null && typeof schema === 'object' ? schema.name : undefined))
+    .filter((name) => typeof name === 'string'))
+  // 宿主 registrations 是服务自持有的取数对象（{ get(name, scope), getAll(scope) }，箭头函数自绑）；这里只保留 getAll 一层转发。
+  const registry = { getAll: (scope) => definitions }
+  const included = []
+  const service = {
+    registrations: { getAll: (scope) => registry.getAll(scope) },
+    names: (scope) => ({ restrictable, known: new Set(restrictable) }),
+    include: (value) => {
+      included.push(value)
+      let active = true
+      return () => {
+        if (!active) return
+        active = false
+        const at = included.indexOf(value)
+        if (at >= 0) included.splice(at, 1)
+      }
+    },
+    register: () => {},
+    get: (name, scope) => registry.getAll(scope).find((schema) => schema !== null && typeof schema === 'object' && schema.name === name),
+    getAll: (scope) => registry.getAll(scope),
+  }
+  return { service, included, restrictable, registry }
+}
 function makeArmRecorder(schemas) {
   const calls = { restrict: [], released: 0 }
-  const tools = {
-    restrict(filter) {
-      calls.restrict.push(filter)
-      return () => { calls.released += 1 }
-    },
-    schemas: () => schemas,
-    register: () => {},
+  const mock = makeToolsServiceMock(schemas)
+  const tools = mock.service
+  tools.restrict = (filter) => {
+    calls.restrict.push(filter)
+    return () => { calls.released += 1 }
   }
-  return { calls, tools }
+  return { calls, tools, included: mock.included }
 }
 function makeArmAgent(id, toolsStub, withAppend) {
   const session = withAppend
@@ -936,61 +993,67 @@ function makeArmAgent(id, toolsStub, withAppend) {
   await fireAgentCreatedForArm(harnessArmPtc, ptcAgent)
   checkTrue('R16 schemas 折叠为仅 run_code（PTC 折叠）跳过收窄：restrict 未被调用', ptcRecorder.calls.restrict.length === 0)
 {
-  // v5 D-B 断言：save_plan/save_probe 注册透传 { when }；mock 按宿主 resolve() 语义求值 admitted 集。
+  // register 第二参 { when } 已被宿主删除（G1 收窄）：相位屏蔽改为「插件根 include 一次 + 每 agent set(agent, names)」，
+  // 名字集由 runtimeLifecycle.toolNamesFor 按相位与角色产出。W 系列改为断言该名字集（不再断言注册期 when 透传）。
   const { createRuntimeLifecycle } = await import('../../lib/runtime-lifecycle.js')
-  function makeWhenTools() {
-    const registered = []
-    const tools = {
-      register(definition, options) {
-        registered.push({ definition, when: options !== null && typeof options === 'object' && typeof options.when === 'function' ? options.when : undefined })
-      },
-      resolve(context) {
-        const admitted = []
-        for (const reg of registered) {
-          if (reg.when === undefined || reg.when(context) === true) admitted.push(reg.definition.name)
-        }
-        return admitted
+  const makeSubsetRecorder = () => {
+    const sets = []
+    return {
+      sets,
+      subset: {
+        set(agent, names) { sets.push({ agent, names: [...names] }) },
+        getAll: () => [],
       },
     }
-    return { registered, tools }
   }
-  const defineSavePlan = () => ({ name: 'save_plan', description: 'plan', schema: { type: 'object', properties: {}, additionalProperties: false } })
-  const defineSaveProbe = () => ({ name: 'save_probe', description: 'probe', schema: { type: 'object', properties: {}, additionalProperties: false } })
-  const noop = () => false
-  function whenAgent(id, phaseOf) {
-    const rec = makeWhenTools()
-    const agent = { session: { header: { id } }, ctx: { get: (name) => (name === 'tools' ? rec.tools : undefined) } }
+  const namesAgentOf = (id, extra = {}) => ({ session: { header: { id, ...extra } }, ctx: undefined })
+  function lifecycleOf(options = {}) {
+    const recorder = makeSubsetRecorder()
     const lifecycle = createRuntimeLifecycle({
-      defineSavePlan, defineSaveProbe,
-      isSubagentChild: noop, isPlannerChild: noop, toolSchemasOf: () => [], schemasHasWriteTools: () => false,
-      isRunCodeSubCall: () => false, runCodeDispatchCapText: '',
-      isBootstrapPhase: phaseOf,
+      isSubagentChild: options.isSubagentChild === undefined ? () => false : options.isSubagentChild,
+      isPlannerChild: () => false,
+      toolSchemasOf: () => [],
+      schemasHasWriteTools: () => false,
+      isRunCodeSubCall: () => false,
+      runCodeDispatchCapText: '',
+      isBootstrapPhase: options.isBootstrapPhase,
     })
-    lifecycle.registerSavePlan(agent)
-    lifecycle.registerSaveProbe(agent)
-    return { rec, agent }
+    return { recorder, lifecycle }
   }
   {
-    const { rec, agent } = whenAgent('v4-when-f', () => true)
-    checkTrue('W1 引导期 save_plan/save_probe 注册均带 when 函数且求值 false（不激活）',
-      rec.registered.length === 2 && rec.registered.every((reg) => typeof reg.when === 'function' && reg.when({ agent }) === false))
-    checkTrue('W2 引导期 mock resolve（宿主语义）admitted 不含 save_plan/save_probe', rec.tools.resolve({ agent }).length === 0)
+    // W1/W2 引导期：名字集为空 → 四个工具（save_plan/save_probe/edit_plan_draft/extra_plan_gate）全部不可见
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => true })
+    const agent = namesAgentOf('v030-w1')
+    check('W1 引导期 toolNamesFor 名字集为空（等价旧 when=false 的相位屏蔽）', lifecycle.toolNamesFor(agent), [])
+    lifecycle.applyToolSubset(agent, recorder.subset)
+    check('W2 引导期 applyToolSubset 下发空名字集且只 set 一次', recorder.sets.length === 1 ? recorder.sets[0].names : null, [])
   }
   {
-    const { rec, agent } = whenAgent('v4-when-l', () => false)
-    checkTrue('W3 L 相（首个 tool/call 之后）when 求值 true：admitted 恰 save_plan|save_probe', rec.tools.resolve({ agent }).sort().join('|') === 'save_plan|save_probe')
+    // W3 L 相（首个 tool/call 之后）：主会话拿到 save_plan/edit_plan_draft/save_probe/extra_plan_gate 全组
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => false })
+    const agent = namesAgentOf('v030-w3')
+    const expected = ['edit_plan_draft', 'extra_plan_gate', 'save_plan', 'save_probe']
+    check('W3 L 相主会话 toolNamesFor 名字集为四个工具', lifecycle.toolNamesFor(agent).slice().sort(), expected)
+    lifecycle.applyToolSubset(agent, recorder.subset)
+    check('W3b L 相 applyToolSubset 下发同一名字集', recorder.sets.length === 1 ? recorder.sets[0].names.slice().sort() : null, expected)
   }
   {
-    const { rec, agent } = whenAgent('v4-when-throw', () => { throw new Error('phase down') })
-    let resolved = null
-    try { resolved = rec.tools.resolve({ agent }) } catch (error) { resolved = 'threw' }
-    checkTrue('W4 isBootstrapPhase 抛错时 when 保守返回 true、resolve 不抛且 admitted 两工具（不打断 step）',
-      resolved !== null && Array.isArray(resolved) && resolved.sort().join('|') === 'save_plan|save_probe')
+    // W4 子代理（非 planner、已挂待认领计数、schemas 无写）：只经认领拿到 save_probe，无 save_plan 与 gate
+    const { lifecycle } = lifecycleOf({ isBootstrapPhase: () => false, isSubagentChild: () => true })
+    lifecycle.recordProbeClaim('v030-w4-parent')
+    const child = namesAgentOf('v030-w4-child', { parentSession: 'v030-w4-parent' })
+    check('W4 匿名子代理认领后名字集只含 save_probe', lifecycle.toolNamesFor(child), ['save_probe'])
   }
   {
-    const { rec } = whenAgent('v4-when-no-agent', () => true)
-    const resolved = rec.tools.resolve(undefined)
-    checkTrue('W5 context 缺 agent 时保守激活（saveBootstrapWhen 对 agent===undefined 提前返回 true）', Array.isArray(resolved) && resolved.sort().join('|') === 'save_plan|save_probe')
+    // W5 相位判据抛错：applyToolSubset 必须吞错只 warn、不向钩子抛出且不刷新名字集
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => { throw new Error('phase down') } })
+    const agent = namesAgentOf('v030-w5')
+    const warnings = []
+    const previousWarn = console.warn
+    console.warn = (...items) => { warnings.push(items.map(String).join(' ')) }
+    let thrown = null
+    try { lifecycle.applyToolSubset(agent, recorder.subset) } catch (error) { thrown = error } finally { console.warn = previousWarn }
+    checkTrue('W5 isBootstrapPhase 抛错时 applyToolSubset 不抛、不 set 名字集且恰一条刷新失败告警', thrown === null && recorder.sets.length === 0 && warnings.filter((message) => message.includes('per-agent tool subset refresh failed')).length === 1)
   }
 }
 }
@@ -1178,7 +1241,8 @@ function makeArmAgent(id, toolsStub, withAppend) {
     const restrictableNames = options.restrictableNames === undefined
       ? g2AllRestrictableNames(schemas)
       : new Set(options.restrictableNames)
-    recorder.tools.view = () => ({ restrictableNames })
+    // 0.3.0 取数面：restriction 之前的可收窄名只经宿主 names(scope).restrictable 取（view 方法已删除）。
+    recorder.tools.names = (scope) => ({ restrictable: restrictableNames, known: new Set(restrictableNames) })
     const originalRestrict = recorder.tools.restrict
     if (options.restrictMode !== undefined) {
       recorder.tools.restrict = (filter) => {
@@ -1717,7 +1781,7 @@ r = preExecute(harness, mainRouteMain, 'subagent_probe', {})
 // probe 子会话（parentSession=main-1，真实工具集含 save_probe）：write → probe 文案 deny；
 // pwsh 只读 → 放行；save_probe → 放行（child 分支不拦）
 const probeAgent = childAgent('probe-1', 'extra-plan-prober', [], { parentSession: 'main-1' })
-probeAgent.ctx = { get: (n) => (n === 'tools' ? { schemas: () => [{ name: 'read' }, { name: 'glob' }, { name: 'grep' }, { name: 'pwsh' }, { name: 'save_probe' }] } : undefined) }
+probeAgent.ctx = { get: (n) => (n === 'tools' ? makeToolsServiceMock([{ name: 'read' }, { name: 'glob' }, { name: 'grep' }, { name: 'pwsh' }, { name: 'save_probe' }]).service : undefined) }
 await assemble(harness, probeAgent, [{ name: 'read' }, { name: 'glob' }, { name: 'grep' }, { name: 'pwsh' }, { name: 'save_probe' }])
 r = preExecute(harness, probeAgent, 'write', {})
 checkTrue('R15 probe 会话 write → deny 且文案含「探查者只读」', r.kind === 'deny' && String(r.reason).includes('探查者只读'))
@@ -1802,8 +1866,8 @@ const g3ReviewerGateCases = [
   ['write', {}, '模型write'],
   ['edit', {}, '模型edit'],
   ['pwsh', { command: 'New-Item g3-reviewer.txt' }, 'shell mutation'],
-  ['send_message', { agent_id: 'parent', message: 'hi' }, 'control'],
-  ['run_code', { code: "await tools.send_message({ agent_id: 'parent', message: 'hi' })", description: 'reviewer control member' }, 'run_code member'],
+  ['send_message', { agent: 'parent', message: 'hi' }, 'control'],
+  ['run_code', { code: "await tools.send_message({ agent: 'parent', message: 'hi' })", description: 'reviewer control member' }, 'run_code member'],
 ]
 const g3RunGateCase = (agent, name, argumentsObj) => {
   let nextCount = 0
@@ -1818,7 +1882,7 @@ for (const [name, argumentsObj, label] of g3ReviewerGateCases) {
 checkTrue('M10 reviewer workspace-write mode事件来自独立session且仅一次', g3ReviewerModeEvents.length === 1 && g3ReviewerModeEvents[0].data.mode === 'workspace-write' && g3ReviewerModeEvents[0].data.source === 'delegation')
 
 // ── ⑤b 真实工具集判定（方案B：ptc 折叠误判修复；T1-T8） ──────────────────
-// 子代理夹具工厂：目录与真实工具集（tools.schemas）双信号；schemas 不可得时回落目录判定。
+// 子代理夹具工厂：目录与真实工具集（宿主 registrations.getAll(scope)）双信号；工具集不可得时回落目录判定。
 const childWithSchemas = (id, schemas) => ({
   session: {
     header: { id, origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', cwd: 'C:/work', agentPreset: 'extra-plan-executor' },
@@ -1826,7 +1890,7 @@ const childWithSchemas = (id, schemas) => ({
     append: () => {},
   },
   options: {},
-  ctx: { get: (n) => (n === 'tools' ? { schemas: () => schemas } : undefined) },
+  ctx: { get: (n) => (n === 'tools' ? makeToolsServiceMock(schemas).service : undefined) },
 })
 // T1 折叠+executor：目录 [run_code]、真实工具集含 write/edit → write 放行（防回归 R39 语义：执行者在折叠目录可写）
 {
@@ -1885,20 +1949,28 @@ const childWithSchemas = (id, schemas) => ({
   checkTrue('T8 非折叠无写目录+schemas 不可得 write → deny 且含「验收复核者只读」（回落目录判定）', r.kind === 'deny' && String(r.reason).includes('验收复核者只读'))
 }
 
-// ── ⑤c 认领（放行→待认领计数→probe 子会话 session-start 认领并注册 save_probe；C1-C3） ──
-const claimTools = (record, schemas) => ({
-  register: (def) => { record.push(def.name) },
-  schemas: (agent) => schemas,
-})
+// ── ⑤c 认领（放行→待认领计数→probe 子会话名字集含 save_probe；C1-C3） ──
+// 0.3.0：认领不再产生 per-agent 注册（register(tool, { when }) 与 per-agent register 均随 G1 删除），
+// 效果是「该 agent 的名字集里多一个 save_probe」。名字集由插件自建 subset 承载，而 subset 在 apply 顶层经
+// 宿主 tools.include 收编 —— 用例从 harness.includedSubsets 取回被收编的 subset，再按 agent 取 getAll(agent)，
+// 这样 inherited 通路（subset + include + set）才真正被执行（历史盲区：mock 无 include 时该通路恒不执行）。
+// 子代理夹具带一条 tool/call：toolNamesFor 在引导期恒返回空名字集，认领只在 L 相生效（与旧 when 屏蔽等价）。
 const claimChild = (id, parentSession, tools, preset) => ({
   session: {
     header: { id, origin: 'subagent', delegationDepth: 1, parentSession, cwd: 'C:/work', ...(preset === undefined ? {} : { agentPreset: preset }) },
-    snapshotEvents: () => [],
+    snapshotEvents: () => [{ type: 'tool/call', data: { name: 'read', callId: 'claim-' + id } }],
     append: () => {},
   },
   options: {},
   ctx: { get: (n) => (n === 'tools' ? tools : undefined) },
 })
+// 被 include 收编的 subset 给出的名字集（getAll(agent) 即该 agent 被 set 过的定义）
+const includedSubsetNamesOf = (agent) => {
+  const subset = Array.isArray(harness.includedSubsets) ? harness.includedSubsets[0] : undefined
+  if (subset === undefined || typeof subset.getAll !== 'function') return []
+  const list = subset.getAll(agent)
+  return Array.isArray(list) ? list.map((definition) => (definition !== null && typeof definition === 'object' ? definition.name : undefined)) : []
+}
 // 事件换代：agent/session-start 已删除，会话启动注册改由 agent/created（serial，payload
 // { agent, source }) 承担——监听器被宿主 await，抛错即会话创建失败。
 const agentCreated = async (listeners, agent) => {
@@ -1906,24 +1978,21 @@ const agentCreated = async (listeners, agent) => {
   if (entry === undefined || entry.length === 0) throw new Error('agent/created 监听器未注册')
   for (const fn of entry) await fn({ agent, source: 'startup' })
 }
-// C1 probe 子会话（parent=main-1 已有 R19 与等价补记放行累计的待认领计数、schemas 无写）→ 注册 save_probe
+// C1 probe 子会话（parent=main-1 已有 R19 与等价补记放行累计的待认领计数、工具集无写）→ 名字集含 save_probe
 {
-  const c1Registered = []
-  const c1Probe = claimChild('probe-c1', 'main-1', claimTools(c1Registered, [{ name: 'read' }, { name: 'save_probe' }]))
+  const c1Probe = claimChild('probe-c1', 'main-1', makeToolsServiceMock([{ name: 'read' }, { name: 'save_probe' }]).service)
   await agentCreated(harness, c1Probe)
-  checkTrue('C1 probe 子会话（parent=main-1 有待认领计数）session-start → save_probe 已注册', c1Registered.includes('save_probe'))
+  checkTrue('C1 probe 子会话（parent=main-1 有待认领计数）created 后名字集含 save_probe', includedSubsetNamesOf(c1Probe).includes('save_probe'))
 }
-// C2 executor 子会话（schemas 含写、同父 main-1）→ 不注册且不消费
+// C2 executor 子会话（工具集含写、同父 main-1）→ 名字集无 save_probe 且不消费计数
 {
-  const c2Registered = []
-  const c2Exec = claimChild('exec-c2', 'main-1', claimTools(c2Registered, [{ name: 'read' }, { name: 'write' }]))
+  const c2Exec = claimChild('exec-c2', 'main-1', makeToolsServiceMock([{ name: 'read' }, { name: 'write' }]).service)
   await agentCreated(harness, c2Exec)
-  checkTrue('C2 executor 子会话（schemas 含写）session-start → 不注册', !c2Registered.includes('save_probe'))
+  checkTrue('C2 executor 子会话（工具集含写）created 后名字集不含 save_probe', !includedSubsetNamesOf(c2Exec).includes('save_probe'))
   // 不消费验证：同父再触发 probe 子会话仍可认领（计数未被 C2 消耗）
-  const c2bRegistered = []
-  const c2bProbe = claimChild('probe-c2b', 'main-1', claimTools(c2bRegistered, [{ name: 'read' }, { name: 'save_probe' }]))
+  const c2bProbe = claimChild('probe-c2b', 'main-1', makeToolsServiceMock([{ name: 'read' }, { name: 'save_probe' }]).service)
   await agentCreated(harness, c2bProbe)
-  checkTrue('C2b 同父再触发 probe 子会话 → 仍可认领（C2 未消费计数）', c2bRegistered.includes('save_probe'))
+  checkTrue('C2b 同父再触发 probe 子会话 → 仍可认领（C2 未消费计数）', includedSubsetNamesOf(c2bProbe).includes('save_probe'))
 }
 // C3 明确角色、同父待认领、无写工具三个条件同时存在；以匿名后继验证名额未被吃掉。
 {
@@ -1932,21 +2001,19 @@ const agentCreated = async (listeners, agent) => {
   const preStep = (agent) => runWaterfall(harness, 'agent/pre-step', { agent }, async () => ({ kind: 'enter', messages: [] }))
   check('C3 放行委派且新父会话有一条待认领', preExecute(harness, main, 'subagent_probe', {}).kind, 'allow')
   for (const preset of ['extra-plan-reviewer', 'extra-plan-executor', PLANNER_PRESET, 'custom-auditor']) {
-    const calls = []
-    const child = claimChild('c3-' + preset, parent, claimTools(calls, [{ name: 'read' }]), preset)
+    const child = claimChild('c3-' + preset, parent, makeToolsServiceMock([{ name: 'read' }]).service, preset)
     await agentCreated(harness, child)
-    check('C3 ' + preset + ' created 不注册 save_probe', calls.includes('save_probe'), false)
+    check('C3 ' + preset + ' created 名字集不含 save_probe', includedSubsetNamesOf(child).includes('save_probe'), false)
     await preStep(child)
-    check('C3 ' + preset + ' pre-step 不补注册 save_probe', calls.includes('save_probe'), false)
+    check('C3 ' + preset + ' pre-step 名字集仍不含 save_probe', includedSubsetNamesOf(child).includes('save_probe'), false)
   }
-  const calls = []
-  const anonymous = claimChild('c3-anonymous', parent, claimTools(calls, [{ name: 'read' }]))
+  const anonymous = claimChild('c3-anonymous', parent, makeToolsServiceMock([{ name: 'read' }]).service)
   await agentCreated(harness, anonymous)
   await preStep(anonymous)
-  check('C3 名额留给匿名后继且只注册一次', calls.filter((name) => name === 'save_probe').length, 1)
-  const noQuota = []
-  await agentCreated(harness, claimChild('c3-no-quota', parent, claimTools(noQuota, [{ name: 'read' }])))
-  check('C3 第二个匿名后继没有名额', noQuota.includes('save_probe'), false)
+  check('C3 名额留给匿名后继且名字集只出现一次 save_probe', includedSubsetNamesOf(anonymous).filter((name) => name === 'save_probe').length, 1)
+  const noQuota = claimChild('c3-no-quota', parent, makeToolsServiceMock([{ name: 'read' }]).service)
+  await agentCreated(harness, noQuota)
+  check('C3 第二个匿名后继没有名额', includedSubsetNamesOf(noQuota).includes('save_probe'), false)
 }
 {
   const { createRuntimeLifecycle } = await import('../../lib/runtime-lifecycle.js')
@@ -1962,92 +2029,34 @@ const agentCreated = async (listeners, agent) => {
   check('C3 身份读取失败不抛错也不走 sticky', [lifecycle.probeClaimFor(agent), lifecycle.pendingProbeCount('c3-sticky-parent'), schemaReads], [false, 1, 1])
 }
 
-// ── ⑤d 注册失败路径与重试（P0-2/D1：认领后注册失败 → 下一步重试；A/B 记终态不重试） ──
-// 桩必须带真实 name 字段（TypeError / JsonSchemaError）且是真实 Error 实例，否则判据落空、测试自证失败。
-const failTools = (record, schemas, failFn) => ({
-  register: (def) => {
-    record.push(def.name)
-    if (typeof failFn === 'function') failFn(def.name)
-  },
-  schemas: () => schemas,
-})
+// ── ⑤d 名字集刷新失败路径（0.3.0 收窄后的等价失败面） ──
+// 旧夹具 failTools（register(def) 注入异常 + 分类 A/B/C 重试记录）断言的是 per-agent register 及其注册错误分类；
+// G1 收窄已删除该通路（宿主 register 只收 1 参、插件改走 subset.register 一次 + 按 agent set 名字集），认领只剩
+// 「名字集多一个 save_probe」，故 A/B/C 分类与重试断言整块退役（等价覆盖：名字集刷新见 C1-C3 与 W1-W5）。
+// 剩下的失败面是 subset.set 抛错：applyToolSubset 必须吞错只 warn，绝不能向 agent/created、pre-step 抛出。
 const stepProbe = (listeners, agent) => runWaterfall(listeners, 'agent/pre-step', { agent }, async () => ({ kind: 'enter', messages: [] }))
-const probeSchemas = [{ name: 'read' }, { name: 'glob' }, { name: 'save_probe' }]
-// 认领前置：每次放行 subagent_probe 给 main-1 挂 1 个待认领计数（同 R19 与等价补记的无参放行口径）。
-const grantClaim = () => {
-  preExecute(harness, mainRouteMain, 'subagent_probe', { run_in_background: true })
-}
-// C4 认领时 tools 服务不可用：不写标记 → 下一步 pre-step 重试成功，且只需 1 个计数
+// C4 subset.set 抛错（0.3.0 唯一剩下的刷新失败面）：吞错只 warn、不向钩子抛出、不改名字集
 {
-  const record4 = []
-  const probe4 = claimChild('probe-c4', 'main-1', undefined)
-  grantClaim()
-  await agentCreated(harness, probe4)
-  checkTrue('C4 认领时 tools 不可用 → 本轮不注册', !record4.includes('save_probe'))
-  probe4.ctx = { get: (n) => (n === 'tools' ? failTools(record4, probeSchemas) : undefined) }
-  await stepProbe(harness, probe4)
-  checkTrue('C4 下一步 pre-step 重试注册成功（分类 C 不写标记）', record4.includes('save_probe'))
-  // 计数哨兵：成功重试不再消费计数 → 再挂 1 个计数后，同父新 probe 仍能认领并注册。
-  const record4b = []
-  const probe4b = claimChild('probe-c4b', 'main-1', failTools(record4b, probeSchemas))
-  grantClaim()
-  await agentCreated(harness, probe4b)
-  checkTrue('C4 重试不额外消费计数：同父新 probe 仍可认领并注册', record4b.includes('save_probe'))
-}
-// C5 可重试错（无 name 的普通 Error → 分类 C）：粘性 probeClaimed 使重试不再消费计数
-{
-  const record5 = []
-  let attempts5 = 0
-  const probe5 = claimChild('probe-c5', 'main-1', undefined)
-  grantClaim()
-  await agentCreated(harness, probe5)
-  probe5.ctx = { get: (n) => (n === 'tools' ? failTools(record5, probeSchemas, () => { attempts5 += 1; if (attempts5 === 1) throw new Error('transient claim register failure') }) : undefined) }
-  await stepProbe(harness, probe5)
-  check('C5 可重试错首次尝试 1 次', attempts5, 1)
-  await stepProbe(harness, probe5)
-  check('C5 粘性认领 → 次轮重试成功（不再消费计数）', [attempts5, record5.filter((n) => n === 'save_probe').length], [2, 2])
-  // 计数哨兵：重试不再消费计数 → 再挂 1 个计数后，同父新 probe 仍能认领并注册。
-  const record5b = []
-  const probe5b = claimChild('probe-c5b', 'main-1', failTools(record5b, probeSchemas))
-  grantClaim()
-  await agentCreated(harness, probe5b)
-  checkTrue('C5 重试未额外消费计数：同父新 probe 仍可认领并注册', record5b.includes('save_probe'))
-}
-// C6 重名（分类 A：message 含 already registered）→ 记终态不重试
-{
-  const record6 = []
-  let attempts6 = 0
-  const dup6 = new Error('tool "save_probe" is already registered in this scope')
-  const probe6 = claimChild('probe-c6', 'main-1', undefined)
-  grantClaim()
-  await agentCreated(harness, probe6)
-  probe6.ctx = { get: (n) => (n === 'tools' ? failTools(record6, probeSchemas, () => { attempts6 += 1; if (attempts6 === 1) throw dup6 }) : undefined) }
-  await stepProbe(harness, probe6)
-  await stepProbe(harness, probe6)
-  check('C6 重名（分类 A）2 次 pre-step 只尝试 1 次', attempts6, 1)
-}
-// C7 永久性错误（真实 name=TypeError / JsonSchemaError）→ 分类 B 记终态不重试
-{
-  const record7 = []
-  let attempts7 = 0
-  const probe7 = claimChild('probe-c7', 'main-1', undefined)
-  grantClaim()
-  await agentCreated(harness, probe7)
-  probe7.ctx = { get: (n) => (n === 'tools' ? failTools(record7, probeSchemas, () => { attempts7 += 1; throw new TypeError('tool "save_probe" must declare output { schema, render, presentationMeta? }') }) : undefined) }
-  await stepProbe(harness, probe7)
-  await stepProbe(harness, probe7)
-  check('C7 TypeError 桩（name 为真实 TypeError、分类 B）2 次 pre-step 只尝试 1 次', attempts7, 1)
-  const record7b = []
-  let attempts7b = 0
-  const schemaError7 = new Error('unsupported JSON schema: unsupported keyword: oneOf')
-  schemaError7.name = 'JsonSchemaError'
-  const probe7b = claimChild('probe-c7b', 'main-1', undefined)
-  grantClaim()
-  await agentCreated(harness, probe7b)
-  probe7b.ctx = { get: (n) => (n === 'tools' ? failTools(record7b, probeSchemas, () => { attempts7b += 1; throw schemaError7 }) : undefined) }
-  await stepProbe(harness, probe7b)
-  await stepProbe(harness, probe7b)
-  check('C7 JsonSchemaError 桩（name 为真实 JsonSchemaError）只尝试 1 次', attempts7b, 1)
+  const { createRuntimeLifecycle } = await import('../../lib/runtime-lifecycle.js')
+  const failingSubset = { set() { throw new Error('subset set failed') } }
+  const lifecycle = createRuntimeLifecycle({
+    isSubagentChild: () => false, isPlannerChild: () => false,
+    toolSchemasOf: () => [], schemasHasWriteTools: () => false,
+    isRunCodeSubCall: () => false, runCodeDispatchCapText: '',
+  })
+  const agent = claimChild('c4-failing-subset', 'main-1', makeToolsServiceMock([{ name: 'read' }]).service)
+  const warnings = []
+  const previousWarn = console.warn
+  console.warn = (...items) => { warnings.push(items.map(String).join(' ')) }
+  let thrown = null
+  try { lifecycle.applyToolSubset(agent, failingSubset) } catch (error) { thrown = error } finally { console.warn = previousWarn }
+  checkTrue('C4 subset.set 抛错被 applyToolSubset 吞掉：只 warn「per-agent tool subset refresh failed」且不向钩子抛出', thrown === null && warnings.filter((message) => message.includes('per-agent tool subset refresh failed')).length === 1)
+  // 同名重复 set 幂等：第二次 applyToolSubset 仍只改该 agent 的名字集，不产生 per-agent 注册副作用
+  const stableSubset = { sets: [], set(scope, names) { this.sets.push([...names]) }, getAll: () => [] }
+  lifecycle.applyToolSubset(agent, stableSubset)
+  lifecycle.applyToolSubset(agent, stableSubset)
+  const mainNames = ['save_plan', 'edit_plan_draft', 'save_probe', 'extra_plan_gate']
+  check('C4b 重复 applyToolSubset 幂等：两次下发同名集（无 per-agent 注册累加）', stableSubset.sets, [mainNames, mainNames])
 }
 // ── ⑥ R-code 系列:F1 桥接（run_code 内嵌套 extra_plan_gate 驱动状态机） ──────
 // 嵌套事件 fixture（同 step-00 F-code 系形状）：dispatch-start 的 arguments 为对象形态（含 gate），
@@ -2286,8 +2295,7 @@ const budgetExhaustedText = decisions.budgetExhaustedReason(Math.min(budgetUsedC
 const planChildMain = mainWithEvents([umE(), callE('subagent_plan', 'p1', '{}'), okE('p1', '已启动规划子代理 3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a，可 send_message 继续')])
 const freeCode = { code: "try { await tools.save_plan({ plan: 'p', checklist: 'c' }) } catch (e) {}", description: 'FREE_TOOLS 组（仅 save_plan）' }
 const readMemberCode = { code: "await tools.read({ file_path: 'x' })", description: '读成员' }
-// DSH_COMPAT_RC1：旧 agent_id 形状仅保留兼容回归；删除边界仅限 rc.1 旧参数，须另行授权。
-const smCode = { code: 'await tools.send_message({ "agent_id": "session-x", "message": "hi" })', description: 'DSH_COMPAT_RC1 send_message 旧agent_id成员' }
+const smCode = { code: 'await tools.send_message({ "agent": "session-x", "message": "hi" })', description: 'run_code 组内 send_message 成员' }
 const joCode = { code: 'await tools.job_output({ "job_id": "j1", "wait": true })', description: 'job_output 成员' }
 const revCode = { code: "await tools.subagent_review({ task: '验收', run_in_background: true })", description: 'subagent_review 成员' }
 
@@ -2309,16 +2317,17 @@ r = preExecute(harness, executorReadyMain, 'workflow', {})
 checkTrue('R59 workflow 执行者路线放行 → allow', r.kind === 'allow')
 r = preExecute(harness, executorReadyMain, 'ralph', {})
 checkTrue('R60 ralph 执行者路线放行 → allow', r.kind === 'allow')
-// DSH_COMPAT_RC1：R61-R62c 下列显式 agent_id 仅是旧参数输入形状；删除边界不含共享 running/idle/冷目标安全判定。
-r = preExecute(harness, noneMain, 'send_message', { agent_id: 'session-x', message: 'hi' })
+// 共享安全语义（running deny / idle allow / 未驻留 allow）只经 agent 名称/路径引用表达：
+// 目标 ID 一律由 subagents.resolveName 解析（mock 让解析结果等于引用本身），running 判定仍走 agents 服务。
+r = await preExecute(harness, noneMain, 'send_message', { agent: 'session-x', message: 'hi' })
 checkTrue('R61 send_message 主会话 目标未驻留 → allow（agents 未注入 fail-open，宿主 NOT_RESUMABLE 自理）', r.kind === 'allow')
-r = preExecute(harnessAgents, noneMain, 'send_message', { agent_id: 'unknown-id', message: 'hi' })
+r = await preExecute(harnessAgents, noneMain, 'send_message', { agent: 'unknown-id', message: 'hi' })
 checkTrue('R61b send_message 主会话 目标未驻留（registry 可用、get→undefined）→ allow', r.kind === 'allow')
-r = preExecute(harness, planChildMain, 'send_message', { agent_id: '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a', message: 'hi' })
+r = await preExecute(harness, planChildMain, 'send_message', { agent: '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a', message: 'hi' })
 checkTrue('R62 send_message planner 目标 未驻留 → allow（agents 未注入 fail-open 放行）', r.kind === 'allow')
-r = preExecute(harnessAgents, planChildMain, 'send_message', { agent_id: '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a', message: 'hi' })
+r = await preExecute(harnessAgents, planChildMain, 'send_message', { agent: '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a', message: 'hi' })
 checkTrue('R62b send_message 主会话 目标 running → deny 且含「子代理running中，禁止打扰」', r.kind === 'deny' && String(r.reason).includes('子代理running中，禁止打扰'))
-r = preExecute(harnessAgentsIdle, planChildMain, 'send_message', { agent_id: '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a', message: 'hi' })
+r = await preExecute(harnessAgentsIdle, planChildMain, 'send_message', { agent: '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a', message: 'hi' })
 checkTrue('R62c send_message 主会话 目标 idle → allow（非 running 放行）', r.kind === 'allow')
 r = preExecute(harness, mainAgent, 'job_output', { job_id: 'j1', wait: true })
 checkTrue('R63 job_output wait → deny 且含「job_output 禁止带 wait: true」', r.kind === 'deny' && String(r.reason).includes('job_output 禁止带 wait: true'))
@@ -2368,7 +2377,7 @@ const controlChildCases = [
   ['unknown-child', unknownControlChild, harnessAgents],
 ]
 for (const [roleName, agent, caseHarness] of controlChildCases) {
-  const args = { agent_id: 'parent', message: 'hi' }
+  const args = { agent: 'parent', message: 'hi' }
   const unknownWarnings = []
   const captureUnknownWarning = roleName === 'unknown-child'
   const previousWarn = console.warn
@@ -2385,11 +2394,11 @@ for (const [roleName, agent, caseHarness] of controlChildCases) {
   r = preExecute(caseHarness, agent, 'run_code', nestedControlCode, undefined, () => { nextCalls += 1 })
   checkTrue('R83c ' + roleName + ' 内层不支持，且无内层控制误报', r.kind === 'deny' && String(r.reason).includes('run_code 不支持脚本套脚本') && !String(r.reason).includes('子代理禁止调用 send_message') && nextCalls === 0)
 }
-// DSH_COMPAT_RC1：下方 args.agent_id 只标示旧 send_message 输入。
+// 共享安全语义：目标只经 agent 名称/路径引用表达（解析走 subagents.resolveName），running 仍拒、idle/未驻留放行。
 for (const target of ['running', 'idle', 'unresident']) {
-  const args = { agent_id: target === 'running' ? 'session-x' : target === 'idle' ? 'session-idle' : 'unknown-id', message: 'hi' }
-  r = preExecute(target === 'running' ? harnessAgents : target === 'idle' ? harnessAgentsIdle : harness, mainAgent, 'send_message', args)
-  checkTrue('R84 main send_message ' + target + ' → allow/旧running拒绝合同', target === 'running' ? r.kind === 'deny' && String(r.reason).includes('子代理running中，禁止打扰') : r.kind === 'allow')
+  const args = { agent: target === 'running' ? 'session-x' : target === 'idle' ? 'session-idle' : 'unknown-id', message: 'hi' }
+  r = await preExecute(target === 'running' ? harnessAgents : target === 'idle' ? harnessAgentsIdle : harness, mainAgent, 'send_message', args)
+  checkTrue('R84 main send_message ' + target + ' → allow/running 拒绝合同', target === 'running' ? r.kind === 'deny' && String(r.reason).includes('子代理running中，禁止打扰') : r.kind === 'allow')
 }
 r = preExecute(harness, planMain, 'subagent_plan', { run_in_background: false })
 checkTrue('R81 subagent_plan 目的未定+前台参数 → deny 且含「规划目的尚未确认」、不含「规划子代理不可前台等待」', r.kind === 'deny' && String(r.reason).includes('规划目的尚未确认') && !String(r.reason).includes('规划子代理不可前台等待'))
@@ -2399,9 +2408,9 @@ r = preExecute(harness, planPurposeMain, 'subagent_plan', {})
 checkTrue('R81c subagent_plan 目的已定+不传参 → allow', r.kind === 'allow')
 r = preExecute(harness, noneMain, 'cordis_inspect_query', {})
 checkTrue('R82 cordis 只读族 → allow', r.kind === 'allow')
-r = preExecute(harness, noneMain, 'run_code', smCode)
+r = await preExecute(harness, noneMain, 'run_code', smCode)
 checkTrue('R83 组内 send_message 成员 → allow（白名单已删除，组判定放行）', r.kind === 'allow')
-r = preExecute(harnessAgents, noneMain, 'run_code', smCode)
+r = await preExecute(harnessAgents, noneMain, 'run_code', smCode)
 checkTrue('R83b harnessAgents 组内 send_message 成员目标 running → deny 且聚合含「子代理running中，禁止打扰」（组判定同口径，gateCtx 透传 getAgents）', r.kind === 'deny' && String(r.reason).includes('子代理running中，禁止打扰'))
 r = preExecute(harness, executorReadyMain, 'run_code', revCode)
 checkTrue('R84 组内 subagent_review 成员（执行者路线）→ allow', r.kind === 'allow')
@@ -2411,7 +2420,7 @@ r = preExecute(harness, noneMain, 'run_code', revCode)
 checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含「执行类委派未放行：subagent_review」', r.kind === 'deny' && String(r.reason).includes('执行类委派未放行：subagent_review'))
 
 // DSH_CURRENT_RC2：新 agent 名称/路径参数与 subagents.resolveName 的异常、取消和本轮去重回归。
-// 删除边界仅限最新路径新参数与解析适配（rc.2 与 rc.3 共用）；旧 agent_id、child 硬拒及共享安全断言不归本兼容块。
+// 删除边界仅限最新路径新参数与解析适配（rc.2 与 rc.3 共用）；旧 ID 参数、child 硬拒及共享安全断言不归本兼容块。
 {
   const rc2Caller = mainWithEvents([])
   const rc2Signal = new AbortController().signal
@@ -2448,13 +2457,6 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   const rc2DedupeBefore = rc2ResolveCalls.length
   const rc2Dedupe = await preExecute(rc2Harness, rc2Caller, 'send_message', { agent: 'lead', message: 'same ref' }, { signal: rc2Signal }, () => { rc2NextCalls += 1 })
   checkTrue('DSH_CURRENT_RC2 同一 ref 在一次监听调用内去重且最终只next一次', rc2Dedupe?.kind === 'allow' && rc2ResolveCalls.length === rc2DedupeBefore + 1 && rc2NextCalls === 4)
-  const rc2Priority = await preExecute(rc2Harness, rc2Caller, 'send_message', { agent: 'priority-name', agent_id: 'session-x', message: 'agent优先' }, { signal: rc2Signal }, () => { rc2NextCalls += 1 })
-  checkTrue('DSH_CURRENT_RC2 双字段同时存在时 agent 优先于旧 agent_id（idle 放行而非 running 拒绝）', rc2Priority?.kind === 'allow' && rc2ResolveCalls.at(-1)?.ref === 'priority-name')
-
-  const rc2OldNext = { count: 0 }
-  const rc2OldSync = preExecute(harnessAgentsIdle, rc2Caller, 'send_message', { agent_id: 'session-x', message: 'old' }, undefined, () => { rc2OldNext.count += 1 })
-  checkTrue('DSH_COMPAT_RC1 旧 agent_id 调用保持同步且不要求 resolveName', rc2OldSync.kind === 'allow' && !(rc2OldSync instanceof Promise) && rc2OldNext.count === 1)
-
   let rc2Status = 'idle'
   let rc2StatusResolveCalls = 0
   let rc2StatusNext = 0
@@ -2498,28 +2500,6 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   let rc2ChildNext = 0
   const rc2ChildDirect = preExecute(rc2ChildHarness, childAgent('rc2-child'), 'send_message', { agent: 'lead', message: 'child' }, undefined, () => { rc2ChildNext += 1 })
   checkTrue('DSH_CURRENT_RC2 其它已有拒因（child直呼）先拒绝且不解析', rc2ChildDirect.kind === 'deny' && rc2ChildResolveCalls === 0 && rc2ChildNext === 0)
-
-  const rc2MixedAgent = mainWithEvents([])
-  const rc2MixedEventsBefore = rc2MixedAgent.session.snapshotEvents().length
-  let rc2MixedNext = 0
-  const rc2MixedHarness = makeHarness({ agents: { get: (id) => id === 'session-x' ? { status: 'running' } : undefined } })
-  // DSH_COMPAT_RC1：旧 agent_id 混合组保留两次不同 message；String.fromCharCode(10) 保证送入真实换行。
-  const rc2MixedCode = { code: [
-    "await tools.send_message({ agent_id: 'session-x', message: 'running-old-1' })",
-    "await tools.send_message({ agent_id: 'session-x', message: 'running-old-2' })",
-    "await tools.job_output({ job_id: 'rc2-mixed-job' })",
-    "await tools.job_list({})",
-    "await tools.list_agents({})",
-  ].join(String.fromCharCode(10)), description: 'DSH_COMPAT_RC1 静态混合组 running send_message' }
-  let rc2MixedSyntaxError = null
-  try { new Function('return (async () => {' + rc2MixedCode.code + String.fromCharCode(10) + '})') } catch (error) { rc2MixedSyntaxError = error }
-  checkTrue('DSH_COMPAT_RC1 静态旧ID混合组代码仅编译且含真实换行', rc2MixedSyntaxError === null && rc2MixedCode.code.includes(String.fromCharCode(10)) && !rc2MixedCode.code.includes(String.fromCharCode(92) + 'n'))
-  const rc2Mixed = preExecute(rc2MixedHarness, rc2MixedAgent, 'run_code', rc2MixedCode, undefined, () => { rc2MixedNext += 1 })
-  const rc2MixedEventsAfter = rc2MixedAgent.session.snapshotEvents().length
-  const rc2MixedJob = preExecute(rc2MixedHarness, rc2MixedAgent, 'job_output', { job_id: 'rc2-mixed-job' })
-  const rc2MixedJobs = preExecute(rc2MixedHarness, rc2MixedAgent, 'job_list', {})
-  const rc2MixedAgents = preExecute(rc2MixedHarness, rc2MixedAgent, 'list_agents', {})
-  checkTrue('DSH_COMPAT_RC1 静态混合组 running send_message → deny、next=0、事件不变且job/poll成员首调无污染', rc2Mixed.kind === 'deny' && String(rc2Mixed.reason).includes('子代理running中，禁止打扰') && rc2MixedNext === 0 && rc2MixedEventsBefore === rc2MixedEventsAfter && rc2MixedJob.kind === 'allow' && rc2MixedJobs.kind === 'allow' && rc2MixedAgents.kind === 'allow')
 
   // DSH_CURRENT_RC2：新 agent 异步解析混合组独立受测；同一 ref 两次 send 用不同 message，解析只应一次。
   const rc2NewMixedAgent = mainWithEvents([])
@@ -2570,7 +2550,7 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   for (const [roleName, child] of rc2ChildCases) {
     let resolveCalls = 0
     const childHarness = makeHarness({ subagents: { resolveName: async () => { resolveCalls += 1; return 'rc2-child-target' } } })
-    for (const [shape, args] of [['DSH_COMPAT_RC1 old agent_id', { agent_id: 'parent', message: 'hi' }], ['DSH_CURRENT_RC2 new agent', { agent: 'lead', message: 'hi' }]]) {
+    for (const [shape, args] of [['DSH_CURRENT_RC2 agent 引用', { agent: 'lead', message: 'hi' }]]) {
       let nextCalls = 0
       const result = preExecute(childHarness, child, 'send_message', args, undefined, () => { nextCalls += 1 })
       checkTrue(shape + ' ' + roleName + ' 直呼 send_message 硬拒、解析spy=0', result.kind === 'deny' && nextCalls === 0 && resolveCalls === 0)
@@ -2646,7 +2626,7 @@ const PTC_BOOT_SCHEMAS = [PTC_READ_SCHEMA, { name: 'run_code', description: 'Run
 const ptcBootAgent = {
   session: { header: { id: 'ptc-boot-main', cwd: 'C:/work' }, snapshotEvents: () => [] },
   options: {},
-  ctx: { get: (name) => name === 'tools' ? { schemas: () => PTC_BOOT_SCHEMAS } : undefined },
+  ctx: { get: (name) => name === 'tools' ? makeToolsServiceMock(PTC_BOOT_SCHEMAS).service : undefined },
 }
 const ptcBootSections = [
   // 宿主仍会下发 tools:ptc-only；插件 HP 分支已按用户要求停用该段透传（下方断言其不出现在产物中）。
@@ -3347,15 +3327,14 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   const p4PendingMain = { session: { header: { id: 'p4-main-pending', cwd: 'C:/work' }, snapshotEvents: () => p4PendingEvents }, options: {}, ctx: undefined }
   const grantA = preExecute(harness, p4PendingMain, 'subagent_probe', { run_in_background: true })
   const grantB = preExecute(harness, p4PendingMain, 'subagent_probe', { run_in_background: true })
-  const exactCalls = []
-  const exactProber = claimChild('p4-exact-prober', p4PendingMain.session.header.id, claimTools(exactCalls, undefined), 'extra-plan-prober')
+  const exactProber = claimChild('p4-exact-prober', p4PendingMain.session.header.id, makeToolsServiceMock([{ name: 'read' }]).service, 'extra-plan-prober')
   await agentCreated(harness, exactProber)
+  const exactAfterCreated = includedSubsetNamesOf(exactProber)
   await stepProbe(harness, exactProber)
-  check('P4-22a 精确探查者 created 注册且 pre-step 不重复', exactCalls.filter((name) => name === 'save_probe'), ['save_probe'])
-  const noPendingCalls = []
-  const noPendingProber = claimChild('p4-exact-prober-no-pending', 'p4-parent-no-pending', claimTools(noPendingCalls, undefined), 'extra-plan-prober')
+  check('P4-22a 精确探查者 created 名字集已含 save_probe 且 pre-step 不重复', exactAfterCreated.filter((name) => name === 'save_probe'), ['save_probe'])
+  const noPendingProber = claimChild('p4-exact-prober-no-pending', 'p4-parent-no-pending', makeToolsServiceMock([{ name: 'read' }]).service, 'extra-plan-prober')
   await stepProbe(harness, noPendingProber)
-  check('P4-22a 精确探查者仅 pre-step 且无待认领也注册', noPendingCalls.filter((name) => name === 'save_probe'), ['save_probe'])
+  check('P4-22a 精确探查者无待认领也进名字集', includedSubsetNamesOf(noPendingProber).filter((name) => name === 'save_probe'), ['save_probe'])
   const warnings = captureWarnings(() => { disposedListener(harness, p4PendingMain) })
   const pendingWarns = warnings.filter((message) => message.includes('个记录未通过计数回退路径认领'))
   checkTrue('P4-22 disposed 仍按既有条件发 pending 探查者委派告警（计数未被提前删除）：恰 1 条、含「2 个记录未通过计数回退路径认领」与「委派方会话销毁时」',
@@ -3368,9 +3347,9 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
 // 使用真实 registry schema 形状的 mock；只断言模型可见 assembly，不把隐藏误报为 runtime binding 安全隔离。
 // M12 独立协议期望：固定工具名不从被测 CORDIS_PRESENTATION_TOOLS 导出生成 fixture；导出相等另行断言。
 const MATRIX_CORDIS_TOOLS = ['cordis_inspect_list', 'cordis_inspect_query']
-// DSH_COMPAT_RC1：合成 catalog 保留 rc.1 旧三名；删除边界仅限这三项且须另行授权。
-// DSH_CURRENT_RC2：合成 catalog 追加最新路径 dsh-doc（rc.2 与 rc.3 共用）；agent-experience 是普通项，不进入隐藏集合。
-const MATRIX_CREATIVE_SKILLS = ['cordis-plugin-development', 'editing-cordis-compositions', 'cordis-composition-reference', 'dsh-doc']
+// 创造模式合成 catalog 只保留当前唯一创造 skill dsh-doc（0.3.0-rc.1 单版本路线）；rc.1 旧三名已随收窄删除，
+// agent-experience 是普通项，不进入隐藏集合。
+const MATRIX_CREATIVE_SKILLS = ['dsh-doc']
 const MATRIX_ORDINARY_SKILLS = ['matrix-ordinary-skill', 'agent-experience']
 const MATRIX_SCHEMA = (name, description, parameters) => ({
   name,
@@ -3429,9 +3408,8 @@ function matrixSections(mode) {
 }
 function matrixAgent(role, phase, serial) {
   const schemas = matrixSchemasFor(role)
-  // 0.2.2 真实 registry 形状：definitions(agent) 与 schemas(agent) 同源，均由 matrixSchemasFor(role)
-  // （= MATRIX_TOOL_DEFINITIONS 及其 no-write 子集）经 map 派生，name/description/parameters 三项原样取，不另造名单。
-  const definitions = schemas.map((schema) => ({ name: schema.name, description: schema.description, parameters: schema.parameters }))
+  // 0.3.0 宿主取数面：registrations.getAll(agent) 与 toolSchemas/toolDefinitions 同源，均由 matrixSchemasFor(role)
+  // （= MATRIX_TOOL_DEFINITIONS 及其 no-write 子集）给出；name/description/parameters 三项原样取，不另造名单。
   const events = phase === 'first' ? [] : [{ type: 'tool/call', data: {} }]
   if (role === 'planner') events.unshift(DESC)
   const header = role === 'main'
@@ -3440,7 +3418,7 @@ function matrixAgent(role, phase, serial) {
   return {
     session: makeRouteSession(header, events),
     options: {},
-    ctx: { get: (name) => name === 'tools' ? { schemas: () => schemas, definitions: () => definitions } : undefined },
+    ctx: { get: (name) => name === 'tools' ? makeToolsServiceMock(schemas).service : undefined },
   }
 }
 function sectionNames(assembly) {
@@ -3511,21 +3489,18 @@ for (const anchoredBootstrap of matrixAnchoredOptions) {
           const agent = matrixAgent(role, phase, matrixSerial)
           const schemas = matrixSchemasFor(role)
           const rawTools = matrixDirectTools(schemas, mode)
-          // 夹具 tools 服务补 view/restrict：C=0 的 cordis 裁剪只由插件 agent 作用域 restrict({ deny }) 承担，
-          // 无该服务就观测不到 deny 实参（view.restrictableNames 是 restrict 前可收窄名，与宿主 view 同语义）。
+          // 夹具 tools 服务补三件套（registrations.getAll／names／include）+ restrict：C=0 的 cordis 裁剪只由插件
+          // agent 作用域 restrict({ deny }) 承担，deny 实参要能被观测；可收窄名经 names(scope).restrictable 取，
+          // 与宿主同语义（restrict 之前的集合，deny 之后仍含两名）。
           const matrixDenyCalls = []
-          const matrixRestrictable = new Set(schemas.map((schema) => schema.name))
-          const matrixToolsStub = {
-            schemas: () => schemas,
-            definitions: () => schemas.map((schema) => ({ name: schema.name, description: schema.description, parameters: schema.parameters })),
-            view: () => ({ restrictableNames: matrixRestrictable }),
-            restrict: (filter) => {
-              // 同一 Agent 首轮可能另有 anchored allow；此断言只核真实 deny 轨迹。
-              if (Object.hasOwn(filter, 'deny')) matrixDenyCalls.push(filter)
-              return () => {}
-            },
+          const matrixToolsMock = makeToolsServiceMock(schemas)
+          const matrixRestrictable = matrixToolsMock.restrictable
+          matrixToolsMock.service.restrict = (filter) => {
+            // 同一 Agent 首轮可能另有 anchored allow；此断言只核真实 deny 轨迹。
+            if (Object.hasOwn(filter, 'deny')) matrixDenyCalls.push(filter)
+            return () => {}
           }
-          agent.ctx = { get: (name) => (name === 'tools' ? matrixToolsStub : undefined) }
+          agent.ctx = { get: (name) => (name === 'tools' ? matrixToolsMock.service : undefined) }
           // 先 arm 再算期望：期望工具面只表达 restrict deny 求值后的结果，不按 creativeMode 预先剔除。
           for (const listener of Array.isArray(harnessMatrix['agent/created']) ? harnessMatrix['agent/created'] : []) await listener({ agent, source: 'matrix' })
           const assembled = await assemble(harnessMatrix, agent, rawTools, matrixSections(mode))
@@ -3557,8 +3532,8 @@ for (const anchoredBootstrap of matrixAnchoredOptions) {
           const cordisOk = c7Expected === MATRIX_CORDIS_TOOLS.length
             ? cordisSectionHits.length === 0 && (mode === 'ptc' ? topCordisHits.length === 0 : topCordisHits.length === MATRIX_CORDIS_TOOLS.length)
             : cordisSectionHits.length === 0 && topCordisHits.length === 0
-          // deny 通路断言（投影副本不作判据）：C=0 时 restrict({ deny }) 名单恰两名且 restrictableNames 仍含两名
-          // （宿主 view 的 restrictableNames 为 restrict 前集合，allow 收窄后仍可 deny）；C=1 时 deny 名单为空。
+          // deny 通路断言（投影副本不作判据）：C=0 时 restrict({ deny }) 名单恰两名且可收窄名仍含两名
+          // （宿主 names(scope).restrictable 为 restrict 之前集合，allow 收窄后仍可 deny）；C=1 时 deny 名单为空。
           const denyList = matrixDenyCalls.length === 1 && Array.isArray(matrixDenyCalls[0].deny) ? matrixDenyCalls[0].deny : []
           const cordisDenyOk = creativeMode
             ? matrixDenyCalls.length === 0
@@ -3622,17 +3597,12 @@ const projectionSource = { tools: [{ name: 'read' }, { name: MATRIX_CORDIS_TOOLS
 const projectionCopy = projectAssemblyForPresentation(projectionSource, projectionSource.tools, { sdkText: 'read:' })
 checkTrue('projectAssemblyForPresentation 返回新 assembly 且不原地修改', projectionCopy !== projectionSource && projectionSource.tools.length === 2 && projectionSource.sections[0].name === 'tool:cordis' && projectionCopy.tools.length === 1 && projectionCopy.tools[0].name === 'read' && sectionText(projectionCopy, 'tool:cordis') === '' && sectionText(projectionCopy, 'tools:sdk') === 'read:')
 // C=1 创造 skill 面（换通道后）：预设 skill-filesystem 行的 config.bundledSkillDir
-// 按实际 DSH_PACKAGE_MANIFEST 版本检查官方包内 skills/：rc.1 旧三名、rc.2 - rc.5 均为 dsh-doc；不要求单根同时四名，且配 watch: false；旧键 customSkillDirs 已删（坏通道）。
-// 合成投影期望独立于物理 bundledSkillDir：四名均应参与 C0/C1 目录投影。
+// 按实际 DSH_PACKAGE_MANIFEST 版本检查官方包内 skills/：0.3.0-rc.1 只有 dsh-doc；且配 watch: false；旧键 customSkillDirs 已删（坏通道）。
+// 合成投影期望独立于物理 bundledSkillDir：单名 dsh-doc 参与 C0/C1 目录投影。
 const expectedCreativeSkills = MATRIX_CREATIVE_SKILLS.slice()
-// DSH_COMPAT_RC1：rc.1 物理根只检查旧三名；删除边界仅限该版本的物理兼容。
-// DSH_CURRENT_RC2：对已核实的 rc.2 - rc.5 只检查 dsh-doc；未列版本和缺根不判为通过。
+// 路线前提：插件今后只支持 dsh 0.3.0-rc.1，故只保留该版本的物理根期望；未列版本和缺根不判为通过。
 const physicalCreativeSkillsByVersion = {
-  '0.2.2-rc.1': ['cordis-plugin-development', 'editing-cordis-compositions', 'cordis-composition-reference'],
-  '0.2.2-rc.2': ['dsh-doc'],
-  '0.2.2-rc.3': ['dsh-doc'],
-  '0.2.2-rc.4': ['dsh-doc'],
-  '0.2.2-rc.5': ['dsh-doc'],
+  '0.3.0-rc.1': ['dsh-doc'],
 }
 const hostManifestVersion = (() => {
   if (typeof DSH_PACKAGE_MANIFEST !== 'string' || !existsSync(DSH_PACKAGE_MANIFEST)) return undefined
@@ -3662,7 +3632,7 @@ const expectedPhysicalCreativeSkills = physicalCreativeSkillsByVersion[hostManif
   checkTrue('T9-3b bundledSkillDir 按实际版本 ' + String(hostManifestVersion) + ' 解析物理 skill，未知版本/缺根不伪PASS且 config.customSkillDirs === undefined',
     Array.isArray(expectedPhysicalCreativeSkills) && typeof resolvedSkillDir === 'string' && existsSync(resolvedSkillDir) && expectedPhysicalCreativeSkills.every((name) => resolvedSkillNames.includes(name) && existsSync(join(resolvedSkillDir, name, 'SKILL.md'))) && skillFsConfig.customSkillDirs === undefined)
 }
-// 隐藏集合（C=0 只从 catalog 去名，旧「不注册」已废）：旧三名+dsh-doc 四项在 CREATIVE_SKILL_NAMES，普通 agent-experience 保留且 C=0 时不隐藏。
+// 隐藏集合（C=0 只从 catalog 去名，旧「不注册」已废）：dsh-doc 在 CREATIVE_SKILL_NAMES，普通 agent-experience 保留且 C=0 时不隐藏。
 const skillCatalogFixture = (names, update = false) => ({
   kind: 'enter',
   messages: [{
@@ -3689,15 +3659,15 @@ const updateProjected = projectSkillCatalogDecision(updateDecision)
 const updateMessage = updateProjected.messages[0]
 checkTrue('T9-3c2 update catalog 过滤创造项但保留普通项、source元数据/无关正文且不原地改输入', updateProjected !== updateDecision && updateMessage.source.update === true && updateMessage.source.form === 'catalog' && updateMessage.source.incomplete === true && updateMessage.source.revision === 'update-1' && updateMessage.source.metadata === 'keep' && updateMessage.source.entries.length === 1 && updateMessage.source.entries[0].name === 'agent-experience' && updateMessage.content[0].text.includes('The available skill catalog changed') && updateMessage.content[1] === updateUnrelatedPart && updateDecision.messages[0].source.entries.length === 2 && updateDecision.messages[0].content[0].text === 'stale catalog text' && updateProjected.messages[1] === foreignMessage)
 {
-  checkTrue('T9-3c 合成隐藏集合恰含旧三+dsh-doc四名，且全部命中当前集合', expectedCreativeSkills.length === 4 && expectedCreativeSkills.every((name) => CREATIVE_SKILL_NAMES_FOR_TEST.has(name)) && CREATIVE_SKILL_NAMES_FOR_TEST.size === 4)
+  checkTrue('T9-3c 合成隐藏集合恰含单名 dsh-doc，且与当前集合逐名相等', expectedCreativeSkills.length === 1 && expectedCreativeSkills.every((name) => CREATIVE_SKILL_NAMES_FOR_TEST.has(name)) && CREATIVE_SKILL_NAMES_FOR_TEST.size === 1)
   const offHarness = makeHarness({ anchoredBootstrap: false, creativeMode: false })
   const hiddenOff = await offHarness['agent/pre-step'][0]({ agent: mainAgent }, async () => skillCatalogFixture(expectedCreativeSkills))
   const namesOff = catalogNamesOf(hiddenOff)
-  checkTrue('T9-3d C=0 全 phase 隐藏四个创造 skill 且保留普通 matrix/agent-experience', expectedCreativeSkills.every((name) => !namesOff.includes(name)) && MATRIX_ORDINARY_SKILLS.every((name) => namesOff.includes(name)))
+  checkTrue('T9-3d C=0 全 phase 隐藏创造 skill（dsh-doc）且保留普通 matrix/agent-experience', expectedCreativeSkills.every((name) => !namesOff.includes(name)) && MATRIX_ORDINARY_SKILLS.every((name) => namesOff.includes(name)))
   const onHarness = makeHarness({ anchoredBootstrap: false, creativeMode: true })
   const keptOn = await onHarness['agent/pre-step'][0]({ agent: mainAgent }, async () => skillCatalogFixture(expectedCreativeSkills))
   const namesOn = catalogNamesOf(keptOn)
-  checkTrue('T9-3e C=1 非 HP1 窗口保留四个创造 skill 与普通项（投影不隐藏普通 skill）', expectedCreativeSkills.every((name) => namesOn.includes(name)) && MATRIX_ORDINARY_SKILLS.every((name) => namesOn.includes(name)))
+  checkTrue('T9-3e C=1 非 HP1 窗口保留创造 skill（dsh-doc）与普通项（投影不隐藏普通 skill）', expectedCreativeSkills.every((name) => namesOn.includes(name)) && MATRIX_ORDINARY_SKILLS.every((name) => namesOn.includes(name)))
 }
 checkTrue('skill 工具仍属于普通模型可见工具', matrixDirectTools(MATRIX_TOOL_DEFINITIONS, 'native').some((tool) => tool.name === 'skill'))
 checkTrue('F/L 判定识别数组型 tool/call 事件', !isBootstrapPhase({ session: { snapshotEvents: () => [{ type: ['assistant', 'tool/call'] }] } }))

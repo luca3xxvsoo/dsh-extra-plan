@@ -327,14 +327,15 @@ const BASELINE = {
     allowedFiles: [],
   },
   R7: {
-    // lib/host 导出封闭白名单：allowedExports 是策略型（14 文件导出名逐项现抽取后人工登记，--update 永不回写）；
+    // lib/host 导出封闭白名单：allowedExports 是策略型（15 文件导出名逐项现抽取后人工登记，--update 永不回写）；
     // imports 是观测型（非 host 文件从 lib/host 导入的 hostFile:name 多重集，--update 从扫描事实回写）。
     allowedExports: {
       'lib/host/paths.js': ['rootFact', 'documentFact', 'sameRoot', 'pathRootsOverlap', 'profileFacts', 'hostCapabilitiesOf', 'pathContextFor', 'settingsPathContext', 'installAnchorOf'],
       'lib/host/services.js': ['SERVICES', 'SERVICE_KEYS', 'SERVICE_COUNT', 'serviceGet', 'serviceGetUncaught', 'serviceGetOrProperty', 'probeService', 'hasService', 'configEditorOf', 'dshHomeProviderOf', 'appReadyOf', 'toolsRegistryOf', 'userQuestionsOf'],
       'lib/host/contract.js': ['CONTRACT_VERSION', 'EVENT', 'EVENT_KINDS', 'SPEAKER', 'SPEAKER_VALUES', 'SESSION_ORIGIN', 'DESCRIPTOR_MODE', 'SESSION_HEADER_KEYS', 'USAGE_KEYS', 'SESSION_EVENT_BASE_KEYS', 'EVENT_FIELDS', 'isSessionHeader', 'isUsage', 'sessionEventProblems', 'isSessionEvent', 'isSessionEventSequence'],
       'lib/host/session-events.js': ['HOST_EVENT_KINDS', 'toSessionEventDto', 'toSessionEventDtos', 'sessionEventDtosOfLease', 'sessionEventDtosOfSnapshot', 'filterSessionEventDtos', 'countSessionEventDtos'],
-      'lib/host/tools.js': ['TOOLS_METHODS', 'TOOLS_METHOD_KEYS', 'TOOLS_METHOD_COUNT', 'toolsServiceOf', 'toolsCapability', 'hasToolsMethod', 'missingToolsMethods', 'registerTool', 'toolSchemas', 'toolDefinitions', 'toolView', 'restrictableNamesOf', 'restrictTools'],
+      'lib/host/tools.js': ['TOOLS_METHODS', 'TOOLS_METHOD_KEYS', 'TOOLS_METHOD_COUNT', 'toolsServiceOf', 'hasToolsMethod', 'toolSchemas', 'toolDefinitions', 'restrictableNamesOf', 'restrictTools', 'includeRegistry'],
+      'lib/host/tool-subset.js': ['createToolSubset'],
       'lib/host/assembly.js': ['ASSEMBLY_SHAPE_FIELDS', 'assemblyPresentationInputOf', 'withPresentationParts', 'toolRegistryOf', 'toolSchemaSourceOf', 'dshToolsEntryPath', 'loadSdkRendererModule', 'sdkRenderFunctionOf'],
       'lib/host/usage-log.js': ['SESSION_LOG_FILE_NAME', 'SESSION_LOG_VERSION', 'USAGE_TOKEN_KEYS', 'SESSION_LOG_EVENT_TYPES', 'USAGE_ROW_KEYS', 'SESSION_FACTS_KEYS', 'SESSION_LOG_PARSE_KEYS', 'USAGE_ERROR_ROW_KEYS', 'USAGE_ROLE', 'FIRST_FRAME_IDENTITY_KEYS', 'zstdFrameEndAt', 'logLinesOf', 'firstFrameRangeWithin', 'emptySessionIdentityOf', 'firstFrameSessionOf', 'sessionFactsOf', 'resolvedSessionFactsOf', 'usageRowOf', 'parseSessionLogText', 'usageErrorRowOf', 'usageErrorLineOf'],
       'lib/host/tool-execution.js': ['TOOL_EXECUTION_FIELDS', 'TOOL_EXECUTION_FIELD_KEYS', 'TOOL_EXECUTION_FIELD_COUNT', 'ARGS_STATE', 'TOOL_EXECUTION_DTO_KEYS', 'toolExecutionOf', 'toolNameOf', 'toolArgsOf', 'toolCallIdsOf', 'isSubToolCall'],
@@ -353,13 +354,13 @@ const BASELINE = {
       'lib/gate-decisions.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:EVENT_KINDS', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDto', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
       'lib/planner-budget.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/llm-message.js:userMessageOf'],
       'lib/run-code-static.js': ['lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
-      'lib/runtime-lifecycle.js': ['lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:registerTool'],
+      'lib/runtime-lifecycle.js': ['lib/host/tool-execution.js:toolExecutionOf'],
       'lib/save-source-verification.js': ['lib/host/tool-execution.js:toolExecutionOf'],
       'lib/save-tool-factories.js': ['lib/host/tool-execution.js:toolExecutionOf'],
       'lib/settings.js': ['lib/host/paths.js:settingsPathContext', 'lib/host/services.js:SERVICES', 'lib/host/services.js:appReadyOf', 'lib/host/services.js:serviceGet', 'lib/host/plugin-mount.js:bindPresentationPolicy', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/port.js:createHostPort', 'lib/host/prune-state.js:pruneStateOf', 'lib/host/schema.js:F', 'lib/host/schema.js:fieldOf', 'lib/host/schema.js:toHostSchema'],
       'lib/shell-mutation.js': ['lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
       'lib/usage-ledger.js': ['lib/host/usage-log.js:SESSION_LOG_FILE_NAME', 'lib/host/usage-log.js:SESSION_LOG_VERSION', 'lib/host/usage-log.js:USAGE_TOKEN_KEYS', 'lib/host/usage-log.js:emptySessionIdentityOf', 'lib/host/usage-log.js:firstFrameRangeWithin', 'lib/host/usage-log.js:firstFrameSessionOf', 'lib/host/usage-log.js:logLinesOf', 'lib/host/usage-log.js:parseSessionLogText', 'lib/host/usage-log.js:usageErrorLineOf'],
-      'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/port.js:scopedPortOf', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetOrProperty', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:registerTool', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf'],
+      'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/port.js:scopedPortOf', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetOrProperty', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf', 'lib/host/tool-subset.js:createToolSubset', 'lib/host/tools.js:includeRegistry'],
       'lib/model-routing.js': ['lib/host/llm-message.js:userMessageOf'],
       'lib/preset-sync.js': ['lib/host/agent-preset.js:loadAgentPresetAdapter', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/services.js:SERVICES'],
     },

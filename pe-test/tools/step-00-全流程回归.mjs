@@ -1033,7 +1033,7 @@ arRuntime.isChild(explicitSnapshotAgent, [runtimeDescriptor])
 check('AR-snapshot 显式 events 复用且不读取 session.snapshotEvents', explicitSnapshotCalls, 0)
 check('AR-tools 缺失 agent/ctx/tools/schema 降级为 undefined', arRuntime.toolSchemasOf(undefined) === undefined && arRuntime.toolSchemasOf({}) === undefined && arRuntime.toolSchemasOf({ ctx: { get: () => ({}) } }) === undefined, true)
 let schemaCalls = 0
-const runtimeSchemaAgent = { ctx: { get: (name) => name === 'tools' ? { schemas: () => { schemaCalls += 1; return [{ name: 'read' }] } } : undefined } }
+const runtimeSchemaAgent = { ctx: { get: (name) => name === 'tools' ? { registrations: { getAll: () => { schemaCalls += 1; return [{ name: 'read' }] } } } : undefined } }
 check('AR-tools 成功返回数组且不缓存', JSON.stringify(arRuntime.toolSchemasOf(runtimeSchemaAgent)), JSON.stringify([{ name: 'read' }]))
 arRuntime.toolSchemasOf(runtimeSchemaAgent)
 check('AR-tools 每次重新读取 schemas', schemaCalls, 2)
@@ -3364,10 +3364,29 @@ checkTrue('PR39 installRoot 用于其它 purpose → PURPOSE_MISMATCH', pr39Text
 rmSync(prFixtureRoot, { recursive: true, force: true })
 
 // ── SCHEMA 系列：save_probe 注册后核验实际动态描述（不复制限制常量） ────────
-const schemaRegistration = { listeners: {}, registered: [] }
-const schemaTools = { register: (definition) => schemaRegistration.registered.push(definition) }
+const schemaRegistration = { listeners: {}, registered: [], includedRegistry: null }
+// 0.3.0 取数面：四个工具由「插件根 ctx tools.include(自建 subset)」收编，宿主不再按 agent 调 register(tool)。
+// 夹具据此提供 include：收到 subset 后按 getAll() 取全量定义（与宿主收编期同一取数），并记下该 registry；
+// getAll 缺失或抛错时保持 registered 原样、不崩，disposer 一律返回空函数。
+const schemaTools = {
+  register: (definition) => schemaRegistration.registered.push(definition),
+  include: (registry) => {
+    try {
+      if (registry !== null && typeof registry === 'object' && typeof registry.getAll === 'function') {
+        const definitions = registry.getAll()
+        if (Array.isArray(definitions)) {
+          schemaRegistration.includedRegistry = registry
+          for (const definition of definitions) schemaRegistration.registered.push(definition)
+        }
+      }
+    } catch (error) {
+      // 取数面错误不在夹具内吞成假通过：保持 registered 原样，由后续断言如实失败。
+    }
+    return () => {}
+  },
+}
 const schemaCtx = {
-  get: () => undefined,
+  get: (name) => (name === 'tools' ? schemaTools : undefined),
   on(name, fn) {
     if (schemaRegistration.listeners[name] === undefined) schemaRegistration.listeners[name] = []
     schemaRegistration.listeners[name].push(fn)
@@ -4756,7 +4775,7 @@ function makeNonPlannerHarness(options = {}) {
       },
       ctx: {
         get(name) {
-          if (name === 'tools') return { schemas: () => schemas, register: () => {} }
+          if (name === 'tools') return { registrations: { getAll: () => schemas }, register: () => {} }
           return undefined
         },
       },
@@ -5325,14 +5344,11 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     if (existsSync(root)) visit(root, '')
     return entries.sort()
   }
-  // ① 引导期一致性：记录型 register 桩逐次记录 (definition.name, options.when)，不复制插件判定逻辑。
+  // ① 引导期一致性：0.3.0 已删 register(tool, { when })，相位屏蔽落在「按 agent 的名字集」上，
+  //    故直接取 lifecycle.toolNamesFor(agent) 的名字数组做断言，不复制插件判定逻辑、不写宿主工具面。
   const draftRegHarness = (label, phaseOf) => {
-    const calls = []
-    const tools = { register(definition, options) { calls.push({ name: definition.name, when: options !== null && typeof options === 'object' ? options.when : undefined }) } }
-    const agent = { session: { header: { id: label } }, ctx: { get: (name) => (name === 'tools' ? tools : undefined) } }
+    const agent = { session: { header: { id: label } }, ctx: { get: () => undefined } }
     const lifecycle = createRuntimeLifecycle({
-      defineSavePlan: () => ({ name: 'save_plan', description: 'plan', parameters: { type: 'object', properties: {} } }),
-      defineEditPlanDraft: () => ({ name: 'edit_plan_draft', description: 'draft', parameters: { type: 'object', properties: {} } }),
       isBootstrapPhase: phaseOf,
       isSubagentChild: () => false,
       isPlannerChild: () => false,
@@ -5341,21 +5357,20 @@ for (const [name, got, expected] of AS) check(name, got, expected)
       isRunCodeSubCall: () => false,
       runCodeDispatchCapText: '',
     })
-    lifecycle.registerSavePlan(agent)
-    lifecycle.registerEditPlanDraft(agent)
-    return { calls, agent, lifecycle }
+    return { agent, lifecycle }
   }
   const draftBoot = draftRegHarness('draft-boot', () => true)
   const draftLive = draftRegHarness('draft-live', () => false)
-  check('DRAFT1 引导期注册名依次为 save_plan 与 edit_plan_draft（紧邻注册）', draftBoot.calls.map((call) => call.name), ['save_plan', 'edit_plan_draft'])
-  checkTrue('DRAFT2 两个注册收到同一 when 函数引用（不复制 when，复用 saveBootstrapWhen）', typeof draftBoot.calls[0].when === 'function' && draftBoot.calls[0].when === draftBoot.calls[1].when)
-  checkTrue('DRAFT3 引导期该 when 对同一 agent 求值 false：save_plan 与 edit_plan_draft 均不激活', draftBoot.calls.every((call) => call.when({ agent: draftBoot.agent }) === false))
-  checkTrue('DRAFT4 非引导期同一 when 引用求值 true：两工具均激活', draftLive.calls.length === 2 && draftLive.calls[0].when === draftLive.calls[1].when && draftLive.calls.every((call) => call.when({ agent: draftLive.agent }) === true))
-  draftBoot.lifecycle.registerSavePlan(draftBoot.agent)
-  draftBoot.lifecycle.registerEditPlanDraft(draftBoot.agent)
-  draftLive.lifecycle.registerSavePlan(draftLive.agent)
-  draftLive.lifecycle.registerEditPlanDraft(draftLive.agent)
-  checkTrue('DRAFT5 同一 agent 重复注册不增加 register 桩调用次数（两相位各仍 2 次）', draftBoot.calls.length === 2 && draftLive.calls.length === 2)
+  const draftBootNames = draftBoot.lifecycle.toolNamesFor(draftBoot.agent)
+  const draftLiveNames = draftLive.lifecycle.toolNamesFor(draftLive.agent)
+  check('DRAFT1 引导期名字集为空数组（save_plan 与 edit_plan_draft 均不下发）', draftBootNames, [])
+  const draftPlanIndex = draftLiveNames.indexOf('save_plan')
+  checkTrue('DRAFT2 非引导期名字集同时含 save_plan 与 edit_plan_draft 且两名字紧邻有序', draftPlanIndex >= 0 && draftLiveNames[draftPlanIndex + 1] === 'edit_plan_draft')
+  checkTrue('DRAFT3 引导期两次取名字集均不含 save_plan 与 edit_plan_draft（两工具均不激活）', [draftBootNames, draftBoot.lifecycle.toolNamesFor(draftBoot.agent)].every((names) => Array.isArray(names) && !names.includes('save_plan') && !names.includes('edit_plan_draft')))
+  checkTrue('DRAFT4 两相位互为反证：引导期不含、非引导期含 save_plan 与 edit_plan_draft', ['save_plan', 'edit_plan_draft'].every((name) => !draftBootNames.includes(name) && draftLiveNames.includes(name)))
+  const draftBootNamesAgain = draftBoot.lifecycle.toolNamesFor(draftBoot.agent)
+  const draftLiveNamesAgain = draftLive.lifecycle.toolNamesFor(draftLive.agent)
+  check('DRAFT5 同一 agent 重复调用 toolNamesFor 结果稳定（两相位各两次内容与顺序相同）', [draftBootNames, draftLiveNames], [draftBootNamesAgain, draftLiveNamesAgain])
   // ② 工具替身：atomicCommit/atomicReplace 按插件传入的绝对目录真实写盘（便于断言草稿内容与删除），
   //    getPathContext 指向各场景自己的临时工作区；savePlanDir 由调用方给出。
   const draftToolsFor = (root, savePlanDir) => {

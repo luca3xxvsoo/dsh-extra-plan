@@ -56,8 +56,9 @@ const targetConfigForms = readHostText([
   ...hostCandidates('node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-client-ui-settings/lib/types/client/config-form.d.ts'),
 ])
 const OFFICIAL_ROOT = TARGET_INSTALL_ROOT === undefined ? undefined : join(TARGET_INSTALL_ROOT, 'node_modules', '@deepseek-ai', 'dsh')
-// DSH_COMPAT_RC1（rc1 兼容路径）：rc.1 安装形态在 CLI 包 node_modules 下嵌套 dsh 自副本，副本存在时优先，保留 rc.1 取证兼容。
-// DSH_CURRENT_RC2（最新路径，rc.2 与 rc.3 共用该路径）：rc.3 安装形态不含嵌套自副本，以安装根 package.json 为锚点后备；删除边界=撤销 rc.1 兼容时移除嵌套候选。
+// 宿主路径候选两种安装形态并存：扁平形态（安装根 node_modules/@deepseek-ai/dsh 直接命中）与嵌套自副本形态
+// （node_modules/@deepseek-ai/dsh/node_modules/... 命中），按 hostCandidates 的候选顺序先命中先用。
+// INSTALL_ANCHOR：OFFICIAL_ROOT 下存在 package.json 即取它，否则回落到安装根 package.json。
 const INSTALL_ANCHOR = OFFICIAL_ROOT === undefined ? undefined : (existsSync(join(OFFICIAL_ROOT, 'package.json')) ? join(OFFICIAL_ROOT, 'package.json') : join(TARGET_INSTALL_ROOT, 'package.json'))
 
 

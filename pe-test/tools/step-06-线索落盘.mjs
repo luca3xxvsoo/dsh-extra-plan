@@ -156,7 +156,8 @@ function makeToolsRegistry(baseNames) {
   return {
     definitions,
     register: (definition) => definitions.push(definition),
-    schemas: () => names.map((name) => ({ name })).concat(definitions.map((definition) => ({ name: definition.name }))),
+    // 0.3.0 取数面：宿主经 registrations.getAll(scope) 取 restriction 之后的定义列表（生产已不再调 schemas）。
+    registrations: { getAll: () => names.map((name) => ({ name })).concat(definitions.map((definition) => ({ name: definition.name }))) },
   }
 }
 function makeAgentContext(toolsRegistry) {
@@ -256,7 +257,7 @@ await firePreStep(harness, proberAgent) // 幂等：重复触发不重复注册
 check('S5 认领 prober 仅注册恰一条 save_probe', proberRegistry.definitions.filter((t) => t.name === 'save_probe').length, 1)
 check('S5 认领 prober 不注册 save_plan', proberRegistry.definitions.filter((t) => t.name === 'save_plan').length, 0)
 check('S5 prober 固定宿主 mode', modeOf(proberAgent.session), 'read-only')
-check('S5 prober 只读 schemas', proberRegistry.schemas().map((tool) => tool.name), ['read', 'glob', 'grep', 'save_probe'])
+check('S5 prober 只读 schemas', proberRegistry.registrations.getAll().map((tool) => tool.name), ['read', 'glob', 'grep', 'save_probe'])
 
 executorRegistry.definitions.length = 0
 fireAgentCreated(harness, executorAgent)

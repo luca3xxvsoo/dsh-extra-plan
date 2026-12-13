@@ -51,6 +51,7 @@ const { Context } = await import('@deepseek-ai/cordis')
 const { assembleContextFor } = await import('@deepseek-ai/dsh-agent')
 const { default: Loader, Group } = await import('@deepseek-ai/cordis-plugin-loader')
 const { default: AgentPresetAdapter } = await import('@deepseek-ai/dsh-agent-preset')
+const { ToolStep } = await import('@deepseek-ai/dsh-tools/pipeline')
 const { parsePresetYaml } = await import('../../lib/preset-settings.js')
 
 let pass = 0
@@ -166,10 +167,10 @@ async function runMode(mode, defaultSandboxMode) {
       // 真实预设主/四角色均挂载 dsh-tool-cordis（agent.cordis.yml L322）；夹具补齐该挂载，
       // 使两名 cordis 展示工具注册、组8「schemas/get 保留」断言有对象可判。
       { id: 'tool-cordis', name: '@deepseek-ai/dsh-tool-cordis' },
-      { id: mode === 'native' ? 'tool-executor-native' : 'tool-executor-ptc', name: mode === 'native' ? '@deepseek-ai/dsh-tool-executor-native' : '@deepseek-ai/dsh-tool-executor-ptc' },
+      { id: mode === 'native' ? 'tool-registry-native' : 'tool-registry-ptc', name: mode === 'native' ? '@deepseek-ai/dsh-tool-registry-native' : '@deepseek-ai/dsh-tool-registry-ptc' },
       { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: { personaPrefix: '' } },
       { id: 'agent', name: '@deepseek-ai/dsh-agent' },
-      { id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop', config: { agents: [] } },
+      { id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop' },
       { id: 'subagent', name: '@deepseek-ai/dsh-subagent' },
       { id: 'subagent-spawn', name: '@deepseek-ai/dsh-subagent-spawn-in-process' },
       { id: 'agent-preset-registry', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'extra-plan' } },
@@ -280,12 +281,12 @@ async function runMode(mode, defaultSandboxMode) {
     check('组2 ' + mode + ' tool-subagent 配置恰三键且 agentPreset=extra-plan-executor', toolSubagentRow !== null && JSON.stringify(toolSubagentRow.keys) === JSON.stringify(['agentPreset', 'provider', 'toolName']) && toolSubagentRow.provider === 'spawn' && toolSubagentRow.toolName === 'subagent' && toolSubagentRow.agentPreset === 'extra-plan-executor', toolSubagentRow === null ? 'row missing' : JSON.stringify(toolSubagentRow))
     const spawner = root.subagents.getProvider('spawn')
     check('组2 ' + mode + ' spawn 提供者声明 agentPreset 能力且不继承父上下文', spawner !== undefined && spawner.capabilities !== undefined && spawner.capabilities.agentPreset === true && spawner.inheritsParentContext !== true, spawner === undefined ? 'provider missing' : JSON.stringify({ agentPreset: spawner.capabilities?.agentPreset, inherits: spawner.inheritsParentContext }))
-    if (root.tools === undefined || root.tools === null || typeof root.tools.schemas !== 'function') throw new Error('root.tools service unavailable（0.2.2 tools 行不得带 config.mode，需挂载 executor 行）')
-    const rootSchemas = namesOf(root.tools.schemas(root))
+    if (root.tools === undefined || root.tools === null || typeof root.tools.getAll !== 'function') throw new Error('root.tools service unavailable（0.3.0 tools 服务须提供 getAll 取数口径）')
+    const rootSchemas = namesOf(root.tools.getAll(root))
     check('组2 ' + mode + ' 委派工具 subagent 已注册到根工具面', rootSchemas.includes('subagent'), JSON.stringify(rootSchemas.slice(0, 12)))
     root.loader.root.remove('tool-subagent')
     await root.loader.await()
-    check('组2 ' + mode + ' 摘除夹具根级委派行后子作用域不再继承 subagent 工具', !namesOf(root.tools.schemas(root)).includes('subagent'))
+    check('组2 ' + mode + ' 摘除夹具根级委派行后子作用域不再继承 subagent 工具', !namesOf(root.tools.getAll(root)).includes('subagent'))
 
     const expectedModeByPreset = Object.freeze({
       'extra-plan-executor': 'workspace-write',
@@ -373,7 +374,7 @@ async function runMode(mode, defaultSandboxMode) {
     }
 
     async function checkScopedTools(label, agent, expected) {
-      const registry = namesOf(root.tools.schemas(agent))
+      const registry = namesOf(root.tools.getAll(agent))
       const assembly = await root.systemPrompt.assemble(assembleContextFor(agent))
       const sdk = assembly.sections.find((section) => section.name === 'tools:sdk')?.text ?? ''
       for (const toolName of ['wait_agent', 'interrupt_agent']) {
@@ -400,7 +401,7 @@ async function runMode(mode, defaultSandboxMode) {
     check('组3 ' + mode + ' isPlannerChild(主会话/非 planner 子会话) === false', runtime.isPlannerChild({ session: { header: { id: 'planner-like-main', cwd: modeWorkspace }, snapshotEvents: () => [] } }) === false)
 
     const executorAgent = await createChild('extra-plan-executor', 2)
-    const executorTools = namesOf(root.tools.schemas(executorAgent))
+    const executorTools = namesOf(root.tools.getAll(executorAgent))
     const FORBIDDEN = ['subagent', 'workflow', 'ralph', 'ask_user_question', 'todo_write']
     check('组4 ' + mode + ' executor 工具面不含 subagent/workflow/ralph/ask_user_question/todo_write', FORBIDDEN.every((name) => !executorTools.includes(name)), JSON.stringify(FORBIDDEN.filter((name) => executorTools.includes(name))))
     check('组4 ' + mode + ' executor 工具面含 write 与 edit', executorTools.includes('write') && executorTools.includes('edit'), JSON.stringify(executorTools))
@@ -426,19 +427,18 @@ async function runMode(mode, defaultSandboxMode) {
     const mainModeEventsUnchanged = JSON.stringify(mainCurrentModeEvents) === JSON.stringify(mainInitialModeEvents)
     check('组3 ' + scenarioKey + ' 真实主会话在所有child创建后无状态串改或sandbox/mode append', mainIsRootLike && mainSnapshotUnchanged && mainModeEventsUnchanged, JSON.stringify({ id: mainSession.header?.id, mainSnapshotUnchanged, mainModeEventsUnchanged, initialSnapshotSignature: mainInitialSnapshotSignature, finalSnapshotSignature: mainCurrentSnapshotSignature }))
     console.log('ROOT_SESSION_STATE=' + JSON.stringify({ scenario: scenarioKey, role: 'root', id: mainSession.header?.id, rootLike: mainIsRootLike, snapshotUnchanged: mainSnapshotUnchanged, modeEventsUnchanged: mainModeEventsUnchanged, initialModeEvents: mainInitialModeEvents, finalModeEvents: mainCurrentModeEvents }))
-    const plannerTools = namesOf(root.tools.schemas(plannerAgent))
+    const plannerTools = namesOf(root.tools.getAll(plannerAgent))
     check('组5 ' + mode + ' planner 工具面不含 write/edit 且含只读 shell pwsh', !plannerTools.includes('write') && !plannerTools.includes('edit') && plannerTools.includes('pwsh'), JSON.stringify({ write: plannerTools.includes('write'), edit: plannerTools.includes('edit'), pwsh: plannerTools.includes('pwsh') }))
-    // M1（组5）真实收窄口径：宿主 tools.schemas(agent) 是 registry 视图（不含 `when` 判据、scope 自有注册豁免 restrict），
-    // 模型可见面必须取「本步 admission」（tools.resolve 的 toolSet）口径，才与真实会话 F 面 toolNames 同源。
+    // M1（组5）真实收窄口径：宿主 tools.getAll(agent) 是 registry 视图（不含 `when` 判据、scope 自有注册豁免 restrict），
+    // 模型可见面必须取「本步 admission」（ToolStep.capture 的 declarations）口径，才与真实会话 F 面 toolNames 同源。
     // 相位先显式判定：会话未落盘任何 tool/call 事件即 F 相位；F 相位必须恰为 pwsh+read（win32 无 bash），
     // 不含 web_search/cordis 两名（引导期 allow = bootstrapShellTools ∪ bootstrapCommonTools 与角色无关）与 save_plan（saveBootstrapWhen 在 F 不注册）。
     const plannerSnapshotEvents = typeof plannerAgent.session.snapshotEvents === 'function' ? plannerAgent.session.snapshotEvents() : []
     const plannerSawToolCall = Array.isArray(plannerSnapshotEvents) && plannerSnapshotEvents.some((event) => event !== null && typeof event === 'object' && (event.type === 'tool/call' || (Array.isArray(event.type) && event.type.includes('tool/call'))))
     const plannerPhase = plannerSawToolCall ? 'L' : 'F'
     check('组5 ' + mode + ' 夹具相位判定为 F（planner 未落盘 tool/call 事件）', plannerPhase === 'F', JSON.stringify({ phase: plannerPhase, toolCallSeen: plannerSawToolCall, events: plannerSnapshotEvents.length }))
-    const plannerStep = await root.tools.resolve({ agent: plannerAgent, signal: new AbortController().signal })
-    let plannerStepNames = []
-    try { plannerStepNames = namesOf(root.tools.schemas(plannerAgent, plannerStep)) } finally { plannerStep.dispose() }
+    const plannerStep = ToolStep.capture(root.tools, plannerAgent)
+    const plannerStepNames = namesOf(plannerStep.declarations)
     const plannerStepSorted = [...plannerStepNames].sort()
     const PLANNER_F_FORBIDDEN = ['web_search', 'cordis_inspect_list', 'cordis_inspect_query', 'save_plan', 'bash']
     check('组5 ' + mode + ' F 相位 planner 本步可见面恰为 pwsh+read（win32 无 bash）且不含 web_search/cordis/save_plan', plannerPhase === 'F' && JSON.stringify(plannerStepSorted) === JSON.stringify(['pwsh', 'read']) && PLANNER_F_FORBIDDEN.every((name) => !plannerStepNames.includes(name)), JSON.stringify({ phase: plannerPhase, admitted: plannerStepNames, registryFace: plannerTools, forbiddenPresent: PLANNER_F_FORBIDDEN.filter((name) => plannerStepNames.includes(name)) }))
@@ -471,7 +471,7 @@ async function runMode(mode, defaultSandboxMode) {
       check('组3 ' + scenarioKey + ' ' + roleName + ' 创建后固定mode/override', modeOk, JSON.stringify({ expectedMode, expectedOverride: expectedOverride ?? null, override: observation?.override ?? null, effectiveMode: observation?.effectiveMode ?? null, modeEvents: observation?.modeEvents ?? [] }))
       console.log('ROLE_SESSION=' + JSON.stringify({ scenario: scenarioKey, mode, defaultSandboxMode, role: roleName, preset: agent.session.header.agentPreset, id: agent.session.header.id, override: observation?.override ?? null, lastMode: observation?.effectiveMode ?? null, lastModeEvent, childModeEvents: observation?.modeEvents ?? [] }))
       await checkScopedTools(roleName, agent, false)
-      const schemas = root.tools.schemas(agent)
+      const schemas = root.tools.getAll(agent)
       const schemaNames = namesOf(schemas)
       if (roleName === 'reviewer') check('组4 ' + mode + ' reviewer 工具面不含 write/edit', !schemaNames.includes('write') && !schemaNames.includes('edit'), JSON.stringify(schemaNames))
       const bindingDefinitions = CONTROL_BINDING_NAMES.map((name) => root.tools.get(name, agent))

@@ -59,7 +59,8 @@ dsh-extra-plan/
 │   │   ├── services.js                                       # 宿主服务访问：15 个服务键与统一 getter
 │   │   ├── session-events.js                                 # 会话事件：宿主原始事件行 → DTO 的唯一适配器
 │   │   ├── tool-execution.js                                 # 工具执行对象：ToolExecution → 16 键 DTO 的唯一转换点
-│   │   ├── tools.js                                          # 工具面方法：register／schemas／definitions／view／restrict 的唯一取用点
+│   │   ├── tool-subset.js                                    # 工具子集 registry：被宿主 tools.include 收编的源，按 agent 名字集取数
+│   │   ├── tools.js                                          # 工具面方法：include／restrict 的唯一取用点
 │   │   └── usage-log.js                                      # 会话日志：zstd 多帧解帧与 v4 JSONL 行解析
 │   ├── agent-runtime.js                                      # 角色运行态：createAgentRuntime 的 per-apply 判定与缓存
 │   ├── agent-session.js                                      # 角色判定：sessionEvents/isSubagentChild 唯一来源

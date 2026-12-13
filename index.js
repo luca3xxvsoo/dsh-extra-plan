@@ -107,7 +107,8 @@ export const inject = ['systemPrompt']
 import { resolveHostPath, absoluteRoot } from './lib/path-policy.js'
 import { profileFacts, pathContextFor, installAnchorOf } from './lib/host/paths.js'
 import { SERVICES, serviceGetUncaught, serviceGetOrProperty } from './lib/host/services.js'
-import { TOOLS_METHODS, hasToolsMethod, registerTool, restrictTools, restrictableNamesOf } from './lib/host/tools.js'
+import { TOOLS_METHODS, hasToolsMethod, includeRegistry, restrictTools, restrictableNamesOf } from './lib/host/tools.js'
+import { createToolSubset } from './lib/host/tool-subset.js'
 import { toolExecutionOf } from './lib/host/tool-execution.js'
 import { createRuntimeDiagnostics } from './lib/runtime-diagnostics.js'
 import { PROBE_LIMITS, sanitizeTaskName, timestamp, renderSavePlan, renderSaveProbe, renderProbeMarkdown, extractProbeEvidenceRefs } from './lib/save-contract.js'
@@ -389,10 +390,11 @@ export function apply(ctx, config) {
     schemasHasWriteTools, isRunCodeSubCall, runCodeDispatchCapText,
   })
   const {
-    registerSavePlan, registerSaveProbe, registerEditPlanDraft, probeClaimFor,
+    // save 三工具的相位名字集刷新由 applyToolSubset 统一承担：本文件只经它分派。
+    applyToolSubset,
     lastSessionAnchors, pollGuardCounters,
     subCallCounters, toolJobsNoticesConsumed,
-    recordRunCodeDeny, takeRunCodeDenyRecords, recordProbeClaim, saveBootstrapWhen,
+    recordRunCodeDeny, takeRunCodeDenyRecords, recordProbeClaim,
   } = runtimeLifecycle
   const noteRunCodeSubCall = (agent, sessionId, rid) => runtimeLifecycle.noteRunCodeSubCall(sessionId, rid, exploreBudget(agent))
   const consumeToolJobsNotice = (agent, message) => {
@@ -474,42 +476,36 @@ export function apply(ctx, config) {
   }
   // 闸门工具前置状态读取：每次 execute 现场取该 agent 会话的最新事件快照求三字段状态（route/purpose/clarified），供 purpose 分支在弹卡前做路线校验。
   const gateToolFactories = createGateToolFactories({ gateRuntime, ask: askGateUser, getState: (agent) => deriveFlowState(sessionEvents(agent !== undefined && agent !== null ? agent.session : undefined), gateRuntime) })
-  const gateToolRegistered = new WeakSet()
-  // 与 registerSavePlan/registerSaveProbe 同构的 per-apply 注册：幂等、服务缺失只 warn、
-  // 绝不向 agent/created 抛出。第三参复用 saveBootstrapWhen（与 save 三工具同一 when 引用，不复制函数体）：
-  // 引导相位不下发 extra_plan_gate，首个 durable tool/call 之后（L 相位）恢复下发；子代理不可见仍由调用点的 !isSubagentChild 条件保证。
-  function registerGateTool(agent) {
-    if (gateToolRegistered.has(agent)) return
-    // 注册经 lib/host/tools.js 取用（方法名不在此出现）；是否注册、幂等与重名/错误分类仍全部在此。
-    // 服务取不到或 register 非函数时合并为同一判据：只 warn、不注册（文案固定 'extra-plan: tools service unavailable — extra_plan_gate not registered'）。
-    if (!hasToolsMethod(agent, TOOLS_METHODS.register)) {
-      console.warn('extra-plan: tools service unavailable — extra_plan_gate not registered')
-      return
-    }
-    let outcome
+  // ── 4 个工具：inherited 注册（自建 subset 在插件根 ctx include 一次 + 每 agent 名字集）──────────────
+  // 宿主已删除 register(tool, { when }) 的第二参，旧的相位屏蔽随之失效：改为「自建 subset 在插件根 ctx
+  // include 一次 + 每个 agent 只 set 名字集」，名字集由 runtimeLifecycle.toolNamesFor 按相位与角色产出。
+  // 硬约束：include 必须落在这里（apply 顶层、插件根 ctx）。宿主把 include 条目记入调用 scope 自己的
+  // includes，而 visible() 对 own 条目不过 admits 过滤——在 agent.ctx 内 include，该 agent 的 restrict
+  // 对自己就失效（这正是旧 restrict 方案压不住这 4 个工具的原因）。
+  // 四个定义只在 apply 期各注册一次，不随 agent 数量重复注册（helper 返回 false 即定义构造失败）。
+  const registerInheritedToolDefinitions = (subset) => {
     try {
-      outcome = registerTool(agent, gateToolFactories.defineGateTool(agent), { when: saveBootstrapWhen })
+      subset.register(defineSavePlan())
+      subset.register(defineSaveProbe())
+      subset.register(defineEditPlanDraft())
+      // defineGateTool(agent) 的 agent 形参只作注册锚点、函数体内未读（词表/ask/getState 已在工厂创建时绑定），故传 undefined。
+      subset.register(gateToolFactories.defineGateTool(undefined))
+      return true
     } catch (error) {
-      // 定义构造自身抛出与 register 抛出同处一个 try、走同一套分类，此处折叠进同一分类入口。
-      outcome = { ok: false, reason: 'threw', value: undefined, error }
+      console.warn('extra-plan: inherited tool subset definitions failed: ' + (error instanceof Error ? error.message : String(error)))
+      return false
     }
-    if (outcome.ok) {
-      gateToolRegistered.add(agent)
-      return
-    }
-    if (outcome.reason !== 'threw') {
-      // 探测与调用之间服务消失：与上一分支同语义——「服务不可用」原文案、不注册。
-      console.warn('extra-plan: tools service unavailable — extra_plan_gate not registered')
-      return
-    }
-    const error = outcome.error
-    const message = error instanceof Error ? error.message : String(error)
-    if (error instanceof Error && message.includes('already registered')) {
-      gateToolRegistered.add(agent)
-      console.warn('extra-plan: extra_plan_gate already registered in this scope — keeping the existing tool, no retry')
-      return
-    }
-    console.error('extra-plan: extra_plan_gate registration failed: ' + message)
+  }
+  const toolSubset = createToolSubset()
+  const toolSubsetDefinitionsReady = registerInheritedToolDefinitions(toolSubset)
+  // include 必须在这一行完成：apply 函数体内（不在任何 agent 回调内）、经 host port 落到插件根 ctx（服务取用一律经 host port：port.get('tools') 即根 ctx 的 tools）、每个 apply 恰一次。
+  const includedToolSubset = toolSubsetDefinitionsReady
+    ? includeRegistry(host, toolSubset)
+    : { ok: false, reason: 'definitions-failed', value: undefined, error: null }
+  if (toolSubsetDefinitionsReady && !includedToolSubset.ok) {
+    // 诊断分支：如实记录失败原因后继续，不阻断 apply（名字集刷新照常执行，宿主侧工具面缺这 4 个工具）。
+    const detail = includedToolSubset.reason === 'threw' && includedToolSubset.error instanceof Error ? includedToolSubset.error.message : includedToolSubset.reason
+    console.warn('extra-plan: tools.include failed (' + detail + ')')
   }
   // 1) agent/created：子代理基线（角色 + 固定宿主模式）；规划子代理与主会话注册 save_plan/edit_plan_draft
   //    （主会话侧任意路由态放行：受限规划工件，判定在 mainGateReason 兜底）；主会话与探查子代理
@@ -593,7 +589,7 @@ export function apply(ctx, config) {
 
   // 0.2.2-rc.1 修复（BUG-1）：宿主装配期以 provider 并集覆盖 waterfall 返回的 tools，改返回 tools 无结构效果，
   // 故引导期工具面收窄只走 ctx.tools.restrict 通道（返回 disposer，首个 tool/call 后释放）。
-  // allow = 配置集 ∩ 可收窄名（view(agent).restrictableNames 优先、schemas 兜底）；PTC 折叠与只读 child 一律不 arm。
+  // allow = 配置集 ∩ 可收窄名（names(scope).restrictable 优先、取数面兜底）；PTC 折叠与只读 child 一律不 arm。
   // C=0 工具面裁剪（BUG-1 hideCordis）：两个 cordis 展示工具的可见性同样只走 agent 作用域 restrict 通道（{ deny }）。
   // deny 只列这两名：run_code 是保留传输名，restrict 会整次抛错。
   // 两条裁剪通路（引导期 allow 收窄、C=0 deny 裁剪）共用单一存储与单一 arm/release：restrict 的唯一调用点
@@ -613,7 +609,7 @@ export function apply(ctx, config) {
   // 工具面收编：tools 服务取数、可收窄名快照、注册与 restrict 取用一律经 lib/host/tools.js，
   // 本文件不再出现 register/view/restrict 方法名。取数口径与 lib/host/tools.js 一致：
   // 服务取不到、get 不存在或 get 抛错一律折叠为「不可用」，绝不因此抛出。
-  // 可收窄名快照：view(agent).restrictableNames 是 restrict 前的可收窄名集合（宿主 view 语义）；
+  // 可收窄名快照：names(scope).restrictable 是 restrict 前的可收窄名集合（宿主 names 语义）；
   // 取不到时返回 null，由调用方按「名单无法校验」处理（restrict 对未知名整次抛错）。
   function restrictableSnapshotOf(agent) {
     const names = restrictableNamesOf(agent)
@@ -697,13 +693,13 @@ export function apply(ctx, config) {
     }
     return snapshot
   }
-  // 引导期 allow = 配置集 ∩ 可收窄名（view.restrictableNames 优先、schemas 兜底）；
+  // 引导期 allow = 配置集 ∩ 可收窄名（names(scope).restrictable 优先、取数面兜底）；
   // 两者都不可用或交集为空时返回空数组，调用方不 arm 并落诊断（不回落配置集：
   // 配置集默认含 win32 上并不存在的 bash，restrict 对未知名整次抛错）。
   // 引导期 allow 仅由 bootstrapShellTools 与 bootstrapCommonTools 组成，不再补齐
   // extra_plan_gate；闸门工具在首个 tool/call 后自然可见。
   function anchoredAllowNamesOf(agent) {
-    // 可收窄名快照经 lib/host/tools.js 取用；取不到（无 view／无 restrictableNames）时退回 schemas 兜底。
+    // 可收窄名快照经 lib/host/tools.js 取用；取不到（names 缺失或 restrictable 非 Set）时退回取数面兜底。
     let names = restrictableNamesOf(agent)
     if (names === null) {
       const schemas = toolSchemasOf(agent)
@@ -885,12 +881,8 @@ export function apply(ctx, config) {
     if (agent === undefined) return
     try {
       childBaseline(agent)
-      if (isPlannerChild(agent) || !isSubagentChild(agent)) {
-        registerSavePlan(agent)
-        registerEditPlanDraft(agent)
-      }
-      if (!isSubagentChild(agent) || probeClaimFor(agent)) { registerSaveProbe(agent) }
-      if (!isSubagentChild(agent)) registerGateTool(agent)
+      // 相位名字集刷新点：save 三工具与 extra_plan_gate 都随名字集下发（不再有 per-agent 注册）。
+      applyToolSubset(agent, toolSubset)
     } catch (error) {
       console.warn('extra-plan: agent/created 初始化失败（不阻断会话创建）：' + (error instanceof Error ? error.message : String(error)))
     }
@@ -922,11 +914,7 @@ export function apply(ctx, config) {
   // 续轮转达机械拼接 plannerPromptSuffix（「任务要求 + 空行 + 配置文本」——宿主
   // exec.arguments 与消息对象均 deepFreeze，拼接走 pre-step 消息替换通道，
   // 与 agent-instructions 基线注入同通道）。
-  // C=0：按各宿主实际装载目录，把三版本的精确隐藏名投影到模型可见 catalog；不把跨版本并集当成单根物理装载。
-  // DSH_COMPAT_RC1：rc.1 旧隐藏名为 cordis-plugin-development、editing-cordis-compositions、
-  // cordis-composition-reference；rc.1另含但不隐藏 agent-experience。删除边界仅限上述旧隐藏名，须另行授权，不含共享安全核心。
-  // DSH_CURRENT_RC2：最新路径隐藏名为 dsh-doc（rc.2 与 rc.3 共用）；agent-experience 不在隐藏集合。
-  // 删除边界：最新路径隐藏名须保留，撤销兼容仍须另行授权，不含共享安全核心。
+  // C=0：隐藏集合为 dsh-doc——该名来自宿主物理装载的 skill，整条投影到模型可见 catalog，不再维护隐藏名并集。
   // （换通道后旧 customSkillDirs 走 ctx.fs 扫 asar 会抛错；不再靠「不注册」），
   // 一律从模型可见 catalog 隐藏——只影响名字可见性，skill 仍注册、按名调用仍可加载。
   // C=1：首轮暂隐已由 filterBootstrapContextDecision 在 gated 为 true 时整条剔除 skill-catalog 消息承担；本函数只保留 C=0 全量隐藏分支。
@@ -986,15 +974,9 @@ export function apply(ctx, config) {
     if (agent !== undefined) {
       try {
         childBaseline(agent)
-        // save_plan 与 save_probe 同构——主会话侧同样在 pre-step 幂等兜底注册
-        // （web 会话先按默认预设发布；agent/created 与本处 pre-step 互补，recompose 不重发前者时
-        // 仍可补齐注册；registerTool 的 WeakSet 保证不重复注册）。
-        if (isPlannerChild(agent) || !isSubagentChild(agent)) {
-          registerSavePlan(agent)
-          registerEditPlanDraft(agent)
-        }
-        if (!isSubagentChild(agent) || probeClaimFor(agent)) { registerSaveProbe(agent) }
-        if (!isSubagentChild(agent)) registerGateTool(agent)
+        // 名字集兜底刷新：web 会话先按默认预设发布；agent/created 与本处 pre-step 互补，
+        // recompose 不重发前者时仍可补齐（同一 agent 重复 set 幂等）。
+        applyToolSubset(agent, toolSubset)
         // 引导期收窄兜底：recompose 不重发 agent/created 的会话（Web 首启）在这里补 arm。
         armAnchoredToolRestriction(agent, 'pre-step')
         armCordisPresentationRestriction(agent, 'pre-step')
@@ -1012,7 +994,12 @@ export function apply(ctx, config) {
       try {
         const releaseLease = await observeSessionLeaseOf(agent)
         try {
-          if (!isBootstrapPhase(agent, releaseLease?.events)) releaseAnchoredToolRestriction(agent)
+          if (!isBootstrapPhase(agent, releaseLease?.events)) {
+            releaseAnchoredToolRestriction(agent)
+            // 相位翻转刷新：引导期名字集为空，进入 L 相位必须重算，否则这 4 个工具永久不可见。
+            // 该调用与释放同在既有 try 块内；刷新失败只 warn（applyToolSubset 内部吞错），不阻断 pre-step。
+            applyToolSubset(agent, toolSubset)
+          }
           // C=1 转档释放：中途切到 C=1 时解除 cordis 展示工具 deny；判据与 arm 同源（只读 creativeModeOn）。
           if (creativeModeOn(agent)) releaseCordisPresentationRestriction(agent)
           // webFetch 开启即释放 web_fetch deny：改值后下一 pre-step 生效，无需重启宿主。
@@ -1461,8 +1448,6 @@ export function apply(ctx, config) {
     const state = deriveFlowState(execEvents, gateRuntime)
     // DSH_CURRENT_RC2：本轮局部 Set/Map 仅把 send_message.agent 名称/路径引用解析为 Session ID；
     // 删除边界仅限最新路径 agent 与 resolveName 适配（rc.2 与 rc.3 共用），须另行授权，不含共享安全核心。
-    // DSH_COMPAT_RC1：agent 非字符串时保留旧 agent_id 直接 Session ID 路径；
-    // 删除边界仅限 rc.1 旧参数兼容，须另行授权，不含共享安全核心。
     const messageTargetRefs = new Set()
     const messageTargetIds = new Map()
     const messageTargetIdOf = (args) => {
@@ -1473,7 +1458,8 @@ export function apply(ctx, config) {
         messageTargetRefs.add(ref)
         return null
       }
-      return args !== undefined && args !== null && typeof args === 'object' && typeof args.agent_id === 'string' ? args.agent_id : null
+      // 只认 args.agent（名称/路径引用）路径：无该引用一律 null，调用方据此跳过 running 判定。
+      return null
     }
     const gateCtx = { events: execEvents, planToolName, pollGuardCounters, runcodeCatchGate: runcodeCatchGateOn(agent), gateRuntime, getAgents: () => serviceGetUncaught(host, SERVICES.agents), messageTargetIdOf }
     let finished = false

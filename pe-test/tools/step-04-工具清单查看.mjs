@@ -16,11 +16,8 @@ const maintenanceContext = createMaintenanceContext(maintenanceArgs)
 const argv = maintenanceArgs.domainArgv
 const output = createOutput({ argv })
 const NL = String.fromCharCode(10)
-// DSH_COMPAT_RC1：旧三名兼容技能；仅在明确撤销rc.1兼容并保留共享查看器回归后删除。
-const DSH_COMPAT_RC1_CREATIVE_SKILLS = new Set(['cordis-plugin-development', 'editing-cordis-compositions', 'cordis-composition-reference'])
-// DSH_CURRENT_RC2：最新路径技能（rc.2 与 rc.3 共用）；在最新路径支持范围内保留，撤销边界同上。
-const DSH_CURRENT_RC2_CREATIVE_SKILLS = new Set(['dsh-doc'])
-const CREATIVE_SKILLS = new Set([...DSH_COMPAT_RC1_CREATIVE_SKILLS, ...DSH_CURRENT_RC2_CREATIVE_SKILLS])
+// 创造类技能集合：只认 dsh-doc；旧三名（0.2.2 rc.1 兼容技能）已随版本面收窄移除，不得再加回。
+const CREATIVE_SKILLS = new Set(['dsh-doc'])
 function jsonText(value) {
   try { return JSON.stringify(value) } catch { return 'null' }
 }
