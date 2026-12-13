@@ -3485,7 +3485,7 @@ const schema3LiveLayers = SCHEMA3_LAYERS.map(([layer, path, fields]) => ({ layer
 const schema3TableMissing = schema3LiveLayers.flatMap(({ layer, fields, schema }) => fields.filter((field) => schema === undefined || schema.properties === undefined || schema.properties[field] === undefined || !Array.isArray(schema.required) || !schema.required.includes(field)).map((field) => layer + ':' + field))
 check('SCHEMA3a 无条件必读字段∈该层 properties∩required（九层表驱动·live schema）', schema3TableMissing, [])
 // ② JSON 快照：九层 properties/required 键集全量锁定（键排序后序列化，diff 即字段集漂移）。
-const SCHEMA3_EXPECTED_SNAPSHOT = '[{"layer":"spec","properties":["checks","closure","dispatchNote","globalAcceptance","groups","reviewNote","tasks"],"required":["checks","dispatchNote","reviewNote","tasks"]},{"layer":"tasks[]","properties":["dependencyReason","dependsOn","expectations","files","formalAcceptance","group","prohibitions","resources","selfChecks","title"],"required":["files","formalAcceptance","prohibitions","selfChecks","title"]},{"layer":"files[]","properties":["operation","path","points"],"required":["operation","path","points"]},{"layer":"points[]","properties":["acceptance","action","anchor","generationCommand","generationOutputs","generationSources","range"],"required":["acceptance","action"]},{"layer":"acceptance","properties":["expectations","location"],"required":["expectations","location"]},{"layer":"groups[]","properties":["id","reason"],"required":["id"]},{"layer":"closure","properties":["actions","expectations","files","formalAcceptance","prohibitions","resources","selfChecks"],"required":["actions","expectations","formalAcceptance","prohibitions","selfChecks"]},{"layer":"globalAcceptance","properties":["expectations","formalAcceptance","prohibitions"],"required":["expectations","formalAcceptance","prohibitions"]},{"layer":"checks[]","properties":["checks","evidence","evidenceMode","id","resources","reviewGroup","title","workdir"],"required":["checks","evidence","evidenceMode","id","reviewGroup","title","workdir"]}]'
+const SCHEMA3_EXPECTED_SNAPSHOT = '[{"layer":"spec","properties":["backupFolder","checks","closure","dispatchNote","globalAcceptance","groups","reviewNote","tasks"],"required":["checks","dispatchNote","reviewNote","tasks"]},{"layer":"tasks[]","properties":["dependencyReason","dependsOn","expectations","files","formalAcceptance","group","prohibitions","resources","selfChecks","title"],"required":["files","formalAcceptance","prohibitions","selfChecks","title"]},{"layer":"files[]","properties":["operation","path","points"],"required":["operation","path","points"]},{"layer":"points[]","properties":["acceptance","action","anchor","generationCommand","generationOutputs","generationSources","range"],"required":["acceptance","action"]},{"layer":"acceptance","properties":["expectations","location"],"required":["expectations","location"]},{"layer":"groups[]","properties":["id","reason"],"required":["id"]},{"layer":"closure","properties":["actions","expectations","files","formalAcceptance","prohibitions","resources","selfChecks"],"required":["actions","expectations","formalAcceptance","prohibitions","selfChecks"]},{"layer":"globalAcceptance","properties":["expectations","formalAcceptance","prohibitions"],"required":["expectations","formalAcceptance","prohibitions"]},{"layer":"checks[]","properties":["checks","evidence","evidenceMode","id","resources","reviewGroup","title","workdir"],"required":["checks","evidence","evidenceMode","id","reviewGroup","title","workdir"]}]'
 const schema3LiveSnapshot = JSON.stringify(schema3LiveLayers.map(({ layer, schema }) => ({ layer, properties: Object.keys((schema || {}).properties || {}).sort(), required: ((schema || {}).required || []).slice().sort() })))
 check('SCHEMA3b 九层 properties/required 键集 JSON 快照', schema3LiveSnapshot, SCHEMA3_EXPECTED_SNAPSHOT)
 // ③ 源码读取集反查：从 lib/save-plan-spec.js 文本提取 raw./spec./spec.closure./spec.globalAcceptance./.acceptance. 五类读取字段并集，schema 声明字段必须已被实现读取。
@@ -3625,8 +3625,35 @@ function g2Check(id, overrides = {}) {
   }, overrides)
 }
 
+// 备份文件块：手写正文里凡有修改/删除文件就必须声明（纯新建/生成不声明），方案与验收写同一份目录与清单。
+const g2BackupDir = '.extra-plan/g2-pair-backup-20261213233049'
+// 只把 g2PlanText 正文里那条「- 备份目录：」行的值换成给定目录，其余行逐字保留；用于验证备份目录判据只认目录本身。
+function g2PlanTextWithBackupDir(dir) {
+  const lines = g2PlanText().split('\n')
+  const index = lines.findIndex((line) => line.startsWith('- 备份目录：'))
+  if (index >= 0) lines[index] = '- 备份目录：' + dir
+  return lines.join('\n')
+}
+// 备份目录时间戳只在转正落盘前补一次（渲染不补）：仅当行尾恰好是「单连字符 + 14 位数字」这 15 个字符时剥掉。
+// 剥离前后长度差必须恰为 15，且被剥段必须逐字匹配 /^-\d{14}$/；任一条不成立就原样返回，让逐字比对失败暴露问题，
+// 不得静默放行，也不得在剥离里顺带做空白、换行、路径分隔符等任何其它归一化。
+const g2PromotedTextOf = (text) => String(text).split('\n').map((line) => {
+  if (!line.startsWith('- 备份目录：')) return line
+  const stripped = line.slice(0, -15)
+  const removed = line.slice(-15)
+  return line.length - stripped.length === 15 && /^-\d{14}$/.test(removed) ? stripped : line
+}).join('\n')
+function g2BackupLinesOf(tasks, closure) {
+  const files = []
+  const collect = (record) => { if (record.operation === '修改' || record.operation === '删除') files.push(record.path) }
+  for (const task of tasks) for (const record of task.fileSpecs || [g2File(task.mainFile)]) collect(record)
+  if (closure !== null) for (const record of closure.fileSpecs || (closure.files || []).map((path) => g2File(path, { role: 'closure' }))) collect(record)
+  const unique = Array.from(new Set(files))
+  return unique.length === 0 ? [] : ['[备份文件]', '- 备份目录：' + g2BackupDir, ...unique.map((path) => '- 备份文件：' + path)]
+}
+
 function g2PlanText({ tasks = [g2Task(1)], instruction = '先读两份工件，完成后冻结再验收', closure = null } = {}) {
-  const lines = ['- 派遣说明：' + instruction]
+  const lines = ['- 派遣说明：' + instruction, ...g2BackupLinesOf(tasks, closure)]
   for (const task of tasks) {
     lines.push('[任务' + task.id + '] ' + task.title)
     const specs = task.fileSpecs || [g2File(task.mainFile)]
@@ -3652,7 +3679,7 @@ function g2PlanText({ tasks = [g2Task(1)], instruction = '先读两份工件，�
 }
 
 function g2ChecklistText({ tasks = [g2Task(1)], instruction = '按检查ID复核，漏项不得通过', checks = [g2Check(1)], closure = null, global = null } = {}) {
-  const lines = ['- 验收说明：' + instruction]
+  const lines = ['- 验收说明：' + instruction, ...g2BackupLinesOf(tasks, closure)]
   for (const task of tasks) {
     lines.push('[任务' + task.id + '] 验收' + task.title)
     const specs = task.fileSpecs || [g2File(task.mainFile)]
@@ -4017,11 +4044,12 @@ try {
   writeFileSync(join(g2FactoryCwd, 'g2-fixture', 'minimal.js'), 'fixture\n', 'utf8')
   // spec 是唯一入参真源；下面这份手写文本降级为「渲染对照常量」，只用于字段前缀比对与解析诊断对照。
   const g2MinimalPair = {
-    plan: '- 派遣说明：x\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 修改点：M1\n- 修改位置：L1\n- 定位锚点：fixture\n- 修改：x\n- 执行组：G1\n- 依赖：无\n- 依赖理由：无\n- 分组理由：无\n- 自检：x',
-    checklist: '- 验收说明：x\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 对应修改点：M1\n- 验收定位：minimal.js exists\n- 期望：x\n- 禁止：x\n- 正式验收：[检查1]\n[检查1] x\n- 验收组：R1\n- 取证方式：只读复核\n- 工作目录：.\n- 检查：x\n- 验收证据：x',
+    plan: '- 派遣说明：x\n[备份文件]\n- 备份目录：.extra-plan/g2-bk-20261213233049\n- 备份文件：g2-fixture/minimal.js\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 修改点：M1\n- 修改位置：L1\n- 定位锚点：fixture\n- 修改：x\n- 执行组：G1\n- 依赖：无\n- 依赖理由：无\n- 分组理由：无\n- 自检：x',
+    checklist: '- 验收说明：x\n[备份文件]\n- 备份目录：.extra-plan/g2-bk-20261213233049\n- 备份文件：g2-fixture/minimal.js\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 对应修改点：M1\n- 验收定位：minimal.js exists\n- 期望：x\n- 禁止：x\n- 正式验收：[检查1]\n[检查1] x\n- 验收组：R1\n- 取证方式：只读复核\n- 工作目录：.\n- 检查：x\n- 验收证据：x',
   }
   // g2MinimalSpec：plan.dispatch 一句话、1 任务、g2-fixture/minimal.js 修改、1 点 anchor='fixture'、checklist.note、1 验收任务、1 检查 id='check-1'。
   const g2MinimalSpec = {
+    backupFolder: 'g2-bk-20261213233049',
     dispatchNote: '按 g2-fixture/minimal.js 完成最小改动',
     reviewNote: '按最小改动逐项复核',
     tasks: [{
@@ -4058,7 +4086,25 @@ try {
   }
   const g2MinimalRendered = g2RenderOf(g2MinimalSpec)
   const g2MinimalRenderedAgain = g2RenderOf(g2MinimalSpec)
-  check('G2-H 纯validator允许短正文', g2MinimalPair.plan.length < 200 && g2MinimalPair.checklist.length < 200 && validateRealSavePlanContract(g2MinimalPair.plan, g2MinimalPair.checklist).ok, true)
+  // 阈值 260 的由来（实测，非随手放宽）：备份块是含修改/删除文件方案的必需结构后，用真实 validator 能构造的最短
+  // 合法正文为 plan 200 字、checklist 225 字（备份目录只留 14 位时间戳、锚点取 1 字的最简写法，见 G2-A 备份块形状）；
+  // 本夹具保留可读值后为 plan 212 字、checklist 247 字。260 仍远短于常规方案正文，断言意图「validator 不设正文长度下限」不变。
+  check('G2-H 纯validator允许短正文', g2MinimalPair.plan.length < 260 && g2MinimalPair.checklist.length < 260 && validateRealSavePlanContract(g2MinimalPair.plan, g2MinimalPair.checklist).ok, true)
+  // 备份目录判据改走 pathIssue 后：盘符、绝对路径、点段、反斜杠四种越界写法必须各产一条方案侧备份目录诊断，
+  // 合法的工作区相对目录必须零诊断。只认 document='plan' 且 field='备份目录' 的那条，避免被两卷不一致诊断冒充。
+  const g2BackupDirCases = [
+    ['盘符路径', 'C:/outside/backup-20261213233049'],
+    ['以斜杠开头的绝对路径', '/outside/backup-20261213233049'],
+    ['含双点段', '.extra-plan/../outside/backup-20261213233049'],
+    ['含反斜杠', '.extra-plan\\backup-20261213233049'],
+  ].map(([label, dir]) => {
+    const result = validateRealSavePlanContract(g2PlanTextWithBackupDir(dir), g2OneTaskPair.checklist)
+    const hit = result.diagnostics.some((diagnostic) => diagnostic.document === 'plan' && diagnostic.field === '备份目录')
+    return { label, ok: result.ok, hit }
+  })
+  check('G2-H 危险备份目录四种写法各产方案侧备份目录诊断', g2BackupDirCases.every((item) => item.ok === false && item.hit === true), true)
+  const g2LegalBackupDirResult = validateRealSavePlanContract(g2PlanTextWithBackupDir(g2BackupDir), g2OneTaskPair.checklist)
+  check('G2-H 合法工作区相对备份目录零备份目录诊断', g2LegalBackupDirResult.ok === true && !g2LegalBackupDirResult.diagnostics.some((diagnostic) => diagnostic.field === '备份目录'), true)
   const g2FactoryIo = { atomic: 0, committed: null }
   const g2Factories = createSaveToolFactories({
     savePlanDir: '.extra-plan',
@@ -4116,7 +4162,7 @@ try {
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index]
       if (line === '') continue
-      const shaped = /^\[任务\d+\] .+$/.test(line) || /^\[检查\d+\] .+$/.test(line) || /^\[收尾\]$/.test(line) || /^\[全局验收\]$/.test(line) || /^- [^：]+：.*$/.test(line)
+      const shaped = /^\[任务\d+\] .+$/.test(line) || /^\[检查\d+\] .+$/.test(line) || /^\[收尾\]$/.test(line) || /^\[全局验收\]$/.test(line) || /^\[备份文件\]$/.test(line) || /^- [^：]+：.*$/.test(line)
       const asciiQuotes = (line.match(/"/g) || []).length
       const openQuotes = (line.match(/“/g) || []).length
       const closeQuotes = (line.match(/”/g) || []).length
@@ -4215,7 +4261,7 @@ try {
   check('G2-H 合法spec返回双paths且atomic恰一次', g2FactoryError === null && g2FactoryResult !== null && Array.isArray(g2FactoryResult.paths) && g2FactoryResult.paths.length === 2 && g2FactoryResult.paths.every((path) => typeof path === 'string' && path.endsWith('.md')) && g2FactoryResult.paths[0].includes('方案-') && g2FactoryResult.paths[1].includes('验收-') && g2FactoryIo.atomic === g2ValidBefore + 1, true)
   const g2CommittedPlanText = Array.isArray(g2CommittedFiles) && g2CommittedFiles[0] !== undefined ? String(g2CommittedFiles[0].content) : ''
   const g2CommittedChecklistText = Array.isArray(g2CommittedFiles) && g2CommittedFiles[1] !== undefined ? String(g2CommittedFiles[1].content) : ''
-  check('G2-H 落盘正文=渲染产物且渲染产物再解析无诊断', g2CommittedPlanText === g2MinimalRendered.plan && g2CommittedChecklistText === g2MinimalRendered.checklist && parseSavePlanTaskDocument(g2CommittedPlanText, 'plan').diagnostics.length === 0 && parseSavePlanTaskDocument(g2CommittedChecklistText, 'checklist').diagnostics.length === 0, true)
+  check('G2-H 落盘正文=渲染产物且渲染产物再解析无诊断', g2PromotedTextOf(g2CommittedPlanText) === g2MinimalRendered.plan && g2PromotedTextOf(g2CommittedChecklistText) === g2MinimalRendered.checklist && parseSavePlanTaskDocument(g2CommittedPlanText, 'plan').diagnostics.length === 0 && parseSavePlanTaskDocument(g2CommittedChecklistText, 'checklist').diagnostics.length === 0, true)
   const g2FactoryRendered = g2FactoryResult === null ? [] : g2SavePlanDefinition.output.render({ spec: g2MinimalSpec, taskName: 'minimal' }, g2FactoryResult)
   const g2FactoryRenderText = Array.isArray(g2FactoryRendered) && g2FactoryRendered.length === 1 && g2FactoryRendered[0].type === 'text' ? g2FactoryRendered[0].text : ''
   const g2FactoryExpectedText = g2FactoryResult !== null && Array.isArray(g2FactoryResult.paths) ? g2FactoryResult.paths.map((path) => String(path)).join('\n') : ''
@@ -5432,6 +5478,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     return { plan: renderSavePlanPlanMarkdown(model), checklist: renderSavePlanChecklistMarkdown(model), diagnostics: model.diagnostics }
   }
   const draftInvalidSpec = {
+    backupFolder: 'draft-invalid-bk-20261213233049',
     dispatchNote: '草稿失败矩阵：合法 spec、渲染后合同不通过',
     reviewNote: '草稿失败矩阵：验收侧逐项复核',
     tasks: [{
@@ -5688,6 +5735,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftValidChecklistText = g2Pad(draftValidPair.checklist)
   // spec 夹具用新建操作：不需要锚点反查，会话缺 cwd 时仍能渲染出可过合同的正文。
   const draftNullSpec = {
+    backupFolder: 'draft-null-backup-20261213233049',
     dispatchNote: '上下文缺失：合法 spec',
     reviewNote: '上下文缺失：验收侧逐项复核',
     tasks: [{ title: '上下文缺失任务', group: 'G1', expectations: ['上下文缺失分支的新建产物可复核'], selfChecks: ['核对上下文缺失分支'], prohibitions: ['不得把占位正文当作合法输入'], formalAcceptance: ['check-1'], files: [draftCreateFile('g2-synthetic/draft-promote-target.js')] }],

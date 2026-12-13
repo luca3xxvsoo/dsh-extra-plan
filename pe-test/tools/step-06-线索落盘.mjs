@@ -462,7 +462,7 @@ try { await evidenceFactory.defineSavePlan().execute({ spec: missingEvidenceSpec
 checkTrue('G5 缺失推荐证据在提交前失败且 atomicCommit=0、草稿写入恰1次', missingEvidencePair.diagnostics.length === 0 && missingEvidenceError.includes('证据文件不存在') && evidenceCalls.length === 0 && evidenceReplaceCalls.length === 1)
 let legalEvidenceError = ''
 try { await evidenceFactory.defineSavePlan().execute({ spec: legalEvidenceSpec, taskName: 'legal-evidence' }, execFake(work)) } catch (error) { legalEvidenceError = String(error.message) }
-checkTrue('G5 旧/推荐合法证据报告均可提交', legalEvidencePair.diagnostics.length === 0 && legalEvidenceError === '' && evidenceCalls.length === 1 && evidenceCalls[0][2].length === 2 && evidenceCalls[0][2][0].content === legalEvidencePair.plan)
+checkTrue('G5 旧/推荐合法证据报告均可提交', legalEvidencePair.diagnostics.length === 0 && legalEvidenceError === '' && evidenceCalls.length === 1 && evidenceCalls[0][2].length === 2 && g3PromotedTextOf(evidenceCalls[0][2][0].content) === legalEvidencePair.plan)
 
 const spacedDir = 'evidence reports'
 const probeFactory = createSaveToolFactories({ savePlanDir: spacedDir, atomicCommit: atomicCommitRaw, atomicReplace: atomicReplaceRaw, getPathContext: () => pathContextForDir(work) })
@@ -577,6 +577,18 @@ function g3SpecRender(spec, root = work) {
   }
   return { plan: renderG3PlanMarkdown(model), checklist: renderG3ChecklistMarkdown(model), diagnostics: model.diagnostics }
 }
+// 备份目录时间戳只在转正落盘前补一次（草稿与渲染不补）：仅当行尾恰好是「单连字符 + 14 位数字」这 15 个字符时剥掉。
+// 剥离前后长度差必须恰为 15，且被剥段必须逐字匹配 /^-\d{14}$/；任一条不成立就原样返回，让逐字比对失败暴露问题，
+// 不得静默放行，也不得在剥离里顺带做空白、换行、路径分隔符等任何其它归一化。
+function g3PromotedTextOf(text) {
+  const lf = String.fromCharCode(10)
+  return String(text).split(lf).map((line) => {
+    if (!line.startsWith('- 备份目录：')) return line
+    const stripped = line.slice(0, -15)
+    const removed = line.slice(-15)
+    return line.length - stripped.length === 15 && /^-\d{14}$/.test(removed) ? stripped : line
+  }).join(lf)
+}
 // 操作中文名 → spec operation；spec.points 字段按 g3Point 形状映射（location 改由锚点反查派生，range 用于限定区间）。
 function g3SpecOperation(operation) {
   if (operation === '新建') return 'create'
@@ -664,6 +676,7 @@ function g3FixtureSpec({ slug = 'fixture', related = false, dependent = false, c
     tasks.push(task)
   }
   const spec = {
+    backupFolder: 'g3-fixture-backup-20261213233049',
     dispatchNote: '本夹具声明实际任务、文件、依赖与执行组，完成后按原文冻结并验收',
     reviewNote: '按任务和检查ID复核合同，漏项、矛盾与过期证据不得通过',
     tasks,
@@ -767,6 +780,7 @@ function g3TotalityBaseSpec(label) {
   const path = 'fixtures/totality-' + label + '.mjs'
   g3EnsureSource(path, 'fixture ' + path + g3LFChar)
   return {
+    backupFolder: 'g3-totality-bk-20261213233049',
     dispatchNote: '渲染器 totality 夹具：' + label,
     reviewNote: '渲染器 totality 验收：' + label,
     tasks: [{ title: 'totality 任务' + label, group: 'G1', selfChecks: ['核对 totality 结构'], prohibitions: ['不得把占位正文当作合法输入'], formalAcceptance: ['check-1'], files: [{ path, operation: 'modify', points: [g3TotalityPoint(path)] }] }],
@@ -833,6 +847,7 @@ function g3OperationRecord(path, operation, pointOverrides = {}) {
 function g3OperationSpec(record) {
   const operation = g3SpecOperation(record.operation)
   return {
+    backupFolder: 'g3-op-backup-20261213233049',
     dispatchNote: '操作矩阵使用真实文件与独立修改点',
     reviewNote: '逐文件核对操作、定位与客观结果',
     tasks: [{
@@ -1287,6 +1302,7 @@ try {
       const aliasNewBatchRecords = [aliasBatchRecord('actual/new.txt', '核实新建目标真实身份'), aliasBatchRecord('alias-internal/new.txt', '核实新建别名真实身份')].map((record) => ({ ...record, operation: '新建', points: [{ id: 'M1', location: '', anchor: '', action: '新建 ' + record.path, acceptance: '新建目标缺席且真实身份唯一', expectations: ['重复真实目标必须在提交前拒绝'] }] }))
       // spec 化：两个任务各一个文件记录，重复真实目标由源核实统一拒绝（不再手写两份正文）。
       const aliasBatchSpec = (records, label) => ({
+        backupFolder: 'g3-alias-batch-bk-20261213233049',
         dispatchNote: label + '声明G1/G2两个任务与真实目标归属，工厂应先核实源并拒绝重复身份',
         reviewNote: '逐任务核对G1/G2同文件操作与真实目标拒绝结果，不以摘要替代工厂证据',
         tasks: records.map((record, index) => {
@@ -1403,7 +1419,7 @@ for (let index = 0; index < g3FixtureCases.length; index += 1) {
   const atomic = calls.find((item) => item[0] === 'atomic')
   const entries = atomic !== undefined && Array.isArray(atomic[1][2]) ? atomic[1][2] : []
   check('G3-H ' + label + ' 只调用一次atomic且双写两项', calls.map((item) => item[0]), ['atomic'])
-  check('G3-H ' + label + ' 两项正文逐字保持', entries.map((entry) => entry.content), [fixture.plan, fixture.checklist])
+  check('G3-H ' + label + ' 两项正文逐字保持', entries.map((entry) => g3PromotedTextOf(entry.content)), [fixture.plan, fixture.checklist])
   check('G3-H ' + label + ' structured output仅paths', result === null ? [] : Object.keys(result), ['paths'])
   checkTrue('G3-H ' + label + ' 返回两个路径', result !== null && Array.isArray(result.paths) && result.paths.length === 2 && result.paths.every((path) => typeof path === 'string'))
 }
@@ -1642,7 +1658,7 @@ try {
   const fallbackProbe = createSaveToolFactories({ savePlanDir: '.extra-plan', atomicCommit: (...args) => fallbackCommits.push(args), getPathContext: () => { fallbackProviderCalls += 1; return null } }).defineSaveProbe()
   await fallbackProbe.execute({ ...contextProbeArgs, fileMap: [{ path: 'a.txt', relation: '回落对照' }] }, execFake(work))
   checkTrue('T3 provider空值时仍正常回落且只取一次', fallbackProviderCalls === 1 && fallbackCommits.length === 1 && fallbackCommits[0][2].length === 1)
-  check('T3 合法单任务正文逐字交给atomicCommit', atomicCalls[0][1][2].map((entry) => entry.content), [contextOneTaskFixture.plan, contextOneTaskFixture.checklist])
+  check('T3 合法单任务正文逐字交给atomicCommit', atomicCalls[0][1][2].map((entry) => g3PromotedTextOf(entry.content)), [contextOneTaskFixture.plan, contextOneTaskFixture.checklist])
   check('T3 save_plan structured output仅paths', Object.keys(contextPlanResult), ['paths'])
   const probeRenderArgs = {
     taskName: 'smoke',
@@ -1738,7 +1754,7 @@ try {
   const planResult = await savePlanDef.execute({ spec: productionFixture.spec, taskName: 'smoke2' }, execFake(work, 'planner'))
   const tsMatch = (p) => (String(p).match(/-[A-Za-z0-9]+-(\d{17})-\d+-\d+\.md$/) || [])[1]
   checkTrue('S21 save_plan 双文件落盘成功（同毫秒 artifact base）', Array.isArray(planResult.paths) && planResult.paths.length === 2 && existsSync(planResult.paths[0]) && existsSync(planResult.paths[1]) && tsMatch(planResult.paths[0]) === tsMatch(planResult.paths[1]))
-  check('S21a 合法双任务正文逐字双写', planResult.paths.map((path) => readFileSync(path, 'utf8')), [productionFixture.plan, productionFixture.checklist])
+  check('S21a 合法双任务正文逐字双写', planResult.paths.map((path) => g3PromotedTextOf(readFileSync(path, 'utf8'))), [productionFixture.plan, productionFixture.checklist])
   check('S21b save_plan structured output仅paths', Object.keys(planResult), ['paths'])
   checkTrue('S22 旧 journal/tmp 哨兵在 save_plan 后字节不变且不生成目标', !existsSync(stalePlan) && !existsSync(staleCheck) && stalePaths.every((path, index) => existsSync(path) && readFileSync(path).equals(staleBefore[index])))
 

@@ -16,6 +16,7 @@
 - `SAVE_PLAN_LIMITS` 的唯一限制真源是 [save-contract.js](../../lib/save-contract.js)；本文只引用真源，不复制运行时限值。方案/验收工件自身携带模式、任务/组、检查与交接约定，某次任务的任务、检查、文件数量不作为未来模板。
 - 正文格式和字段关系以 [save-plan-validation.js](../../lib/save-plan-validation.js) 为真源，保存与草稿修复共用的源文件和证据核实以 [save-source-verification.js](../../lib/save-source-verification.js) 为准；这里不复制另一张硬限制数值表。
 - **save_plan 调用**：见 [最小 spec 示例](../../README.md#save_plan-最小示例)。现有文件的锚点须逐字复制自源文件现有行；同一原文出现多处时用 range 缩小到唯一。同一行重复不妨碍定位，具体改哪处写入动作。
+- **备份目录与备份范围**：备份目录统一放 `.extra-plan/` 下，目录名由 `spec.backupFolder` 加转正落盘时追加的 14 位时间戳构成；方案含 operation 为 `modify` 或 `delete` 的文件时该字段必填，名称净化与字符集复用 `sanitizeTaskName`、长度上限只读 [save-contract.js](../../lib/save-contract.js)；备份范围是该方案内所有 operation 为 `modify` 或 `delete` 的文件按 pathKey 去重后按首次出现顺序（任务文件顺序再接收尾文件顺序）；备份是本批开工前状态，不是 git 提交内容。
 - 验收按同文件、同操作、对应 `M` 点、修改后新定位和客观期望核对，不要求改后行号等于改前；取证写当前真实行号，原方案不回写追坐标。
 - **工件字段（不是工具输入）**：用当前工具生成的草稿才执行行级编辑；以下 `M` 编号与修改位置均由工具生成。
   - 方案段：`主文件：src/example.js` → `文件操作：修改` → `修改点：M1` → `修改位置：L12-20` → `定位锚点：function buildConfig` → `修改：删改……`
