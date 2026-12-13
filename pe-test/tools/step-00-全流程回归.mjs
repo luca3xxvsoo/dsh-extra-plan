@@ -105,7 +105,6 @@ const {
   runCodeGroupDenyReason,
   childControlGateReason,
   mainGateReason,
-  askOrGateReturnGateReason,
   deriveFlowState,
   toolCallCount,
   toolCallsSinceUser,
@@ -177,9 +176,7 @@ function applyPlugin(ctx, config, registry) {
   plugin.apply(ctx, Object.assign({ gateWords: assetGateWords }, config))
   return variables
 }
-const staticRunCode = createRunCodeStatic({
-  askTool: 'ask_user_question',
-})
+const staticRunCode = createRunCodeStatic()
 const { maskCodeLiteralsAndComments, sliceBalancedArgs } = staticRunCode
 
 // ── 事件构造（真实形状，同 step-06-线索落盘.mjs / step-04-路由与写闸门.mjs 的事件构造函数，三处同构见 R6） ───
@@ -6550,51 +6547,20 @@ for (const [name, input] of STATIC_LITERAL_REJECTS) {
 }
 checkTrue('SL JSON 负零原样保留', Object.is(parseStaticLiteral('-0').value, -0))
 
-// ── ASK 系列:ask/gate 返回链闸门纯函数（askOrGateReturnGateReason；ask_user_question 与 extra_plan_gate 同口径） ─────
-const ASK_RETURN = [
-  ['AR1 无 ask 源码 → null', 'const x = 1', null],
-  ['AR2 直接 return-await → null', 'return await tools.ask_user_question({})', null],
-  ['AR3 单变量 JSON.stringify 返回 → null', 'const q = await tools.ask_user_question({}); return JSON.stringify({ question: q })', null],
-  ['AR3b 单变量直接 return → null', 'const q = await tools.ask_user_question({}); return q', null],
-  ['AR4 裸 await → 拒绝', 'await tools.ask_user_question({})', 'deny'],
-  ['AR5 只赋值不返回 → 拒绝', 'const q = await tools.ask_user_question({})', 'deny'],
-  ['AR6 return 未按边界引用 q → 拒绝', 'const q = await tools.ask_user_question({}); return JSON.stringify({ question: qq })', 'deny'],
-  ['AR7 console.log 消费 ask → 拒绝', 'console.log(await tools.ask_user_question({}))', 'deny'],
-  ['AR8 .then 包装 → 拒绝', 'return await tools.ask_user_question({}).then((x) => x)', 'deny'],
-  ['AR9 工具别名 → 拒绝', 'const ask = tools.ask_user_question; return await ask({})', 'deny'],
-  ['AR10 动态工具访问 → 拒绝', "const name = 'ask_user_question'; return await tools[name]({})", 'deny'],
-  ['AR11 动态复杂包装 → 拒绝', 'return await Promise.resolve(tools.ask_user_question({}))', 'deny'],
-  ['AR12 字符串/注释中的 ask 不触发', "const s = 'tools.ask_user_question({})'; // tools.ask_user_question({})", null],
-  ['AR13 MCP静态方括号调用不误判 ask 返回链', "return await tools['mcp__chrome-devtools-mcp__list_pages']({})", null],
-  ['AR14 闸门工具直接 return-await → null', 'return await tools.extra_plan_gate({ gate: "route" })', null],
-  ['AR15 闸门工具裸 await → 拒绝（与 ask 同口径）', 'await tools.extra_plan_gate({ gate: "route" })', 'deny'],
-  ['AR16 ask 同名仅为局部标量 → 放行', 'const ask_user_question = 1; return ask_user_question;', null],
-  ['AR17 gate 同名仅为局部标量 → 放行', 'let extra_plan_gate = false\nreturn extra_plan_gate', null],
-  ['AR18 两个同名对象数据键 → 放行', 'const data = { ask_user_question: true, extra_plan_gate: 2 }; return data;', null],
-  ['AR19 同名数据不影响合法真实返回', 'const extra_plan_gate = false; return await tools.extra_plan_gate({})', null],
-  ['AR20 同名数据不掩盖真实工具未返回', 'const ask_user_question = 1; await tools.ask_user_question({})', 'deny'],
-  ['AR21 同名数据不掩盖未知成员调用', 'const ask_user_question = 1; obj.ask_user_question()', 'deny'],
-  ['AR22 局部标量未能证明后续裸调用 → 拒绝', 'let extra_plan_gate = false; extra_plan_gate()', 'deny'],
-  ['AR23 带可执行值的同名属性不被当作静态数据', 'return { extra_plan_gate: value() }', 'deny'],
-  ['AR24 不把裸标签位置当对象键', 'ask_user_question: { statement(); }', 'deny'],
-  ['AR25 同名数据不影响另一个真实工具的拒绝', 'const extra_plan_gate = false; await tools.ask_user_question({})', 'deny'],
-  ['AR26 return 后换行的块不被认作对象数据', 'return \n{ ask_user_question: 1 }', 'deny'],
-  ["AR27 单独普通静态引用夹注释 → 放行","const read = tools[/* leading */ 'read' /* trailing */]",null],
-  ["AR28 普通工具键前块注释 → 放行","return await tools[/* note */ 'read']({})",null],
-  ["AR29 普通工具键后块注释内有 ] → 放行","return await tools['read' /* ] */]({})",null],
-  ["AR30 普通工具键前后行注释 → 放行","return await tools[// leading\r\n'read' // trailing ]({})",null],
-  ["AR31 方括号变量夹注释仍拒","return await tools[/* note */ name]({})","deny"],
-  ["AR32 ask 方括号夹注释仍拒","return await tools[/* note */ 'ask_user_question']({})","deny"],
-  ["AR33 gate 方括号夹注释仍拒","return await tools['extra_plan_gate' /* note */]({})","deny"],
-  ["AR34 转义键仍拒","return await tools['r\\u0065ad' /* note */]({})","deny"],
+// ── ASK 系列:A22 返回链闸门已退役（主会话组判定不再做 ask 静态返回链证明） ─────
+// 退役口径：裸 await / 只赋值 / .then 包装 / 别名 / 动态 tools[var] 一律不再静态拒绝，组判定返回 null（放行）。
+const ASK_RETIRED = [
+  ['AR1 A22 已退役：裸 await ask → 返回 null（放行）', 'await tools.ask_user_question({})'],
+  ['AR2 A22 已退役：只赋值不返回 → 返回 null（放行）', 'const q = await tools.ask_user_question({})'],
+  ['AR3 A22 已退役：.then 包装 → 返回 null（放行）', 'return await tools.ask_user_question({}).then((x) => x)'],
+  ['AR4 A22 已退役：工具别名 → 返回 null（放行）', 'const ask = tools.ask_user_question; return await ask({})'],
+  ['AR5 A22 已退役：动态 tools[var] → 返回 null（放行）', "const name = 'ask_user_question'; return await tools[name]({})"],
 ]
-for (const [name, code, expected] of ASK_RETURN) {
-  const got = askOrGateReturnGateReason(code)
-  const okResult = expected === null
-    ? got === null
-    : typeof got === 'string' && got.includes('结果未正确返回用户层')
+for (const [name, code] of ASK_RETIRED) {
+  const got = runCodeGroupDenyReason({ route: 'none', clarified: false, purpose: 'none' }, { arguments: { code } }, { kind: 'main' }, { gateRuntime })
+  const okResult = got === null
   if (okResult) { pass += 1 } else { fail += 1 }
-  output.assertion(okResult, name, expected, got)
+  output.assertion(okResult, name, null, got)
 }
 
 // ── I 系列:runCodeGroupDenyReason 主会话组判定（F7' v4:拆解 → 组判定 → 聚合） ──
@@ -6628,23 +6594,9 @@ check('I10 模块提示伪成员排在普通工具之后', moduleHintMember.memb
 check('I11 模块提示伪成员保留现有形状', moduleHintMember.members[1], { kind: 'bare-write', name: 'write', hints: ['node-vm'] })
 check('I12 注释提到模块时仍无组成员', decomposeRunCode("// require('node:vm')").members, [])
 
-// ── ASK-G 系列:主会话组判定硬闸门（与 runcodeCatchGate 解耦） ─────────────
-const ASK_GROUP = [
-  ['AG1 main+runcodeCatchGate:false 裸 await ask → 聚合拒绝', 'await tools.ask_user_question({})', { runcodeCatchGate: false }, 'deny'],
-  ['AG2 main+runcodeCatchGate 缺省裸 await ask → 聚合拒绝', 'await tools.ask_user_question({})', {}, 'deny'],
-  ['AG3 main 直接 return-await ask → 放行(null)', 'return await tools.ask_user_question({})', {}, null],
-  ['AG4 main 单变量 JSON.stringify ask → 放行(null)', 'const q = await tools.ask_user_question({}); return JSON.stringify({ question: q })', {}, null],
-  ['AG4b main 单变量直接 return ask → 放行(null)', 'const q = await tools.ask_user_question({}); return q', {}, null],
-  ['AG5 planner 不接入 ask 返回值门 → 放行(null)', 'await tools.ask_user_question({})', {}, null, { kind: 'planner' }],
-]
-for (const [name, code, gateCtx, expected, role] of ASK_GROUP) {
-  const got = runCodeGroupDenyReason(undefined, { arguments: { code } }, role !== undefined ? role : { kind: 'main' }, Object.assign({}, gateCtx, { gateRuntime }))
-  const okResult = expected === null
-    ? got === null
-    : typeof got === 'string' && got.includes('结果未正确返回用户层')
-  if (okResult) { pass += 1 } else { fail += 1 }
-  output.assertion(okResult, name, expected, got)
-}
+// ── ASK-G 系列:A22 已退役，主会话组判定不再有 ask 返回链硬闸门（与 runcodeCatchGate 解耦） ─────
+checkTrue('AG1 A22 已退役：main 裸 await ask → 组判定返回 null（放行）', mainGroupReason(noneStateFx, 'await tools.ask_user_question({})') === null)
+checkTrue('AG2 A22 已退役：main 动态 tools[name] 调用 → 组判定返回 null（放行）', mainGroupReason(noneStateFx, "const name = 'ask_user_question'; await tools[name]({})") === null)
 
 // ── J 系列:decomposeRunCode 拆解器（F7' v4 静态预审，返回 {members,dynamic} 全文） ──
 const J = [
@@ -6858,7 +6810,7 @@ for (const [roleName, role] of controlRoles) {
 check('CONTROL4 main send_message 无 child 硬拒', mainGateReason(noneStateFx, { name: 'send_message', arguments: {} }, { gateRuntime }), null)
 check('CONTROL5 main send_message group 对照不命中', runCodeGroupDenyReason(noneStateFx, { name: 'run_code', arguments: { code: 'await tools.send_message({})' } }, { kind: 'main' }, { gateRuntime }), null)
 const mcpWriteReason = runCodeGroupDenyReason(noneStateFx, { name: 'run_code', arguments: { code: "try { await tools['mcp__chrome-devtools-mcp__list_pages']({}) } catch (e) {}\nawait tools.write({ file_path: 'x', content: '1' })" } }, { kind: 'main' }, { gateRuntime })
-checkTrue('K12 MCP独立catch+受阻write混合组只报write且不出现假ask', typeof mcpWriteReason === 'string' && mcpWriteReason.includes('路由未确认：write/edit') && !mcpWriteReason.includes('结果未正确返回用户层'))
+checkTrue('K12 MCP独立catch+受阻write混合组只报write', typeof mcpWriteReason === 'string' && mcpWriteReason.includes('路由未确认：write/edit'))
 
 // ── GW 系列：YAML 单一来源、prompt variable 契约、严格校验与动态词表 ────────
 const GATE_FIELD_NAMES = ['routeMain', 'routeExecutor', 'routePlan', 'routeDisagree', 'purposeRefine', 'purposeRedo']

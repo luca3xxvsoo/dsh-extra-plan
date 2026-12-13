@@ -86,7 +86,7 @@ import { ASSET_DEFINITION_FILE as ASSET_DEFINITION_FILE_E, roleDefinitionOf } fr
 // 故 Config 的 volatile/默认值契约改用源码文本静态核对（机械可核对），不依赖本机 schemastery 版本。
 import { readFileSync as readFileSyncE } from 'node:fs'
 const decisions = plugin.decisions
-const { catalogHasWriteTools, isReadOnlyChildByCatalog, routeDenyReason, runCodeCatchGateReason, runCodeGroupDenyReason, askOrGateReturnGateReason, probeDisposalWarning, runCodeSiteCount, isRunCodeSubCall, CORDIS_PRESENTATION_TOOLS, projectAssemblyForPresentation, renderFilteredToolsSdk, projectSkillCatalogDecision, isBootstrapPhase, filterBootstrapContextDecision, dedupeProjectedContextDecision, shellMutationReason, deriveFlowState } = decisions
+const { catalogHasWriteTools, isReadOnlyChildByCatalog, routeDenyReason, runCodeCatchGateReason, runCodeGroupDenyReason, probeDisposalWarning, runCodeSiteCount, isRunCodeSubCall, CORDIS_PRESENTATION_TOOLS, projectAssemblyForPresentation, renderFilteredToolsSdk, projectSkillCatalogDecision, isBootstrapPhase, filterBootstrapContextDecision, dedupeProjectedContextDecision, shellMutationReason, deriveFlowState } = decisions
 
 // ── F 段（HP 首轮）tool:read 文案（变量②）判据 ─────────────────────────
 // S4 降耦合：内置兜底文案 / 预设示例 / 宿主原文的三份副本不再落在测试里——文案正文契约统一由下方
@@ -2240,8 +2240,8 @@ const staticToolGroups = [
   ['subagent_plan', "await tools.subagent_plan({ task: '规划', })", reselectPlanReadyMain, '', true],
   ['save_probe', "await tools.save_probe({ fileMap: [], focusAreas: [], exclusions: [], background: [], })", reselectPlanReadyMain, '', true],
   ['job_kill', "await tools.job_kill({ job_id: 'j1', })", mainRouteMain, '', true],
-  // 选项类用例走闸门工具的结构化调用（gate 字段 + 结果直接返回）
-  ['extra_plan_gate', "return await tools.extra_plan_gate({ gate: 'route', })", noneMain, '', true],
+  // 选项类用例走闸门工具的结构化调用（gate 字段 + 结果经 inspect 呈现）
+  ['extra_plan_gate', "const r = await tools.extra_plan_gate({ gate: 'route', }); inspect(r)", noneMain, '', true],
 ]
 for (const [name, code, agent, expectedText, expectedAllow] of staticToolGroups) {
   r = preExecute(harness, agent, 'run_code', { code, description: '静态 literal 工具组 ' + name })
@@ -2261,7 +2261,7 @@ const nestedPlanCode = { code: "await tools.subagent_plan({ task: '规划', run_
 const nestedProbeCode = { code: "await tools.subagent_probe({ run_in_background: true })", description: '嵌套探查委派' }
 
 r = preExecute(harness, noneMain, 'run_code', nestedAskCode)
-checkTrue('R42 主会话 none 态 run_code（code 含未返回的嵌套 ask_user_question）→ deny（返回链闸门）', r.kind === 'deny' && String(r.reason).includes('结果未正确返回用户层'))
+checkTrue('R42 主会话 none 态 run_code（code 含未返回的嵌套 ask_user_question）→ allow（A22 返回链闸门已退役）', r.kind === 'allow')
 r = preExecute(harness, noneMain, 'run_code', nestedPlanCode)
 checkTrue('R43 主会话 none 态 run_code（code 含嵌套 subagent_plan）→ deny 且含「子代理未放行：subagent_plan」（v4：组判定按直呼同闸门预审）', r.kind === 'deny' && String(r.reason).includes('子代理未放行：subagent_plan'))
 r = preExecute(harness, noneMain, 'subagent_plan', { run_in_background: true })
@@ -2736,33 +2736,32 @@ checkTrue('回退链：tools 服务缺失/退化/抛错三用例均返回 undefi
 }
 
 
-// ── ⑩b ASK 系列：主会话 ask 返回链闸门 + pre-execute 重入 ─────────────
+// ── ⑩b ASK 系列：A22 返回链闸门已退役（裸调用/赋值/消费/包装/别名/动态访问一律 allow） ─────────────
 const askReturnRunCases = [
-  ['R-ASK1 裸 await ask → deny', 'await tools.ask_user_question({})', 'deny'],
-  ['R-ASK2 只赋值不返回 → deny', 'const q = await tools.ask_user_question({})', 'deny'],
-  ['R-ASK3 console.log 消费 → deny', 'console.log(await tools.ask_user_question({}))', 'deny'],
-  ['R-ASK4 .then 包装 → deny', 'return await tools.ask_user_question({}).then((x) => x)', 'deny'],
-  ['R-ASK5 工具别名 → deny', 'const ask = tools.ask_user_question; return await ask({})', 'deny'],
-  ['R-ASK6 动态工具访问 → deny', "const name = 'ask_user_question'; return await tools[name]({})", 'deny'],
-  ['R-ASK6b const read 动态工具访问保守 deny', "const name = 'read'; return await tools[name]({ file_path: 'x' })", 'deny'],
-  ['R-ASK6c 未知动态工具名仍保守 deny', "const name = toolName; return await tools[name]({})", 'deny'],
-  ['R-ASK6e 参数遮蔽动态访问保守 deny', "const invoke = (name) => tools[name]({}); return await invoke('read')", 'deny'],
-  ['R-ASK6f 注释伪 const 动态访问保守 deny', "// const name = 'read'\nreturn await tools[name]({ file_path: 'x' })", 'deny'],
-  ['R-ASK6g const 拼接动态访问保守 deny', "const name = 're' + 'ad'; return await tools[name]({ file_path: 'x' })", 'deny'],
-  ['R-ASK6h 方括号拼接动态访问保守 deny', "return await tools['re' + 'ad']({ file_path: 'x' })", 'deny'],
-  ['R-ASK6i 转义名动态访问保守 deny', "const name = '\\x72ead'; return await tools[name]({ file_path: 'x' })", 'deny'],
-  ['R-ASK6j MCP静态单引号连字符名不误判ask → allow', "return await tools['mcp__chrome-devtools-mcp__list_pages']({})", 'allow'],
-  ['R-ASK6k MCP静态双引号且右括号后注释不误判ask → allow', 'return await tools["mcp__chrome-devtools-mcp__list_pages"] /* comment */ ({})', 'allow'],
-  ['R-ASK6l MCP静态名动态参数不误判ask → allow', 'return await tools["mcp__chrome-devtools-mcp__take_snapshot"]({ query: args })', 'allow'],
-  ['R-ASK6d ask 的动态参数对象不改变直接返回 allow', "const args = getArgs(); return await tools.ask_user_question(args)", 'allow'],
-  ['R-ASK7 直接 return-await → allow', 'return await tools.ask_user_question({})', 'allow'],
-  ['R-ASK8 单变量 JSON.stringify → allow', 'const q = await tools.ask_user_question({}); return JSON.stringify({ question: q })', 'allow'],
-  ['R-ASK8b 单变量直接 return → allow', 'const q = await tools.ask_user_question({}); return q', 'allow'],
+  ['R-ASK1 裸 await ask → allow（A22 已退役）', 'await tools.ask_user_question({})'],
+  ['R-ASK2 只赋值不返回 → allow（A22 已退役）', 'const q = await tools.ask_user_question({})'],
+  ['R-ASK3 console.log 消费 → allow（A22 已退役）', 'console.log(await tools.ask_user_question({}))'],
+  ['R-ASK4 .then 包装 → allow（A22 已退役）', 'return await tools.ask_user_question({}).then((x) => x)'],
+  ['R-ASK5 工具别名 → allow（A22 已退役）', 'const ask = tools.ask_user_question; return await ask({})'],
+  ['R-ASK6 动态工具访问 → allow（A22 已退役）', "const name = 'ask_user_question'; return await tools[name]({})"],
+  ['R-ASK6b const read 动态工具访问 → allow', "const name = 'read'; return await tools[name]({ file_path: 'x' })"],
+  ['R-ASK6c 未知动态工具名 → allow', "const name = toolName; return await tools[name]({})"],
+  ['R-ASK6e 参数遮蔽动态访问 → allow', "const invoke = (name) => tools[name]({}); return await invoke('read')"],
+  ['R-ASK6f 注释伪 const 动态访问 → allow', "// const name = 'read'\nreturn await tools[name]({ file_path: 'x' })"],
+  ['R-ASK6g const 拼接动态访问 → allow', "const name = 're' + 'ad'; return await tools[name]({ file_path: 'x' })"],
+  ['R-ASK6h 方括号拼接动态访问 → allow', "return await tools['re' + 'ad']({ file_path: 'x' })"],
+  ['R-ASK6i 转义名动态访问 → allow', "const name = '\\x72ead'; return await tools[name]({ file_path: 'x' })"],
+  ['R-ASK6j MCP静态单引号连字符名 → allow', "return await tools['mcp__chrome-devtools-mcp__list_pages']({})"],
+  ['R-ASK6k MCP静态双引号且右括号后注释 → allow', 'return await tools["mcp__chrome-devtools-mcp__list_pages"] /* comment */ ({})'],
+  ['R-ASK6l MCP静态名动态参数 → allow', 'return await tools["mcp__chrome-devtools-mcp__take_snapshot"]({ query: args })'],
+  ['R-ASK6d ask 的动态参数对象 → allow', "const args = getArgs(); return await tools.ask_user_question(args)"],
+  ['R-ASK7 直接 return-await → allow', 'return await tools.ask_user_question({})'],
+  ['R-ASK8 单变量 JSON.stringify → allow', 'const q = await tools.ask_user_question({}); return JSON.stringify({ question: q })'],
+  ['R-ASK8b 单变量直接 return → allow', 'const q = await tools.ask_user_question({}); return q'],
 ]
-for (const [label, code, expectedKind] of askReturnRunCases) {
+for (const [label, code] of askReturnRunCases) {
   r = preExecute(harness, noneMain, 'run_code', { code, description: label })
-  const hasExamples = expectedKind === 'allow' || (String(r.reason).includes('结果未正确返回用户层'))
-  checkTrue(label + '（默认 harness，闸门不依赖 runcodeCatchGate）', r.kind === expectedKind && hasExamples)
+  checkTrue(label, r.kind === 'allow')
 }
 
 // 两条输入只测试静态闸门和合成重入，不提交嵌套脚本。
@@ -2771,9 +2770,9 @@ const nestedAskLevelOneCode = 'await tools.run_code({ "code": ' + JSON.stringify
 const nestedAskOuterCode = 'await tools.run_code({ "code": ' + JSON.stringify(nestedAskLevelOneCode) + ' })'
 let rAskOuterNext = 0
 r = preExecute(harness, noneMain, 'run_code', { code: nestedAskOuterCode, description: '退役嵌套输入' }, undefined, () => { rAskOuterNext += 1 })
-checkTrue('R-ASK9 静态内层不支持且不派发', r.kind === 'deny' && String(r.reason).includes('run_code 不支持脚本套脚本') && !String(r.reason).includes('结果未正确返回用户层') && rAskOuterNext === 0)
+checkTrue('R-ASK9 静态内层不支持且不派发', r.kind === 'deny' && String(r.reason).includes('run_code 不支持脚本套脚本') && rAskOuterNext === 0)
 r = preExecute(harness, noneMain, 'run_code', { code: nestedAskInnerCode, description: '嵌套 ask 实际内层' }, { rootCallId: 'nested-ask-root', parent: Symbol('nested-ask-parent') })
-checkTrue('R-ASK10 合成带 parent 的裸 await ask 重入 → deny', r.kind === 'deny' && String(r.reason).includes('结果未正确返回用户层'))
+checkTrue('R-ASK10 合成带 parent 的裸 await ask 重入 → allow（A22 已退役）', r.kind === 'allow')
 
 // ── ⑪ UC 系列:runCodeCatchGateReason 纯函数（多调用容错硬闸门，任务1/3） ──
 checkTrue('UC1 ≥2 无保护→拒', (() => { const got = runCodeCatchGateReason("await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })"); return typeof got === 'string' && got.includes('run_code 内 2 个工具调用未全部独立容错') && got.includes('已保护 0 个') })())
