@@ -105,7 +105,7 @@ export const inject = ['systemPrompt']
 
 import { resolveHostPath, absoluteRoot } from './lib/path-policy.js'
 import { profileFacts, pathContextFor, installAnchorOf } from './lib/host/paths.js'
-import { SERVICES, serviceGetUncaught, serviceGetOrProperty } from './lib/host/services.js'
+import { SERVICES, serviceGetUncaught, userQuestionsOf } from './lib/host/services.js'
 import { targetAgentPresetOf } from './lib/host/agent-identity.js'
 import { TOOLS_METHODS, hasToolsMethod, includeRegistry, restrictTools, restrictableNamesOf } from './lib/host/tools.js'
 import { createToolSubset } from './lib/host/tool-subset.js'
@@ -134,7 +134,7 @@ import { PROBER_PRESET_ID } from './lib/role-contract.js'
 import { createLiveConfig } from './lib/live-config.js'
 import { developerMessageOf } from './lib/host/llm-message.js'
 import { F, toHostSchema } from './lib/host/schema.js'
-import { createHostPort, scopedPortOf } from './lib/host/port.js'
+import { createHostPort } from './lib/host/port.js'
 
 const DEFAULT_DIAG_FILE = 'extra-plan-request-errors.jsonl'
 
@@ -435,30 +435,13 @@ export function apply(ctx, config) {
   // 选项文案由预设词表生成（gateRuntime.words），模型不再手写 ask_user_question 的选项；
   // 提问通道落在宿主 userQuestions 服务上（与官方 ask_user_question 同一入口），
   // 服务侧 assertLiveRoot 对子代理回 DELEGATED_CALLER，与本文件 pre-execute 硬拒同口径。
-  function userQuestionsServiceOf(agent) {
-    try {
-      const scoped = agent !== undefined && agent !== null ? scopedPortOf(agent) : undefined
-      if (scoped !== undefined && scoped !== null && typeof scoped.get === 'function') {
-        const service = serviceGetOrProperty(scoped, SERVICES.userQuestions)
-        if (service !== undefined && service !== null && typeof service.ask === 'function') return service
-      }
-    } catch (error) {
-      // 落到 apply 级 ctx 兜底
-    }
-    try {
-      const fallback = serviceGetUncaught(host, SERVICES.userQuestions)
-      if (fallback !== undefined && fallback !== null && typeof fallback.ask === 'function') return fallback
-    } catch (error) {
-      return undefined
-    }
-    return undefined
-  }
+  // 两级探测（agent 作用域 → apply 级 ctx）下沉到 lib/host/services.js 的 userQuestionsOf。
   // 闸门提问通道：id 缺失时由本层补齐稳定 id（1a 的提问模板只给 header/question/options，
   // 宿主答案按 id 回填）；不传 wait＝不绑定某个 tool call 卡片的无限等待，工具结果照常回填。
   async function askGateUser(request) {
     const source = request !== null && typeof request === 'object' && !Array.isArray(request) ? request : {}
     const agent = source.agent
-    const service = userQuestionsServiceOf(agent)
+    const service = userQuestionsOf(agent, host)
     if (service === undefined) {
       const missing = new Error('extra-plan: userQuestions 服务不可用，extra_plan_gate 无法向用户提问')
       missing.code = 'NO_PROVIDER'

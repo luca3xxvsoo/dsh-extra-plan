@@ -337,7 +337,7 @@ function runOne(file, extraArgs) {
   rmSync(captureDir, { recursive: true, force: true })
   const parsed = parseAutoOutput(out)
   const timedOut = timedOutOf(r)
-  const failLines = String(out).split('\n').filter((l) => l.includes('FAIL') || l.includes('Error:') || l.includes('地图与代码不一致') || l.includes('疑似漏检') || l.includes('导航失效')).slice(0, 8)
+  const failLines = String(out).split('\n').filter((l) => l.includes('FAIL') || l.includes('Error:') || l.includes('地图与代码不一致') || l.includes('疑似漏检') || l.includes('导航失效'))
   return {
     status: r.status,
     stats: parsed.stats,

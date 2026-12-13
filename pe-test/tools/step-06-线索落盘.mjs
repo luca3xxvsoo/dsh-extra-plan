@@ -150,14 +150,39 @@ function makeSession(header, initialEvents = []) {
   }
   return session
 }
+// 0.3.0 inherited 通路：四个定义只在 apply 期各进自建 subset 一次，之后每个 agent 只 set 名字集。
+// 宿主 tools 服务是单例：include 收编的 subset 在五个角色的 registry 间共享（每次 apply 恰一条）。
+const included = []
 function makeToolsRegistry(baseNames) {
-  const definitions = []
-  const names = Array.isArray(baseNames) ? baseNames.slice() : []
+  const baseNameList = Array.isArray(baseNames) ? baseNames.slice() : []
+  // include：收编自建 subset 并返回幂等 disposer（与宿主 tools.include 的返回口径一致）。
+  const include = (registry) => {
+    included.push(registry)
+    let live = true
+    return () => {
+      if (!live) return
+      live = false
+      const index = included.indexOf(registry)
+      if (index >= 0) included.splice(index, 1)
+    }
+  }
+  // 取数面：scope 缺省给全量定义，带 scope 只给该 agent 名字集内的定义（subset 语义原样透传）。
+  const scopedDefinitions = (scope) => {
+    const list = []
+    for (const subset of included) {
+      if (subset === null || typeof subset !== 'object' || typeof subset.getAll !== 'function') continue
+      const definitions = scope === undefined || scope === null ? subset.getAll() : subset.getAll(scope)
+      if (!Array.isArray(definitions)) continue
+      for (const definition of definitions) list.push(definition)
+    }
+    return list
+  }
   return {
-    definitions,
-    register: (definition) => definitions.push(definition),
+    include,
+    // 宿主原型方法 names(scope) → { restrictable, known }：本夹具不 arm restrict 通路，两份名字集按空集给出。
+    names: () => ({ restrictable: new Set(), known: new Set() }),
     // 0.3.0 取数面：宿主经 registrations.getAll(scope) 取 restriction 之后的定义列表（生产已不再调 schemas）。
-    registrations: { getAll: () => names.map((name) => ({ name })).concat(definitions.map((definition) => ({ name: definition.name }))) },
+    registrations: { getAll: (scope) => baseNameList.map((name) => ({ name })).concat(scopedDefinitions(scope).map((definition) => ({ name: definition.name }))) },
   }
 }
 function makeAgentContext(toolsRegistry) {
@@ -194,17 +219,18 @@ const plannerRegistry = makeToolsRegistry(['read', 'glob', 'grep'])
 const proberRegistry = makeToolsRegistry(['read', 'glob', 'grep'])
 const executorRegistry = makeToolsRegistry(['read', 'glob', 'grep', 'write', 'edit'])
 const reviewerRegistry = makeToolsRegistry(['read', 'glob', 'grep'])
-const registered = mainRegistry.definitions
 const toolsMock = mainRegistry
 const agentCtx = makeAgentContext(mainRegistry)
 const plannerCtx = makeAgentContext(plannerRegistry)
 const harness = makeHarness({ anchoredBootstrap: false }, toolsMock)
 
-const mainAgent = makeAgent({ id: 'main-1', cwd: 'C:/work' }, [], mainRegistry)
-const plannerAgent = makeAgent({ id: 'planner-1', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-planner', cwd: 'C:/work' }, [DESC], plannerRegistry, { model: 'deepseek-v4-pro' })
-const proberAgent = makeAgent({ id: 'prober-1', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-prober', cwd: 'C:/work' }, [DESC], proberRegistry)
-const executorAgent = makeAgent({ id: 'exec-1', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-executor', cwd: 'C:/work' }, [DESC], executorRegistry)
-const reviewerAgent = makeAgent({ id: 'reviewer-1', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-reviewer', cwd: 'C:/work' }, [DESC], reviewerRegistry)
+// apply 期收编的唯一 subset：冒烟夹具经它按 agent 名字集取真实定义。
+const toolSubset = included[0]
+const mainAgent = makeAgent({ id: 'main-1', cwd: 'C:/work' }, [call('read', 'main-a1')], mainRegistry)
+const plannerAgent = makeAgent({ id: 'planner-1', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-planner', cwd: 'C:/work' }, [DESC, call('read', 'planner-a1')], plannerRegistry, { model: 'deepseek-v4-pro' })
+const proberAgent = makeAgent({ id: 'prober-1', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-prober', cwd: 'C:/work' }, [DESC, call('read', 'prober-a1')], proberRegistry)
+const executorAgent = makeAgent({ id: 'exec-1', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-executor', cwd: 'C:/work' }, [DESC, call('read', 'executor-a1')], executorRegistry)
+const reviewerAgent = makeAgent({ id: 'reviewer-1', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-reviewer', cwd: 'C:/work' }, [DESC, call('read', 'reviewer-a1')], reviewerRegistry)
 
 // 当前宿主注册钩子是 agent/created（serial，载荷 { agent, source }）；
 // 它负责 session-start 阶段的 save_plan/save_probe 注册。
@@ -234,239 +260,42 @@ function preExecute(listeners, agent, name, argumentsObj) {
 }
 
 // ── ① 注册层断言（[任务3]） ─────────────────────────────────────────────
-mainRegistry.definitions.length = 0
+// 0.3.0：四个定义在 apply 期各进 subset 一次；断言改读 subset 按 agent 名字集（registrations.getAll(scope)）。
 fireAgentCreated(harness, mainAgent)
 await firePreStep(harness, mainAgent)
-await firePreStep(harness, mainAgent) // 幂等：重复触发不重复注册
-check('S1 主会话注册恰一条 save_probe（幂等）', mainRegistry.definitions.filter((t) => t.name === 'save_probe').length, 1)
-check('S2 主会话注册恰一条 save_plan（受限规划工件；放行不再按路由判定）', mainRegistry.definitions.filter((t) => t.name === 'save_plan').length, 1)
+await firePreStep(harness, mainAgent) // 幂等：重复触发不重复 set 名字集
+check('S1 主会话注册恰一条 save_probe（幂等）', toolSubset.getAll(mainAgent).filter((t) => t.name === 'save_probe').length, 1)
+check('S2 主会话注册恰一条 save_plan（受限规划工件；放行不再按路由判定）', toolSubset.getAll(mainAgent).filter((t) => t.name === 'save_plan').length, 1)
 checkTrue('S1 主会话无角色 sandbox mode', modeOf(mainAgent.session) === undefined)
 
-plannerRegistry.definitions.length = 0
 fireAgentCreated(harness, plannerAgent)
 await firePreStep(harness, plannerAgent)
-await firePreStep(harness, plannerAgent) // 幂等：重复触发不重复注册
-check('S3 planner 仅注册恰一条 save_plan', plannerRegistry.definitions.filter((t) => t.name === 'save_plan').length, 1)
-check('S4 planner 不注册 save_probe', plannerRegistry.definitions.filter((t) => t.name === 'save_probe').length, 0)
+await firePreStep(harness, plannerAgent) // 幂等：重复触发不重复 set 名字集
+check('S3 planner 仅注册恰一条 save_plan', toolSubset.getAll(plannerAgent).filter((t) => t.name === 'save_plan').length, 1)
+check('S4 planner 不注册 save_probe', toolSubset.getAll(plannerAgent).filter((t) => t.name === 'save_probe').length, 0)
 check('S4 planner 固定宿主 mode', modeOf(plannerAgent.session), 'read-only')
 
-proberRegistry.definitions.length = 0
 fireAgentCreated(harness, proberAgent)
 await firePreStep(harness, proberAgent)
-await firePreStep(harness, proberAgent) // 幂等：重复触发不重复注册
-check('S5 认领 prober 仅注册恰一条 save_probe', proberRegistry.definitions.filter((t) => t.name === 'save_probe').length, 1)
-check('S5 认领 prober 不注册 save_plan', proberRegistry.definitions.filter((t) => t.name === 'save_plan').length, 0)
+await firePreStep(harness, proberAgent) // 幂等：重复触发不重复 set 名字集
+check('S5 认领 prober 仅注册恰一条 save_probe', toolSubset.getAll(proberAgent).filter((t) => t.name === 'save_probe').length, 1)
+check('S5 认领 prober 不注册 save_plan', toolSubset.getAll(proberAgent).filter((t) => t.name === 'save_plan').length, 0)
 check('S5 prober 固定宿主 mode', modeOf(proberAgent.session), 'read-only')
-check('S5 prober 只读 schemas', proberRegistry.registrations.getAll().map((tool) => tool.name), ['read', 'glob', 'grep', 'save_probe'])
+check('S5 prober 只读 schemas', proberRegistry.registrations.getAll(proberAgent).map((tool) => tool.name), ['read', 'glob', 'grep', 'save_probe'])
 
-executorRegistry.definitions.length = 0
 fireAgentCreated(harness, executorAgent)
 await firePreStep(harness, executorAgent)
-await firePreStep(harness, executorAgent) // 幂等：重复触发不重复注册
-check('S6 executor 不注册 save 工具', executorRegistry.definitions.length, 0)
+await firePreStep(harness, executorAgent) // 幂等：重复触发不重复 set 名字集
+check('S6 executor 不注册 save 工具', toolSubset.getAll(executorAgent).length, 0)
 check('S6 executor 固定宿主 mode', modeOf(executorAgent.session), 'workspace-write')
 
-reviewerRegistry.definitions.length = 0
 fireAgentCreated(harness, reviewerAgent)
 await firePreStep(harness, reviewerAgent)
-await firePreStep(harness, reviewerAgent) // 幂等：重复触发不重复注册
-check('S7 reviewer 不注册 save 工具', reviewerRegistry.definitions.length, 0)
+await firePreStep(harness, reviewerAgent) // 幂等：重复触发不重复 set 名字集
+check('S7 reviewer 不注册 save 工具', toolSubset.getAll(reviewerAgent).length, 0)
 check('S7 reviewer 固定宿主 mode', modeOf(reviewerAgent.session), 'workspace-write')
-checkTrue('S7 各角色 registry 独立', new Set([mainRegistry.definitions, plannerRegistry.definitions, proberRegistry.definitions, executorRegistry.definitions, reviewerRegistry.definitions]).size === 5)
+checkTrue('S7 各角色 registry 独立', new Set([mainRegistry, plannerRegistry, proberRegistry, executorRegistry, reviewerRegistry]).size === 5)
 
-
-// ── ①b 注册失败路径与重试（P0-2/D1：失败不写标记、下一步重试；A/B 记终态） ──
-// 桩必须带真实 name 字段（TypeError / JsonSchemaError），否则判据落空、测试自证失败。
-function stubToolsOf(record, outcome) {
-  const stub = {
-    register: (definition) => {
-      record.push(definition.name)
-      if (typeof outcome.fail === 'function') outcome.fail(definition.name)
-    },
-  }
-  stub.schemas = () => [{ name: 'read' }].concat(record.map((name) => ({ name })))
-  return stub
-}
-// 永久性错误桩：真实抛出 Error 实例（宿主 register 的 TypeError/JsonSchemaError 都是 Error 子类）。
-function permanentStub() {
-  const error = new TypeError('tool "save_probe" must declare output { schema, render, presentationMeta? }')
-  return error
-}
-function jsonSchemaStub() {
-  const error = new Error('unsupported JSON schema: unsupported keyword: oneOf')
-  error.name = 'JsonSchemaError'
-  error.code = 'UNSUPPORTED_SCHEMA'
-  return error
-}
-// 真实形态：重名是普通 Error 实例（dsh-tools ToolLayer duplicateError 经 NamedEntries.insert 同步抛出），
-// 仅 message 区分 A 类；用普通对象冒充 Error 会落到分类 C（判据以 instanceof Error 为前置）。
-function duplicateStub() {
-  const error = new Error('tool "save_probe" is already registered in this scope')
-  error.name = 'Error'
-  return error
-}
-function registrationAgent(id, toolsRef) {
-  return {
-    session: { header: { id, cwd: 'C:/work' }, snapshotEvents: () => [] },
-    options: {},
-    ctx: { get: (name) => (name === 'tools' ? toolsRef.current : undefined) },
-  }
-}
-// 独立 harness：插件 ctx 与 agent ctx 同源（都把 tools 指向 ref.current，null 表示服务不可用）。
-function refHarness(toolsRef) {
-  const ctx = {
-    systemPrompt: systemPromptMock([]),
-    get: (name) => (name === 'tools' ? toolsRef.current : undefined),
-    on: (name, fn) => {
-      if (toolsRef.listeners[name] === undefined) toolsRef.listeners[name] = []
-      toolsRef.listeners[name].push(fn)
-    },
-    effect: (fn) => fn(),
-    provide: () => {},
-  }
-  plugin.apply(ctx, withGateWords({ anchoredBootstrap: false }))
-  return toolsRef.listeners
-}
-// 宿主口径：assemble 先于本步 pre-step 派发（快照即本步工具目录），pre-step 中注册只进下一步 assembly。
-async function assembleWith(listeners, agent, snapshot) {
-  const entry = listeners['system-prompt/assemble']
-  if (entry === undefined || entry.length === 0) throw new Error('assemble 监听器未注册')
-  const hook = entry[entry.length - 1]
-  return await hook(null, { agent }, async () => ({ tools: snapshot, sections: [], contexts: [] }))
-}
-function visibleNames(assembly) {
-  return Array.isArray(assembly.tools) ? assembly.tools.map((tool) => tool.name) : []
-}
-
-// S6：session-start 时 tools 服务不可用（分类 C）→ 不写标记 → 下一步 pre-step 注册成功恰一次
-{
-  const ref = { current: undefined, listeners: {} }
-  const harness6 = refHarness(ref)
-  const registered6 = []
-  const agent6 = registrationAgent('retry-main-1', ref)
-  fireAgentCreated(harness6, agent6)
-  check('S6 save_plan 服务不可用首轮未注册', registered6.length, 0)
-  ref.current = stubToolsOf(registered6, { mode: 'ok' })
-  await firePreStep(harness6, agent6)
-  // extra_plan_gate 由 index.js pre-step 的 registerGateTool 注册（与 save_plan/save_probe 同一次 pre-step 兜底）。
-  check('S6 服务不可用 → 次轮 pre-step 四个工具各注册一次', registered6, ['save_plan', 'edit_plan_draft', 'save_probe', 'extra_plan_gate'])
-  registered6.length = 0
-  await firePreStep(harness6, agent6)
-  check('S6 注册成功后 WeakSet 短路：后续 pre-step 不再注册', registered6, [])
-}
-
-// S7：首次 register 抛可重试错（无 name 的普通 Error）→ 分类 C → 次轮成功，且每次重试各记一次日志
-{
-  const ref = { current: undefined, listeners: {} }
-  const harness7 = refHarness(ref)
-  const registered7 = []
-  const agent7 = registrationAgent('retry-probe-1', ref)
-  const backup = { warn: console.warn, error: console.error }
-  const logs7 = []
-  console.warn = (...args) => { logs7.push(['warn', args.join(' ')]) }
-  console.error = (...args) => { logs7.push(['error', args.join(' ')]) }
-  try {
-    let attempts7 = 0
-    // 只统计 save_probe 的注册尝试：首次抛可重试错（分类 C），save_plan 走成功路径可作对照。
-    let planAttempts7 = 0
-    const tools7 = stubToolsOf(registered7, { mode: 'ok', fail: (name) => {
-      if (name === 'save_plan') { planAttempts7 += 1; return }
-      if (name !== 'save_probe') return
-      attempts7 += 1
-      if (attempts7 === 1) throw new Error('transient tools layer failure')
-    } })
-    ref.current = tools7
-    fireAgentCreated(harness7, agent7)
-    check('S7 可重试错首轮：save_probe 尝试 1 次（分类 C 不写标记）、save_plan 尝试 1 次', [attempts7, planAttempts7], [1, 1])
-    checkTrue('S7 可重试错走分类 C 文案（无永久化后缀）', logs7.some(([lvl, text]) => lvl === 'error' && text.includes('save_probe registration failed: transient tools layer failure')))
-    await firePreStep(harness7, agent7)
-    check('S7 可重试错 → 次轮重试并成功', [attempts7, planAttempts7], [2, 1])
-    await firePreStep(harness7, agent7)
-    check('S7 成功后 WeakSet 短路：后续 pre-step 两个工具都不再进 register', [attempts7, planAttempts7], [2, 1])
-  } finally { console.warn = backup.warn; console.error = backup.error }
-}
-
-// S8：重名（分类 A：message 含 already registered）→ 记终态标记、不重试、不刷日志
-{
-  const ref = { current: undefined, listeners: {} }
-  const harness8 = refHarness(ref)
-  const registered8 = []
-  const agent8 = registrationAgent('dup-probe-1', ref)
-  const backup8 = { warn: console.warn, error: console.error }
-  let warns8 = 0
-  console.warn = () => { warns8 += 1 }
-  console.error = () => { warns8 += 1 }
-  try {
-    let attempts8 = 0
-    let probeAttempts8 = 0
-    // save_plan 抛重名（分类 A）应记终态不再重试；save_probe 正常注册后同样短路，可作对照。
-    ref.current = stubToolsOf(registered8, { mode: 'ok', fail: (name) => {
-      if (name === 'save_probe') { probeAttempts8 += 1; return }
-      if (name !== 'save_plan') return
-      attempts8 += 1
-      if (attempts8 === 1) throw duplicateStub()
-    } })
-    await firePreStep(harness8, agent8)
-    await firePreStep(harness8, agent8)
-    await firePreStep(harness8, agent8)
-    check('S8 重名（分类 A）3 次 pre-step 只尝试 1 次：WeakSet 记终态后不再重试', [attempts8, probeAttempts8], [1, 1])
-    check('S8 重名日志只记一次（分类 A 的 warn）', warns8, 1)
-  } finally { console.warn = backup8.warn; console.error = backup8.error }
-}
-
-// S9：永久性错误（真实 name=TypeError）→ 分类 B 记终态、不重试；JsonSchemaError 同分支
-{
-  const backup9 = { warn: console.warn, error: console.error }
-  const logs9 = []
-  console.warn = () => {}
-  console.error = (...args) => { logs9.push(args.join(' ')) }
-  try {
-    const ref9 = { current: undefined, listeners: {} }
-    const harness9 = refHarness(ref9)
-    const registered9 = []
-    const agent9 = registrationAgent('permanent-probe-1', ref9)
-    let attempts9 = 0
-    ref9.current = stubToolsOf(registered9, { mode: 'permanent', fail: (name) => { if (name !== 'save_probe') return; attempts9 += 1; throw permanentStub() } })
-    await firePreStep(harness9, agent9)
-    await firePreStep(harness9, agent9)
-    check('S9 TypeError 桩（name 为真实 TypeError、分类 B）2 次 pre-step 只尝试 1 次', attempts9, 1)
-    checkTrue('S9 永久性错误使用永久化文案', logs9.some((text) => text.includes('save_probe registration failed permanently:')))
-    const ref9b = { current: undefined, listeners: {} }
-    const harness9b = refHarness(ref9b)
-    const registered9b = []
-    const agent9b = registrationAgent('permanent-main-1', ref9b)
-    let attempts9b = 0
-    ref9b.current = stubToolsOf(registered9b, { mode: 'permanent', fail: (name) => { if (name !== 'save_plan') return; attempts9b += 1; throw jsonSchemaStub() } })
-    fireAgentCreated(harness9b, agent9b)
-    await firePreStep(harness9b, agent9b)
-    await firePreStep(harness9b, agent9b)
-    check('S9 JsonSchemaError 桩（name 为真实 JsonSchemaError、save_plan 路径）只尝试 1 次', attempts9b, 1)
-  } finally { console.warn = backup9.warn; console.error = backup9.error }
-}
-
-// S10：时序不变量——pre-step 注册只影响下一步（assemble 快照早于 pre-step 派发）
-{
-  const ref = { current: undefined, listeners: {} }
-  const harness10 = refHarness(ref)
-  const registered10 = []
-  const agent10 = registrationAgent('timing-main-1', ref)
-  const store = { names: ['read'] }
-  const snapshotOf = () => store.names.map((name) => ({ name }))
-  // 第 1 步：服务不可用 → 本步 assemble 快照只有 read，pre-step 注册失败
-  const firstAssembly = await assembleWith(harness10, agent10, snapshotOf())
-  let planAttempts10 = 0
-  let probeAttempts10 = 0
-  ref.current = stubToolsOf(registered10, { mode: 'permanent', fail: (name) => {
-    if (name === 'save_plan') planAttempts10 += 1
-    if (name === 'save_probe') probeAttempts10 += 1
-  } })
-  await firePreStep(harness10, agent10)
-  // 第 2 步：注册成功 → 宿主在下一步 assemble 时才看到新工具（本步快照仍无 save_plan）
-  store.names.push('save_plan')
-  const secondAssembly = await assembleWith(harness10, agent10, snapshotOf())
-  check('S10 本步目录不含新注册工具（第一步快照）', visibleNames(firstAssembly), ['read'])
-  check('S10 注册只在下一步生效：第二步快照含 save_plan（两个工具各注册一次）', [visibleNames(secondAssembly), planAttempts10, probeAttempts10], [['read', 'save_plan'], 1, 1])
-}
 // ── ② pre-execute save_probe 闸门矩阵（[任务4.2]，主会话；extra_plan_gate 驱动） ──
 // 取消与通道故障的事件流只差最后一对事件：cancelled 清空状态（→ deny），channel-error 保留状态（→ allow）。
 const planReadyEvents = [um(), ...gateRoute('a1', 'plan', W.routePlan), ...gatePurpose('a2', 'refine', W.purposeRefine), ...gateClarify('a3')]
@@ -575,18 +404,16 @@ r = preExecute(harness, transferredPlanner, 'read', { file_path: 'C:/work/.extra
 checkTrue('S14 预算耗尽后收到 agent-message 转达 → 预算重置 read allow', r.kind === 'allow')
 
 // ── ④ 执行层冒烟（真实落盘：单次双写/单写 + 失败主动重试，[任务1]） ──
-const smokeMain = makeAgent({ id: 'smoke-main', cwd: 'C:/work' }, [], mainRegistry)
-const smokePlanner = makeAgent({ id: 'smoke-planner', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-planner', cwd: 'C:/work' }, [DESC], plannerRegistry, { model: 'deepseek-v4-pro' })
-const smokeProber = makeAgent({ id: 'smoke-prober', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-prober', cwd: 'C:/work' }, [DESC], proberRegistry)
-registered.length = 0
+// 0.3.0：四个定义只在 apply 期各进 subset 一次，冒烟夹具按 agent 名字集从 subset 取真实定义对象。
+const smokeMain = makeAgent({ id: 'smoke-main', cwd: 'C:/work' }, [call('read', 'smoke-m1')], mainRegistry)
+const smokePlanner = makeAgent({ id: 'smoke-planner', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-planner', cwd: 'C:/work' }, [DESC, call('read', 'smoke-p1')], plannerRegistry, { model: 'deepseek-v4-pro' })
+const smokeProber = makeAgent({ id: 'smoke-prober', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-1', agentPreset: 'extra-plan-prober', cwd: 'C:/work' }, [DESC, call('read', 'smoke-q1')], proberRegistry)
 fireAgentCreated(harness, smokeMain)
-const smokeMainPlanDef = registered.find((t) => t.name === 'save_plan')
-proberRegistry.definitions.length = 0
+const smokeMainPlanDef = toolSubset.get('save_plan', smokeMain)
 fireAgentCreated(harness, smokeProber)
-const saveProbeDef = proberRegistry.definitions.find((t) => t.name === 'save_probe')
-plannerRegistry.definitions.length = 0
+const saveProbeDef = toolSubset.get('save_probe', smokeProber)
 fireAgentCreated(harness, smokePlanner)
-const savePlanDef = plannerRegistry.definitions.find((t) => t.name === 'save_plan')
+const savePlanDef = toolSubset.get('save_plan', smokePlanner)
 const smokePlannerPlanDef = savePlanDef
 const g3EvidenceRoot = null
 const g3TmpRoot = makeWTemp('extra-plan-g3-fixture')
