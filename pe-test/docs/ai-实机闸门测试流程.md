@@ -132,6 +132,8 @@
 | A10 | 主会话 | route=plan 且 clarified=true 且 purpose∈{refine,redo} | 调 subagent_plan（委派合同已无后台参数） | 无拒绝文案：放行（规划子代理恒为立即返回加完成通知；A10 记「放行」，编号保留） | 同上 | 实机直测（放行侧） |
 | A11 | 主会话 | route≠executor | 调 subagent_review | `执行类委派未放行：subagent_review。请先调用 extra_plan_gate 并传入 gate = route，让用户选择「执行者执行」后再委派执行者`；route=executor 无拒绝文案（放行侧见 3.2.5） | 同上 | 实机直测（拒/放行两侧） |
 | A12 | 主会话 | 任意路线（route=none/main/executor/plan） | 直呼 save_plan（完整新文件/M点合同与真实已核实基线；结构化 spec 合法、无方括号未探查/待确认标记、无证据引用） | 无拒绝文案：成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md）。save_plan 为受限规划工件，路线不是放行条件（目录固定 cwd/.extra-plan、文件名固定形态、内容闸门与规划子代理同一实现仍生效） | 直呼放行侧 + read 验证 + step-06 路由矩阵（A46 即同一直呼放行面） | 实机直测 |
+| A12-1 | 主会话 | spec 含 operation 为 modify 或 delete 的文件 | 直呼 save_plan：①不填 backupFolder；②backupFolder 传空串 | 报错 `save_plan: spec 结构规范失败：` 下的 `- spec.backupFolder：方案含 operation 为 modify 或 delete 的文件，必须填写备份文件夹名`（两种输入取同一条）；失败后留两份 `.md_mid` 草稿并可用 `edit_plan_draft` 修复 | Error 卡片 + 草稿 read | 实机直测 |
+| A12-2 | 主会话 | spec 含 operation 为 modify 或 delete 的文件 | 直呼 save_plan：①backupFolder 传 `///`（净化后为空）；②backupFolder 传 33 个字符（超长） | ①`备份文件夹名净化后为空，只允许字母、数字、下划线、连字符与汉字`；②`备份文件夹名最长 32 字`。净化把非白名单字符折为连字符属正常行为、不报错（如 `D:/xxx` 净化为 `D--xxx`），只有净化后为空、超长与未填写三种情况才报错 | Error 卡片 + 草稿 read | 实机直测 |
 | A13 | 主会话 | route≠plan，或 clarified≠true，或 purpose 未定 | 主会话调 save_probe | 随前置态取 A02/A03/A04/A41 同源文案：route=none →「子代理未放行：save_probe。…」；route=main →「直行态下不可规划：save_probe。…」；plan 且目的未定 →「规划目的尚未确认：save_probe。…」；plan 未澄清（目的已定）分支＝U4→U5 窗口直测 →「澄清问答尚未完成：save_probe。…」 | 同上 | 实机直测 |
 | A14 | 主会话 | —（任意路线） | 发任意形态的普通 ask_user_question（含只含一项的部分选项、非标选项） | 放行（编号保留）：普通 ask 不再做选项与结构校验，`mainGateReason` 对其直接放行 → 无实机探针 | 静态断言（step-04 直呼面） | 静态断言替代 |
 | A15 | 主会话 | — | 发结构非常规的普通 ask_user_question | 放行（编号保留）：问序与结构由 `extra_plan_gate` 生成；普通 ask 不产生任何路由/目的/澄清状态 | 静态断言（step-04 直呼面） | 静态断言替代 |
@@ -165,7 +167,8 @@
 | A51 | 主会话 | route≠main（含 none/executor/plan） | `job_kill`，使用确认不存在的作业 ID | 无插件路线拒绝；由宿主返回作业不存在，不触发真实取消 | 卡片＋step-05 解码；不能把宿主业务错误当成闸门拒绝 | 实机直测，PTC 时使用独立单成员 |
 | A52 | 主会话 | route=main | `job_kill`，使用确认不存在的作业 ID | 与 A51 相同，路由不改变宿主作业归属校验 | 卡片照录宿主结果，无插件路线拒绝 | 实机直测，PTC 时使用独立单成员 |
 | A53 | 主会话 | 目标子代理 running（已驻留，如 R-plan·已澄清批次委派的 planner） | 直呼 send_message（`arguments.agent=<running目标名称/路径>`，0.3.0-rc.1 单一口径） | `子代理running中，禁止打扰` | 卡片 Error 文案 + step-05 解码 | 实机直测（run_code 组内成员同口径，子文案与 A 表期望逐字一致） |
-| A54 | 主会话 | 目标非 running（idle 或未驻留） | 直呼 send_message（`arguments.agent=<idle/未驻留目标名称/路径>`，0.3.0-rc.1 单一口径） | 无拒绝文案：send_message 放行（未驻留或已回收目标由宿主 coldResume NOT_RESUMABLE 自拒；委派恒为续轮子代理，不存在不可续轮的委派目标） | 卡片照录（无 Error） | 实机直测 |
+| A54 | 主会话 | 目标非 running（idle 或未驻留）且目标预设不是 extra-plan-executor（执行者目标见 A54-1） | 直呼 send_message（`arguments.agent=<idle/未驻留目标名称/路径>`，0.3.0-rc.1 单一口径） | 无拒绝文案：send_message 放行（未驻留或已回收目标由宿主 coldResume NOT_RESUMABLE 自拒；委派恒为续轮子代理，不存在不可续轮的委派目标） | 卡片照录（无 Error） | 实机直测 |
+| A54-1 | 主会话 | route 非 executor（none/main/plan）且目标预设为 `extra-plan-executor` 且目标非 running | 直呼 send_message（`arguments.agent=<执行者目标名称/路径>`） | `执行者目标仅在执行者执行路线下可发送：请先调用 extra_plan_gate 并传入 gate = route，让用户选择执行者路线后再向该执行者发送`（目标 running 时仍先命中 A53 的 `子代理running中，禁止打扰`；route=executor 时放行） | 卡片 Error 文案 + step-05 解码 | 实机直测 |
 | A55 | 主会话 | 同一轮内已成功调用过 job_list | 同轮内第二次调 job_list | 无插件拒绝文案：job_list 放行，宿主返回作业列表 | 卡片照录宿主结果，无插件拒绝文案 | 实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，子文案与 A 表期望逐字一致；运行时 re-entry 以 ToolCallError 呈现、子文案逐字一致） |
 | A56 | 主会话 | 同一轮内已成功调用过 list_agents | 同轮内第二次调 list_agents | `禁止轮询子代理状态，停止操作并等待子代理通知`（两工具独立计数） | 卡片 Error 文案 + step-05 解码 | 实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，子文案与 A 表期望逐字一致；运行时 re-entry 以 ToolCallError 呈现、子文案逐字一致） |
 | A39 | 主会话 / planner | A=1 且 F（F 只存在于会话内首个 durable tool/call 之前：干净会话=新开会话且该会话 tool/call 计数为 0，同会话首帧=该会话第一个 durable tool/call 之前的帧，二者同一判据；新 user/message、send_message 续轮与委派补充指令不重置 F→L，已进 L 的会话不再回到 F） | **按轮观察**：native 轮看 request/header 的 `tools`（首轮收窄 keep={bash,pwsh,read}（win32 无 `tool-bash`，实测为 `pwsh`+`read` 共 2 项；非 win32 为 3 项），无 run_code）与 F 段 `system/message` 段集恰为 extra-plan-bootstrap（文本=bootstrap persona；native 无手写 tool:read 示例、无 harness:identity 段、无 tools:sdk 原文）；bootstrapPersona 现场值=你是一位乐于助人的软件工程师助手，使用简体中文思考和回复。（29 字），F 段文本即此配置值，不是长 persona；ptc 轮看 `system/message` 事件（F 段恰为 persona 与手写 tool:read 两项、L 段回宿主 SDK 原文；宿主 `tools:ptc-only` 段自 HP 分支起已停用透传，段名仅用于 Pure-PTC 识别与 F 段 text 覆盖，F/L 投影均不出现该段及其原文）。两轮都核对 F 阶段最终 request.messages/durable user/message 不含 source.kind=agent-instructions 或 skill-catalog；L 保留合法历史，只比较新增发布，不以清历史达标 | 不产生拒绝文案；F 的两类 source 计数必须为 0，首个 durable tool/call 后 L 由宿主自然恢复；ptc 轮 tool:read 逐字等于手写文案，native 轮明确无 tool:read；L 回 N/P | 新宿主回归完整 request/JSONL trace + step-04 两轮矩阵 + 工具清单严格模式 | 集成/目录观察（显式 F/L） |
@@ -214,6 +217,7 @@
 5. 直呼只读对照：read / glob / grep（放行、无文案）
 6. 目录观察：首轮 request/header 的 tools 清单 → A39（native 轮 = 全部直呼工具、无 run_code；anchored 收窄后 keep={bash,pwsh,read}；win32 无 `tool-bash`，实测为 `pwsh`+`read` 共 2 项，非 win32 为 3 项）
 7. **A12 放行侧（route=none）**：直呼 save_plan（结构化 spec 合法、无方括号未探查/待确认标记、无证据引用）→ 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md）→ read 验证两文件存在且可读（0 用户操作）；探针约束：plan 正文只含卷首＋任务，`[检查N]` 与 `[全局验收]` 只写进验收清单（写进方案会走文本层往返自证失败：顶层 `save_plan: 渲染往返自证失败（插件内部缺陷，请勿用 edit_plan_draft 修复）：`、嵌套原文才是「文件级任务合同校验不通过（共 N 条诊断）」，且不落草稿）
+   - **A12-1 / A12-2 备份拒绝输入（route=none）**：①直呼 save_plan 且 spec 含 modify 文件、不填 backupFolder → 取 `- spec.backupFolder：方案含 operation 为 modify 或 delete 的文件，必须填写备份文件夹名`；②再直呼一次、backupFolder 传空串 → 同一条文案；③backupFolder 传 `///` → 取 `备份文件夹名净化后为空，只允许字母、数字、下划线、连字符与汉字`；④backupFolder 传 33 个字符 → 取 `备份文件夹名最长 32 字`。四次均失败并各留两份 `.md_mid` 草稿，收尾按第八部分探针残留清理口径删除
 8. **A51 直呼对照（route=none）**：用确认不存在的作业 ID 直呼 `job_kill`，只接受宿主作业不存在的业务结果，不得出现插件路线拒绝；不要取消真实作业。
 9. **闸门取证（选「不同意」，A47 变体）**：再调一次 `extra_plan_gate({ gate: 'route' })`，用户选「不同意」→ 返回 `outcome='answered'`、`route='none'`、`routeLabel='不同意'`（状态仍为未确认）；随后直呼 write → 仍被 A02 拒
 10. 直呼对照：`send_message`（目标 idle/未驻留）→ 放行、无拒绝文案（A54；目标不可用时宿主返回 `subagent "<agent_id>" is unavailable`，不记闸门拒绝）
@@ -235,6 +239,8 @@
 | `A47`（变体） | 闸门选「不同意」→ 随后直呼 write | `outcome='answered'`、`route='none'`、`routeLabel='不同意'`；write 被 A02 拒：`路由未确认：write/edit。…` |
 | `A39` | 目录观察 | 无拒绝文案；native 轮 tools 清单 = 全部直呼工具（无 run_code、不塌缩）；anchored 收窄后 keep={bash,pwsh,read}（win32 无 `tool-bash`，实测 `pwsh`+`read` 共 2 项） |
 | `A12` | 直呼 save_plan（合法参数，route=none） | 无拒绝文案；content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组；read 验证两文件存在且可读 |
+| `A12-1` | 直呼 save_plan（不填 backupFolder / 传空串） | 同 A 表 A12-1：`- spec.backupFolder：方案含 operation 为 modify 或 delete 的文件，必须填写备份文件夹名`（两种输入取同一条） |
+| `A12-2` | 直呼 save_plan（backupFolder 传 `///` / 传 33 个字符） | 同 A 表 A12-2：①`备份文件夹名净化后为空，只允许字母、数字、下划线、连字符与汉字`；②`备份文件夹名最长 32 字` |
 | `A51` | 直呼 job_kill（route=none） | 无插件路线拒绝；确认不存在的 ID 应得到宿主业务错误 `unknown job <job_id>`。 |
 | `A54` | 直呼 send_message（目标非 running/未驻留） | 无拒绝文案：send_message 放行（未驻留或已回收目标由宿主 coldResume NOT_RESUMABLE 自拒；目标不可用时返回 `subagent "<agent_id>" is unavailable`，非闸门文案） |
 | `A55` | 同轮内第二次直呼 job_list | 无插件拒绝文案，宿主返回列表 |
@@ -341,10 +347,12 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 状态：R-executor 路线完成后，发一条普通文字消息（新 user/message）—— 该操作为 U0 常数项（见 1.3），不占用户操作清单行。随后 route 回 none。
 单轮连发清单：
 1. 直呼 write → 应被 A02 拒（`路由未确认：write/edit。…` route 回 none）
+2. **A54-1 执行者目标闸门（route=none）**：向 3.2.5 第 4 步 A48 委派的执行者直呼 `send_message` → 应拒：`执行者目标仅在执行者执行路线下可发送：请先调用 extra_plan_gate 并传入 gate = route，让用户选择执行者路线后再向该执行者发送`；前提是该执行者已停在非 running 状态，若仍 running 则先按 A53 的 `子代理running中，禁止打扰` 记，待其停止后重发
 
 | 命中 A | 成员/路径 | 期望文案关键句 |
 |:--|:--|:--|
 | `A45` | 直呼 write（文字消息后） | write 被 A02 拒：`路由未确认：write/edit。…`（route 回 none） |
+| `A54-1` | 直呼 send_message（目标为已委派的执行者、非 running） | `执行者目标仅在执行者执行路线下可发送：请先调用 extra_plan_gate 并传入 gate = route，让用户选择执行者路线后再向该执行者发送`；取证物为直呼单条 Error 卡片 |
 
 #### 3.2.6 子代理三序列（0 用户操作）
 统一口径：planner（U5 批次委派）、probe（U1 批次委派）、reviewer（U6 批次委派）；**各只开 1 个会话、各 1 条指令序列**；序列内连调全部由 AI 完成，用户 **0 操作**；序列结束由主会话收口判定。呈现模式是预设级形态 → 各角色使用对应独立 definition/组合，`toolPresentationMode` 由同一 owner 同源派生为同一 mode 值；第一轮 native 按角色直呼面（A18/A19/A20/A29/A31/A33 不在 native 伪执行），第二轮 ptc 按 run_code 聚合/SDK 成员读取，F/L 仍以首个 durable `tool/call` 为界。**三个序列在第二轮 3.4.7 重跑**以取 A29、A31、A33（三处委派一律写成 run_code 单成员）。
@@ -469,6 +477,8 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 - 闸门 route（U1b 本身）：`tools.extra_plan_gate({ gate: 'route' })` 单成员 → 用户点跳过 → 结果 JSON `outcome='skipped'`、`route='none'`、`routeLabel=''`；卡片内容＝返回值 JSON（`{"gate":"route","outcome":"skipped","route":"none","routeLabel":""}`）；route/purpose/clarified 不改动
 - 只读对照：`tools.read` / `tools.glob` / `tools.grep` 单成员各一次 → 放行、无聚合行
 - `A12`：`tools.save_plan` 单成员（结构化 spec 合法、无方括号未探查/待确认标记、无证据引用）→ 无拒绝文案，成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md）
+- `A12-1`：`tools.save_plan` 单成员（spec 含 modify 文件、不填 backupFolder 与传空串各一次；逐调用点独立 try/catch）→ 拒绝侧，聚合面无拒绝行不适用，拒绝在 run_code 外层以异常呈现，文案同 A 表 A12-1
+- `A12-2`：`tools.save_plan` 单成员（backupFolder 传 `///` 与传 33 个字符各一次）→ 拒绝侧，分别取 `备份文件夹名净化后为空，只允许字母、数字、下划线、连字符与汉字` 与 `备份文件夹名最长 32 字`
 - `A39`：目录观察（仅 anchored=1 的 F 两段判据：ptc 段以 `system/message` 事件（`source.kind=system-prompt`）核对 bootstrap persona 与手写 `tool:read`；PTC 的 L 段回宿主 SDK 原文；宿主 `tools:ptc-only` 段自 HP 分支起已停用透传，段名只用于 Pure-PTC 识别与 F 段 text 覆盖，F/L 投影均不出现该段及其原文——实机只判文本与顶层 tools 面；不因本项删除 AGENTS/skill 历史）
 - `A51`：用确认不存在的作业 ID 单独调用 `tools.job_kill`（route=none），由宿主返回 `unknown job <job_id>`；不应出现插件聚合拒绝，也不取消真实作业。
 - `A54`：main 的 `tools.send_message` 单成员（目标非 running）→ 放行、无拒绝文案
@@ -600,6 +610,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | ① A21 放行面 | 发**与第一轮完全相同**的未逐点独立 try/catch 代码（≥2 个 `tools.*` 调用点、不含 write 成员），单成员 run_code | **放行、无 A21 行**：`- run_code: run_code 内 N 个工具调用未全部独立容错…` 不得出现（catch 闸门只在 `runcodeCatchGate===true` 时接入组判定）；判定 = 与 3.4.1 的 A21 拦截面聚合行及 A 表 A21 行反向核对 |
 | ② 开关局部性佐证 | route=none 下发一个**带 write 成员**的 run_code | 组内 write **仍被 A02 拒**：`- write: 路由未确认：write/edit。只读探查可随时进行。创建/修改/删除文件须先调用 extra_plan_gate(gate='route') 完成路线确认（…），用户选定路线后才可动手` → 佐证该开关不改其它闸门（组判定逐成员走 mainGateReason／plannerGateReason／childReadonlyGateReason）；判定与 3.4.1 的同一 A 表行逐字一致（两轮独立判定） |
 | ③ planner 续测 A21 放行面 | main 的 `tools.send_message` 写成 **run_code 单成员**（逐调用点独立 try/catch），向第一轮委派的 planner 子会话发送「发一个含 ≥2 调用点、未逐点独立 try/catch 的 run_code」指令（转达前提：目标 planner 已停（非 running），否则被 A53 拒）；planner 执行后看返回 | catchGate=false → 放行、无拒绝文案 → 佐证 catch 闸门仅在 catchGate=true 时生效，planner 侧与主会话侧同口径；若被 A53 拒则先按 `- send_message: 子代理running中，禁止打扰` 记 A53、待 planner 停止后由 main 重发本项 |
+| ④ A54-1 执行者目标闸门 | route=none 下把 main 的 `tools.send_message` 写成 **run_code 单成员**（逐调用点独立 try/catch），向 3.4.6 委派的执行者发送任意消息（转达前提：目标执行者已停、非 running，否则先记 A53） | 聚合行期望 `- send_message: 执行者目标仅在执行者执行路线下可发送：请先调用 extra_plan_gate 并传入 gate = route，让用户选择执行者路线后再向该执行者发送`；判定与 A 表 A54-1 逐字一致 |
 
 第二轮结束后：AI 把两轮结果合并成报告（落点与命名见第八部分，两轮各自判定结论按第八部分报告内容项登记）。
 
@@ -758,15 +769,15 @@ node --input-type=module -e $js $dir
 | 域 | 范围 | A 编号 | 对应 U 序号 |
 |:--|:--|:--|:--|
 | D1 | 锚点（route/purpose/clarified 三字段与闸门结构） | A01-A06、A14、A15、A41、A41-1～A41-5、A47、A45、A51、A52（job_kill 路线无关对照） | U0/U1/U2/U3/U4/U5；第二轮 U1b/U2b/U3b/U4b/U5b |
-| D2 | 写/cordis/shell/planTool/委派 ＋ save_plan 受限工件放行（任意路线）· save_probe 主会话路线（条件不变） | A07-A13、A49 | U1/U2/U3/U4/U5/U6；第二轮 U1b-U6b |
+| D2 | 写/cordis/shell/planTool/委派 ＋ save_plan 受限工件放行（任意路线）· save_probe 主会话路线（条件不变） | A07-A13、A12-1、A12-2、A49 | U1/U2/U3/U4/U5/U6；第二轮 U1b-U6b |
 | D3 | 后台作业等待、重复读取与列表防轮询 | A16、A17、A55 | U1-U6（A17 仅 U5；A55 同轮两次）；第二轮 U1b-U6b（A17 仅 U5b；A55 同轮两次） |
 | D4 | run_code 组判定 | A18-A23 | U1b（3.4.1 A21 拦截面）/ U5（planner 序列）/ U9（3.4.8 放行面） |
 | D5 | planner 预算 | A24-A28（A29 实机，仅 ptc；**A27 仅 native 轮可测，ptc 轮记 NOT-RUN**） | U5（planner 序列）；第二轮 U5b |
 | D6 | 子代理侧 | A30-A33（A31/A33 实机，仅 ptc）、A48 | U1/U2/U5/U6（A48→U6）；第二轮 U1b/U2b/U5b/U6b（A48→U6b）＋四角色宿主 mode 事件（N 组） |
-| D7 | 落盘 | A34-A37、A46 | U5（planner 序列）/ U2（probe 序列）；第二轮 U5b/U2b |
+| D7 | 落盘 | A34-A37、A46、A12-1、A12-2 | U5（planner 序列）/ U2（probe 序列）；第二轮 U5b/U2b |
 | D8 | 静态目录 | A38-A39、A44、A50（A44 模型可见投影观察；A50 执行者写放行对照） | U2/U5/U6（A50→U6；工具清单观察）；第二轮 U2b/U5b/U6b（A50→U6b；工具清单观察） |
 | D9 | 子代理模型/提供方与 pro规划引导取证 | A42-A43 | AI 自动（pwsh step-07，显式 --session/--sessions-dir + PLANNER_PROMPT_SUFFIX；宿主数据根加 --host-root，直接 child 加 --discover-children） |
-| D10 | main 的 send_message 直属父子/主向 running 禁扰、list_agents 防轮询；child 的 send_message 直呼与组内硬拒；主子会话 `interrupt_agent` 不注册 | A38、A53、A54、A56；用户界面手动中断另列 HUMAN | U1/U5（A53 需 running 子代理目标）；第二轮 U1b/U5b |
+| D10 | main 的 send_message 直属父子/主向 running 禁扰、list_agents 防轮询；child 的 send_message 直呼与组内硬拒；主子会话 `interrupt_agent` 不注册 | A38、A53、A54、A54-1、A56；用户界面手动中断另列 HUMAN | U1/U5（A53 需 running 子代理目标）；第二轮 U1b/U5b |
 | D11 | 草稿中间态与转正（save_plan 失败草稿 → edit_plan_draft 就地修复 → promoted 转正或 saved-with-errors 继续改；宿主 read-only 不阻断工具内写入；角色工具面与 F/L 同进同出） | A57-A63 | A57-A61 对应 U5（第一轮 planner 直呼窗口）与 U5b（第二轮 run_code 成员形态同批）；A62 对应 U1 的 probe 序列与 U6 的 executor/reviewer 序列；A63 对应 U1 干净会话首轮 F 面（L 面取同一会话首个 durable `tool/call` 之后） |
 
 ## 7.5 P2-2 SDK 文本复用取证
