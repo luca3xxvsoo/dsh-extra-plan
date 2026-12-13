@@ -75,7 +75,7 @@ plugins:
       plannerPromptSuffix: '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头'
       usageLedger:
         enabled: true
-        # 唯一账本为 ledger-v2.archive.jsonl（仅由启动扫描覆盖式维护）；ledger-v2.jsonl（active）与 .cursor.json 已废弃、不再读写。
+        # 唯一账本为 ledger-v2.archive.jsonl（仅由启动扫描覆盖式维护）；其它文件名一律不读不写。
         path: !!js dshHomePath('usage-ledger', 'ledger-v2.archive.jsonl')
   - id: agent-instructions
     name: '@deepseek-ai/dsh-agent-instructions'

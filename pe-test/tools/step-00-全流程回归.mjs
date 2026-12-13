@@ -3433,7 +3433,7 @@ const schemaAgent = {
   session: { header: { id: 'schema-main' }, snapshotEvents: () => [] },
   ctx: { get: (name) => name === 'tools' ? schemaTools : undefined },
 }
-// 事件换代：agent/session-start 已删除，启动注册改由 agent/created（serial）承担。
+// 事件口径：启动注册由 agent/created（serial）承担。
 schemaRegistration.listeners['agent/created'][0]({ agent: schemaAgent, source: 'startup' })
 
 const schemaSaveProbe = schemaRegistration.registered.find((definition) => definition.name === 'save_probe')
@@ -6130,7 +6130,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   // ① DRAFT29 jsonPath 编辑校验矩阵：执行序仍是「读草稿 → 识别待修区 → 预审整批 → 才写回」，
   //    任一条不合法即整批不生效并返回 not-saved；每条子用例先落一份合法 spec-draft 草稿，避免退化成「草稿不存在」。
   const draftXorCases = [
-    { label: 'line 与 jsonPath 并存', fragment: '.line 已退役：行级编辑不再支持，请改用 jsonPath 与 value', edits: [{ line: 1, jsonPath: 'checks', value: [] }] },
+    { label: 'line 与 jsonPath 并存', fragment: 'line 编辑不支持：请改用 jsonPath 与 value', edits: [{ line: 1, jsonPath: 'checks', value: [] }] },
     { label: '缺 jsonPath', fragment: '缺少 jsonPath：必须给出形如 tasks[0].files[0].points[0].anchor 的字段路径', edits: [{ value: [] }] },
     { label: '缺 value', fragment: '缺少 value：按 jsonPath 写入该字段的新值', edits: [{ jsonPath: 'tasks[0].title' }] },
     { label: 'jsonPath 不合法', fragment: '不是合法的字段路径', edits: [{ jsonPath: 'tasks[0].title[', value: 'x' }] },
@@ -6172,7 +6172,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftEmptyEditsRootDir = join(draftEmptyEditsRoot, draftSavePlanDir)
   const draftEmptyEditsPromotedPlan = join(draftEmptyEditsRootDir, '方案-' + draftEmptyEditsBase + '.md')
   const draftEmptyEditsPromotedCheck = join(draftEmptyEditsRootDir, '验收-' + draftEmptyEditsBase + '.md')
-  checkTrue('DRAFT30 edits 为空数组 → 零编辑直接重跑检测并 promoted、正式方案/验收逐字等于渲染产物、两份草稿已删除', draftEmptyEditsContract.ok === true && draftEmptyEditsResult !== null && typeof draftEmptyEditsResult === 'object' && draftEmptyEditsResult.status === 'promoted' && draftEmptyEditsResult.error === '' && Array.isArray(draftEmptyEditsResult.paths) && draftEmptyEditsResult.paths.length === 2 && draftSamePath(draftEmptyEditsResult.paths[0], draftEmptyEditsPromotedPlan) && draftSamePath(draftEmptyEditsResult.paths[1], draftEmptyEditsPromotedCheck) && draftEmptyEditsTools.io.length === 1 && draftEmptyEditsTools.io[0].op === 'commit' && draftSamePath(draftEmptyEditsTools.io[0].dir, draftEmptyEditsRootDir) && readFileSync(draftEmptyEditsPromotedPlan, 'utf8') === draftEmptyEditsRendered.plan && readFileSync(draftEmptyEditsPromotedCheck, 'utf8') === draftEmptyEditsRendered.checklist && !existsSync(join(draftEmptyEditsDir, draftEmptyEditsPlanName)) && !existsSync(join(draftEmptyEditsDir, draftEmptyEditsCheckName)))
+  checkTrue('DRAFT30 edits 为空数组 → 零编辑直接重跑检测并 promoted、正式方案/验收逐字等于渲染产物、两份草稿不残留', draftEmptyEditsContract.ok === true && draftEmptyEditsResult !== null && typeof draftEmptyEditsResult === 'object' && draftEmptyEditsResult.status === 'promoted' && draftEmptyEditsResult.error === '' && Array.isArray(draftEmptyEditsResult.paths) && draftEmptyEditsResult.paths.length === 2 && draftSamePath(draftEmptyEditsResult.paths[0], draftEmptyEditsPromotedPlan) && draftSamePath(draftEmptyEditsResult.paths[1], draftEmptyEditsPromotedCheck) && draftEmptyEditsTools.io.length === 1 && draftEmptyEditsTools.io[0].op === 'commit' && draftSamePath(draftEmptyEditsTools.io[0].dir, draftEmptyEditsRootDir) && readFileSync(draftEmptyEditsPromotedPlan, 'utf8') === draftEmptyEditsRendered.plan && readFileSync(draftEmptyEditsPromotedCheck, 'utf8') === draftEmptyEditsRendered.checklist && !existsSync(join(draftEmptyEditsDir, draftEmptyEditsPlanName)) && !existsSync(join(draftEmptyEditsDir, draftEmptyEditsCheckName)))
   // ③ DRAFT31 save_plan 侧 dumpDrafts 写失败降级：注入抛错的 atomicReplace，夹具用非摘要超限的合同失败（draftInvalidPair）；
   //    断言最终抛出的仍是原本的校验失败报错（未被掩盖），末尾恰为该降级说明（带「草稿未写成」与注入错误本身）。
   const draftDumpFailRoot = makeWTemp('dsh-plan-draft-dump-fail')
@@ -6213,13 +6213,13 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   writeFileSync(lineEditCheckPath, lineEditTexts.checklistText, 'utf8')
   const lineEditBefore = readFileSync(lineEditPath, 'utf8')
   const rejectedBatches = [
-    ['行级删行', [{ line: 2, drop: true }, { jsonPath: 'tasks[0].title', value: '覆盖标题' }], '.line 已退役'],
-    ['行级改文本', [{ line: 2, text: '编辑冲突' }, { jsonPath: 'tasks[0].title', value: '覆盖标题' }], '.line 已退役'],
+    ['行级删行', [{ line: 2, drop: true }, { jsonPath: 'tasks[0].title', value: '覆盖标题' }], 'line 编辑不支持'],
+    ['行级改文本', [{ line: 2, text: '编辑冲突' }, { jsonPath: 'tasks[0].title', value: '覆盖标题' }], 'line 编辑不支持'],
   ]
   for (const [label, eol] of [['LF', '\n'], ['CRLF', '\r\n'], ['CR', '\r']]) {
     for (const field of ['text', 'insert', 'drop']) {
       const edit = field === 'drop' ? { line: 2, drop: true } : { line: 2, [field]: '甲' + eol + '乙' }
-      rejectedBatches.push([field + ' 夹带 ' + label, [edit, { jsonPath: 'tasks[0].title', value: '覆盖标题' }], '.line 已退役'])
+      rejectedBatches.push([field + ' 夹带 ' + label, [edit, { jsonPath: 'tasks[0].title', value: '覆盖标题' }], 'line 编辑不支持'])
     }
   }
   for (const [label, edits, fragment] of rejectedBatches) {
@@ -6298,8 +6298,8 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const closedLoopState0 = closedLoopBase === '' ? null : readSpecDraftPair(closedLoopBase, closedLoopPlanText, readFileSync(join(closedLoopDir, '验收-' + closedLoopBase + '.md_mid'), 'utf8'))
   checkTrue('DRAFT-CLOSED 一次 save_plan 同轮报出 C 类检查签名诊断与锚点反查失败，且草稿为 spec-draft JSON 封装', closedLoopError.startsWith('save_plan: spec 结构规范失败：') && closedLoopError.includes('不同检查 ID 不得重复定义相同的取证方式') && closedLoopError.includes('锚点反查失败') && closedLoopError.includes('锚点未找到：' + closedLoopAnchorFile) && closedLoopError.indexOf('不同检查 ID 不得重复定义相同的取证方式') < closedLoopError.indexOf('锚点反查失败') && closedLoopNames.length === 2 && closedLoopNames.every((name) => name.endsWith('.md_mid')) && closedLoopPlanText.startsWith('<!-- extra-plan:spec-draft:plan:') && closedLoopState0 !== null && typeof closedLoopState0.json === 'string' && JSON.stringify(JSON.parse(closedLoopState0.json)) === JSON.stringify(closedLoopSpec) && closedLoopState.commits === 0)
   const closedLoopTool = createPlanDraftToolFactories(closedLoopDeps).defineEditPlanDraft()
-  const closedLoopLineEdit = await closedLoopTool.execute({ path: closedLoopPlanPath, edits: [{ line: 1, text: '行级编辑不再支持' }] }, draftExecOf(closedLoopRoot))
-  checkTrue('DRAFT-CLOSED 同一份草稿上行级 line 编辑被拒且零写回', closedLoopLineEdit.status === 'not-saved' && closedLoopLineEdit.error.includes('.line 已退役') && closedLoopLineEdit.error.includes('整批不生效') && readFileSync(closedLoopPlanPath, 'utf8') === closedLoopPlanText && closedLoopState.replacements === 1 && closedLoopState.commits === 0)
+  const closedLoopLineEdit = await closedLoopTool.execute({ path: closedLoopPlanPath, edits: [{ line: 1, text: '占位文本' }] }, draftExecOf(closedLoopRoot))
+  checkTrue('DRAFT-CLOSED 同一份草稿上行级 line 编辑被拒且零写回', closedLoopLineEdit.status === 'not-saved' && closedLoopLineEdit.error.includes('line 编辑不支持') && closedLoopLineEdit.error.includes('整批不生效') && readFileSync(closedLoopPlanPath, 'utf8') === closedLoopPlanText && closedLoopState.replacements === 1 && closedLoopState.commits === 0)
   const closedLoopFixedSpec = JSON.parse(JSON.stringify(closedLoopSpec))
   closedLoopFixedSpec.tasks[0].files[0].points[0].anchor = '唯一闭环锚点'
   closedLoopFixedSpec.checks[1].checks = ['node --check ' + closedLoopAnchorFile]
@@ -6547,16 +6547,16 @@ for (const [name, input] of STATIC_LITERAL_REJECTS) {
 }
 checkTrue('SL JSON 负零原样保留', Object.is(parseStaticLiteral('-0').value, -0))
 
-// ── ASK 系列:A22 返回链闸门已退役（主会话组判定不再做 ask 静态返回链证明） ─────
-// 退役口径：裸 await / 只赋值 / .then 包装 / 别名 / 动态 tools[var] 一律不再静态拒绝，组判定返回 null（放行）。
-const ASK_RETIRED = [
-  ['AR1 A22 已退役：裸 await ask → 返回 null（放行）', 'await tools.ask_user_question({})'],
-  ['AR2 A22 已退役：只赋值不返回 → 返回 null（放行）', 'const q = await tools.ask_user_question({})'],
-  ['AR3 A22 已退役：.then 包装 → 返回 null（放行）', 'return await tools.ask_user_question({}).then((x) => x)'],
-  ['AR4 A22 已退役：工具别名 → 返回 null（放行）', 'const ask = tools.ask_user_question; return await ask({})'],
-  ['AR5 A22 已退役：动态 tools[var] → 返回 null（放行）', "const name = 'ask_user_question'; return await tools[name]({})"],
+// ── ASK 系列:主会话组判定不做 ask 静态返回链证明（裸调用/赋值/消费/包装/别名/动态访问一律放行） ─────
+// 当前口径：裸 await / 只赋值 / .then 包装 / 别名 / 动态 tools[var] 均不静态拒绝，组判定返回 null（放行）。
+const ASK_PASSTHROUGH = [
+  ['AR1 裸 await ask → 返回 null（放行）', 'await tools.ask_user_question({})'],
+  ['AR2 只赋值不返回 → 返回 null（放行）', 'const q = await tools.ask_user_question({})'],
+  ['AR3 .then 包装 → 返回 null（放行）', 'return await tools.ask_user_question({}).then((x) => x)'],
+  ['AR4 工具别名 → 返回 null（放行）', 'const ask = tools.ask_user_question; return await ask({})'],
+  ['AR5 动态 tools[var] → 返回 null（放行）', "const name = 'ask_user_question'; return await tools[name]({})"],
 ]
-for (const [name, code] of ASK_RETIRED) {
+for (const [name, code] of ASK_PASSTHROUGH) {
   const got = runCodeGroupDenyReason({ route: 'none', clarified: false, purpose: 'none' }, { arguments: { code } }, { kind: 'main' }, { gateRuntime })
   const okResult = got === null
   if (okResult) { pass += 1 } else { fail += 1 }
@@ -6594,9 +6594,9 @@ check('I10 模块提示伪成员排在普通工具之后', moduleHintMember.memb
 check('I11 模块提示伪成员保留现有形状', moduleHintMember.members[1], { kind: 'bare-write', name: 'write', hints: ['node-vm'] })
 check('I12 注释提到模块时仍无组成员', decomposeRunCode("// require('node:vm')").members, [])
 
-// ── ASK-G 系列:A22 已退役，主会话组判定不再有 ask 返回链硬闸门（与 runcodeCatchGate 解耦） ─────
-checkTrue('AG1 A22 已退役：main 裸 await ask → 组判定返回 null（放行）', mainGroupReason(noneStateFx, 'await tools.ask_user_question({})') === null)
-checkTrue('AG2 A22 已退役：main 动态 tools[name] 调用 → 组判定返回 null（放行）', mainGroupReason(noneStateFx, "const name = 'ask_user_question'; await tools[name]({})") === null)
+// ── ASK-G 系列:主会话组判定与 runcodeCatchGate 解耦，ask 无返回链硬闸门 ─────
+checkTrue('AG1 main 裸 await ask → 组判定返回 null（放行）', mainGroupReason(noneStateFx, 'await tools.ask_user_question({})') === null)
+checkTrue('AG2 main 动态 tools[name] 调用 → 组判定返回 null（放行）', mainGroupReason(noneStateFx, "const name = 'ask_user_question'; await tools[name]({})") === null)
 
 // ── J 系列:decomposeRunCode 拆解器（F7' v4 静态预审，返回 {members,dynamic} 全文） ──
 const J = [
@@ -7236,9 +7236,9 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
   const m8ArchiveBeforeStat = statSync(m8WLedger)
   const m8ArchiveBeforeEntries = readdirSync(m8WorkspaceRoot).sort().join('\n')
   const m8ArchiveMissing = m8CaptureMain(['--archive'], { maintenanceContext: m8WMaintenance, pathContext: m8WithHostContext, target: m8WTarget, fsOps: m8ArchiveFsOps })
-  checkTrue('M8 M14 main 裸 --archive 报缺值而非退役且目标IO=0', m8ArchiveMissing.exit === 1 && m8ArchiveMissing.lines.some((line) => line.includes('MISSING_VALUE') && line.includes('--archive')) && !m8ArchiveMissing.lines.some((line) => line.includes('手工归档已移除')) && m8ArchiveIo.length === 0)
+  checkTrue('M8 M14 main 裸 --archive 报缺值且目标IO=0', m8ArchiveMissing.exit === 1 && m8ArchiveMissing.lines.some((line) => line.includes('MISSING_VALUE') && line.includes('--archive')) && m8ArchiveIo.length === 0)
   const m8ArchiveMain = m8CaptureMain(['--archive', 'audit-placeholder.jsonl'], { maintenanceContext: m8WMaintenance, pathContext: m8WithHostContext, target: m8WTarget, fsOps: m8ArchiveFsOps })
-  checkTrue('M8 M14 main --archive提前usage-removed且目标IO=0', m8ArchiveMain.exit === 1 && m8ArchiveMain.lines.some((line) => line.includes('手工归档已移除')) && !m8ArchiveMain.lines.some((line) => line.includes('MISSING_VALUE')) && m8ArchiveIo.length === 0 && readFileSync(m8WLedger, 'utf8') === m8ArchiveBefore && statSync(m8WLedger).mtimeMs === m8ArchiveBeforeStat.mtimeMs && readdirSync(m8WorkspaceRoot).sort().join('\n') === m8ArchiveBeforeEntries && !existsSync((m8WLedger + '.lock')))
+  checkTrue('M8 M14 main --archive提前usage-removed且目标IO=0', m8ArchiveMain.exit === 1 && m8ArchiveMain.lines.some((line) => line.includes('--archive 不提供')) && !m8ArchiveMain.lines.some((line) => line.includes('MISSING_VALUE')) && m8ArchiveIo.length === 0 && readFileSync(m8WLedger, 'utf8') === m8ArchiveBefore && statSync(m8WLedger).mtimeMs === m8ArchiveBeforeStat.mtimeMs && readdirSync(m8WorkspaceRoot).sort().join('\n') === m8ArchiveBeforeEntries && !existsSync((m8WLedger + '.lock')))
 
   // M10：CLI 对拍只用工作区 W 账本与本地 H 形态夹具；扫描目录严格按 sessions/<ws>/<sid>/session.v4.jsonl.zstd 构造。
   const m8CliFixtureDir = join(step00Fixture.root, 'm10-cli-w')

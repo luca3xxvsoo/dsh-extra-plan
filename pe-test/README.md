@@ -13,7 +13,7 @@
 
 ## 设置管理路径
 设置表单仅经 `plugins.detail.section` 渲染于当前 bundle 详情页行列表之后（自绘标题）；本包不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`。若 bundle.config 槽出现本包条目，detail.section 让位，避免重复表单。ConfigForms 使用稳定 namespace，一次提交十一项字段与 revision。
-唯一公开管理组件是 `dsh-extra-plan/settings`；其 PUT 只 edit `dsh-extra-plan-settings` 唯一全局行，保留其它字段与合法 gateWords；只认当前规范 `id=dsh-extra-plan-settings`/`name=dsh-extra-plan/settings`，两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；11 项与 gateWords 的补齐/回落口径见 [ai-机制设计](docs/ai-机制设计.md)（唯一真源）。`./preset-sync` 公开出口已退役，包级与 `settings` 的 locale exports 仍保留（`./locale/*.json` 与 `./settings/locale/*`）；`lib/preset-sync.js` 仍由 settings owner 内部相对调用。预设本体来自纯 `preset-definition.generated.yml`，由内部同步交给官方 AgentPreset adapter；`toolPresentationMode` 为装载期值，`runcodeCatchGate` 由 live-config 热读。
+唯一公开管理组件是 `dsh-extra-plan/settings`；其 PUT 只 edit `dsh-extra-plan-settings` 唯一全局行，保留其它字段与合法 gateWords；只认当前规范 `id=dsh-extra-plan-settings`/`name=dsh-extra-plan/settings`，两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；11 项与 gateWords 的补齐/回落口径见 [ai-机制设计](docs/ai-机制设计.md)（唯一真源）。`./preset-sync` 公开出口不提供，包级与 `settings` 的 locale exports 仍保留（`./locale/*.json` 与 `./settings/locale/*`）；`lib/preset-sync.js` 仍由 settings owner 内部相对调用。预设本体来自纯 `preset-definition.generated.yml`，由内部同步交给官方 AgentPreset adapter；`toolPresentationMode` 为装载期值，`runcodeCatchGate` 由 live-config 热读。
 
 ## 非 `@local` 迁移部署（HUMAN）
 
@@ -69,7 +69,7 @@ node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-07-子代理
 ## 两个注意事项
 
 1. **运行前提**：部分文件要 `import 仓库里的插件代码`（相对路径 `../../lib/...`）——如果运行时报「找不到模块」，说明当前目录不是完整目录；把 pe-test 挪回仓库根再跑。
-2. `step-99-用量统计.mjs` 需要参数：普通相对路径 `node step-99-用量统计.mjs <extra-plan-usage-ledger.jsonl>` 即只读统计；`--compare <extra-plan-usage-ledger.jsonl>` 只读对拍，实际调用 `scanUsageRows` 做两次独立全量现场扫描并按 role→model 对拍，全程零写盘；手工归档已移除，`--archive` 在任何 IO 前报 `usage-removed`；显式 `--host-root <H 数据根>` 加 H 内绝对精确账本只作只读稳定观察（最多两次观察、不取锁、零 Host 写；元数据变化或两次字节不一致记 `INCOMPLETE`）。默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`。
+2. `step-99-用量统计.mjs` 需要参数：普通相对路径 `node step-99-用量统计.mjs <extra-plan-usage-ledger.jsonl>` 即只读统计；`--compare <extra-plan-usage-ledger.jsonl>` 只读对拍，实际调用 `scanUsageRows` 做两次独立全量现场扫描并按 role→model 对拍，全程零写盘；`--archive` 不提供，在任何 IO 前报 `usage-removed`；显式 `--host-root <H 数据根>` 加 H 内绝对精确账本只作只读稳定观察（最多两次观察、不取锁、零 Host 写；元数据变化或两次字节不一致记 `INCOMPLETE`）。默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`。
    - `step-99` 只读单一 `extra-plan-usage-ledger.jsonl`，不取锁、不写入；写入统一由插件启动扫描与 `lib/usage-ledger.js` 的 `archiveLedger` 完成。错误诊断按需追加 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`，每行仅有字符串 `ts`、`reason`、`message`；错误文件不是正常启动必有，账本 `ts` 仍为成功解析会话文件 mtime。
    - 启动写入由 settings 行 apply 期只注册调度：存在 appReady 服务时在单层 root `ctx.effect` 内 `onReady` 之后经一个 `setImmediate` 宏任务才发起固定包内真实 Worker，appReady 缺失或无 `onReady` 时回落 apply 内直接发起；Worker 复用同步 `startupArchive` 完成扫描、解压、聚合、严格解析、序列化与发布，失败只留 `failed`/warn，不回退主线程；`scanUsageRows`、`archiveLedger`、`startupArchive` 仍是同步 API，不混称后台 API。
    - 模式/血缘识别仅保留在当轮内存，首帧识别按 512 字节、8192 字节、65536 字节、整份递进窗口读取，仅结构非法时降级为空身份；判定顺序为先 `statSync` 比 mtime、仅对变化文件读首帧判白名单、命中白名单才全量解析；按日志当前 mtime 与账本 `ts` 以统一 ISO 毫秒精度比较，相同跳过完整用量重扫，不同（含回退）或未入账才解析，成功 `ts` 记文件 mtime，失败不推进；无持久 `session-presets` 读写/修复/自愈，不向说明行增加检查点，也不以全量重扫替代。

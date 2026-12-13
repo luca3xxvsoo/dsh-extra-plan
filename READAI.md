@@ -21,6 +21,9 @@
 
 - 宿主接触边界——`lib/host` 是唯一允许接触宿主对象的目录（`ctx`、`@deepseek-ai/*` import、服务读取一律进 `lib/host`）；非 host 文件只能引用其 R7 登记导出，`lib/host` 新增导出须人工登记围栏 `R7.allowedExports` 并重生成台账 ⑯；细则见[ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)。
 
+- 退役叙述纪律——除两份历史归档（ai-历史故障与机制归档、ai-宿主耦合历史归档）外，仓库内 js/mjs/md 一律只描述当前状态：
+  不得用「已X」式措辞记录功能退役、开关下线、能力移除或兼容区间收窄；功能退役时同步改写或删除对应测试用例，不保留判断该能力不存在的用例；退役清理代码允许存在，但其注释只描述当前行为；细则见[ai-维护手册](pe-test/docs/ai-维护手册.md)。
+
 - save_probe 的证据引用根为 W 工作区、H 数据根与已注册 Host capability；宿主只读代码根 `installRoot` 的形态与注册条件见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（双根合同 B1a）。该根仅用于引用宿主源码作为证据，不授予任何写权限。该口径与「`DSH_INSTALL_ROOT`+host-preload 只是独立只读代码根许可，不是数据 H」一致。
 
 - 当前声明范围为 dsh 单版本 `0.3.0-rc.1`（精确单值声明，不再声明旧版兼容区间）：版本真源为核心插件以[核心插件 package.json](<package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 仍为 `~3.19.0`。0.2.1 起的历史版本仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only，当前 main 不承载。该版本证据等级、NOT-RUN/HUMAN 状态与待复测项统一见[ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)的当前验证状态；局部静态/隔离证据不替代完整矩阵或生产实测，未执行项保持 `NOT-RUN`；生产、真实消息、`/preset`、question/approval、GUI 与模型行为仍需部署后 HUMAN 复测。
@@ -43,7 +46,7 @@
 - 本项目文档规则只适用于 dsh-extra-plan 项目维护；其他项目或非本项目工作可忽略本条，但不能忽略其它安全边界。正式非归档文档只保留当前有效规则、当前状态和当前待验证项；任务批次、增量口径、完成过程、旧新对比如需保留，只进入现有两份历史归档，不在当前正文重复。
 - 每次派遣本项目执行者或验收者时，prompt、方案/验收工件都必须显式携带上述适用范围、历史归档与当前态约束；不得仅假定对方读过 READAI。
 - 工作区普通文件仅按用户真实需求和已批准方案修改；根 `README.md`、官方 dsh/官方预设、生产环境、profile、`$DSH_HOME` 与真实会话仍是禁改面。所有引导词与 persona 原文冻结；作者源非引导词仅在用户明确授权且批准方案列明时有限修改，单次授权不延续。
-- bundle 详情公开 insert 恰为 `dsh-extra-plan-settings` 一行；该全局 owner 统一拥有 12 项 Config、API、carrier、当前值补齐、同步核对与官方 AgentPreset adapter。只认当前规范 `id=dsh-extra-plan-settings` 且 `name=dsh-extra-plan/settings` 的唯一行；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除，也不作为写入目标；`./preset-sync` 已退役；locale exports 仍保留（`./locale/*.json` 与 `./settings/locale/*`）。12 项与 gateWords 的补齐/回落口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（唯一真源）。配置仅经 `plugins.detail.section` 渲染于 bundle 详情页行列表之后（自绘标题），不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`。根 README/地图职责保持不变，不新增正式文档。
+- bundle 详情公开 insert 恰为 `dsh-extra-plan-settings` 一行；该全局 owner 统一拥有 11 项 Config、API、carrier、当前值补齐、同步核对与官方 AgentPreset adapter。只认当前规范 `id=dsh-extra-plan-settings` 且 `name=dsh-extra-plan/settings` 的唯一行；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除，也不作为写入目标；package.json 只导出 `./locale/*.json` 与 `./settings/locale/*` 两条 locale 通道。11 项与 gateWords 的补齐/回落口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（唯一真源）。配置仅经 `plugins.detail.section` 渲染于 bundle 详情页行列表之后（自绘标题），不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`。根 README/地图职责保持不变，不新增正式文档。
 - 维护任务按实际目标文件建立唯一 `.extra-plan/backup-dsh-extra-plan-<任务名>-<YYYYMMDDHHMMSS>/` 备份；同一任务续跑沿用对应目录，不覆盖已有镜像。JS/MJS、JSON、生成代码和领域回归按实际改动域选择，具体任务命令留在方案与验收工件中。
 - `pe-test/reports/` 只接收临时测试产物，不纳入源改动；不调用 `git reset`、`git checkout`、`git clean`。
 - 界面文案只给结论级信息；技术细节仅放硬闸门给 AI 的文案、诊断/日志和本组 AI 文档。

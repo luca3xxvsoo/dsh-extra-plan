@@ -217,7 +217,7 @@ function dedupeKeyOf(row) {
 
 export function parseLedgerText(text, options = {}) {
   if (options !== null && options.strict === true) {
-    throw new LedgerError('strict解析已移除：请调用 lib/usage-ledger.js 的 startupArchive', 'strict-parser-removed')
+    throw new LedgerError('不支持 strict 解析：请调用 lib/usage-ledger.js 的 startupArchive', 'strict-parser-removed')
   }
   const check = options !== null && typeof options.check === 'function' ? options.check : undefined
   const rows = []
@@ -573,7 +573,7 @@ function cliLedgerTarget(context, options, positionalArgs = []) {
   throw new LedgerError('公共维护上下文缺少明确账本目标', 'path-not-authorized')
 }
 
-const USAGE_REMOVED_MESSAGE = '手工归档已移除：--archive 不再提供；统计请直接传 extra-plan-usage-ledger.jsonl 位置参数，归档由插件启动扫描维护（扫描 %DSH_HOME%/sessions 下的 v4 会话日志后覆盖式更新），不再有手工归档入口'
+const USAGE_REMOVED_MESSAGE = '--archive 不提供：统计请直接传 extra-plan-usage-ledger.jsonl 位置参数，归档由插件启动扫描维护（扫描 %DSH_HOME%/sessions 下的 v4 会话日志后覆盖式更新）'
 
 function usageRemovedError() {
   return new LedgerError(USAGE_REMOVED_MESSAGE, 'usage-removed')
@@ -742,7 +742,7 @@ export function main(argv = process.argv.slice(2), options = {}) {
     // --compare 是本 CLI 自己的开关、不参与维护参数解析：先剥离再用既有 parseMaintenanceArgs 解析，
     // 既有维护上下文、Host 只读授权与 --archive 拒绝路径都不变。
     const parsed = parseMaintenanceArgs(compare ? argvWithoutCompare(argv) : argv)
-    // 前置：--archive 已移除。必须在构造维护上下文之前判定，否则 W 外目标会先被 ROOT_ESCAPE 抢报。
+    // 前置：--archive 一律按 usage-removed 拒绝。必须在构造维护上下文之前判定，否则 W 外目标会先被 ROOT_ESCAPE 抢报。
     if (parsed.ledger !== null && typeof parsed.ledger === 'object' && parsed.ledger.mode === 'archive') throw usageRemovedError()
     const source = objectOf(options)
     // 对拍只接受本次 CLI 明确选择的根和一份账本，不能继承调用方注入的维护上下文或账本目标。

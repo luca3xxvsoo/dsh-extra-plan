@@ -99,7 +99,7 @@ function legacyRow(values = legacySentinelValues, id = 'extra-plan-preset-sync')
     ...gateLines('      '),
   ].join('\n')
 }
-// 旧 body 行里的 tool-web fetch 叶只是历史结构残迹：该项开关已整项退役，权威值不再来自这里，值恒写 true。
+// tool-web 行的 fetch 叶由行结构固定为 true，与 settings 行无联动。
 function legacyBodyRow(values = legacySentinelValues, words = legacyGate) {
   return [
     '- id: preset-extra-plan',
@@ -180,9 +180,9 @@ function makePersistentEditor(initial = {}, patch = '', legacyVisible = true) {
     },
   }
 }
-function retiredOptions(base, counters) {
+function inputOptionProbes(base, counters) {
   const options = { ...base }
-  for (const name of ['declaredPlugins', 'readPatch', 'legacyState', 'assetPlugins']) Object.defineProperty(options, name, { enumerable: true, get() { counters[name] += 1; throw new Error('retired option touched: ' + name) } })
+  for (const name of ['declaredPlugins', 'readPatch', 'legacyState', 'assetPlugins']) Object.defineProperty(options, name, { enumerable: true, get() { counters[name] += 1; throw new Error('input option touched: ' + name) } })
   return options
 }
 async function applyPlanToEditor(plan, editor) {
@@ -196,7 +196,7 @@ async function runSync(settingsValues) {
   const counters = { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }
   let appliedPlan = null
   let applyCount = 0
-  const result = await syncPreset(retiredOptions({ pathContext: MIGRATION_PATH_CONTEXT, settingsValues, apply: async (plan) => { applyCount += 1; appliedPlan = plan; await applyPlanToEditor(plan, editor) } }, counters))
+  const result = await syncPreset(inputOptionProbes({ pathContext: MIGRATION_PATH_CONTEXT, settingsValues, apply: async (plan) => { applyCount += 1; appliedPlan = plan; await applyPlanToEditor(plan, editor) } }, counters))
   return { result, editor, appliedPlan, applyCount, counters }
 }
 async function runPersistentSync(settingsValues, patch, legacyVisible) {
@@ -205,7 +205,7 @@ async function runPersistentSync(settingsValues, patch, legacyVisible) {
   const counters = { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }
   let appliedPlan = null
   let applyCount = 0
-  const result = await syncPreset(retiredOptions({ pathContext: MIGRATION_PATH_CONTEXT, settingsValues, apply: async (plan) => { applyCount += 1; appliedPlan = plan; await applyPlanToEditor(plan, editor) } }, counters))
+  const result = await syncPreset(inputOptionProbes({ pathContext: MIGRATION_PATH_CONTEXT, settingsValues, apply: async (plan) => { applyCount += 1; appliedPlan = plan; await applyPlanToEditor(plan, editor) } }, counters))
   return { result, editor, appliedPlan, applyCount, counters, legacyBefore, legacyAfter: structuredClone(editor.state.store.legacyRows) }
 }
 function findPluginRow(items, id) {
@@ -224,12 +224,12 @@ function projectionOf(definition) {
   const native = findPluginRow(plugins, 'tool-executor-native')
   const ptc = findPluginRow(plugins, 'tool-executor-ptc')
   const gateRow = findPluginRow(plugins, 'extra-plan')
-  // registeredFetch = tool-web 行注册值（主 definition 恒 true、四角色恒 false）：该开关已整项退役，
-  // 不再有 extra-plan 行 config 开关值与 tool-web fetch 叶的联动，fetch 只由行结构固定。
+  // registeredFetch = tool-web 行注册值（主 definition 恒 true、四角色恒 false）：fetch 只由行结构固定，
+  // 与 extra-plan 行 config 开关值无联动。
   return { registeredFetch: web?.config?.fetch, native: native !== undefined, ptc: ptc !== undefined, gateWords: gateRow?.config?.gateWords }
 }
 function currentOnlyOptions(settingsValues, counters) {
-  return retiredOptions({ settingsValues }, counters)
+  return inputOptionProbes({ settingsValues }, counters)
 }
 
 check('M17 当前 mountPresetSync 导出为函数', typeof presetSyncModule.mountPresetSync === 'function')
@@ -282,7 +282,7 @@ for (const [kind, words] of [
   const resolved = resolveUnifiedConfig({ settingsValues: invalidCurrent })
   check('M21 ' + kind + ' resolve回落资产默认：10项保留+patch只补gateWords+诊断可见+输入不变', isDeepStrictEqual(resolved.values, completeWithoutGate) && isDeepStrictEqual(resolved.gateWords, gate) && resolved.sources.gateWords === 'default' && Object.keys(resolved.patch).length === 1 && isDeepStrictEqual(resolved.patch.gateWords, gate) && resolved.diagnostics.length === 1 && String(resolved.diagnostics[0]).includes('gateWords') && isDeepStrictEqual(invalidCurrent, invalidCurrentBefore))
 
-  // 补丁键取仍受管的 creativeMode（默认 false）：验证整组重述后补丁值生效且不引入退役键。
+  // 补丁键取仍受管的 creativeMode（默认 false）：验证整组重述后补丁值生效且不引入不受管键。
   const restated = restateSettingsConfig(invalidCurrent, {}, { creativeMode: true })
   check('M21 ' + kind + ' restate回落资产默认且旧键整组删除、输入不变', isDeepStrictEqual(restated, { ...completeWithoutGate, creativeMode: true, gateWords: gate }) && isDeepStrictEqual(invalidCurrent, invalidCurrentBefore))
 
@@ -293,7 +293,7 @@ for (const [kind, words] of [
   let applyCount = 0
   let syncError = ''
   try {
-    const syncOptions = retiredOptions({
+    const syncOptions = inputOptionProbes({
       pathContext: MIGRATION_PATH_CONTEXT,
       settingsValues: invalidSettingsConfig,
       apply: async (plan) => {
@@ -308,7 +308,7 @@ for (const [kind, words] of [
   const inputUnchanged = isDeepStrictEqual(invalidSettingsConfig, syncInputBefore)
   const editedConfig = invalidEditor.state.edits.length === 1 ? invalidEditor.state.edits[0].config : undefined
   check('M21 ' + kind + ' sync按同口径补齐落盘：单次edit当前行、六键默认且旧键全删、无错误', syncError === '' && applyCount === 1 && isDeepStrictEqual(editedConfig, { ...completeWithoutGate, gateWords: gate }) && Object.values(syncCounters).every((value) => value === 0))
-  check('M21 ' + kind + ' sync写盘不改输入对象、退役参数getter零触达', inputUnchanged && Object.values(syncCounters).every((value) => value === 0))
+  check('M21 ' + kind + ' sync写盘不改输入对象、传入参数getter零触达', inputUnchanged && Object.values(syncCounters).every((value) => value === 0))
 }
 const completeRun = await runSync(complete)
 check('M20 完整当前值sync idle且真实editor零edit', completeRun.result.action === 'idle' && completeRun.applyCount === 0 && completeRun.editor.state.edits.length === 0 && Object.values(completeRun.counters).every((value) => value === 0))
@@ -325,7 +325,7 @@ check('M22 当前设置为空时只写一次新默认', emptyCurrentRun.result.a
 const projectionAuthority = { toolPresentationMode: 'ptc', gateWords: structuredClone(gate) }
 const projectionRun = await syncPreset({ settingsValues: projectionAuthority })
 const projection = projectionOf(projectionRun.plan?.definition)
-check('M21 当前主definition投影：tool-web行fetch恒true（开关已退役、无覆写）', projectionRun.action === 'written' && projection.registeredFetch === true && projection.native === false && projection.ptc === true && isDeepStrictEqual(projection.gateWords, gate))
+check('M21 当前主definition投影：tool-web行fetch恒true（行结构固定、无覆写）', projectionRun.action === 'written' && projection.registeredFetch === true && projection.native === false && projection.ptc === true && isDeepStrictEqual(projection.gateWords, gate))
 check('M21 当前角色definition投影：tool-web行fetch恒false且角色无extra-plan开关覆盖', (() => { try { return roleDefinitionsWithPresentation(projectionRun.plan.definition).every((item) => { const p = projectionOf(item); return p.registeredFetch === false && p.native === false && p.ptc === true && isDeepStrictEqual(p.gateWords, gate) }) } catch { return false } })())
 
 for (const [caseName, settingsValues, patch, expectedEditCount, expected] of [

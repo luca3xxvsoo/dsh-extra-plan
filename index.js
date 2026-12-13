@@ -158,7 +158,7 @@ export const Config = toHostSchema(F.objectOf({
   bootstrapReadHint: F.string().default(BOOTSTRAP_READ_HINT_FALLBACK),
   bootstrapShellTools: F.stringArray().default(['bash', 'pwsh']),
   bootstrapCommonTools: F.stringArray().default(['read']),
-  // 已退役：无运行期消费者，仅作旧配置兼容（保留字段与默认值，旧配置文件带该键时不改变行为）。
+  // 无运行期消费者，仅作配置 schema 兼容；带该键时行为不变。
   usageLedger: F.objectOf({
     enabled: F.boolean().default(false),
     path: F.string().default(''),
@@ -478,8 +478,8 @@ export function apply(ctx, config) {
   // 闸门工具前置状态读取：每次 execute 现场取该 agent 会话的最新事件快照求三字段状态（route/purpose/clarified），供 purpose 分支在弹卡前做路线校验。
   const gateToolFactories = createGateToolFactories({ gateRuntime, ask: askGateUser, getState: (agent) => deriveFlowState(sessionEvents(agent !== undefined && agent !== null ? agent.session : undefined), gateRuntime) })
   // ── 4 个工具：inherited 注册（自建 subset 在插件根 ctx include 一次 + 每 agent 名字集）──────────────
-  // 宿主已删除 register(tool, { when }) 的第二参，旧的相位屏蔽随之失效：改为「自建 subset 在插件根 ctx
-  // include 一次 + 每个 agent 只 set 名字集」，名字集由 runtimeLifecycle.toolNamesFor 按相位与角色产出。
+  // 宿主 register(tool) 只带 1 参：自建 subset 在插件根 ctx include 一次 + 每个 agent 只 set 名字集，
+  // 名字集由 runtimeLifecycle.toolNamesFor 按相位与角色产出。
   // 硬约束：include 必须落在这里（apply 顶层、插件根 ctx）。宿主把 include 条目记入调用 scope 自己的
   // includes，而 visible() 对 own 条目不过 admits 过滤——在 agent.ctx 内 include，该 agent 的 restrict
   // 对自己就失效（这正是旧 restrict 方案压不住这 4 个工具的原因）。
@@ -1168,7 +1168,7 @@ export function apply(ctx, config) {
       // Pure PTC 的保留传输始终是唯一顶层工具；其余 binding 只在嵌套 SDK 中出现。
       presented = projectAssemblyForPresentation(result, schemas, { hideCordis: false, ptcOnly: true })
     } else {
-      // C=1/native：不主动隐藏 Cordis 或替换 SDK；仅剥离已退役 tool:cordis 段，
+      // C=1/native：不主动隐藏 Cordis 或替换 SDK；仅剥离 tool:cordis 段（该段不参与模型可见投影），
       // 两个展示工具保留在 SDK 原文中；展示投影不等于运行隔离，C=0 适用分支负责过滤/重渲（失败清空）。
       presented = projectAssemblyForPresentation(result, schemas, { hideCordis: false })
     }

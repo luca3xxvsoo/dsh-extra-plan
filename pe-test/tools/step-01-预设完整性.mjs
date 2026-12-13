@@ -122,7 +122,7 @@ const definitionDoc = parsePresetYaml(definitionGeneratedText)
 const runtimeRows = definitionDoc !== null && typeof definitionDoc === 'object' && Array.isArray(definitionDoc.plugins) ? definitionDoc.plugins : []
 const all = flatten(runtimeRows)
 const subagentRows = all.filter((row) => row.name === '@deepseek-ai/dsh-tool-subagent' && row.disabled !== true)
-// 宿主契约：persona 与 toolFilter 会被宿主抛错、backgroundMode 已无此键，四行只留三键；
+// 宿主契约：persona 与 toolFilter 会被宿主抛错，四行 config 只允许 provider/toolName/agentPreset 三键；
 // 人设与工具面改由角色预设承载（agentPreset 指向 4 个角色 id）。
 const ROLE_PRESET_OF_TOOL = { subagent: 'extra-plan-executor', subagent_plan: 'extra-plan-planner', subagent_review: 'extra-plan-reviewer', subagent_probe: 'extra-plan-prober' }
 check('T2 四行 tool-subagent 齐备且按 toolName 对应角色预设', subagentRows.length === 4 && Object.keys(ROLE_PRESET_OF_TOOL).every((toolName) => subagentRows.some((row) => row.config && row.config.toolName === toolName)))
@@ -794,7 +794,7 @@ check('S2 peerDependencies 不使用 caret/compatibility 豁免，且精确单�
 const semanticPositiveCases = Object.freeze([
   { label: 'DSH_TARGET_RC1', version: '0.3.0-rc.1' },
 ])
-// 负例表：0.2.2 系列是已不再支持的历史声明区间（0.2.2-rc.0..rc.6 及正式版），只作「必须被拒绝」的边界负例，不是支持范围。
+// 负例表：0.2.2-rc.0..rc.6 与正式版 0.2.2 只作「必须被拒绝」的边界负例，不属于当前支持范围。
 const semanticNegativeCases = Object.freeze([
   { label: 'DSH_BOUNDARY_RC0', version: '0.2.2-rc.0' },
   { label: 'DSH_BOUNDARY_UNSUPPORTED', version: '0.2.2-rc.6' },
@@ -1021,14 +1021,14 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
 }
 console.log('HUMAN  单版本宿主与实机模型行为【未核实·HUMAN】：本脚本仅证明 0.3.0-rc.1 精确声明门、显式样本根隔离及本脚本实际执行的只读加载门控范围；不证明其它 API/全量矩阵/真实 GUI/provider/模型通过')
 
-// S3：包级与全局管理行 locale 通过 exports 真实解析；旧 preset-sync 通道必须退役。
+// S3：包级与全局管理行两条 locale 通道经 exports 真实解析。
 const LOCALE_CHANNELS = [
   { label: '包卡片', specifier: 'dsh-extra-plan', dir: 'locale', zh: { title: '按需规划模式', description: '按需规划模式的预设、设置与启动核对' }, en: { title: 'Extra Plan', description: 'Preset, settings, and startup check' } },
   { label: '全局管理行', specifier: 'dsh-extra-plan/settings', dir: join('locale', 'settings'), zh: { title: '按需规划模式全局管理', description: '统一管理配置、预设核对与界面加载' }, en: { title: 'Extra Plan Global Manager', description: 'Manage configuration, preset checks, and UI loading' } },
 ]
 const pluginDir = join(REPO_ROOT)
 const exportsMap = pluginPkg !== undefined ? asRecord(pluginPkg.exports) : {}
-check('S3 exports 保留根包/settings locale，明确删除 preset-sync 与其 locale 通道', exportsMap['./settings/locale/*'] === './locale/settings/*' && exportsMap['./locale/*.json'] === './locale/*.json' && exportsMap['./preset-sync'] === undefined && exportsMap['./preset-sync/locale/*'] === undefined)
+check('S3 exports 保留根包/settings 两条 locale 通道', exportsMap['./settings/locale/*'] === './locale/settings/*' && exportsMap['./locale/*.json'] === './locale/*.json')
 const localeProblems = []
 for (const channel of LOCALE_CHANNELS) {
   for (const lang of ['zh', 'en']) {
@@ -1053,11 +1053,6 @@ for (const channel of LOCALE_CHANNELS) {
   }
 }
 check('S3 四个当前 locale specifier 经 exports 真实解析命中各自文件' + (resolveProblems.length > 0 ? '，异常: ' + resolveProblems.join('; ') : ''), resolveProblems.length === 0)
-const retiredResolveProblems = []
-for (const specifier of ['dsh-extra-plan/preset-sync', 'dsh-extra-plan/preset-sync/locale/en.json', 'dsh-extra-plan/preset-sync/locale/zh.json']) {
-  try { createRequire(join(pluginDir, 'package.json')).resolve(specifier); retiredResolveProblems.push(specifier + ' 仍可解析') } catch { /* 退役路径应失败 */ }
-}
-check('S3 退役 preset-sync 根/locale 子路径均不可解析', retiredResolveProblems.length === 0)
-check('S4 空 schema 为权威空集合且退役 tool:cordis section 不产出', assemblySource.includes('schemaNames === null || schemaNames.has(tool.name)') && assemblySource.includes("section.name !== 'tool:cordis'"))
+check('S4 空 schema 为权威空集合', assemblySource.includes('schemaNames === null || schemaNames.has(tool.name)'))
 console.log('\n通过 ' + pass + ', 失败 ' + fail)
 process.exit(fail === 0 ? 0 : 1)

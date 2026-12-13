@@ -517,7 +517,7 @@ checkTrue('S8gg 重选 plan 后目的→澄清完成的 subagent_plan → allow'
 
 // ── ②b pre-execute save_plan 路由矩阵（D8-B，主会话：任意路由态放行） ───────
 // 与上表同矩阵：main / none / plan 未澄清（目的未定）/ executor / route 闸门 skipped / 通道故障 → 全部 allow
-// （save_plan 已移除路由态限制，由 mainGateReason 兜底 return null 放行；内容闸门见 ④ 执行层冒烟，与规划子代理同一实现）。
+// （save_plan 不受路由态限制：mainGateReason 无显式分支，由兜底 return null 放行；内容闸门见 ④ 执行层冒烟，与规划子代理同一实现）。
 // 口径：cancelled 清空状态（S8g 已断言），skipped 与 channel-error 不改动既有状态（S33/S34 与 S8hg 断言）。
 const ROUTE_GATE_ARGS = { plan: '路由闸门样例方案', checklist: '路由闸门样例验收' }
 const SAVE_PLAN_STATES = [

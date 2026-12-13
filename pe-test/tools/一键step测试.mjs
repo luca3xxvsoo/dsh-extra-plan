@@ -154,7 +154,7 @@ export function forensicCommand(file, args = []) {
 
 // 需参数项
 const NEED_ARG = [
-  ['step-99-用量统计.mjs', '参数: <extra-plan-usage-ledger.jsonl>；普通统计可读 W 路径或带显式 --host-root <H> 授权的 H 内绝对账本；--compare 必须显式 --host-root <H> 加一个精确账本路径（只读对拍）；--archive 已移除；V1 与坏 JSON 仅计数跳过'],
+  ['step-99-用量统计.mjs', '参数: <extra-plan-usage-ledger.jsonl>；普通统计可读 W 路径或带显式 --host-root <H> 授权的 H 内绝对账本；--compare 必须显式 --host-root <H> 加一个精确账本路径（只读对拍）；--archive 不提供；V1 与坏 JSON 仅计数跳过'],
 ]
 
 function reportIncompleteDirectory() {

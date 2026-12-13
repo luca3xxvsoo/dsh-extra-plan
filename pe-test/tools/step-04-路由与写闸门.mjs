@@ -620,7 +620,7 @@ function makeHarness(config = {}) {
   listeners.includedSubsets = includedSubsets
   return listeners
 }
-// 0.3.0：send_message 目标只认 agent 名称/路径引用，解析一律经宿主 subagents.resolveName（旧 ID 参数已删除）。
+// 0.3.0：send_message 目标只认 agent 名称/路径引用，解析一律经宿主 subagents.resolveName。
 // 本用例族让解析结果等于引用本身（引用即 Session ID），随后的 running 判定仍走 agents 服务。
 const resolveNameAsRef = { resolveName: async (caller, ref) => ref }
 const harness = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef })
@@ -1245,7 +1245,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
     const restrictableNames = options.restrictableNames === undefined
       ? g2AllRestrictableNames(schemas)
       : new Set(options.restrictableNames)
-    // 0.3.0 取数面：restriction 之前的可收窄名只经宿主 names(scope).restrictable 取（view 方法已删除）。
+    // 0.3.0 取数面：restriction 之前的可收窄名只经宿主 names(scope).restrictable 取。
     recorder.tools.names = (scope) => ({ restrictable: restrictableNames, known: new Set(restrictableNames) })
     const originalRestrict = recorder.tools.restrict
     if (options.restrictMode !== undefined) {
@@ -1975,7 +1975,7 @@ const includedSubsetNamesOf = (agent) => {
   const list = subset.getAll(agent)
   return Array.isArray(list) ? list.map((definition) => (definition !== null && typeof definition === 'object' ? definition.name : undefined)) : []
 }
-// 事件换代：agent/session-start 已删除，会话启动注册改由 agent/created（serial，payload
+// 事件口径：会话启动注册由 agent/created（serial，payload
 // { agent, source }) 承担——监听器被宿主 await，抛错即会话创建失败。
 const agentCreated = async (listeners, agent) => {
   const entry = listeners['agent/created']
@@ -2034,9 +2034,8 @@ const agentCreated = async (listeners, agent) => {
 }
 
 // ── ⑤d 名字集刷新失败路径（0.3.0 收窄后的等价失败面） ──
-// 旧夹具 failTools（register(def) 注入异常 + 分类 A/B/C 重试记录）断言的是 per-agent register 及其注册错误分类；
-// G1 收窄已删除该通路（宿主 register 只收 1 参、插件改走 subset.register 一次 + 按 agent set 名字集），认领只剩
-// 「名字集多一个 save_probe」，故 A/B/C 分类与重试断言整块退役（等价覆盖：名字集刷新见 C1-C3 与 W1-W5）。
+// 当前注册面：宿主 register 只收 1 参，插件改走 subset.register 一次 + 按 agent set 名字集，认领只剩
+// 「名字集多一个 save_probe」；per-agent register 及其注册错误分类不在当前测面（等价覆盖：名字集刷新见 C1-C3 与 W1-W5）。
 // 剩下的失败面是 subset.set 抛错：applyToolSubset 必须吞错只 warn，绝不能向 agent/created、pre-step 抛出。
 const stepProbe = (listeners, agent) => runWaterfall(listeners, 'agent/pre-step', { agent }, async () => ({ kind: 'enter', messages: [] }))
 // C4 subset.set 抛错（0.3.0 唯一剩下的刷新失败面）：吞错只 warn、不向钩子抛出、不改名字集
@@ -2266,7 +2265,7 @@ const nestedPlanCode = { code: "await tools.subagent_plan({ task: '规划', run_
 const nestedProbeCode = { code: "await tools.subagent_probe({ run_in_background: true })", description: '嵌套探查委派' }
 
 r = preExecute(harness, noneMain, 'run_code', nestedAskCode)
-checkTrue('R42 主会话 none 态 run_code（code 含未返回的嵌套 ask_user_question）→ allow（A22 返回链闸门已退役）', r.kind === 'allow')
+checkTrue('R42 主会话 none 态 run_code（code 含未返回的嵌套 ask_user_question）→ allow', r.kind === 'allow')
 r = preExecute(harness, noneMain, 'run_code', nestedPlanCode)
 checkTrue('R43 主会话 none 态 run_code（code 含嵌套 subagent_plan）→ deny 且含「子代理未放行：subagent_plan」（v4：组判定按直呼同闸门预审）', r.kind === 'deny' && String(r.reason).includes('子代理未放行：subagent_plan'))
 r = preExecute(harness, noneMain, 'subagent_plan', { run_in_background: true })
@@ -2439,13 +2438,13 @@ checkTrue('R85e 组内 send_message 静态成员目标为执行者 route=none �
 r = preExecute(harness, planMain, 'subagent_plan', { run_in_background: false })
 checkTrue('R81 subagent_plan 目的未定+前台参数 → deny 且含「规划目的尚未确认」、不含「规划子代理不可前台等待」', r.kind === 'deny' && String(r.reason).includes('规划目的尚未确认') && !String(r.reason).includes('规划子代理不可前台等待'))
 r = preExecute(harness, planPurposeMain, 'subagent_plan', { task: '规划' })
-checkTrue('R81b subagent_plan 目的已定+无后台参数 → 放行（前台等待断言已随参数删除退役）', r.kind === 'allow')
+checkTrue('R81b subagent_plan 目的已定+无后台参数 → 放行', r.kind === 'allow')
 r = preExecute(harness, planPurposeMain, 'subagent_plan', {})
 checkTrue('R81c subagent_plan 目的已定+不传参 → allow', r.kind === 'allow')
 r = preExecute(harness, noneMain, 'cordis_inspect', {})
 checkTrue('R82 cordis 只读族 → allow', r.kind === 'allow')
 r = await preExecute(harness, noneMain, 'run_code', smCode)
-checkTrue('R83 组内 send_message 成员 → allow（白名单已删除，组判定放行）', r.kind === 'allow')
+checkTrue('R83 组内 send_message 成员 → allow（组判定放行）', r.kind === 'allow')
 r = await preExecute(harnessAgents, noneMain, 'run_code', smCode)
 checkTrue('R83b harnessAgents 组内 send_message 成员目标 running → deny 且聚合含「子代理running中，禁止打扰」（组判定同口径，gateCtx 透传 getAgents）', r.kind === 'deny' && String(r.reason).includes('子代理running中，禁止打扰'))
 r = preExecute(harness, executorReadyMain, 'run_code', revCode)
@@ -2600,7 +2599,7 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
 
 // ── ⑭b T3：主会话 save_plan 受限规划工件（任意路由态放行，D8-B 口径） ──────
 // 内容闸门与规划子代理共用同一 defineSavePlan 实现（强度一致），本节只锁路由闸门；
-// save_plan 已移除路由态限制：mainGateReason 无显式分支，由兜底 return null 放行 —— 逐态锁定。
+// save_plan 不受路由态限制：mainGateReason 无显式分支，由兜底 return null 放行 —— 逐态锁定。
 // 反面证据：write/edit → R29、写 shell/subagent_plan/执行委派各节照旧。
 const planUnclarifiedMain = mainWithEvents([umE(), ...routeGateE('plan', 'a1')])
 r = preExecute(harness, mainRouteMain, 'save_plan', { plan: 'p', checklist: 'c' })
@@ -2773,14 +2772,14 @@ checkTrue('回退链：tools 服务缺失/退化/抛错三用例均返回 undefi
 }
 
 
-// ── ⑩b ASK 系列：A22 返回链闸门已退役（裸调用/赋值/消费/包装/别名/动态访问一律 allow） ─────────────
+// ── ⑩b ASK 系列：主会话组判定不做 ask 静态返回链证明，裸调用/赋值/消费/包装/别名/动态访问一律 allow ─────────────
 const askReturnRunCases = [
-  ['R-ASK1 裸 await ask → allow（A22 已退役）', 'await tools.ask_user_question({})'],
-  ['R-ASK2 只赋值不返回 → allow（A22 已退役）', 'const q = await tools.ask_user_question({})'],
-  ['R-ASK3 console.log 消费 → allow（A22 已退役）', 'console.log(await tools.ask_user_question({}))'],
-  ['R-ASK4 .then 包装 → allow（A22 已退役）', 'return await tools.ask_user_question({}).then((x) => x)'],
-  ['R-ASK5 工具别名 → allow（A22 已退役）', 'const ask = tools.ask_user_question; return await ask({})'],
-  ['R-ASK6 动态工具访问 → allow（A22 已退役）', "const name = 'ask_user_question'; return await tools[name]({})"],
+  ['R-ASK1 裸 await ask → allow', 'await tools.ask_user_question({})'],
+  ['R-ASK2 只赋值不返回 → allow', 'const q = await tools.ask_user_question({})'],
+  ['R-ASK3 console.log 消费 → allow', 'console.log(await tools.ask_user_question({}))'],
+  ['R-ASK4 .then 包装 → allow', 'return await tools.ask_user_question({}).then((x) => x)'],
+  ['R-ASK5 工具别名 → allow', 'const ask = tools.ask_user_question; return await ask({})'],
+  ['R-ASK6 动态工具访问 → allow', "const name = 'ask_user_question'; return await tools[name]({})"],
   ['R-ASK6b const read 动态工具访问 → allow', "const name = 'read'; return await tools[name]({ file_path: 'x' })"],
   ['R-ASK6c 未知动态工具名 → allow', "const name = toolName; return await tools[name]({})"],
   ['R-ASK6e 参数遮蔽动态访问 → allow', "const invoke = (name) => tools[name]({}); return await invoke('read')"],
@@ -2806,10 +2805,10 @@ const nestedAskInnerCode = 'await tools.ask_user_question({})'
 const nestedAskLevelOneCode = 'await tools.run_code({ "code": ' + JSON.stringify(nestedAskInnerCode) + ' })'
 const nestedAskOuterCode = 'await tools.run_code({ "code": ' + JSON.stringify(nestedAskLevelOneCode) + ' })'
 let rAskOuterNext = 0
-r = preExecute(harness, noneMain, 'run_code', { code: nestedAskOuterCode, description: '退役嵌套输入' }, undefined, () => { rAskOuterNext += 1 })
+r = preExecute(harness, noneMain, 'run_code', { code: nestedAskOuterCode, description: '嵌套输入' }, undefined, () => { rAskOuterNext += 1 })
 checkTrue('R-ASK9 静态内层不支持且不派发', r.kind === 'deny' && String(r.reason).includes('run_code 不支持脚本套脚本') && rAskOuterNext === 0)
 r = preExecute(harness, noneMain, 'run_code', { code: nestedAskInnerCode, description: '嵌套 ask 实际内层' }, { rootCallId: 'nested-ask-root', parent: Symbol('nested-ask-parent') })
-checkTrue('R-ASK10 合成带 parent 的裸 await ask 重入 → allow（A22 已退役）', r.kind === 'allow')
+checkTrue('R-ASK10 合成带 parent 的裸 await ask 重入 → allow', r.kind === 'allow')
 
 // ── ⑪ UC 系列:runCodeCatchGateReason 纯函数（多调用容错硬闸门，任务1/3） ──
 checkTrue('UC1 ≥2 无保护→拒', (() => { const got = runCodeCatchGateReason("await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })"); return typeof got === 'string' && got.includes('run_code 内 2 个工具调用未全部独立容错') && got.includes('已保护 0 个') })())
@@ -3232,7 +3231,7 @@ const rc107Reason = r.kind === 'deny' ? String(r.reason) : ''
 checkTrue('R107 noneMain run_code save_plan+write → 组内 save_plan 放行、write 仍拒 → 聚合 deny（2 项 1 项触发，不含 save_plan 行）', r.kind === 'deny' && rc107Reason.includes('工具组共 2 项（去重后），1 项触发闸门') && rc107Reason.includes(routeDenyReason('write/edit', { route: 'none' }, gateRuntime)) && rc107Reason.includes('- write:') && rc107Reason.includes('save_plan') === false)
 
 // ── ⑭e P0-4：会话状态生命周期（通知/job 计数/rootCall 桶）──
-// 口径：账本用例块已删除（账本改由启动扫描维护，见 lib/usage-ledger.js）；
+// 口径：账本只由启动扫描维护（见 lib/usage-ledger.js）；
 // disposed 断言在监听器同步返回后立即读盘（宿主 agent/disposed 是 emit/void、不等待 Promise）；
 // console.warn 局部捕获（临时替换 + finally 还原）；全部临时文件在 finally 删除。
 const plannerWithId = (id, events) => ({
@@ -3375,7 +3374,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   checkTrue('P4-22 disposed 仍按既有条件发 pending 探查者委派告警（计数未被提前删除）：恰 1 条、含「2 个记录未通过计数回退路径认领」与「委派方会话销毁时」',
     grantA.kind === 'allow' && grantB.kind === 'allow' && pendingWarns.length === 1 && pendingWarns[0].includes('2 个记录未通过计数回退路径认领') && pendingWarns[0].includes('委派方会话销毁时'))
   const warnings2 = captureWarnings(() => { disposedListener(harness, p4PendingMain) })
-  checkTrue('P4-23 重复 disposed 幂等：待认领计数已删除 → 不再告警', warnings2.filter((message) => message.includes('个记录未通过计数回退路径认领')).length === 0)
+  checkTrue('P4-23 重复 disposed 幂等：待认领计数清零 → 不再告警', warnings2.filter((message) => message.includes('个记录未通过计数回退路径认领')).length === 0)
 }
 
 // ── ⑮ 创造模式装配投影矩阵：2 × 2 × 2 × 2 × 5 = 80 ───────────────────────
@@ -3836,7 +3835,7 @@ const p2BehaviorFullCalls = p2BehaviorCalls.filter((input) => input.length === p
 checkTrue('P2-18 缓存行为独立夹具：F 输入只渲染 read，L 完整输入只渲染一次且同 key 命中复用', p2BehaviorCalls.length === 2 && p2BehaviorCalls[0].length === 1 && p2BehaviorCalls[0][0].name === 'read' && p2BehaviorFullCalls.length === 1 && p2BehaviorL1 === p2BehaviorL2 && p2BehaviorFText !== p2BehaviorL1)
 const routeSdkAnchor = DSH_PACKAGE_MANIFEST
 if (routeSdkAnchor !== null) {
-  // 0.3.0 宿主 PTC 只有 typescript（内核语言闸只收 typescript，且 dsh-tool-registry-ptc 已移除 Python 导出）：
+  // 0.3.0 宿主 PTC 只有 typescript（内核语言闸只收 typescript，dsh-tool-registry-ptc 不提供 Python 导出）：
   // typescript 必须解析到函数，python 必须抛 unsupported SDK renderer language python，不再要求 python 返回函数。
   const p218bCaseName = 'P2-18b 实际SDK renderer 使用 language+installAnchor 文件锚（typescript 可解析；python 抛 unsupported）'
   try {
@@ -4175,7 +4174,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const lcMissing = createLiveConfig({ configPath: join(lcDir, 'missing.cordis.yml'), getPathContext: () => lcPathContext, fallbackDefaults: { exploreBudget: 18 } })
   check('LC5 文件不存在 → 构造期回退 fallback exploreBudget=18（不抛）', lcMissing.exploreBudget, 18)
    const liveGetterNames = ['anchoredBootstrap', 'creativeMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
-   checkTrue('LC6 live-config 暴露十项热读 getter（退役开关已无 getter），toolPresentationMode 不作运行时 getter', liveGetterNames.length === 10 && liveGetterNames.every((key) => key in lcExplicit) && Object.keys(lcExplicit).filter((key) => key !== 'get').every((key) => liveGetterNames.includes(key)) && !('toolPresentationMode' in lcExplicit))
+   checkTrue('LC6 live-config 暴露十项热读 getter，toolPresentationMode 不作运行时 getter', liveGetterNames.length === 10 && liveGetterNames.every((key) => key in lcExplicit) && Object.keys(lcExplicit).filter((key) => key !== 'get').every((key) => liveGetterNames.includes(key)) && !('toolPresentationMode' in lcExplicit))
 
   rmSync(lcDir, { recursive: true, force: true })
 }
