@@ -4,7 +4,7 @@
 
 **作者从reasonix得到的灵感，实现权限控制+子代理角色分配的agent模板**
 
-**兼容性**：DSH = v0.2.2-rc.1 ~ v0.2.2-rc.5。旧版本兼容详见Releases
+**兼容性**：DSH = v0.3.0-rc.1。旧版本兼容详见Releases
 
 ## 2. 主要功能
 
@@ -56,7 +56,7 @@ dsh-extra-plan/
 │   │   ├── prune-state.js                                    # 诊断日志清理状态的唯一登记处：状态在模块级 WeakMap，键为 scope-registry 取到的真 root
 │   │   ├── schema.js                                         # 宿主 schemastery 的唯一出口：业务层只见 F 构造器与 boxed 链式 API，宿主 z 本体不外露
 │   │   ├── scope-registry.js                                 # 作用域对象与真 root 的唯一登记处（仅 lib/host 内部使用，host 外不得 import）
-│   │   ├── services.js                                       # 宿主服务访问：15 个服务键与统一 getter
+│   │   ├── services.js                                       # 宿主服务访问：14 个服务键与统一 getter
 │   │   ├── session-events.js                                 # 会话事件：宿主原始事件行 → DTO 的唯一适配器
 │   │   ├── tool-execution.js                                 # 工具执行对象：ToolExecution → 16 键 DTO 的唯一转换点
 │   │   ├── tool-subset.js                                    # 工具子集 registry：被宿主 tools.include 收编的源，按 agent 名字集取数

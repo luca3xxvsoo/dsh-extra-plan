@@ -115,7 +115,7 @@
 | HS18 | `client.js` `require("react")` | 共享 client module 提供 React | 【已核实·静态】 |
 | HS19 | locale bind/register（语言环境绑定/注册） | 包级与行级 locale 通道 | 【已核实·静态】 |
 | HS20 | `client.js` 同页配置注册面 | `EXTRA_FIELDS`/`HOST_ROW_FIELDS`/`ALL_FIELDS` 只在生成器成对标记区块内派生 UI metadata；仅注册 `plugins.detail.section`（order 100，设置表单自绘标题渲染于 bundle 详情页行列表之后）；实时检查 bundle.config 槽并让位；不注册 `plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`；ConfigForms 订阅稳定 namespace；详情内双 Tab 默认通用，切页丢弃旧草稿并重读快照，每次保存只提交本页实际变更字段。包级中英文 locale 的 meta.detail 指向显式打包的 README_SIM.md，替换原生文档而不改变宿主顺序；详情解析证据按版本记录 | 【已核实·静态+专项；0.2.1-rc.2 同页 HUMAN 待复测】 |
-| HS20a | 两个模型下拉的 Client 目录 | 每次展开经可选 Cordis 服务访问 `remote.session.modelCatalog()`，按浏览器端 `RemoteResult.ok/value` 解包并只取各成功组的模型 ID；没有目录仍能在同一字段手填，经 Enter、Tab 或 Shift+Tab 确认后原样保存；也可主动选「默认（跟随主会话）」；不注册新宿主接口、不改变 ConfigForms 保存合同 | 【宿主接口已核实·静态；真实 GUI HUMAN/NOT-RUN】 |
+| HS20a | 两个模型下拉的 Client 目录 | 每次展开经可选 Cordis 服务访问 `remote.models.catalog()`，按浏览器端 `RemoteResult.ok/value` 解包并只取各成功组的模型 ID；没有目录仍能在同一字段手填，经 Enter、Tab 或 Shift+Tab 确认后原样保存；也可主动选「默认（跟随主会话）」；不注册新宿主接口、不改变 ConfigForms 保存合同 | 【宿主接口已核实·静态；真实 GUI HUMAN/NOT-RUN】 |
 | HS21 | `client.js` `esp-*` | 本插件自持样式；不依赖旧宿主 CSS hash | 【已核实·静态】 |
 | HS22 | 主题 token | 颜色/可读性依赖主题变量名 | 【已核实·静态】 |
 | HS23 | settings 内部 client-carrier | 官方 Loader Group 创建唯一 pathLike child，随 settings 生命周期同步移除并触发 client graph/HMR 更新。owner 卸载停止新补写和注册，等待在途首挂与订阅队列后逆序释放，不等待后台 ConfigEditor 补写；已经进入宿主写盘/调和的工作由宿主终结 | 【已核实·静态+隔离生命周期/Loader 专项；Desktop HUMAN/NOT-RUN】 |

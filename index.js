@@ -167,7 +167,7 @@ export const Config = toHostSchema(F.objectOf({
   diagFile: F.string().default(DEFAULT_DIAG_FILE),
 }))
 
-// ── save_probe/任意工具参数截断 → INVALID_TOOL_ARGUMENTS 整轮致命的限次自愈（v0.3.1） ──────
+// ── save_probe/任意工具参数截断 → INVALID_TOOL_ARGUMENTS 整轮致命的限次自愈 ──────
 // 机制：宿主 dsh-llm-deepseek（src/translate.ts checkToolArguments）在消息流结束处对每个
 // tool-call 参数严格 JSON.parse，失败抛 LlmError('Tool call "<name>": <原因>\n\nReceived arguments:\n<参数原文>',
 // 'INVALID_TOOL_ARGUMENTS')；MALFORMED_RESPONSE 只剩协议违规，不再表示工具参数不可解析。该码在宿主
@@ -518,7 +518,7 @@ export function apply(ctx, config) {
   // HK1（事件与状态模型）：agent/created 升为 serial——
   // 监听器被宿主 await，任何抛出都会让会话创建失败。故整块必须吞错：内部异常只
   // console.warn 留痕，绝不放任传播（gateRuntime 已在 apply 期求值，此处不再抛）。
-  // 0.2.2-rc.1 修复（BUG-2）：宿主已禁止在 agent/request 改 provider/model/reasoningEffort，
+  // 宿主禁止在 agent/request 改 provider/model/reasoningEffort，
   // 改在创建期用 agent.model.select 完成（agent/created 为 serial 且被宿主 await，
   // 早于首个 step 的 selection 捕获）。非取消的解析失败只留痕，由请求阶段按原合同处理。
   const childStartupRoutes = new WeakMap()
@@ -592,10 +592,10 @@ export function apply(ctx, config) {
     return startupRoute
   }
 
-  // 0.2.2-rc.1 修复（BUG-1）：宿主装配期以 provider 并集覆盖 waterfall 返回的 tools，改返回 tools 无结构效果，
+  // 宿主装配期以 provider 并集覆盖 waterfall 返回的 tools，返回 tools 无结构效果，
   // 故引导期工具面收窄只走 ctx.tools.restrict 通道（返回 disposer，首个 tool/call 后释放）。
   // allow = 配置集 ∩ 可收窄名（names(scope).restrictable 优先、取数面兜底）；PTC 折叠与只读 child 一律不 arm。
-  // C=0 工具面裁剪（BUG-1 hideCordis）：cordis 展示工具的可见性同样只走 agent 作用域 restrict 通道（{ deny }）。
+  // C=0 工具面裁剪（hideCordis）：cordis 展示工具的可见性同样只走 agent 作用域 restrict 通道（{ deny }）。
   // deny 只列这一名：run_code 是保留传输名，restrict 会整次抛错；宿主只注册 cordis_inspect（list 语义 = query 省略）。
   // 两条裁剪通路（引导期 allow 收窄、C=0 deny 裁剪）共用单一存储与单一 arm/release：restrict 的唯一调用点
   // 在 armToolRestriction 内，filter 只允许 { allow: [...] } 或 { deny: [...] } 并原样透传（不改写名单内容）。
@@ -1136,7 +1136,7 @@ export function apply(ctx, config) {
   const BOOTSTRAP_SECTION_ORDER = 1050
   const READ_SECTION_ORDER = 1100
 
-  // 0.2.2-rc.1 修复（BUG-1）诊断：每个 agent 按当前 apply 的 first/later 各保留一次成功装配判定，
+  // 装配诊断：每个 agent 按当前 apply 的 first/later 各保留一次成功装配判定，
   // 用于区分「工具面被宿主并集覆盖」与「引导分支根本没进入」这两种同源症状。
   host.on('system-prompt/assemble', async (assembly, context, next) => {
     const result = await next()
@@ -1319,7 +1319,7 @@ export function apply(ctx, config) {
     }
     if (call.hasAgent !== true) return next()
     const agent = call.agentRef
-    // 0.2.2-rc.1 修复（BUG-1）：引导期工具面收窄在首个工具调用前释放，使下一步装配
+    // 引导期工具面收窄在首个工具调用前释放，使下一步装配
     // （宿主 assemble 早于 agent/pre-step）即为 L 段完整工具面。
     // 释放逻辑单一来源 releaseAnchoredToolRestriction（含诊断落盘），此处不内联释放实现。
     releaseAnchoredToolRestriction(agent)
@@ -1451,8 +1451,8 @@ export function apply(ctx, config) {
     }
 
     const state = deriveFlowState(execEvents, gateRuntime)
-    // DSH_CURRENT_RC2：本轮局部 Set/Map 仅把 send_message.agent 名称/路径引用解析为 Session ID；
-    // 删除边界仅限最新路径 agent 与 resolveName 适配（rc.2 与 rc.3 共用），须另行授权，不含共享安全核心。
+    // 本轮局部 Set/Map 把 send_message.agent 名称/路径引用解析为 Session ID；
+    // 目标 ID 只经 messageTargetIdOf 解析，未提供该回调时按 fail-open 放行。
     const messageTargetRefs = new Set()
     const messageTargetIds = new Map()
     const messageTargetIdOf = (args) => {
