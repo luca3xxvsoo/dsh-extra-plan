@@ -58,29 +58,29 @@
 
 | profile | 当前职责 | 本仓库 AI 边界 |
 |:--|:--|:--|
-| web | 直接安装核心包；由 `dsh-extra-plan-settings` 唯一全局 owner 启动内部同步、承载 12 项配置与官方 adapter | 不删除核心包/预设，不写生产 profile |
+| web | 直接安装核心包；由 `dsh-extra-plan-settings` 唯一全局 owner 启动内部同步、承载 11 项配置与官方 adapter | 不删除核心包/预设，不写生产 profile |
 
 ### settings-only 保存与 AgentPreset 生命周期（硬合同）
 
 - **首次启动**：唯一规范 settings 行提供合法设置或默认值，整组五份 definition 和官方 adapter 在任何注册前先预检，之后按主 1 份、角色 4 份顺序取得句柄，不阻塞或写入 ConfigEditor。五个句柄不等于宿主健康；宿主不允许同 ID 并挂，也不提供整组原子替换。
-- **已注册 owner 不重挂**：显式保存仍由 ConfigEditor 写盘。设置通知和无关结构通知都不替换现有五份，adapter register/dispose 增量为 0/0；后台启用补写独立进行，卸载不等补写。只有绑定了订阅回调才解析、复制并串行交付完整 12 项与 6 键词表，订阅失败不挡注册。
+- **已注册 owner 不重挂**：显式保存仍由 ConfigEditor 写盘。设置通知和无关结构通知都不替换现有五份，adapter register/dispose 增量为 0/0；后台启用补写独立进行，卸载不等补写。只有绑定了订阅回调才解析、复制并串行交付完整 11 项与 6 键词表，订阅失败不挡注册。
 - **首挂失败**：缺活动行或注册调用前的失败可由后续通知补试，同一时间只做一次，不自循环。发生注册错误后只逆序清理本轮已获句柄，不猜测受影响 ID 的归属或在当前 owner 自动重试，留待正规重载。诊断阶段为 initialMount，单项注册错误的消息为 mount <presetId> failed: <detail>，此时清理异常阶段为 rollback:<presetId>；正规卸载逆序尝试并保留首错。
-- 11 项（`anchoredBootstrap`、`creativeMode`、`webFetch`、`runcodeCatchGate`、`crossProviderPlannerModel`、`plannerModel`、`plannerPromptSuffix`、`exploreBudget`、`modelProbeTimeoutSeconds`、`otherAgentModel`、`reviewerUsesPlannerModel`）保持同进程热读；仅 `toolPresentationMode` 是 1 项在 settings owner 真正重载时应用的装载期投影（用户正常路径为重启）（`modelProbeTimeoutSeconds` 保存后仅供下一次新选路取值；`webFetch` 关断由运行期 `restrict` deny `web_fetch` 在下一 `step` 生效，免重启）；toolPresentationMode 切换后必须新开会话，原会话不可继续（见台账 ⑭）。完整 6 键 `gateWords` 立即持久化，但当前 apply 词表不原地替换，需重启后由 HUMAN 验证新词/旧词拒绝/非法词按同口径回落资产默认并补齐。配置本身同进程热读，但模型/路由类开关对已存在的子代理不重算，故 UI 标注「新会话/新子代理生效」。生成器按[验收顺序](#验收顺序)中的 `DSH_INSTALL_ROOT`+`host-preload` 前缀运行（缺 js-yaml 即表示未带代码根前置）；仅在无法使用 host-preload 前缀时，才用 `NODE_PATH` 指向 profile 的 `node_modules` 兜底。
-- **同源检查项**：改动 `anchoredBootstrap` 或 `creativeMode` 任一路的可见面裁剪逻辑，必须同步核对另一路，并跑 step-04 的同源结构断言（`restrict(` 仅 1 处且位于 `armToolRestriction` 内、三个开关（`anchoredBootstrap`/`creativeMode`/`webFetch`）的 arm 均调用 `armToolRestriction`）。
+- 10 项（`anchoredBootstrap`、`creativeMode`、`runcodeCatchGate`、`crossProviderPlannerModel`、`plannerModel`、`plannerPromptSuffix`、`exploreBudget`、`modelProbeTimeoutSeconds`、`otherAgentModel`、`reviewerUsesPlannerModel`）保持同进程热读；仅 `toolPresentationMode` 是 1 项在 settings owner 真正重载时应用的装载期投影（用户正常路径为重启）（`modelProbeTimeoutSeconds` 保存后仅供下一次新选路取值）；toolPresentationMode 切换后必须新开会话，原会话不可继续（见台账 ⑭）。完整 6 键 `gateWords` 立即持久化，但当前 apply 词表不原地替换，需重启后由 HUMAN 验证新词/旧词拒绝/非法词按同口径回落资产默认并补齐。配置本身同进程热读，但模型/路由类开关对已存在的子代理不重算，故 UI 标注「新会话/新子代理生效」。生成器按[验收顺序](#验收顺序)中的 `DSH_INSTALL_ROOT`+`host-preload` 前缀运行（缺 js-yaml 即表示未带代码根前置）；仅在无法使用 host-preload 前缀时，才用 `NODE_PATH` 指向 profile 的 `node_modules` 兜底。
+- **同源检查项**：改动 `anchoredBootstrap` 或 `creativeMode` 任一路的可见面裁剪逻辑，必须同步核对另一路，并跑 step-04 的同源结构断言（`restrict(` 仅 1 处且位于 `armToolRestriction` 内、两个开关（`anchoredBootstrap`/`creativeMode`）的 arm 均调用 `armToolRestriction`）。
 - 自动结果必须分别记录 PASS/FAIL/SKIP/INCOMPLETE/HUMAN/NOT-RUN；SKIP、HUMAN 不销账，真实 Harness 重启、消息链、生产 profile 与 adapter 完整工具图保持 HUMAN。
 
 ### 生产注入与证据范围
 
 - `settings.js` 在 `ctx.inject(['configEditor'])` 的 child 上挂 `mountPresetSync`，同步器读取 `child.configEditor`；可选 `onSettledSettings` 未由生产入口绑定。get-only 不等于挂载成功。
 - 设置页脚本使用受控 host-proxy 四态：正常态必须记录外层 without-inject 门槛、ctx.get、child 身份、effect/cleanup、adapter 顺序；get-only/no-op-inject 输出 `HUMAN scope=HOST-PROXY-GET-ONLY`；inject-throws、child-missing-configEditor 必须保留结构化失败。
-- 保存证据对拍合并后的完整 12 项 values 和 6 键 gateWords，不拿活动页稀疏操作当成完整配置；有订阅者时另外对拍独立通知快照。当前生产入口未订阅，已挂组收到通知不构造快照。既有 throw/reject/hang/no-remount 合同继续执行。
+- 保存证据对拍合并后的完整 11 项 values 和 6 键 gateWords，不拿活动页稀疏操作当成完整配置；有订阅者时另外对拍独立通知快照。当前生产入口未订阅，已挂组收到通知不构造快照。既有 throw/reject/hang/no-remount 合同继续执行。
 - 证据生成器每次新建 runId，SOURCE-MANIFEST 按取证脚本实际声明的源文件记录备份 bytes/SHA-256；不得把某次任务的固定文件数当通用规模。旧证据只读对拍。缺少真实宿主、生产 profile、GUI、消息链和重启一律是 HUMAN，不能改写为 PASS。
 
 ## 唯一 settings 行与保存终态维护规则
 
 - 只允许 canonical `id=dsh-extra-plan-settings/name=dsh-extra-plan/settings` 作为新写入目标；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，也不编辑/删除真实旧行；`rawRowCount/canonicalNameCount` 任一不满足唯一条件时，本次写入必须拒绝，不得以任何旧行数据或缓存放行。
 - canonical 重复行规划器只在临时 fixture 执行，不用于两个历史配置 ID 迁移；必须保留无关注释、`!!js` 和用户字段，并给出 before/after bytes/SHA 与唯一 rollback bytes；生产 duplicate 行清理、部署和重启由 HUMAN 执行。
-- 单字段 UI 测试同时核对单条 set 与合并后的完整 12 项 values + 6 键 gateWords；`creativeMode` 的自动通过只证明 patch 已立即持久化，不证明重启前运行时行为。
+- 单字段 UI 测试同时核对单条 set 与合并后的完整 11 项 values + 6 键 gateWords；`creativeMode` 的自动通过只证明 patch 已立即持久化，不证明重启前运行时行为。
 
 ## 验收顺序
 
@@ -151,7 +151,7 @@
 
 ## P2-4 生成链
 
-作者值在 `assets/presets/extra-plan/agent.cordis.yml`；`runtimeDefaultsFromTemplate` 按十一项 sourceLocator 完整解析并由 `renderRuntimeDefaults` 生成 `DEFAULT_SETTINGS` 与兼容别名，运行时不解析作者 YAML。迁移顺序固定为：先改/校验生成器并生成新导出，再切换 settings-contract、Config/fallback、快照、同步和 client 消费者；未确认新导出前不得切消费者。
+作者值在 `assets/presets/extra-plan/agent.cordis.yml`；`runtimeDefaultsFromTemplate` 按十项 sourceLocator 完整解析并由 `renderRuntimeDefaults` 生成 `DEFAULT_SETTINGS` 与兼容别名，运行时不解析作者 YAML。迁移顺序固定为：先改/校验生成器并生成新导出，再切换 settings-contract、Config/fallback、快照、同步和 client 消费者；未确认新导出前不得切消费者。
 
 `client.js` 的 `EXTRA_FIELDS`/`HOST_ROW_FIELDS`/`ALL_FIELDS` 只允许生成器替换成对标记区块，标记内只派生 UI metadata，不带默认值、validator 或宿主对象，禁止手工编辑。默认仓库路径一并发布七个输出（运行时常量、主 definition、四角色 definition、client）；自定义 source/output 默认关闭仓库 client，显式 client source/output 才启用。
 

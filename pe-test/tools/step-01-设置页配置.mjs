@@ -64,7 +64,7 @@ const INSTALL_ANCHOR = OFFICIAL_ROOT === undefined ? undefined : (existsSync(joi
 
 const patchText = readFileSync(join(REPO_ROOT, 'cordis.patch.yml'), 'utf8')
 const clientText = readFileSync(join(REPO_ROOT, 'lib/client.js'), 'utf8')
-const keys = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
+const keys = ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
 
 let pass = 0
 let fail = 0
@@ -114,7 +114,7 @@ const configKeySetMatches = JSON.stringify([...configKeys].sort()) === JSON.stri
 check('V03 patch 顶层公开 insert 恰一行且稳定 id=dsh-extra-plan-settings', Array.isArray(patch) && patch.length === 1 && Array.isArray(patch[0].insert) && patch[0].insert.length === 1 && patch[0].insert[0].id === 'dsh-extra-plan-settings')
 
 
-check('V03 descriptor 与 Config 实际字段集合均恰12项且包含十一项热读与一项宿主值', descriptorKeys.length === 12 && configKeys.length === 12 && configKeySetMatches && JSON.stringify([...configKeys].sort()) === JSON.stringify(keys.slice().sort()) && descriptorKeys.includes('webFetch') && descriptorKeys.includes('toolPresentationMode'))
+check('V03 descriptor 与 Config 实际字段集合均恰11项且包含十项热读与一项宿主值', descriptorKeys.length === 11 && configKeys.length === 11 && configKeySetMatches && JSON.stringify([...configKeys].sort()) === JSON.stringify(keys.slice().sort()) && descriptorKeys.includes('toolPresentationMode'))
 
 
 
@@ -162,7 +162,7 @@ if (TARGET_INSTALL_ROOT === undefined) {
 }
 
 const gateWords = { routeMain: '甲', routeExecutor: '丁', routePlan: '乙', routeDisagree: '丙', purposeRefine: '己', purposeRedo: '庚' }
-const initial = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'stable-model', plannerPromptSuffix: 'suffix', exploreBudget: 19, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false, gateWords }
+const initial = { anchoredBootstrap: true, creativeMode: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'stable-model', plannerPromptSuffix: 'suffix', exploreBudget: 19, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false, gateWords }
 function makeEditor(config = initial, documentPath = '', options = {}) {
   const layers = options.layers
   const inherited = structuredClone(layers?.inherited ?? {})
@@ -507,7 +507,7 @@ function createFsAccessProbe(entries) {
   }
   return { install, restore, count: (name) => counts[name] || 0 }
 }
-const syncValues = { anchoredBootstrap: false, creativeMode: true, webFetch: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'planner-sync-test', plannerPromptSuffix: 'sync-suffix-test', exploreBudget: 37, modelProbeTimeoutSeconds: 5, otherAgentModel: 'other-sync-test', reviewerUsesPlannerModel: true }
+const syncValues = { anchoredBootstrap: false, creativeMode: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'planner-sync-test', plannerPromptSuffix: 'sync-suffix-test', exploreBudget: 37, modelProbeTimeoutSeconds: 5, otherAgentModel: 'other-sync-test', reviewerUsesPlannerModel: true }
 const syncGateWords = { routeMain: '甲', routeExecutor: '丁', routePlan: '乙', routeDisagree: '丙', purposeRefine: '己', purposeRedo: '庚' }
 
 
@@ -519,9 +519,9 @@ const liveDir = join(liveRoot, 'profiles', 'web')
 mkdirSync(liveDir, { recursive: true })
 const livePath = join(liveDir, 'cordis.patch.yml')
 const liveCapability = (name) => ({ name, path: livePath, type: 'file', purpose: 'config-editor', access: 'read' })
-const hotKeys = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
-const hotGetters = { anchoredBootstrap: 'anchoredBootstrap', creativeMode: 'creativeMode', webFetch: 'webFetch', runcodeCatchGate: 'runcodeCatchGate', crossProviderPlannerModel: 'crossProviderPlannerModel', plannerModel: 'plannerModel', plannerPromptSuffix: 'plannerPromptSuffix', exploreBudget: 'exploreBudget', modelProbeTimeoutSeconds: 'modelProbeTimeoutSeconds', otherAgentModel: 'otherAgentModel', reviewerUsesPlannerModel: 'reviewerUsesPlannerModel' }
-const hotNext = { anchoredBootstrap: true, creativeMode: false, webFetch: false, runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'hot-model', plannerPromptSuffix: 'hot-suffix', exploreBudget: 47, modelProbeTimeoutSeconds: 7, otherAgentModel: 'hot-other', reviewerUsesPlannerModel: false }
+const hotKeys = ['anchoredBootstrap', 'creativeMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
+const hotGetters = { anchoredBootstrap: 'anchoredBootstrap', creativeMode: 'creativeMode', runcodeCatchGate: 'runcodeCatchGate', crossProviderPlannerModel: 'crossProviderPlannerModel', plannerModel: 'plannerModel', plannerPromptSuffix: 'plannerPromptSuffix', exploreBudget: 'exploreBudget', modelProbeTimeoutSeconds: 'modelProbeTimeoutSeconds', otherAgentModel: 'otherAgentModel', reviewerUsesPlannerModel: 'reviewerUsesPlannerModel' }
+const hotNext = { anchoredBootstrap: true, creativeMode: false, runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'hot-model', plannerPromptSuffix: 'hot-suffix', exploreBudget: 47, modelProbeTimeoutSeconds: 7, otherAgentModel: 'hot-other', reviewerUsesPlannerModel: false }
 const liveMatrixRoot = makeWRoot('settings-live-config-matrix')
 const liveMatrixWarnings = []
 const liveMatrixWarn = console.warn
@@ -548,7 +548,7 @@ try {
   writeFileSync(liveMatrixPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: { ...syncValues, ...hotNext } }]), 'utf8')
   const matrixRecovered = Object.fromEntries(hotKeys.map((key) => [key, liveMatrixConfig.get(hotGetters[key], { session: { header: { cwd: liveMatrixRoot } } })]))
   const matrixRecoveredOk = hotKeys.every((key) => Object.is(matrixRecovered[key], hotNext[key]))
-  check('G5 A可读→B缺失→B可读：11项回退/恢复且缺失最多一次告警', matrixHotReadOk && matrixFallbackOk && matrixRecoveredOk && matrixWarningsAfterMissing === 1 && liveMatrixWarnings.length === 1)
+  check('G5 A可读→B缺失→B可读：10项回退/恢复且缺失最多一次告警', matrixHotReadOk && matrixFallbackOk && matrixRecoveredOk && matrixWarningsAfterMissing === 1 && liveMatrixWarnings.length === 1)
 } finally {
   console.warn = liveMatrixWarn
   rmSync(liveMatrixRoot, { recursive: true, force: true })
@@ -726,10 +726,10 @@ const generatedDefinition = parsePresetYaml(readFileSync(join(REPO_ROOT, 'assets
 const restartRows = generatedDefinition.plugins || []
 const restartWeb = restartRows.find((row) => row && row.id === 'tool-web')
 const restartPresentation = restartRows.find((row) => row && (row.id === 'tool-executor-native' || row.id === 'tool-executor-ptc'))
-// 热读键集合取 settings contract 的 EXTRA_PLAN 组（11 项，含 webFetch）；toolPresentationMode 属装载期宿主行投影。
+// 热读键集合取 settings contract 的 EXTRA_PLAN 组（10 项）；toolPresentationMode 属装载期宿主行投影。
 const restartHotKeys = presetSettings.EXTRA_PLAN_SETTING_DEFINITIONS.map((item) => item.key)
 const restartOk = restartWeb !== undefined && restartWeb.config !== undefined && restartWeb.config.fetch === true && restartPresentation !== undefined && restartPresentation.config === undefined &&
-  restartHotKeys.length === 11 && restartHotKeys.includes('webFetch') && !restartHotKeys.includes('toolPresentationMode')
+  restartHotKeys.length === 10 && !restartHotKeys.includes('toolPresentationMode')
 check('RESTART_1_DEFINITION_PROJECTION_REMAINS_LOAD_TIME', restartOk)
 const oldRuntime = createGateRuntime(syncGateWords)
 const restartGate = Object.fromEntries(GATE_WORD_FIELDS.map((item, index) => [item.field, '重词' + index]))
@@ -1085,7 +1085,7 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
   Object.defineProperty(result, 'recoveryReadAttempts', { get: () => recoveryReadAttempts })
   return result
 }
-const values = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'm', plannerPromptSuffix: 's', exploreBudget: 18, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false }
+const values = { anchoredBootstrap: true, creativeMode: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'm', plannerPromptSuffix: 's', exploreBudget: 18, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false }
 function walkTree(node, output = []) {
   if (node === null || node === undefined) return output
   if (Array.isArray(node)) { for (const child of node) walkTree(child, output); return output }
@@ -1101,7 +1101,7 @@ function fieldRowsOf(view) {
   }))
 }
 const UI_FIELD_ORDER = {
-  generalSection: ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate'],
+  generalSection: ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runcodeCatchGate'],
   proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel', 'modelProbeTimeoutSeconds'],
 }
 // 只调整可见顺序；批量提交仍使用原字段顺序。
@@ -1176,7 +1176,7 @@ const remoteOk = (value) => ({ ok: true, value })
 const catalog = (...groups) => ({ groups: groups.map((models) => ({ models: models.map((id) => ({ id, name: 'display-' + id })) })), failures: [] })
 function uiFieldContractOk(rows, label) {
   if (!isDeepStrictEqual(rows.map((row) => row.key), UI_FIELD_ORDER[label])) return false
-  const booleanKeys = new Set(['anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate', 'crossProviderPlannerModel', 'reviewerUsesPlannerModel'])
+  const booleanKeys = new Set(['anchoredBootstrap', 'creativeMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'reviewerUsesPlannerModel'])
   const restartScopeKeys = []
   for (const row of rows) {
     const hintScope = hintScopeOf(row.hint)
@@ -1200,7 +1200,7 @@ function uiFieldContractOk(rows, label) {
   return isDeepStrictEqual(restartScopeKeys, label === 'generalSection' ? RESTART_SCOPE_KEYS : [])
 }
 async function exerciseInteractiveControls(snapshot, label, options = {}) {
-  const target = options.target === undefined ? { anchoredBootstrap: false, creativeMode: true, webFetch: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'interactive-model', plannerPromptSuffix: 'changed\n"suffix\\path', exploreBudget: 27, modelProbeTimeoutSeconds: 7, otherAgentModel: 'child-model', reviewerUsesPlannerModel: true } : options.target
+  const target = options.target === undefined ? { anchoredBootstrap: false, creativeMode: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'interactive-model', plannerPromptSuffix: 'changed\n"suffix\\path', exploreBudget: 27, modelProbeTimeoutSeconds: 7, otherAgentModel: 'child-model', reviewerUsesPlannerModel: true } : options.target
   const harness = makeClientHarness(snapshot, true, false, false, { ...options, modelCatalog: () => remoteOk(catalog(['interactive-model', 'child-model'])) })
   const rows = fieldRowsOf(showTab(harness, label))
   for (const row of rows) {
@@ -1221,7 +1221,7 @@ async function exerciseClient(snapshot, outcome, expectedKind, label, savingInit
   const harness = makeClientHarness(snapshot, outcome, false, savingInitial)
   const view = harness.renderDetail()
   if (view === undefined || view.button === undefined) { check(label + ' 渲染保存按钮', false); return harness }
-  await saveEdit(harness, 'webFetch', true)
+  await saveEdit(harness, 'creativeMode', true)
   const gotKind = messageKind(harness)
   check(label + ' 提示状态正确', gotKind === expectedKind)
   return harness
@@ -1257,14 +1257,14 @@ const tabsHarness = makeClientHarness(readySnapshot)
 const homeTab = tabsHarness.renderDetail()
 check('默认通用，Tab 与面板关联、当前页一个保存', homeTab.tabs.length === 2 && homeTab.tabs.map((tab) => tab.children[0]).join(',') === 'generalSection,proSection' && homeTab.tabs.map((tab) => tab.props['aria-selected']).join(',') === 'true,false' && homeTab.tabs[0].props['aria-controls'] === homeTab.panel.props.id && homeTab.tabs[0].props.id === homeTab.panel.props['aria-labelledby'] && homeTab.tabs[1].props['aria-controls'] === undefined && homeTab.buttons.length === 1 && rowOf(tabsHarness, 'plannerModel') === undefined)
 await homeTab.button.props.onClick()
-changeControl(tabsHarness, 'webFetch', true)
+changeControl(tabsHarness, 'creativeMode', true)
 const tabArrow = keyEvent('ArrowRight')
 homeTab.tabs[0].props.onKeyDown(tabArrow)
 const firstPro = tabsHarness.renderDetail()
-check('键盘切到子代理，放弃通用草稿且不保存', tabArrow.defaultPrevented && firstPro.tabs[1].props['aria-selected'] === true && firstPro.tabs[1].props['aria-controls'] === firstPro.panel.props.id && firstPro.tabs[0].props['aria-controls'] === undefined && firstPro.buttons.length === 1 && rowOf(tabsHarness, 'webFetch') === undefined && tabsHarness.calls.length === 0)
+check('键盘切到子代理，放弃通用草稿且不保存', tabArrow.defaultPrevented && firstPro.tabs[1].props['aria-selected'] === true && firstPro.tabs[1].props['aria-controls'] === firstPro.panel.props.id && firstPro.tabs[0].props['aria-controls'] === undefined && firstPro.buttons.length === 1 && rowOf(tabsHarness, 'creativeMode') === undefined && tabsHarness.calls.length === 0)
 changeControl(tabsHarness, 'plannerPromptSuffix', '丢弃的子代理草稿')
 showTab(tabsHarness, 'generalSection')
-check('切回通用读已保存值，两个方向切换都没有写入', rowOf(tabsHarness, 'webFetch').control.props.value === 'false' && tabsHarness.calls.length === 0)
+check('切回通用读已保存值，两个方向切换都没有写入', rowOf(tabsHarness, 'creativeMode').control.props.value === 'false' && tabsHarness.calls.length === 0)
 showTab(tabsHarness, 'proSection')
 check('切回子代理没有保留旧草稿', rowOf(tabsHarness, 'plannerPromptSuffix').control.props.value === values.plannerPromptSuffix)
 showTab(tabsHarness, 'generalSection')
@@ -1289,7 +1289,7 @@ tabsHarness.unmount()
 
 let finishSave
 const pendingHarness = makeClientHarness(readySnapshot, () => new Promise((resolve) => { finishSave = resolve }))
-changeControl(pendingHarness, 'webFetch', true)
+changeControl(pendingHarness, 'creativeMode', true)
 const beforeSave = pendingHarness.renderDetail()
 const pendingSave = beforeSave.button.props.onClick()
 await beforeSave.button.props.onClick()
@@ -1579,7 +1579,7 @@ const ptcRow = interactive.rows.find((row) => row.key === 'toolPresentationMode'
 const ptcOptions = (ptcRow?.control?.children || []).flatMap((child) => Array.isArray(child) ? child : [child]).map((option) => option?.props?.value)
 check('V05 工具执行器控件结构化事实：类型 select 且选项集合恰为 native/ptc', ptcRow !== undefined && ptcRow.control?.type === 'select' && JSON.stringify([...ptcOptions].sort()) === JSON.stringify(['native', 'ptc']))
 const successClient = await exerciseClient(readySnapshot, true, 'ok', 'V05 实际 lazy client 成功保存')
-check('V05 成功保存恰一次本页字段 set，revision 正确', isDeepStrictEqual(successClient.calls, [{ revision: 42, ops: [{ op: 'set', path: ['webFetch'], value: true }] }]))
+check('V05 成功保存恰一次本页字段 set，revision 正确', isDeepStrictEqual(successClient.calls, [{ revision: 42, ops: [{ op: 'set', path: ['creativeMode'], value: true }] }]))
 await exerciseClient(readySnapshot, false, 'error', 'V05 mutate=false 不显示保存成功')
 await exerciseClient(readySnapshot, 'throw', 'error', 'V05 mutate抛错不显示保存成功')
 const clientPutAccepted = makeClientHarness(readySnapshot, true, false, false)
@@ -1587,16 +1587,16 @@ const acceptedPutView = clientPutAccepted.renderDetail()
 if (acceptedPutView === undefined || acceptedPutView.button === undefined) {
   check('UI双步保存 accepted 渲染保存按钮', false)
 } else {
-  await saveEdit(clientPutAccepted, 'webFetch', true)
+  await saveEdit(clientPutAccepted, 'creativeMode', true)
   check('UI双步保存 accepted 恰一次同源单项 mutate、提示 saved 且不再发起任何 fetch', clientPutAccepted.calls.length === 1 && clientPutAccepted.calls[0].ops.length === 1 && messageKind(clientPutAccepted) === 'ok' && messageText(clientPutAccepted) === 'saved' && clientPutAccepted.fetchCalls.length === 0)
 }
 const clientPutRejected = makeClientHarness(readySnapshot, false)
 const rejectedPutView = clientPutRejected.renderDetail()
-if (rejectedPutView !== undefined && rejectedPutView.button !== undefined) await saveEdit(clientPutRejected, 'webFetch', true)
+if (rejectedPutView !== undefined && rejectedPutView.button !== undefined) await saveEdit(clientPutRejected, 'creativeMode', true)
 check('UI双步保存 mutate 失败（false）→ 无 PUT 且提示 savedPartial', clientPutRejected.fetchCalls.length === 0 && messageKind(clientPutRejected) === 'error' && messageText(clientPutRejected) === 'savedPartial')
 const clientPutThrown = makeClientHarness(readySnapshot, 'throw')
 const thrownPutView = clientPutThrown.renderDetail()
-if (thrownPutView !== undefined && thrownPutView.button !== undefined) await saveEdit(clientPutThrown, 'webFetch', true)
+if (thrownPutView !== undefined && thrownPutView.button !== undefined) await saveEdit(clientPutThrown, 'creativeMode', true)
 check('UI双步保存 mutate 抛错 → 无 PUT 且提示 savedPartial', clientPutThrown.fetchCalls.length === 0 && messageKind(clientPutThrown) === 'error' && messageText(clientPutThrown) === 'savedPartial')
 const readOnly = makeClientHarness({ ...readySnapshot, writable: false }, true)
 const readOnlyView = showTab(readOnly, 'proSection')
@@ -1649,16 +1649,16 @@ staleClient.renderDetail()
 const conflictKind = messageKind(staleClient)
 const conflictCall = staleClient.calls[0]
 check('V05 Q04 旧回调携rev42被当前rev43拒绝并恢复新快照，错误而非Saved', staleClient.calls.length === 1 && conflictCall.revision === 42 && conflictKind === 'error' && staleClient.notificationCount === 2 && staleClient.activeListeners === 1)
-await saveEdit(staleClient, 'webFetch', true)
+await saveEdit(staleClient, 'creativeMode', true)
 staleClient.renderDetail()
 const accepted43 = staleClient.calls.at(-1)
-check('V05 Q04 版本冲突恢复后只用新 revision 写本页新增修改', staleClient.calls.length === 2 && accepted43.revision === 43 && isDeepStrictEqual(opValues(accepted43), { webFetch: true }) && messageKind(staleClient) === 'ok')
+check('V05 Q04 版本冲突恢复后只用新 revision 写本页新增修改', staleClient.calls.length === 2 && accepted43.revision === 43 && isDeepStrictEqual(opValues(accepted43), { creativeMode: true }) && messageKind(staleClient) === 'ok')
 
 const recoveryFailureClient = makeClientHarness(readySnapshot, true, false, false, { recoveryFailure: true })
 const recoveryOldButton = recoveryFailureClient.renderDetail().button
 recoveryFailureClient.notify(snapshot43)
 recoveryFailureClient.renderDetail()
-changeControl(recoveryFailureClient, 'webFetch', true)
+changeControl(recoveryFailureClient, 'creativeMode', true)
 await recoveryOldButton.props.onClick()
 recoveryFailureClient.renderDetail()
 check('V05 Q04 独立恢复读取失败显示错误、无Saved且不新增第二条持久写', recoveryFailureClient.calls.length === 1 && recoveryFailureClient.calls[0].revision === 42 && recoveryFailureClient.recoveryReadAttempts === 1 && messageKind(recoveryFailureClient) === 'error')
@@ -2078,7 +2078,7 @@ for (const cancelMount of [false, true]) {
 // ── G5-WORKER：root effect 独立生命周期、apply/API 非阻塞与幂等卸载 ──
 {
   const lifecycleFixture = makeSyncFixture()
-  const lifecycleEditor = makeEditor({ ...syncValues, gateWords: syncGateWords, webFetch: false }, lifecycleFixture.webPatch, { persistDocument: true, profileContext: lifecycleFixture.webProfileContext })
+  const lifecycleEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, lifecycleFixture.webPatch, { persistDocument: true, profileContext: lifecycleFixture.webProfileContext })
   const lifecycleRun = await start(lifecycleEditor, { mount: true })
   const childCleanupBefore = lifecycleRun.lifecycle.cleanup
   try {
@@ -2136,7 +2136,7 @@ for (const cancelMount of [false, true]) {
     "})",
   ].join('\n')
   writeFileSync(busyWorkerFile, busyWorkerSource, 'utf8')
-  const busyEditor = makeEditor({ ...syncValues, gateWords: syncGateWords, webFetch: false }, busyFixture.webPatch, { persistDocument: true, profileContext: busyFixture.webProfileContext })
+  const busyEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, busyFixture.webPatch, { persistDocument: true, profileContext: busyFixture.webProfileContext })
   const BusyWorker = class extends originalWorker {
     constructor(_url, options) { super(busyWorkerFile, options) }
   }
@@ -2180,7 +2180,7 @@ for (const cancelMount of [false, true]) {
   })
   const failedWorkerArchive = join(failedWorkerLedgerDir, 'extra-plan-usage-ledger.jsonl')
   const failedWorkerDiagnostic = join(failedWorkerLedgerDir, 'extra-plan-usage-errors.jsonl')
-  const failedWorkerEditor = makeEditor({ ...syncValues, gateWords: syncGateWords, webFetch: false }, failedWorkerFixture.webPatch, { persistDocument: true, profileContext: failedWorkerFixture.webProfileContext })
+  const failedWorkerEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, failedWorkerFixture.webPatch, { persistDocument: true, profileContext: failedWorkerFixture.webProfileContext })
   const failureWarnings = []
   const previousWarn = console.warn
   let failedWorkerRun
@@ -2208,7 +2208,7 @@ for (const cancelMount of [false, true]) {
     rmSync(failedWorkerFixture.root, { recursive: true, force: true })
   }
   const earlyFixture = makeSyncFixture()
-  const earlyEditor = makeEditor({ ...syncValues, gateWords: syncGateWords, webFetch: false }, earlyFixture.webPatch, { persistDocument: true, profileContext: earlyFixture.webProfileContext })
+  const earlyEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, earlyFixture.webPatch, { persistDocument: true, profileContext: earlyFixture.webProfileContext })
   let earlyError
   try {
     await start(earlyEditor, { mount: true, hostProxyMode: 'inject-throws' })
@@ -2373,7 +2373,7 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
       corePluginModule.apply(ctx, { gateWords: syncGateWords })
     }
     const openCleanupRun = async (fixture, rootIdentity, settingsModule = cleanupSettingsModule, withReady = true) => {
-      const editor = makeEditor({ ...syncValues, gateWords: syncGateWords, webFetch: false }, fixture.webPatch, { persistDocument: true, profileContext: fixture.webProfileContext })
+      const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { persistDocument: true, profileContext: fixture.webProfileContext })
       const ready = createCleanupAppReady()
       const run = await start(editor, { appReady: withReady ? ready.service : undefined, rootIdentity, settingsModule })
       const opened = { run, ready, fixture, closed: false }
@@ -2475,7 +2475,7 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
     await closeCleanupRun(cancelRun)
     await closeCleanupRun(reOwnerRun)
     const noRootReady = createCleanupAppReady()
-    const noRootEditor = makeEditor({ ...syncValues, gateWords: syncGateWords, webFetch: false })
+    const noRootEditor = makeEditor({ ...syncValues, gateWords: syncGateWords })
     const noRootScheduleBefore = timerStats.scheduled
     const noRootRun = await start(noRootEditor, { appReady: noRootReady.service, rootIdentity: {}, settingsModule: cleanupSettingsModule })
     check('G3 无H根不调度且只给可观测跳过告警', timerStats.scheduled === noRootScheduleBefore && warningLines.some((line) => line.includes('diagnostic log prune skipped: no-host-root')))
@@ -2569,7 +2569,7 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
   }
   const nextImmediate = () => new Promise((resolve) => setImmediate(resolve))
   const openReadyRun = async (fixture) => {
-    const editor = makeEditor({ ...syncValues, gateWords: syncGateWords, webFetch: false }, fixture.webPatch, { persistDocument: true, profileContext: fixture.webProfileContext })
+    const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { persistDocument: true, profileContext: fixture.webProfileContext })
     const ready = createFakeAppReady()
     const run = await start(editor, { mount: true, appReady: ready.service })
     return { run, ready }

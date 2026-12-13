@@ -458,7 +458,7 @@ check('runtime-static 空值与其他原始错误形状不改', [runtimeStatic.c
 // ── CFG 系列：主插件 loader Config 真实导入、默认值与边界 ────────────────
 const CONFIG_KEYS = [
   'gateWords', 'planTool', 'savePlanDir', 'plannerModel', 'otherAgentModel', 'exploreBudget', 'modelProbeTimeoutSeconds',
-  'plannerPromptSuffix', 'anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate',
+  'plannerPromptSuffix', 'anchoredBootstrap', 'creativeMode', 'runcodeCatchGate',
   'crossProviderPlannerModel', 'bootstrapPersona', 'bootstrapReadHint', 'bootstrapShellTools',
   'bootstrapCommonTools', 'usageLedger', 'diagFile', 'reviewerUsesPlannerModel',
 ]
@@ -6422,12 +6422,12 @@ const badPtc = [um(), ptcStart('mx-bad', 'extra_plan_gate', { bad: true }), { ty
 check('F-MATRIX 坏形状/未配对普通事件忽略', deriveFlowState(badNative, gateRuntime), FLOW_NONE)
 check('F-MATRIX 坏形状/未配对 PTC事件忽略', deriveFlowState(badPtc, gateRuntime), FLOW_NONE)
 
-// ── CFG-DEFAULT：十一项默认、显式 false/空串与角色边界独立期望 ──
+// ── CFG-DEFAULT：十项热读 + 一项宿主行默认、显式 false/空串与角色边界独立期望 ──
 // 默认值不在测试内落第二份：插件配置类键与资产 YAML（真源）对拍，设置页独有键与 settings 生成真源对拍；键集合仍显式锁定。
-const EXPECTED_SETTINGS_KEYS = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
+const EXPECTED_SETTINGS_KEYS = ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
 const defaultSettingsValues = createDefaultSettings()
-checkTrue('CFG-DEFAULT createDefaultSettings 恰十一键且默认值与资产 YAML/settings 真源对拍', isDeepStrictEqual(Object.keys(defaultSettingsValues).sort(), EXPECTED_SETTINGS_KEYS.slice().sort()) && EXPECTED_SETTINGS_KEYS.every((key) => isDeepStrictEqual(defaultSettingsValues[key], Object.hasOwn(assetExtraPlanConfig, key) ? assetExtraPlanConfig[key] : DEFAULT_SETTINGS[key])))
-const explicitSettings = { anchoredBootstrap: false, creativeMode: false, webFetch: false, toolPresentationMode: 'ptc', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '', exploreBudget: 1, modelProbeTimeoutSeconds: 7, otherAgentModel: '', reviewerUsesPlannerModel: false }
+checkTrue('CFG-DEFAULT createDefaultSettings 恰十一键（十项热读 + 一项宿主行）且默认值与资产 YAML/settings 真源对拍', isDeepStrictEqual(Object.keys(defaultSettingsValues).sort(), EXPECTED_SETTINGS_KEYS.slice().sort()) && EXPECTED_SETTINGS_KEYS.every((key) => isDeepStrictEqual(defaultSettingsValues[key], Object.hasOwn(assetExtraPlanConfig, key) ? assetExtraPlanConfig[key] : DEFAULT_SETTINGS[key])))
+const explicitSettings = { anchoredBootstrap: false, creativeMode: false, toolPresentationMode: 'ptc', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '', exploreBudget: 1, modelProbeTimeoutSeconds: 7, otherAgentModel: '', reviewerUsesPlannerModel: false }
 let explicitResolved = null
 try { explicitResolved = SETTINGS_CONFIG(explicitSettings) } catch {}
 const explicitResolvedValues = explicitResolved === null ? null : Object.fromEntries(Object.entries(explicitResolved).map(([key, reference]) => [key, typeof reference?.get === 'function' ? reference.get() : reference]))

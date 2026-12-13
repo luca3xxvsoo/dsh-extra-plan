@@ -19,6 +19,8 @@
 
 ## 当前兼容与安全边界
 
+- 宿主接触边界——`lib/host` 是唯一允许接触宿主对象的目录（`ctx`、`@deepseek-ai/*` import、服务读取一律进 `lib/host`）；非 host 文件只能引用其 R7 登记导出，`lib/host` 新增导出须人工登记围栏 `R7.allowedExports` 并重生成台账 ⑯；细则见[ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)。
+
 - save_probe 的证据引用根为 W 工作区、H 数据根与已注册 Host capability；宿主只读代码根 `installRoot` 的形态与注册条件见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（双根合同 B1a）。该根仅用于引用宿主源码作为证据，不授予任何写权限。该口径与「`DSH_INSTALL_ROOT`+host-preload 只是独立只读代码根许可，不是数据 H」一致。
 
 - 当前声明范围为 dsh 单版本 `0.3.0-rc.1`（精确单值声明，不再声明旧版兼容区间）：版本真源为核心插件以[核心插件 package.json](<package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 仍为 `~3.19.0`。0.2.1 起的历史版本仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only，当前 main 不承载。该版本证据等级、NOT-RUN/HUMAN 状态与待复测项统一见[ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)的当前验证状态；局部静态/隔离证据不替代完整矩阵或生产实测，未执行项保持 `NOT-RUN`；生产、真实消息、`/preset`、question/approval、GUI 与模型行为仍需部署后 HUMAN 复测。

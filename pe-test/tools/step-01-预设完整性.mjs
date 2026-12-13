@@ -157,9 +157,9 @@ const locatorChecks = SETTING_DEFINITIONS.map((definition) => {
   const textMatches = findTextLocatorMatches(mainPresetText, definition.sourceLocator)
   return { definition, parsed, textMatches }
 })
-if (SETTING_DEFINITIONS.length === 12 && locatorChecks.every((item) => item.parsed.kind === 'ok' && item.textMatches.length === 1)) {
+if (SETTING_DEFINITIONS.length === 11 && locatorChecks.every((item) => item.parsed.kind === 'ok' && item.textMatches.length === 1)) {
   pass += 1
-  console.log('PASS  设置白名单恰有 11 个唯一 sourceLocator（第一文档权威声明内各命中 1 次）')
+  console.log('PASS  设置白名单恰有 10 个唯一 sourceLocator（第一文档权威声明内各命中 1 次）')
 } else {
   fail += 1
   console.log('FAIL  设置白名单 locator 不完整或有歧义')
@@ -191,9 +191,9 @@ if (otherDefinition !== undefined && otherDefinition.sourceLocator.rowId === 'ex
 }
 const plannerDefinition = SETTING_DEFINITIONS.find((item) => item.key === 'plannerModel')
 check('plannerModel descriptor 动态下拉且仍为原字符串合同', plannerDefinition?.ui.control === 'model-select' && plannerDefinition.scalarType === 'string' && plannerDefinition.validator('') && !plannerDefinition.validator(123) && plannerDefinition.normalize(' explicit-id ') === 'explicit-id', true)
-if (defaults.plannerModel === '' && defaults.crossProviderPlannerModel === false && defaults.creativeMode === false && defaults.exploreBudget === 18 && defaults.modelProbeTimeoutSeconds === 3 && defaults.otherAgentModel === '' && defaults.anchoredBootstrap === true && defaults.runcodeCatchGate === false && defaults.webFetch === false && defaults.toolPresentationMode === 'native' && defaults.reviewerUsesPlannerModel === false && defaults.plannerPromptSuffix === '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头') {
+if (defaults.plannerModel === '' && defaults.crossProviderPlannerModel === false && defaults.creativeMode === false && defaults.exploreBudget === 18 && defaults.modelProbeTimeoutSeconds === 3 && defaults.otherAgentModel === '' && defaults.anchoredBootstrap === true && defaults.runcodeCatchGate === false && defaults.toolPresentationMode === 'native' && defaults.reviewerUsesPlannerModel === false && defaults.plannerPromptSuffix === '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头') {
   pass += 1
-  console.log('PASS  新版模板 12 项默认值来自实际叶值（creativeMode=false，跨提供商=false，otherAgentModel=空串，验收者pro=false）')
+  console.log('PASS  新版模板 11 项默认值来自实际叶值（creativeMode=false，跨提供商=false，otherAgentModel=空串，验收者pro=false）')
 } else {
   fail += 1
   console.log('FAIL  新版模板默认值不符合验收锚点')
@@ -224,8 +224,8 @@ check('T1 作者源保留官方 preset registry 说明', agentText.includes('dsh
 // YAML exploreBudget 是作者真源，生成模块只保存派生 fallback；非法 source 不覆盖 sentinel。
 const packageJson = JSON.parse(readFileSync(coreManifestFile, 'utf8'))
 const generatedText = readFileSync(generatedFile, 'utf8')
-const EXPECTED_DEFAULT_SETTINGS = { anchoredBootstrap: true, creativeMode: false, webFetch: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头', exploreBudget: 18, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false }
-check('B2 导入生成物 DEFAULT_SETTINGS 恰十二键/值/冻结且旧别名同值', Object.isFrozen(DEFAULT_SETTINGS) && isDeepStrictEqual(DEFAULT_SETTINGS, EXPECTED_DEFAULT_SETTINGS) && DEFAULT_EXPLORE_BUDGET === DEFAULT_SETTINGS.exploreBudget && DEFAULT_PLANNER_PROMPT_SUFFIX === DEFAULT_SETTINGS.plannerPromptSuffix && resolveTemplateSettingDefault(agentText, 'exploreBudget') === DEFAULT_SETTINGS.exploreBudget && resolveTemplateSettingDefault(agentText, 'plannerPromptSuffix') === DEFAULT_SETTINGS.plannerPromptSuffix, true)
+const EXPECTED_DEFAULT_SETTINGS = { anchoredBootstrap: true, creativeMode: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头', exploreBudget: 18, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false }
+check('B2 导入生成物 DEFAULT_SETTINGS 恰十一键/值/冻结且旧别名同值', Object.isFrozen(DEFAULT_SETTINGS) && isDeepStrictEqual(DEFAULT_SETTINGS, EXPECTED_DEFAULT_SETTINGS) && DEFAULT_EXPLORE_BUDGET === DEFAULT_SETTINGS.exploreBudget && DEFAULT_PLANNER_PROMPT_SUFFIX === DEFAULT_SETTINGS.plannerPromptSuffix && resolveTemplateSettingDefault(agentText, 'exploreBudget') === DEFAULT_SETTINGS.exploreBudget && resolveTemplateSettingDefault(agentText, 'plannerPromptSuffix') === DEFAULT_SETTINGS.plannerPromptSuffix, true)
 
 check('B2 render 文本与已提交生成模块逐字一致', renderRuntimeDefaults(agentText) === generatedText, true)
 check('B2 definition render 与提交资产逐字一致且 package 仅装载 cordis.patch.yml', renderPresetDefinition(agentText, readFileSync(presetFile, 'utf8')) === definitionGeneratedText && JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).dsh.bundle.patch === './cordis.patch.yml', true)
@@ -338,7 +338,6 @@ try {
     '    modelProbeTimeoutSeconds: 3',
     '    plannerPromptSuffix: plain-suffix',
     '    reviewerUsesPlannerModel: false',
-    '    webFetch: false',
     '- id: tool-web',
     '  config:',
     '    fetch: true',
@@ -351,7 +350,7 @@ try {
   writeFileSync(validSource, validMini, 'utf8')
   const validRendered = renderRuntimeDefaults(validMini)
   generatorDefaults({ sourcePath: validSource, outputPath: validOutput })
-  check('B2 完整十一项 source/output 可生成并逐字等于 render', readFileSync(validOutput, 'utf8') === validRendered, true)
+  check('B2 完整十项 source/output 可生成并逐字等于 render', readFileSync(validOutput, 'utf8') === validRendered, true)
   const richSuffix = '前缀 "引号"\\路径\n换行'
   const richMini = validMini.replace('    plannerPromptSuffix: plain-suffix\n', '    plannerPromptSuffix: ' + JSON.stringify(richSuffix) + '\n')
   const richSource = join(generatorFixture, 'rich.yml')
@@ -378,7 +377,6 @@ try {
     ['missing-otherAgentModel', validMini.replace("    otherAgentModel: ''\n", '')],
     ['missing-exploreBudget', validMini.replace('    exploreBudget: 18\n', '')],
     ['missing-plannerPromptSuffix', validMini.replace('    plannerPromptSuffix: plain-suffix\n', '')],
-    ['missing-webFetch', validMini.replace('    webFetch: false\n', '')],
     ['missing-toolPresentationMode', validMini.replace('- id: tool-executor-native\n', '')],
     ['wrong-anchoredBootstrap', replaceLine(validMini, '    anchoredBootstrap: true', "    anchoredBootstrap: 'true'")],
     ['wrong-creativeMode', replaceLine(validMini, '    creativeMode: false', '    creativeMode: 0')],
@@ -388,7 +386,6 @@ try {
     ['wrong-otherAgentModel', replaceLine(validMini, "    otherAgentModel: ''", '    otherAgentModel: 18')],
     ['wrong-exploreBudget', replaceLine(validMini, '    exploreBudget: 18', "    exploreBudget: '18'")],
     ['wrong-plannerPromptSuffix', replaceLine(validMini, '    plannerPromptSuffix: plain-suffix', '    plannerPromptSuffix: 18')],
-    ['wrong-webFetch', replaceLine(validMini, '    webFetch: false', "    webFetch: 'false'")],
     ['wrong-toolPresentationMode', replaceLine(validMini, '- id: tool-executor-native', '- id: tool-executor-unknown')],
     ['duplicate-locator', validMini.replace('    plannerModel: deepseek-v4-pro\n', '    plannerModel: deepseek-v4-pro\n    plannerModel: another-model\n')],
     ['budget-zero', replaceLine(validMini, '    exploreBudget: 18', '    exploreBudget: 0')],
@@ -465,7 +462,7 @@ try {
   const clientBlockStart = generatedClientText.indexOf('// BEGIN GENERATED SETTINGS FIELDS')
   const clientBlockEnd = generatedClientText.indexOf('// END GENERATED SETTINGS FIELDS')
   const clientBlock = clientBlockStart >= 0 && clientBlockEnd > clientBlockStart ? generatedClientText.slice(clientBlockStart, clientBlockEnd) : ''
-  check('G3 client 只替换标记区块且区块外字节不变/metadata 无默认值与函数', outsideClientBlock(generatedClientText) === outsideClientBlock(clientSource) && ['anchoredBootstrap','creativeMode','webFetch','toolPresentationMode','runcodeCatchGate','crossProviderPlannerModel','plannerModel','plannerPromptSuffix','exploreBudget','modelProbeTimeoutSeconds','otherAgentModel','reviewerUsesPlannerModel'].every((key) => clientBlock.includes('\"key\":\"' + key + '\"')) && !clientBlock.includes('defaultValue') && !clientBlock.includes('validator') && !clientBlock.includes('function '), true)
+  check('G3 client 只替换标记区块且区块外字节不变/metadata 无默认值与函数', outsideClientBlock(generatedClientText) === outsideClientBlock(clientSource) && ['anchoredBootstrap','creativeMode','toolPresentationMode','runcodeCatchGate','crossProviderPlannerModel','plannerModel','plannerPromptSuffix','exploreBudget','modelProbeTimeoutSeconds','otherAgentModel','reviewerUsesPlannerModel'].every((key) => clientBlock.includes('\"key\":\"' + key + '\"')) && !clientBlock.includes('defaultValue') && !clientBlock.includes('validator') && !clientBlock.includes('function '), true)
   check('G3 超时时长的 min/max/step 元数据受生成器维护', clientBlock.split('\n').some(line => line.includes('"key":"modelProbeTimeoutSeconds"') && line.includes('"min":1,"max":30,"step":1')), true)
   check('G3 客户端生成区两模型字段为动态下拉', ['plannerModel', 'otherAgentModel'].every((key) => clientBlock.includes('"key":"' + key + '","control":"model-select"')), true)
   let clientCompiled = true
@@ -488,7 +485,7 @@ try {
   const repoClientBefore = snapshot([repoClientPath])
   const customNoClientSource = join(g3ClientFixture, 'custom-source.yml')
   const customNoClientOutput = join(g3ClientFixture, 'custom-output.js')
-  const customNoClientText = ['- id: extra-plan', '  config:', '    anchoredBootstrap: true', '    creativeMode: false', '    runcodeCatchGate: false', '    crossProviderPlannerModel: false', '    plannerModel: deepseek-v4-pro', "    otherAgentModel: ''", '    exploreBudget: 18', '    modelProbeTimeoutSeconds: 3', '    plannerPromptSuffix: plain-suffix', '    reviewerUsesPlannerModel: false', '    webFetch: false', '- id: tool-web', '  config:', '    fetch: true', '- id: tool-executor-native', "  name: '@deepseek-ai/dsh-tool-executor-native'", ''].join('\n')
+  const customNoClientText = ['- id: extra-plan', '  config:', '    anchoredBootstrap: true', '    creativeMode: false', '    runcodeCatchGate: false', '    crossProviderPlannerModel: false', '    plannerModel: deepseek-v4-pro', "    otherAgentModel: ''", '    exploreBudget: 18', '    modelProbeTimeoutSeconds: 3', '    plannerPromptSuffix: plain-suffix', '    reviewerUsesPlannerModel: false', '- id: tool-web', '  config:', '    fetch: true', '- id: tool-executor-native', "  name: '@deepseek-ai/dsh-tool-executor-native'", ''].join('\n')
   writeFileSync(customNoClientSource, customNoClientText, 'utf8')
   generatorDefaults({ sourcePath: customNoClientSource, outputPath: customNoClientOutput, definitionOutputPath: null, roleDefinitionDir: null })
   check('G3 自定义 source/output 未显式 client 时不写仓库 client', JSON.stringify(repoClientBefore) === JSON.stringify(snapshot([repoClientPath])) && existsSync(customNoClientOutput), true)

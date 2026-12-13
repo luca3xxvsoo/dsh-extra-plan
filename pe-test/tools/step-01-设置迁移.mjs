@@ -52,13 +52,12 @@ const migrationFixture = makeFixtureDir({ label: 'settings-migration' })
 const MIGRATION_PATH_CONTEXT = createPathContext({ hostDataRoot: migrationFixture.root })
 const frozenDefaults = Object.freeze({ ...DEFAULT_SETTINGS })
 const descriptorKeys = SETTING_DEFINITIONS.map((item) => item.key)
-const expectedKeys = 'anchoredBootstrap|creativeMode|webFetch|toolPresentationMode|runcodeCatchGate|crossProviderPlannerModel|plannerModel|plannerPromptSuffix|exploreBudget|modelProbeTimeoutSeconds|otherAgentModel|reviewerUsesPlannerModel'
+const expectedKeys = 'anchoredBootstrap|creativeMode|toolPresentationMode|runcodeCatchGate|crossProviderPlannerModel|plannerModel|plannerPromptSuffix|exploreBudget|modelProbeTimeoutSeconds|otherAgentModel|reviewerUsesPlannerModel'
 const defaultGlobalAfter = () => ({ ...frozenDefaults, gateWords: structuredClone(gate) })
 const invalidGate = { routeMain: 'not-valid' }
 const complete = {
   anchoredBootstrap: true,
   creativeMode: false,
-  webFetch: false,
   toolPresentationMode: 'native',
   runcodeCatchGate: false,
   crossProviderPlannerModel: false,
@@ -71,7 +70,7 @@ const complete = {
   gateWords: structuredClone(gate),
 }
 const legacyGate = Object.fromEntries(GATE_WORD_FIELDS.map((item) => [item.field, 'legacy-' + item.field]))
-const legacySentinelValues = Object.freeze({ webFetch: true, toolPresentationMode: 'ptc', plannerModel: 'legacy-model', exploreBudget: 7 })
+const legacySentinelValues = Object.freeze({ toolPresentationMode: 'ptc', plannerModel: 'legacy-model', exploreBudget: 7 })
 
 let pass = 0
 let fail = 0
@@ -95,12 +94,12 @@ function legacyRow(values = legacySentinelValues, id = 'extra-plan-preset-sync')
   return [
     '- id: ' + id,
     '  config:',
-    '    webFetch: ' + yamlScalar(values.webFetch),
     '    toolPresentationMode: ' + yamlScalar(values.toolPresentationMode),
     '    gateWords:',
     ...gateLines('      '),
   ].join('\n')
 }
+// 旧 body 行里的 tool-web fetch 叶只是历史结构残迹：该项开关已整项退役，权威值不再来自这里，值恒写 true。
 function legacyBodyRow(values = legacySentinelValues, words = legacyGate) {
   return [
     '- id: preset-extra-plan',
@@ -116,7 +115,7 @@ function legacyBodyRow(values = legacySentinelValues, words = legacyGate) {
     ...gateLines('            ', words),
     '      - id: tool-web',
     '        config:',
-    '          fetch: ' + yamlScalar(values.webFetch),
+    '          fetch: true',
     '      - id: tool-presentation',
     '        config:',
     '          mode: ' + yamlScalar(values.toolPresentationMode),
@@ -225,16 +224,16 @@ function projectionOf(definition) {
   const native = findPluginRow(plugins, 'tool-executor-native')
   const ptc = findPluginRow(plugins, 'tool-executor-ptc')
   const gateRow = findPluginRow(plugins, 'extra-plan')
-  // 两个独立字段：registeredFetch = tool-web 行注册值（主 definition 恒 true、四角色恒 false）；
-  // switchWebFetch = extra-plan 行 config.webFetch（开关的资产源值；主 definition 与 settings 行权威值同口径，角色保留生成默认、不接收开关覆盖）。
-  return { registeredFetch: web?.config?.fetch, switchWebFetch: gateRow?.config?.webFetch, native: native !== undefined, ptc: ptc !== undefined, gateWords: gateRow?.config?.gateWords }
+  // registeredFetch = tool-web 行注册值（主 definition 恒 true、四角色恒 false）：该开关已整项退役，
+  // 不再有 extra-plan 行 config 开关值与 tool-web fetch 叶的联动，fetch 只由行结构固定。
+  return { registeredFetch: web?.config?.fetch, native: native !== undefined, ptc: ptc !== undefined, gateWords: gateRow?.config?.gateWords }
 }
 function currentOnlyOptions(settingsValues, counters) {
   return retiredOptions({ settingsValues }, counters)
 }
 
 check('M17 当前 mountPresetSync 导出为函数', typeof presetSyncModule.mountPresetSync === 'function')
-check('V04 descriptor 十二键顺序与稳定 settings locator', SETTING_DEFINITIONS.length === 12 && descriptorKeys.join('|') === expectedKeys && SETTING_DEFINITIONS.every((item) => item.rowLocator.rowId === SETTINGS_ROW_ID))
+check('V04 descriptor 十一键顺序与稳定 settings locator', SETTING_DEFINITIONS.length === 11 && descriptorKeys.join('|') === expectedKeys && SETTING_DEFINITIONS.every((item) => item.rowLocator.rowId === SETTINGS_ROW_ID))
 check('V04 合法 gateWords 恰六键且输入不可变', (() => { const before = structuredClone(gate); const after = validateGateWords(gate); return Object.keys(after).length === 6 && isDeepStrictEqual(gate, before) })())
 const definition = assetDefinition()
 check('M21 主资产可解析且保留17条插件行', Array.isArray(definition.plugins) && definition.plugins.length === 17)
@@ -246,17 +245,17 @@ const fullResolved = resolveUnifiedConfig(currentOnlyOptions(complete, fullCount
 check('M18 完整当前值只取settings-row且patch为空', isDeepStrictEqual(fullResolved.values, Object.fromEntries(Object.entries(complete).filter(([key]) => key !== 'gateWords'))) && fullResolved.sources.gateWords === 'settings-row' && Object.keys(fullResolved.patch).length === 0 && fullResolved.diagnostics.length === 0 && fullCounters.declaredPlugins === 0 && fullCounters.readPatch === 0 && fullCounters.legacyState === 0)
 const partialCounters = { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }
 const partialResolved = resolveUnifiedConfig(currentOnlyOptions({ plannerModel: complete.plannerModel }, partialCounters))
-check('M20 部分当前值只取新默认不受旧哨兵影响', partialResolved.values.plannerModel === complete.plannerModel && partialResolved.values.webFetch === frozenDefaults.webFetch && partialResolved.values.toolPresentationMode === frozenDefaults.toolPresentationMode && partialResolved.values.exploreBudget === frozenDefaults.exploreBudget && partialResolved.sources.plannerModel === 'settings-row' && partialResolved.sources.webFetch === 'default' && partialResolved.sources.gateWords === 'default' && Object.keys(partialResolved.patch).length === 12 && partialCounters.readPatch === 0 && partialCounters.declaredPlugins === 0)
+check('M20 部分当前值只取新默认不受旧哨兵影响', partialResolved.values.plannerModel === complete.plannerModel && partialResolved.values.toolPresentationMode === frozenDefaults.toolPresentationMode && partialResolved.values.exploreBudget === frozenDefaults.exploreBudget && partialResolved.sources.plannerModel === 'settings-row' && partialResolved.sources.gateWords === 'default' && Object.keys(partialResolved.patch).length === 11 && partialCounters.readPatch === 0 && partialCounters.declaredPlugins === 0)
 const emptyCurrentCounters = { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }
 const emptyCurrentResolved = resolveUnifiedConfig(currentOnlyOptions({}, emptyCurrentCounters))
-check('M20 空当前设置取默认，诊断为空且旧选项 getter 零触达', isDeepStrictEqual(emptyCurrentResolved.values, frozenDefaults) && emptyCurrentResolved.sources.webFetch === 'default' && emptyCurrentResolved.sources.toolPresentationMode === 'default' && emptyCurrentResolved.sources.gateWords === 'default' && emptyCurrentResolved.diagnostics.length === 0 && emptyCurrentCounters.readPatch === 0 && emptyCurrentCounters.declaredPlugins === 0 && emptyCurrentCounters.legacyState === 0)
-const ordinaryInvalid = { webFetch: 'true', toolPresentationMode: 'old-mode', plannerModel: 7, exploreBudget: 0, gateWords: structuredClone(gate) }
+check('M20 空当前设置取默认，诊断为空且旧选项 getter 零触达', isDeepStrictEqual(emptyCurrentResolved.values, frozenDefaults) && emptyCurrentResolved.sources.toolPresentationMode === 'default' && emptyCurrentResolved.sources.gateWords === 'default' && emptyCurrentResolved.diagnostics.length === 0 && emptyCurrentCounters.readPatch === 0 && emptyCurrentCounters.declaredPlugins === 0 && emptyCurrentCounters.legacyState === 0)
+const ordinaryInvalid = { toolPresentationMode: 'old-mode', plannerModel: 7, exploreBudget: 0, gateWords: structuredClone(gate) }
 const ordinaryInvalidBefore = structuredClone(ordinaryInvalid)
 const ordinaryInvalidResolved = resolveUnifiedConfig(currentOnlyOptions(ordinaryInvalid, { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }))
-check('M20 当前普通非法项只取新默认并生成patch，合法gateWords保留', ordinaryInvalidResolved.values.webFetch === frozenDefaults.webFetch && ordinaryInvalidResolved.values.toolPresentationMode === frozenDefaults.toolPresentationMode && ordinaryInvalidResolved.values.plannerModel === frozenDefaults.plannerModel && ordinaryInvalidResolved.values.exploreBudget === frozenDefaults.exploreBudget && ordinaryInvalidResolved.sources.webFetch === 'default' && ordinaryInvalidResolved.sources.gateWords === 'settings-row' && isDeepStrictEqual(ordinaryInvalid, ordinaryInvalidBefore))
-const emptyFalse = { ...complete, webFetch: false, creativeMode: false, plannerModel: '', plannerPromptSuffix: '', otherAgentModel: '', gateWords: structuredClone(gate) }
+check('M20 当前普通非法项只取新默认并生成patch，合法gateWords保留', ordinaryInvalidResolved.values.toolPresentationMode === frozenDefaults.toolPresentationMode && ordinaryInvalidResolved.values.plannerModel === frozenDefaults.plannerModel && ordinaryInvalidResolved.values.exploreBudget === frozenDefaults.exploreBudget && ordinaryInvalidResolved.sources.gateWords === 'settings-row' && isDeepStrictEqual(ordinaryInvalid, ordinaryInvalidBefore))
+const emptyFalse = { ...complete, creativeMode: false, plannerModel: '', plannerPromptSuffix: '', otherAgentModel: '', gateWords: structuredClone(gate) }
 const emptyFalseResolved = resolveUnifiedConfig(currentOnlyOptions(emptyFalse, { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }))
-check('M20 合法空串/false不被当作缺失', emptyFalseResolved.values.webFetch === false && emptyFalseResolved.values.creativeMode === false && emptyFalseResolved.values.plannerModel === '' && emptyFalseResolved.values.plannerPromptSuffix === '' && emptyFalseResolved.values.otherAgentModel === '' && emptyFalseResolved.sources.plannerModel === 'settings-row')
+check('M20 合法空串/false不被当作缺失', emptyFalseResolved.values.creativeMode === false && emptyFalseResolved.values.plannerModel === '' && emptyFalseResolved.values.plannerPromptSuffix === '' && emptyFalseResolved.values.otherAgentModel === '' && emptyFalseResolved.sources.plannerModel === 'settings-row')
 const retiredResolverOptions = { settingsValues: complete }
 let retiredResolverTouches = 0
 for (const name of ['declaredPlugins', 'readPatch', 'legacyState']) Object.defineProperty(retiredResolverOptions, name, { get() { retiredResolverTouches += 1; throw new Error(name) } })
@@ -281,10 +280,11 @@ for (const [kind, words] of [
   const invalidCurrent = { ...complete, gateWords: structuredClone(words) }
   const invalidCurrentBefore = structuredClone(invalidCurrent)
   const resolved = resolveUnifiedConfig({ settingsValues: invalidCurrent })
-  check('M21 ' + kind + ' resolve回落资产默认：11项保留+patch只补gateWords+诊断可见+输入不变', isDeepStrictEqual(resolved.values, completeWithoutGate) && isDeepStrictEqual(resolved.gateWords, gate) && resolved.sources.gateWords === 'default' && Object.keys(resolved.patch).length === 1 && isDeepStrictEqual(resolved.patch.gateWords, gate) && resolved.diagnostics.length === 1 && String(resolved.diagnostics[0]).includes('gateWords') && isDeepStrictEqual(invalidCurrent, invalidCurrentBefore))
+  check('M21 ' + kind + ' resolve回落资产默认：10项保留+patch只补gateWords+诊断可见+输入不变', isDeepStrictEqual(resolved.values, completeWithoutGate) && isDeepStrictEqual(resolved.gateWords, gate) && resolved.sources.gateWords === 'default' && Object.keys(resolved.patch).length === 1 && isDeepStrictEqual(resolved.patch.gateWords, gate) && resolved.diagnostics.length === 1 && String(resolved.diagnostics[0]).includes('gateWords') && isDeepStrictEqual(invalidCurrent, invalidCurrentBefore))
 
-  const restated = restateSettingsConfig(invalidCurrent, {}, { webFetch: true })
-  check('M21 ' + kind + ' restate回落资产默认且旧键整组删除、输入不变', isDeepStrictEqual(restated, { ...completeWithoutGate, webFetch: true, gateWords: gate }) && isDeepStrictEqual(invalidCurrent, invalidCurrentBefore))
+  // 补丁键取仍受管的 creativeMode（默认 false）：验证整组重述后补丁值生效且不引入退役键。
+  const restated = restateSettingsConfig(invalidCurrent, {}, { creativeMode: true })
+  check('M21 ' + kind + ' restate回落资产默认且旧键整组删除、输入不变', isDeepStrictEqual(restated, { ...completeWithoutGate, creativeMode: true, gateWords: gate }) && isDeepStrictEqual(invalidCurrent, invalidCurrentBefore))
 
   const invalidEditor = makeEditor(invalidCurrent)
   const invalidSettingsConfig = invalidEditor.state.rows[0].entry.options.config
@@ -313,7 +313,7 @@ for (const [kind, words] of [
 const completeRun = await runSync(complete)
 check('M20 完整当前值sync idle且真实editor零edit', completeRun.result.action === 'idle' && completeRun.applyCount === 0 && completeRun.editor.state.edits.length === 0 && Object.values(completeRun.counters).every((value) => value === 0))
 const partialRun = await runSync({ plannerModel: complete.plannerModel })
-check('M22 部分当前值只补新默认且单次edit当前settings行', partialRun.result.action === 'written' && partialRun.applyCount === 1 && partialRun.editor.state.edits.length === 1 && partialRun.editor.state.edits[0].id === SETTINGS_ROW_ID && Object.keys(partialRun.editor.state.edits[0].config).filter((key) => key !== 'gateWords').length === 12 && partialRun.editor.state.edits[0].config.gateWords !== undefined && Object.values(partialRun.counters).every((value) => value === 0))
+check('M22 部分当前值只补新默认且单次edit当前settings行', partialRun.result.action === 'written' && partialRun.applyCount === 1 && partialRun.editor.state.edits.length === 1 && partialRun.editor.state.edits[0].id === SETTINGS_ROW_ID && Object.keys(partialRun.editor.state.edits[0].config).filter((key) => key !== 'gateWords').length === 11 && partialRun.editor.state.edits[0].config.gateWords !== undefined && Object.values(partialRun.counters).every((value) => value === 0))
 const oldTimeoutMissing = { ...complete }
 delete oldTimeoutMissing.modelProbeTimeoutSeconds
 const oldTimeoutRun = await runSync(oldTimeoutMissing)
@@ -322,11 +322,11 @@ const oldTimeoutAgain = await runSync(timeoutRepaired ?? oldTimeoutMissing)
 check('M22 旧行仅缺超时时长时一次补 3，原值保留且再次零写', oldTimeoutRun.editor.state.edits.length === 1 && isDeepStrictEqual(timeoutRepaired, { ...complete, modelProbeTimeoutSeconds: 3 }) && oldTimeoutAgain.editor.state.edits.length === 0)
 const emptyCurrentRun = await runSync({})
 check('M22 当前设置为空时只写一次新默认', emptyCurrentRun.result.action === 'written' && emptyCurrentRun.editor.state.edits.length === 1 && isDeepStrictEqual(emptyCurrentRun.editor.state.edits[0].config, defaultGlobalAfter()) && Object.values(emptyCurrentRun.counters).every((value) => value === 0))
-const projectionAuthority = { webFetch: false, toolPresentationMode: 'ptc', gateWords: structuredClone(gate) }
+const projectionAuthority = { toolPresentationMode: 'ptc', gateWords: structuredClone(gate) }
 const projectionRun = await syncPreset({ settingsValues: projectionAuthority })
 const projection = projectionOf(projectionRun.plan?.definition)
-check('M21 当前主definition投影：tool-web行fetch恒true且extra-plan行webFetch等于settings行权威值', projectionRun.action === 'written' && projection.registeredFetch === true && projection.switchWebFetch === projectionAuthority.webFetch && projection.native === false && projection.ptc === true && isDeepStrictEqual(projection.gateWords, gate))
-check('M21 当前角色definition投影：tool-web行fetch恒false且角色无extra-plan开关覆盖', (() => { try { return roleDefinitionsWithPresentation(projectionRun.plan.definition).every((item) => { const p = projectionOf(item); return p.registeredFetch === false && p.switchWebFetch === frozenDefaults.webFetch && p.native === false && p.ptc === true && isDeepStrictEqual(p.gateWords, gate) }) } catch { return false } })())
+check('M21 当前主definition投影：tool-web行fetch恒true（开关已退役、无覆写）', projectionRun.action === 'written' && projection.registeredFetch === true && projection.native === false && projection.ptc === true && isDeepStrictEqual(projection.gateWords, gate))
+check('M21 当前角色definition投影：tool-web行fetch恒false且角色无extra-plan开关覆盖', (() => { try { return roleDefinitionsWithPresentation(projectionRun.plan.definition).every((item) => { const p = projectionOf(item); return p.registeredFetch === false && p.native === false && p.ptc === true && isDeepStrictEqual(p.gateWords, gate) }) } catch { return false } })())
 
 for (const [caseName, settingsValues, patch, expectedEditCount, expected] of [
   ['complete-current-old', complete, legacyPatch, 0, complete],
@@ -345,13 +345,13 @@ for (const [caseName, settingsValues, patch, expectedEditCount, expected] of [
     const exact = isDeepStrictEqual(actual, expected)
     const oldUntouched = isDeepStrictEqual(run.legacyBefore, run.legacyAfter)
     output.structured('K03', { case: caseName, mode: legacyVisible ? 'visible' : 'withdrawn', expectedGlobalAfter: expected, actualGlobalAfter: actual, editCount: run.editor.state.edits.length, expectedEditCount, editedIds, oldUntouched, retiredTouches: run.counters }, { case: caseName, mode: legacyVisible ? 'visible' : 'withdrawn', editCount: run.editor.state.edits.length, expectedEditCount, editedIds, oldUntouched, deepEqual: exact }, { failure: !exact })
-    check('M22 ' + caseName + ' ' + (legacyVisible ? 'visible' : 'withdrawn') + ' 全局11+6独立期望deep-equal', exact)
+    check('M22 ' + caseName + ' ' + (legacyVisible ? 'visible' : 'withdrawn') + ' 全局10+6独立期望deep-equal', exact)
     check('M22 ' + caseName + ' ' + (legacyVisible ? 'visible' : 'withdrawn') + ' edit次数/目标仅当前settings行', run.editor.state.edits.length === expectedEditCount && editedIds.every((id) => id === SETTINGS_ROW_ID) && run.applyCount === expectedEditCount)
     check('M22 ' + caseName + ' ' + (legacyVisible ? 'visible' : 'withdrawn') + ' 旧行原始store前后deep-equal且fixture树准确', oldUntouched && configTreeOk && run.editor.state.rejectedEdits.length === 0 && Object.values(run.counters).every((value) => value === 0))
   }
 }
 const captured = captureRowSettings('- id: dsh-extra-plan-settings\n  name: dsh-extra-plan/settings\n  config:\n    plannerModel: x\n', SETTING_DEFINITIONS)
-check('M23 当前唯一行缺项可识别rowPresent=true且不猜旧行', captured.rowPresent === true && captured.states.plannerModel === 'captured' && captured.states.webFetch === 'missing')
+check('M23 当前唯一行缺项可识别rowPresent=true且不猜旧行', captured.rowPresent === true && captured.states.plannerModel === 'captured' && captured.states.exploreBudget === 'missing' && captured.states.toolPresentationMode === 'missing')
 
 migrationFixture.cleanup()
 output.summary(pass, fail)

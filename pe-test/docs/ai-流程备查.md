@@ -42,7 +42,7 @@ PTC C=0/C=1 必须各用干净 A=1 顶层会话取 F→首个 tool/call→L→�
 - 规划者分析（route=plan）：进入 ⑧-⑫。
 - 不同意（route=none）：保持未确认，不进入执行或规划分支。
 - 四种 outcome：answered 推进状态（每次 route 闸门作答都覆盖式写入 route 并清空 purpose/clarified）；skipped 不改动既有字段；cancelled 清空 `route`/`purpose`/`clarified`；channel-error 不改动既有字段，通道恢复后重发闸门。
-- `send_message` 仅 main 用于续轮转达，不替代 `extra_plan_gate` 的路线与目的确认，不产生或清除闸门状态；child 不得直呼或在 `run_code` 中调用。新 user/message 会切断旧事件窗。main 向 running 子代理发 send_message 被拒（文案『子代理running中，禁止打扰』）；目标 idle/非 running 放行，main 可续轮。child 的阻塞疑问不走 send，而以最终回复返回。
+- `send_message` 仅 main 用于续轮转达，不替代 `extra_plan_gate` 的路线与目的确认，不产生或清除闸门状态；child 不得直呼或在 `run_code` 中调用。新 user/message 会切断旧事件窗。main 向 running 子代理发 send_message 被拒（文案『子代理running中，禁止打扰』）；目标非执行者预设时 idle/非 running 放行、main 可续轮；目标为 `extra-plan-executor` 且 `route !== executor` 时一律拒（含 idle 续轮，无例外）。child 的阻塞疑问不走 send，而以最终回复返回。
 - 主预设通过官方 `interrupt: false` 不注册 `interrupt_agent`；停止子代理由用户在界面操作，不影响自动最终结果。`job_kill` 只取消后台作业，不用于中断子代理，也不受插件路线限制。真实消息/中断留 HUMAN/NOT-RUN，当前验证状态看[ai-宿主耦合台账](ai-宿主耦合台账.md)。
 
 ## ⑧ 目的与澄清
@@ -100,4 +100,4 @@ route=plan 后，**第一个** 闸门必须是独立的目的闸门：调用 `ex
 
 ## 设置与默认链交接
 
-11 项热读设置与 1 项宿主行设置（`toolPresentationMode`）的权威值都走 `dsh-extra-plan-settings` 唯一 settings 行；保存只 edit 该行并保留其它字段；只认当前规范 id/name，两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，也不编辑/删除真实旧行。12 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）。`./preset-sync` 已退役，locale exports 并未退役（package.json 仍导出 `./locale/*.json` 与 `./settings/locale/*`），但 `lib/preset-sync.js` 仍由 settings owner 内部相对调用。`toolPresentationMode` 为装载期值，`runcodeCatchGate` 按配置热读。默认作者值来自 `agent.cordis.yml`，生成器产物不可手改；坏模板保持 last-known-good。
+10 项热读设置与 1 项宿主行设置（`toolPresentationMode`）的权威值都走 `dsh-extra-plan-settings` 唯一 settings 行；保存只 edit 该行并保留其它字段；只认当前规范 id/name，两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，也不编辑/删除真实旧行。11 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）。`./preset-sync` 已退役，locale exports 并未退役（package.json 仍导出 `./locale/*.json` 与 `./settings/locale/*`），但 `lib/preset-sync.js` 仍由 settings owner 内部相对调用。`toolPresentationMode` 为装载期值，`runcodeCatchGate` 按配置热读。默认作者值来自 `agent.cordis.yml`，生成器产物不可手改；坏模板保持 last-known-good。

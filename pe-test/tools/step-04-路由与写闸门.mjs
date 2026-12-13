@@ -595,6 +595,9 @@ function makeHarness(config = {}) {
       // 新 agent 名称/路径解析能力只由用例显式注入；删除边界仅限最新路径
       // subagents.resolveName 适配，不改变默认缺席语义或共享安全判定。
       if (name === 'subagents') return config.subagents
+      // 冷目标身份读取走 sessionQuery.observeSession 租约（lib/host/agent-identity.js 的冷路径）：
+      // 只由用例显式注入 config.sessionQuery，缺省 undefined 保持既有缺席语义。
+      if (name === 'sessionQuery') return config.sessionQuery
       if (name === 'profileContext') return { home: ROUTE_FIXTURE.home, installAnchor: DSH_PACKAGE_MANIFEST }
       if (name === 'dshHomePath') return (...parts) => join(ROUTE_FIXTURE.home, ...parts.map((part) => String(part)))
       // 根作用域的 tools：插件只经它调 include（收编自建 subset）。其余取数面（registrations／names）按空集桩给出。
@@ -624,8 +627,10 @@ const harness = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAs
 const harnessBoot = makeHarness({ anchoredBootstrap: true })
 const harnessCatchOn = makeHarness({ runcodeCatchGate: true })
 // 四工具治理（v0.4.0）：agents 服务两个变体——running registry（指定 id 驻留 running）与 idle registry。
-const harnessAgents = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef, agents: { get: (id) => (id === '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a' || id === 'session-x') ? { status: 'running' } : undefined } })
-const harnessAgentsIdle = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef, agents: { get: () => ({ status: 'idle' }) } })
+// 目标对象补 session.header.agentPreset（保留 status）：既有 running/idle 断言不变，
+// 同时为执行者目标路线闸门提供非执行者预设（planner/reviewer）的驻留目标。
+const harnessAgents = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef, agents: { get: (id) => (id === '3a7c1e5b-9d2f-4e8a-b6c4-1f0e9d8c7b6a' || id === 'session-x') ? { status: 'running', session: { header: { agentPreset: 'extra-plan-planner' } } } : undefined } })
+const harnessAgentsIdle = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef, agents: { get: () => ({ status: 'idle', session: { header: { agentPreset: 'extra-plan-reviewer' } } }) } })
 
 const makeRouteSession = (header, events = []) => {
   const sourceEvents = typeof events === 'function' ? events : () => (Array.isArray(events) ? events : [])
@@ -2399,6 +2404,38 @@ for (const target of ['running', 'idle', 'unresident']) {
   r = await preExecute(target === 'running' ? harnessAgents : target === 'idle' ? harnessAgentsIdle : harness, mainAgent, 'send_message', args)
   checkTrue('R84 main send_message ' + target + ' → allow/running 拒绝合同', target === 'running' ? r.kind === 'deny' && String(r.reason).includes('子代理running中，禁止打扰') : r.kind === 'allow')
 }
+// 执行者目标路线闸门（G1-2/G1-3）：目标预设为 extra-plan-executor 时只在 route=executor 放行，
+// 其余路线一律拒（含 idle 续轮），running 拒绝独立保留在上；目标预设经 gateCtx.targetPresetOf 提供。
+const executorTargetAgents = { get: () => ({ status: 'idle', session: { header: { agentPreset: 'extra-plan-executor' } } }) }
+const reviewerTargetAgents = { get: () => ({ status: 'idle', session: { header: { agentPreset: 'extra-plan-reviewer' } } }) }
+const harnessExecutorTarget = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef, agents: executorTargetAgents })
+const harnessReviewerTarget = makeHarness({ anchoredBootstrap: false, subagents: resolveNameAsRef, agents: reviewerTargetAgents })
+const executorTargetArgs = { agent: 'session-x', message: 'hi' }
+const EXECUTOR_TARGET_DENY_TEXT = '执行者目标仅在执行者执行路线下可发送'
+for (const [routeLabel, routeCaller] of [['none', noneMain], ['main', mainRouteMain], ['plan', planMain]]) {
+  r = await preExecute(harnessExecutorTarget, routeCaller, 'send_message', executorTargetArgs)
+  checkTrue('R85 执行者目标 route=' + routeLabel + ' → deny 且含「执行者目标仅在执行者执行路线下可发送」', r.kind === 'deny' && String(r.reason).includes(EXECUTOR_TARGET_DENY_TEXT))
+}
+r = await preExecute(harnessExecutorTarget, executorRouteMain, 'send_message', executorTargetArgs)
+checkTrue('R85b 执行者目标 route=executor → allow（唯一放行路线）', r.kind === 'allow')
+r = await preExecute(harnessReviewerTarget, noneMain, 'send_message', executorTargetArgs)
+checkTrue('R85c reviewer 目标 route=none → allow（闸门只认执行者预设）', r.kind === 'allow')
+const coldTargetObserves = []
+const coldTargetDisposes = []
+const harnessColdExecutorTarget = makeHarness({
+  anchoredBootstrap: false,
+  subagents: resolveNameAsRef,
+  sessionQuery: {
+    observeSession: (id, options) => {
+      coldTargetObserves.push({ id, options })
+      return { header: { agentPreset: 'extra-plan-executor' }, [Symbol.dispose]() { coldTargetDisposes.push(id) } }
+    },
+  },
+})
+r = await preExecute(harnessColdExecutorTarget, noneMain, 'send_message', executorTargetArgs)
+checkTrue('R85d 冷目标（未驻留）经 observeSession(projectionMode=none) 预取执行者预设 route=none → deny 且租约已释放', r.kind === 'deny' && String(r.reason).includes(EXECUTOR_TARGET_DENY_TEXT) && coldTargetObserves.length === 1 && coldTargetObserves[0].id === 'session-x' && coldTargetObserves[0].options?.projectionMode === 'none' && coldTargetDisposes.length === 1)
+r = await preExecute(harnessExecutorTarget, noneMain, 'run_code', smCode)
+checkTrue('R85e 组内 send_message 静态成员目标为执行者 route=none → deny 且聚合含执行者目标闸门文案（组判定同源）', r.kind === 'deny' && String(r.reason).includes(EXECUTOR_TARGET_DENY_TEXT))
 r = preExecute(harness, planMain, 'subagent_plan', { run_in_background: false })
 checkTrue('R81 subagent_plan 目的未定+前台参数 → deny 且含「规划目的尚未确认」、不含「规划子代理不可前台等待」', r.kind === 'deny' && String(r.reason).includes('规划目的尚未确认') && !String(r.reason).includes('规划子代理不可前台等待'))
 r = preExecute(harness, planPurposeMain, 'subagent_plan', { task: '规划' })
@@ -4067,7 +4104,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   // 夹具 = profile patch 内的 settings 行（当前载体：captureRowSettings 按
   // id='dsh-extra-plan-settings' + config.<key> 定位），exploreBudget 取与内置默认 18
   // 不同的值，确保「读到文件」与「回退 fallback」可区分。
-  const lcFixture = (anchored, creative, budget) => '- id: dsh-extra-plan-settings\n  name: dsh-extra-plan/settings\n  config:\n    anchoredBootstrap: ' + anchored + '\n    creativeMode: ' + creative + '\n    runcodeCatchGate: true\n    crossProviderPlannerModel: false\n    plannerModel: deepseek-v4-pro\n    plannerPromptSuffix: probe\n    exploreBudget: ' + budget + '\n    webFetch: false\n    modelProbeTimeoutSeconds: 7\n    otherAgentModel: ""\n    reviewerUsesPlannerModel: false\n'
+  const lcFixture = (anchored, creative, budget) => '- id: dsh-extra-plan-settings\n  name: dsh-extra-plan/settings\n  config:\n    anchoredBootstrap: ' + anchored + '\n    creativeMode: ' + creative + '\n    runcodeCatchGate: true\n    crossProviderPlannerModel: false\n    plannerModel: deepseek-v4-pro\n    plannerPromptSuffix: probe\n    exploreBudget: ' + budget + '\n    modelProbeTimeoutSeconds: 7\n    otherAgentModel: ""\n    reviewerUsesPlannerModel: false\n'
   const lcOffFile = join(lcDir, 'agent-off.cordis.yml')
   const lcOnFile = join(lcDir, 'agent-on.cordis.yml')
   const lcFlipFile = join(lcDir, 'agent-creative-flip.cordis.yml')
@@ -4137,8 +4174,8 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   // ⑤ 读盘失败（文件不存在）→ 构造期回退 fallbackDefaults 且不抛（自带一次 console.warn 防抖）
   const lcMissing = createLiveConfig({ configPath: join(lcDir, 'missing.cordis.yml'), getPathContext: () => lcPathContext, fallbackDefaults: { exploreBudget: 18 } })
   check('LC5 文件不存在 → 构造期回退 fallback exploreBudget=18（不抛）', lcMissing.exploreBudget, 18)
-   const liveGetterNames = ['anchoredBootstrap', 'creativeMode', 'webFetch', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
-   checkTrue('LC6 live-config 暴露十一项热读 getter 含 webFetch，toolPresentationMode 不作运行时 getter', liveGetterNames.length === 11 && liveGetterNames.every((key) => key in lcExplicit) && !('toolPresentationMode' in lcExplicit))
+   const liveGetterNames = ['anchoredBootstrap', 'creativeMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
+   checkTrue('LC6 live-config 暴露十项热读 getter（退役开关已无 getter），toolPresentationMode 不作运行时 getter', liveGetterNames.length === 10 && liveGetterNames.every((key) => key in lcExplicit) && Object.keys(lcExplicit).filter((key) => key !== 'get').every((key) => liveGetterNames.includes(key)) && !('toolPresentationMode' in lcExplicit))
 
   rmSync(lcDir, { recursive: true, force: true })
 }
@@ -4241,10 +4278,10 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const hostPluginMountCodeOnly = codeLinesOf(hostPluginMountText)
   const extraDefinitions = SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.EXTRA_PLAN)
   const exploreDefinition = SETTING_DEFINITIONS_E.find((item) => item.key === 'exploreBudget')
-  // 12 项 descriptor 逐个经 schemaField 映射成宿主字段，默认值取 descriptor、字段仍 volatile；
+  // 11 项 descriptor 逐个经 schemaField 映射成宿主字段，默认值取 descriptor、字段仍 volatile；
   // 只是 default/volatile 的字段链改由 lib/host/schema.js 的 fieldOf 承接（settings.js 内不得再出现第二份字段链）。
-  checkTrue('T9-3l settings 行 Config 由 12 项 descriptor 映射构造，extra-plan 11 项均经 schemaField volatile',
-    extraDefinitions.length === 11 &&
+  checkTrue('T9-3l settings 行 Config 由 11 项 descriptor 映射构造，extra-plan 10 项均经 schemaField volatile',
+    extraDefinitions.length === 10 &&
     settingsCodeOnly.includes('function schemaField(definition)') &&
     settingsCodeOnly.includes('SETTING_DEFINITIONS.map') &&
     /\breturn\s+fieldOf\(definition\)/.test(settingsCodeOnly) &&
@@ -4273,7 +4310,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     !settingsCode.includes('child.settings.configure(') &&
     hostPluginMountCodeOnly.includes('const fiber = rawScope.fiber') &&
     hostPluginMountCodeOnly.includes('return settingsService.configure(presentation, fiber)'))
-  check('T9-3o descriptor 分组：extra-plan 恰 11 项、host-rows 恰 1 项', EXTRA_PLAN_SETTING_DEFINITIONS_E.length + '|' + SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.HOST_ROWS).length, '11|1')
+  check('T9-3o descriptor 分组：extra-plan 恰 10 项、host-rows 恰 1 项', EXTRA_PLAN_SETTING_DEFINITIONS_E.length + '|' + SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.HOST_ROWS).length, '10|1')
   checkTrue('T9-3p 新载体行 id/name 常量与当前规范一致', SETTINGS_ROW_ID_E === 'dsh-extra-plan-settings' && SETTINGS_ROW_NAME_E === 'dsh-extra-plan/settings')
   // ④ 读取 preset-sync 源码，供下方官方 adapter 接线核对。
   const presetSyncSource = readFileSyncE(fileURLToPath(new URL('../../lib/preset-sync.js', import.meta.url)), 'utf8')

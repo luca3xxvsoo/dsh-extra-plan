@@ -246,10 +246,10 @@ const BASELINE = {
     whitelist: {
       'index.js': [0, 1],
       'lib/settings.js': [0, 1],
-      'lib/client.js': [11, 1],
+      'lib/client.js': [10, 1],
       'lib/client-carrier.js': [0, 1],
     },
-    total: { ctx: 11, inject: 4 },
+    total: { ctx: 10, inject: 4 },
   },
   R4: {
     // 宿主事件字面量：13 项显式清单（带引号精确 token 计数，tool/ptc-dispatch 不吸收 -start）。
@@ -327,7 +327,7 @@ const BASELINE = {
     allowedFiles: [],
   },
   R7: {
-    // lib/host 导出封闭白名单：allowedExports 是策略型（15 文件导出名逐项现抽取后人工登记，--update 永不回写）；
+    // lib/host 导出封闭白名单：allowedExports 是策略型（16 文件导出名逐项现抽取后人工登记，--update 永不回写）；
     // imports 是观测型（非 host 文件从 lib/host 导入的 hostFile:name 多重集，--update 从扫描事实回写）。
     allowedExports: {
       'lib/host/paths.js': ['rootFact', 'documentFact', 'sameRoot', 'pathRootsOverlap', 'profileFacts', 'hostCapabilitiesOf', 'pathContextFor', 'settingsPathContext', 'installAnchorOf'],
@@ -344,6 +344,7 @@ const BASELINE = {
       'lib/host/llm-message.js': ['userMessageOf', 'developerMessageOf'],
       'lib/host/plugin-mount.js': ['mountPlugin', 'disposePlugins', 'bindPresentationPolicy'],
       'lib/host/agent-preset.js': ['loadAgentPresetAdapter'],
+      'lib/host/agent-identity.js': ['targetAgentPresetOf'],
       'lib/host/prune-state.js': ['pruneStateOf'],
     },
     imports: {
@@ -360,7 +361,7 @@ const BASELINE = {
       'lib/settings.js': ['lib/host/paths.js:settingsPathContext', 'lib/host/services.js:SERVICES', 'lib/host/services.js:appReadyOf', 'lib/host/services.js:serviceGet', 'lib/host/plugin-mount.js:bindPresentationPolicy', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/port.js:createHostPort', 'lib/host/prune-state.js:pruneStateOf', 'lib/host/schema.js:F', 'lib/host/schema.js:fieldOf', 'lib/host/schema.js:toHostSchema'],
       'lib/shell-mutation.js': ['lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
       'lib/usage-ledger.js': ['lib/host/usage-log.js:SESSION_LOG_FILE_NAME', 'lib/host/usage-log.js:SESSION_LOG_VERSION', 'lib/host/usage-log.js:USAGE_TOKEN_KEYS', 'lib/host/usage-log.js:emptySessionIdentityOf', 'lib/host/usage-log.js:firstFrameRangeWithin', 'lib/host/usage-log.js:firstFrameSessionOf', 'lib/host/usage-log.js:logLinesOf', 'lib/host/usage-log.js:parseSessionLogText', 'lib/host/usage-log.js:usageErrorLineOf'],
-      'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/port.js:scopedPortOf', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetOrProperty', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf', 'lib/host/tool-subset.js:createToolSubset', 'lib/host/tools.js:includeRegistry'],
+      'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/port.js:scopedPortOf', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetOrProperty', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf', 'lib/host/tool-subset.js:createToolSubset', 'lib/host/tools.js:includeRegistry', 'lib/host/agent-identity.js:targetAgentPresetOf'],
       'lib/model-routing.js': ['lib/host/llm-message.js:userMessageOf'],
       'lib/preset-sync.js': ['lib/host/agent-preset.js:loadAgentPresetAdapter', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/services.js:SERVICES'],
     },

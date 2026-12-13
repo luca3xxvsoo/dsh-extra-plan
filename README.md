@@ -47,6 +47,7 @@ dsh-extra-plan/
 ├── lib/                                                      # 模块目录
 │   ├── host/                                                 # 宿主耦合适配层：唯一允许直接接触宿主的目录
 │   │   ├── agent-preset.js                                   # 官方 AgentPreset adapter 动态加载的唯一出口：createRequire 与 @deepseek-ai/dsh-agent-preset 的加载只在本文件
+│   │   ├── agent-identity.js                                 # 目标会话预设身份：读 agent.session.header.agentPreset 与 sessionQuery 观察租约的唯一出口
 │   │   ├── assembly.js                                       # 装配投影：PromptAssembly 形状与宿主 SDK 渲染入口的唯一读取点
 │   │   ├── contract.js                                       # 事件与会话 DTO 契约：形状真源与纯校验函数
 │   │   ├── llm-message.js                                    # dsh-llm 消息构造的唯一出口：宿主消息工厂只在本文件引用
