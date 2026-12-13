@@ -642,7 +642,8 @@ try {
   await root.plugin(Loader, { baseUrl: import.meta.url })
   const rows = [
     { id: 'llm', name: '@deepseek-ai/dsh-llm' },
-    { id: 'session', name: '@deepseek-ai/dsh-session' },
+    { id: 'session', name: '@deepseek-ai/dsh-session-store' },
+    { id: 'session-data-persisted', name: '@deepseek-ai/dsh-session-data-persisted' },
     { id: 'session-persistence-jsonl', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: SESSION_ROOT, compression: 'zstd' } },
     // 投影前提：dsh-agent-instructions / 两类 source 的输出依赖 workingDirectory 服务（真实宿主
     // 由 dsh-working-directory 提供）。缺该行时 tool-fs/agent-instructions 的 source 恒 0，夹具会假红。
@@ -652,7 +653,7 @@ try {
     { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: { personaPrefix: '' } },
     { id: 'extra-plan', name: pathToFileURL(PLUGIN_PATH).href, config: { ...assetExtraConfig, anchoredBootstrap: true, creativeMode: false, usageLedger: { enabled: false, path: '' }, diagFile: join(BATCH_DIR, 'extra-plan-errors.jsonl') } },
     { id: 'tools', name: '@deepseek-ai/dsh-tools' },
-    { id: 'tool-executor-native', name: '@deepseek-ai/dsh-tool-executor-native' },
+    { id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native' },
     { id: 'sandbox-policy', name: '@deepseek-ai/dsh-sandbox-policy', config: { mode: 'workspace-write', workspaceRoot: WORKSPACE } },
     { id: 'fs-sandbox', name: '@deepseek-ai/dsh-fs-sandbox', config: { cwd: WORKSPACE } },
     { id: 'fs-observation-policy', name: '@deepseek-ai/dsh-fs-observation-policy' },
@@ -661,14 +662,13 @@ try {
     { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem', config: { includeDefaultRoots: false, dshHome: HOME_DIR, agentsHome: join(BATCH_DIR, 'agents-home'), customSkillDirs: [SKILLS_ROOT], watch: false } },
     { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
     { id: 'agent-instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
-    { id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop', config: { agents: [] } },
+    { id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop' },
   ]
   for (const row of rows) await root.loader.create(row)
   await root.loader.await()
-  // 展示工具夹具 provider：真实 dsh-tool-cordis 不在本夹具行内，注册同名全局工具，
-  // 使 C=0 的 agent 作用域 restrict({ deny }) 与 C=1 的保留两面都能在 request.tools 上取到非空证据。
+  // 展示工具夹具 provider：真实 dsh-tool-cordis 不在本夹具行内，注册同名全局工具，使 C=0 的 agent 作用域 restrict({ deny }) 与 C=1 的保留都能在 request.tools 上取到非空证据。
   // 必须经根 ctx 注册：插件 fork ctx 的注册是 scope-local，既不可收窄也不进 agent 视野。
-  const CORDIS_FIXTURE_TOOL_NAMES = ['cordis_inspect_list', 'cordis_inspect_query']
+  const CORDIS_FIXTURE_TOOL_NAMES = ['cordis_inspect']
   for (const name of CORDIS_FIXTURE_TOOL_NAMES) {
     root.tools.register({
       name,
@@ -837,29 +837,29 @@ try {
   const c0HiddenCreativeNames = ['dsh-doc']
   const c0OrdinaryNames = ['agent-experience', 'ordinary-skill']
   check('C=0真实目录投影保留两项ordinary且隐藏唯一creative（dsh-doc）', c0OrdinaryNames.every((name) => entryNames.has(name)) && c0HiddenCreativeNames.every((name) => !entryNames.has(name)))
-  // request.tools 集合断言（C=0）：L 请求工具面不含两个 cordis 展示工具，且两名仍在 restrict 前可收窄名内
+  // request.tools 集合断言（C=0）：L 请求工具面不含 cordis 展示工具，且它仍在 restrict 前可收窄名内
   // （证明缺席来自 agent 作用域 restrict({ deny })，不是工具未注册的空通过；投影副本不作判据）。
   const requestToolNamesOf = (request) => Array.isArray(request?.tools) ? request.tools.map((tool) => tool?.name).filter((name) => typeof name === 'string') : []
   const c0TraceLength = trace.length
   const c0LastToolNames = requestToolNamesOf(trace[c0TraceLength - 1])
-  const c0Restrictable = root.tools.view(handle.agent).restrictableNames
+  const c0Restrictable = typeof root.tools.names === "function" ? (root.tools.names(handle.agent)?.restrictable instanceof Set ? root.tools.names(handle.agent).restrictable : null) : null
   // request.tools（F 面）：引导期 wire 面 = restrict allow（bootstrapShellTools ∪ bootstrapCommonTools）∩ 可收窄名。
   // 期望值由环境自动推导：已注册的必须在场、平台未装的允许缺席；集合外出现即判白名单失效。
   const F_FACE_ALLOWED_TOOL_NAMES = ['bash', 'pwsh', 'read']
-  const fFaceExpected = F_FACE_ALLOWED_TOOL_NAMES.filter((name) => c0Restrictable.has(name))
+  const fFaceExpected = c0Restrictable === null ? null : F_FACE_ALLOWED_TOOL_NAMES.filter((name) => c0Restrictable.has(name))
   const fFaceToolNames = requestToolNamesOf(trace[0])
   check('F阶段真实request.tools恰为引导允许集∩可收窄名（闸门/save工具相位屏蔽生效）',
     trace.length >= 1
-      && fFaceExpected.length > 0
+      && c0Restrictable !== null && fFaceExpected !== null && fFaceExpected.length > 0
       && fFaceToolNames.length === fFaceExpected.length
       && fFaceExpected.every((name) => fFaceToolNames.includes(name)),
     JSON.stringify({ fFaceToolNames, expected: fFaceExpected, allowed: F_FACE_ALLOWED_TOOL_NAMES }))
-  check('C=0真实request.tools不含两个cordis展示工具且两名仍可收窄（restrict deny 生效）',
+  check('C=0真实request.tools不含cordis展示工具且仍可收窄（restrict deny 生效）',
     c0LastToolNames.length > 0
+      && c0Restrictable !== null
       && CORDIS_FIXTURE_TOOL_NAMES.every((name) => !c0LastToolNames.includes(name))
       && CORDIS_FIXTURE_TOOL_NAMES.every((name) => c0Restrictable.has(name)))
-  // request.tools 集合断言（C=1）：同夹具把 settings 行热读为 creativeMode=true 后不再 arm deny，
-  // 两名展示工具须重新出现在 L 请求工具面（与 C=0 互为反证）；本段请求不进入最终证据序列。
+  // request.tools 集合断言（C=1）：同夹具把 settings 行热读为 creativeMode=true 后不再 arm deny，展示工具须重新出现在 L 请求工具面（与 C=0 互为反证）；本段请求不进入最终证据序列。
   {
     const c1SettingsPath = join(WORKSPACE, 'cordis.patch.yml')
     writeFileSync(c1SettingsPath, ['- id: dsh-extra-plan-settings', '  name: dsh-extra-plan/settings', '  config:', '    creativeMode: true', ''].join('\n'), 'utf8')
@@ -875,9 +875,9 @@ try {
       }
       const c1ToolNames = trace.slice(c0TraceLength).map(requestToolNamesOf)
       const c1LastNames = c1ToolNames.length > 0 ? c1ToolNames[c1ToolNames.length - 1] : []
-      check('C=1真实request.tools保留两个cordis展示工具（不 arm restrict deny，与C=0互证）',
+      check('C=1真实request.tools保留cordis展示工具（不 arm restrict deny，与C=0互证）',
         c1ToolNames.length >= 2
-          && c1LastNames.length > CORDIS_FIXTURE_TOOL_NAMES.length
+          && c1LastNames.length >= CORDIS_FIXTURE_TOOL_NAMES.length + 1
           && CORDIS_FIXTURE_TOOL_NAMES.every((name) => c1LastNames.includes(name)))
       const c1DerivedMessages = c1Handle.agent.session.deriveMessages()
       const c1CatalogMessage = (Array.isArray(c1DerivedMessages) ? c1DerivedMessages : []).slice().reverse().find((message) => sourceKind(message) === 'skill-catalog' && Array.isArray(message?.source?.entries))

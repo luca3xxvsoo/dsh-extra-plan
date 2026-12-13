@@ -592,8 +592,8 @@ function makeHarness(config = {}) {
       // 用例经 config.agents 显式注入 registry（如 { get: (id) => ({ status: 'running' }) }）。
       if (name === 'agents') return config.agents
       if (name === 'llm') return config.llm
-      // DSH_CURRENT_RC2：新 agent 名称/路径解析能力只由用例显式注入；删除边界仅限最新路径
-      // subagents.resolveName 适配（rc.2 与 rc.3 共用），不改变默认缺席语义或共享安全判定。
+      // 新 agent 名称/路径解析能力只由用例显式注入；删除边界仅限最新路径
+      // subagents.resolveName 适配，不改变默认缺席语义或共享安全判定。
       if (name === 'subagents') return config.subagents
       if (name === 'profileContext') return { home: ROUTE_FIXTURE.home, installAnchor: DSH_PACKAGE_MANIFEST }
       if (name === 'dshHomePath') return (...parts) => join(ROUTE_FIXTURE.home, ...parts.map((part) => String(part)))
@@ -2418,8 +2418,8 @@ checkTrue('R85 组内 job_output wait 成员 → deny 且含「job_output 禁止
 r = preExecute(harness, noneMain, 'run_code', revCode)
 checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含「执行类委派未放行：subagent_review」', r.kind === 'deny' && String(r.reason).includes('执行类委派未放行：subagent_review'))
 
-// DSH_CURRENT_RC2：新 agent 名称/路径参数与 subagents.resolveName 的异常、取消和本轮去重回归。
-// 删除边界仅限最新路径新参数与解析适配（rc.2 与 rc.3 共用）；旧 ID 参数、child 硬拒及共享安全断言不归本兼容块。
+// 新 agent 名称/路径参数与 subagents.resolveName 的异常、取消和本轮去重回归。
+// 旧 ID 参数、child 硬拒及共享安全断言不归本兼容块。
 {
   const rc2Caller = mainWithEvents([])
   const rc2Signal = new AbortController().signal
@@ -2446,16 +2446,16 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   const rc2Lead = await preExecute(rc2Harness, rc2Caller, 'send_message', { agent: 'lead', message: 'hi' }, { signal: rc2Signal }, () => { rc2NextCalls += 1 })
   const rc2Path = await preExecute(rc2Harness, rc2Caller, 'send_message', { agent: 'plugins/lead', message: 'hi' }, { signal: rc2Signal }, () => { rc2NextCalls += 1 })
   const rc2SessionId = await preExecute(rc2Harness, rc2Caller, 'send_message', { agent: 'rc2-target-id', message: 'hi' }, { signal: rc2Signal }, () => { rc2NextCalls += 1 })
-  checkTrue('DSH_CURRENT_RC2 新 agent 名称/路径/Session ID 分别解析并放行', rc2Lead?.kind === 'allow' && rc2Path?.kind === 'allow' && rc2SessionId?.kind === 'allow')
+  checkTrue('新 agent 名称/路径/Session ID 分别解析并放行', rc2Lead?.kind === 'allow' && rc2Path?.kind === 'allow' && rc2SessionId?.kind === 'allow')
   const rc2ColdBefore = rc2ResolveCalls.length
   let rc2ColdNext = 0
   const rc2Cold = await preExecute(rc2Harness, rc2Caller, 'send_message', { agent: 'cold-name', message: 'cold' }, { signal: rc2Signal }, () => { rc2ColdNext += 1 })
   const rc2ColdCall = rc2ResolveCalls.at(-1)
-  checkTrue('DSH_CURRENT_RC2 新参数冷目标独立用例：解析到明确冷ID、registry缺席仍allow且next一次', rc2Cold?.kind === 'allow' && rc2ResolveCalls.length === rc2ColdBefore + 1 && rc2ColdCall?.caller === rc2Caller && rc2ColdCall?.ref === 'cold-name' && rc2ColdCall?.signal === rc2Signal && rc2ColdCall?.targetId === 'rc2-cold-target' && rc2AgentGets.at(-1) === 'rc2-cold-target' && rc2ColdNext === 1)
-  checkTrue('DSH_CURRENT_RC2 resolveName 精确收到 caller/ref/signal', rc2ResolveCalls[0]?.caller === rc2Caller && rc2ResolveCalls[0]?.ref === 'lead' && rc2ResolveCalls[0]?.signal === rc2Signal && rc2NextCalls === 3)
+  checkTrue('新参数冷目标独立用例：解析到明确冷ID、registry缺席仍allow且next一次', rc2Cold?.kind === 'allow' && rc2ResolveCalls.length === rc2ColdBefore + 1 && rc2ColdCall?.caller === rc2Caller && rc2ColdCall?.ref === 'cold-name' && rc2ColdCall?.signal === rc2Signal && rc2ColdCall?.targetId === 'rc2-cold-target' && rc2AgentGets.at(-1) === 'rc2-cold-target' && rc2ColdNext === 1)
+  checkTrue('resolveName 精确收到 caller/ref/signal', rc2ResolveCalls[0]?.caller === rc2Caller && rc2ResolveCalls[0]?.ref === 'lead' && rc2ResolveCalls[0]?.signal === rc2Signal && rc2NextCalls === 3)
   const rc2DedupeBefore = rc2ResolveCalls.length
   const rc2Dedupe = await preExecute(rc2Harness, rc2Caller, 'send_message', { agent: 'lead', message: 'same ref' }, { signal: rc2Signal }, () => { rc2NextCalls += 1 })
-  checkTrue('DSH_CURRENT_RC2 同一 ref 在一次监听调用内去重且最终只next一次', rc2Dedupe?.kind === 'allow' && rc2ResolveCalls.length === rc2DedupeBefore + 1 && rc2NextCalls === 4)
+  checkTrue('同一 ref 在一次监听调用内去重且最终只next一次', rc2Dedupe?.kind === 'allow' && rc2ResolveCalls.length === rc2DedupeBefore + 1 && rc2NextCalls === 4)
   let rc2Status = 'idle'
   let rc2StatusResolveCalls = 0
   let rc2StatusNext = 0
@@ -2466,14 +2466,14 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   const rc2StatusFirst = await preExecute(rc2StatusHarness, rc2Caller, 'send_message', { agent: 'lead', message: 'first' }, { signal: rc2Signal }, () => { rc2StatusNext += 1 })
   rc2Status = 'running'
   const rc2StatusSecond = await preExecute(rc2StatusHarness, rc2Caller, 'send_message', { agent: 'lead', message: 'second' }, { signal: rc2Signal }, () => { rc2StatusNext += 1 })
-  checkTrue('DSH_CURRENT_RC2 两次状态变更不缓存：idle放行后running重新解析并拒绝', rc2StatusFirst?.kind === 'allow' && rc2StatusSecond?.kind === 'deny' && String(rc2StatusSecond.reason).includes('子代理running中，禁止打扰') && rc2StatusResolveCalls === 2 && rc2StatusNext === 1)
+  checkTrue('两次状态变更不缓存：idle放行后running重新解析并拒绝', rc2StatusFirst?.kind === 'allow' && rc2StatusSecond?.kind === 'deny' && String(rc2StatusSecond.reason).includes('子代理running中，禁止打扰') && rc2StatusResolveCalls === 2 && rc2StatusNext === 1)
 
   let rc2MissingError
   let rc2MissingNext = 0
   try {
     await preExecute(makeHarness({ agents: { get: () => ({ status: 'idle' }) } }), rc2Caller, 'send_message', { agent: 'lead', message: 'missing' }, { signal: rc2Signal }, () => { rc2MissingNext += 1 })
   } catch (error) { rc2MissingError = error }
-  checkTrue('DSH_CURRENT_RC2 缺 resolveName 明确抛错且next=0', rc2MissingError instanceof Error && String(rc2MissingError.message).includes('subagents.resolveName(agent, ref, exec.signal)') && rc2MissingNext === 0)
+  checkTrue('缺 resolveName 明确抛错且next=0', rc2MissingError instanceof Error && String(rc2MissingError.message).includes('subagents.resolveName(agent, ref, exec.signal)') && rc2MissingNext === 0)
 
   const rc2ResolveFailure = { marker: 'rc2 resolve failure' }
   let rc2FailureObserved
@@ -2481,7 +2481,7 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   try {
     await preExecute(makeHarness({ agents: { get: () => ({ status: 'idle' }) }, subagents: { resolveName: async () => { throw rc2ResolveFailure } } }), rc2Caller, 'send_message', { agent: 'lead', message: 'failure' }, { signal: rc2Signal }, () => { rc2FailureNext += 1 })
   } catch (error) { rc2FailureObserved = error }
-  checkTrue('DSH_CURRENT_RC2 解析异常原对象传播且next=0', rc2FailureObserved === rc2ResolveFailure && rc2FailureNext === 0)
+  checkTrue('解析异常原对象传播且next=0', rc2FailureObserved === rc2ResolveFailure && rc2FailureNext === 0)
 
   const rc2CancelController = new AbortController()
   const rc2CancelError = new Error('rc2 cancelled')
@@ -2492,15 +2492,15 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   try {
     await preExecute(makeHarness({ agents: { get: () => ({ status: 'idle' }) }, subagents: { resolveName: async (caller, ref, signal) => { rc2CancelSignal = signal; throw signal.reason } } }), rc2Caller, 'send_message', { agent: 'lead', message: 'cancel' }, { signal: rc2CancelController.signal }, () => { rc2CancelNext += 1 })
   } catch (error) { rc2CancelObserved = error }
-  checkTrue('DSH_CURRENT_RC2 signal取消原对象传播、signal原样透传且next=0', rc2CancelObserved === rc2CancelError && rc2CancelSignal === rc2CancelController.signal && rc2CancelNext === 0)
+  checkTrue('signal取消原对象传播、signal原样透传且next=0', rc2CancelObserved === rc2CancelError && rc2CancelSignal === rc2CancelController.signal && rc2CancelNext === 0)
 
   let rc2ChildResolveCalls = 0
   const rc2ChildHarness = makeHarness({ subagents: { resolveName: async () => { rc2ChildResolveCalls += 1; return 'rc2-child-target' } } })
   let rc2ChildNext = 0
   const rc2ChildDirect = preExecute(rc2ChildHarness, childAgent('rc2-child'), 'send_message', { agent: 'lead', message: 'child' }, undefined, () => { rc2ChildNext += 1 })
-  checkTrue('DSH_CURRENT_RC2 其它已有拒因（child直呼）先拒绝且不解析', rc2ChildDirect.kind === 'deny' && rc2ChildResolveCalls === 0 && rc2ChildNext === 0)
+  checkTrue('其它已有拒因（child直呼）先拒绝且不解析', rc2ChildDirect.kind === 'deny' && rc2ChildResolveCalls === 0 && rc2ChildNext === 0)
 
-  // DSH_CURRENT_RC2：新 agent 异步解析混合组独立受测；同一 ref 两次 send 用不同 message，解析只应一次。
+  // 新 agent 异步解析混合组独立受测；同一 ref 两次 send 用不同 message，解析只应一次。
   const rc2NewMixedAgent = mainWithEvents([])
   const rc2NewMixedEventsBefore = rc2NewMixedAgent.session.snapshotEvents().length
   const rc2NewMixedResolveCalls = []
@@ -2514,10 +2514,10 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
     "await tools.job_output({ job_id: 'rc2-new-mixed-job' })",
     "await tools.job_list({})",
     "await tools.list_agents({})",
-  ].join(String.fromCharCode(10)), description: 'DSH_CURRENT_RC2 静态新agent混合组 running send_message' }
+  ].join(String.fromCharCode(10)), description: '静态新agent混合组 running send_message' }
   let rc2NewMixedSyntaxError = null
   try { new Function('return (async () => {' + rc2NewMixedCode.code + String.fromCharCode(10) + '})') } catch (error) { rc2NewMixedSyntaxError = error }
-  checkTrue('DSH_CURRENT_RC2 静态新agent混合组代码仅编译且含真实换行', rc2NewMixedSyntaxError === null && rc2NewMixedCode.code.includes(String.fromCharCode(10)) && !rc2NewMixedCode.code.includes(String.fromCharCode(92) + 'n'))
+  checkTrue('静态新agent混合组代码仅编译且含真实换行', rc2NewMixedSyntaxError === null && rc2NewMixedCode.code.includes(String.fromCharCode(10)) && !rc2NewMixedCode.code.includes(String.fromCharCode(92) + 'n'))
   let rc2NewMixedNext = 0
   const rc2NewMixed = await preExecute(rc2NewMixedHarness, rc2NewMixedAgent, 'run_code', rc2NewMixedCode, { signal: rc2Signal }, () => { rc2NewMixedNext += 1 })
   const rc2NewMixedEventsAfter = rc2NewMixedAgent.session.snapshotEvents().length
@@ -2525,7 +2525,7 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   const rc2NewMixedJobs = preExecute(rc2NewMixedHarness, rc2NewMixedAgent, 'job_list', {})
   const rc2NewMixedAgents = preExecute(rc2NewMixedHarness, rc2NewMixedAgent, 'list_agents', {})
   const rc2NewMixedResolve = rc2NewMixedResolveCalls[0]
-  checkTrue('DSH_CURRENT_RC2 静态新agent混合组解析一次后running拒、next=0、事件不变且job/poll首调无污染', rc2NewMixed?.kind === 'deny' && String(rc2NewMixed.reason).includes('子代理running中，禁止打扰') && rc2NewMixedNext === 0 && rc2NewMixedEventsBefore === rc2NewMixedEventsAfter && rc2NewMixedResolveCalls.length === 1 && rc2NewMixedResolve?.caller === rc2NewMixedAgent && rc2NewMixedResolve?.ref === 'lead' && rc2NewMixedResolve?.signal === rc2Signal && rc2NewMixedResolve?.targetId === 'rc2-new-running' && rc2NewMixedJob.kind === 'allow' && rc2NewMixedJobs.kind === 'allow' && rc2NewMixedAgents.kind === 'allow')
+  checkTrue('静态新agent混合组解析一次后running拒、next=0、事件不变且job/poll首调无污染', rc2NewMixed?.kind === 'deny' && String(rc2NewMixed.reason).includes('子代理running中，禁止打扰') && rc2NewMixedNext === 0 && rc2NewMixedEventsBefore === rc2NewMixedEventsAfter && rc2NewMixedResolveCalls.length === 1 && rc2NewMixedResolve?.caller === rc2NewMixedAgent && rc2NewMixedResolve?.ref === 'lead' && rc2NewMixedResolve?.signal === rc2Signal && rc2NewMixedResolve?.targetId === 'rc2-new-running' && rc2NewMixedJob.kind === 'allow' && rc2NewMixedJobs.kind === 'allow' && rc2NewMixedAgents.kind === 'allow')
 
   const rc2DynamicCalls = []
   const rc2DynamicHarness = makeHarness({
@@ -2535,9 +2535,9 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   const rc2DynamicAgent = mainWithEvents([])
   let rc2DynamicOuterNext = 0
   let rc2DynamicInnerNext = 0
-  const rc2DynamicOuter = preExecute(rc2DynamicHarness, rc2DynamicAgent, 'run_code', { code: "const ref = 'lead'; await tools.send_message({ agent: ref, message: 'dynamic' })", description: 'DSH_CURRENT_RC2 动态参数外层静态组' }, undefined, () => { rc2DynamicOuterNext += 1 })
+  const rc2DynamicOuter = preExecute(rc2DynamicHarness, rc2DynamicAgent, 'run_code', { code: "const ref = 'lead'; await tools.send_message({ agent: ref, message: 'dynamic' })", description: '动态参数外层静态组' }, undefined, () => { rc2DynamicOuterNext += 1 })
   const rc2DynamicInner = await preExecute(rc2DynamicHarness, rc2DynamicAgent, 'send_message', { agent: 'lead', message: 'dynamic' }, { rootCallId: 'rc2-dynamic', parent: Symbol('rc2-dynamic') }, () => { rc2DynamicInnerNext += 1 })
-  checkTrue('DSH_CURRENT_RC2 动态参数实际pre-execute重入 → 外层放行、内层按running拒绝且next=0', rc2DynamicOuter.kind === 'allow' && rc2DynamicOuterNext === 1 && rc2DynamicInner?.kind === 'deny' && String(rc2DynamicInner.reason).includes('子代理running中，禁止打扰') && rc2DynamicInnerNext === 0 && rc2DynamicCalls.length === 1)
+  checkTrue('动态参数实际pre-execute重入 → 外层放行、内层按running拒绝且next=0', rc2DynamicOuter.kind === 'allow' && rc2DynamicOuterNext === 1 && rc2DynamicInner?.kind === 'deny' && String(rc2DynamicInner.reason).includes('子代理running中，禁止打扰') && rc2DynamicInnerNext === 0 && rc2DynamicCalls.length === 1)
 
   const rc2ChildCases = [
     ['planner', plannerAgent],
@@ -2549,7 +2549,7 @@ checkTrue('R86 组内 subagent_review 成员非执行者路线 → deny 且含�
   for (const [roleName, child] of rc2ChildCases) {
     let resolveCalls = 0
     const childHarness = makeHarness({ subagents: { resolveName: async () => { resolveCalls += 1; return 'rc2-child-target' } } })
-    for (const [shape, args] of [['DSH_CURRENT_RC2 agent 引用', { agent: 'lead', message: 'hi' }]]) {
+    for (const [shape, args] of [['agent 引用', { agent: 'lead', message: 'hi' }]]) {
       let nextCalls = 0
       const result = preExecute(childHarness, child, 'send_message', args, undefined, () => { nextCalls += 1 })
       checkTrue(shape + ' ' + roleName + ' 直呼 send_message 硬拒、解析spy=0', result.kind === 'deny' && nextCalls === 0 && resolveCalls === 0)
@@ -3643,10 +3643,10 @@ const catalogNamesOf = (decision) => {
   const message = Array.isArray(decision.messages) ? decision.messages.find((item) => item !== null && typeof item === 'object' && item.source !== undefined && Array.isArray(item.source.entries)) : undefined
   return message === undefined ? [] : message.source.entries.map((entry) => entry.name)
 }
-const foreignCatalogDecision = { kind: 'enter', messages: [{ source: { kind: 'other-source', entries: [{ name: 'cordis-plugin-development', description: 'keep' }] }, content: [{ type: 'text', text: 'foreign source text' }] }] }
+const foreignCatalogDecision = { kind: 'enter', messages: [{ source: { kind: 'other-source', entries: [{ name: 'dsh-upgrade-plugin', description: 'keep' }] }, content: [{ type: 'text', text: 'foreign source text' }] }] }
 const foreignProjected = projectSkillCatalogDecision(foreignCatalogDecision)
 checkTrue('T9-3c0 非 skill-catalog source 即使带 entries 也保持对象与正文原样', foreignProjected === foreignCatalogDecision && foreignProjected.messages[0].content[0].text === 'foreign source text')
-// DSH_CURRENT_RC2：dsh-doc 与 agent-experience 只作为当前合成投影数据；删除边界不涵盖共享投影算法。
+// dsh-doc 与 agent-experience 只作为当前合成投影数据；删除边界不涵盖共享投影算法。
 const emptyUpdateDecision = { kind: 'enter', messages: [{ source: { kind: 'skill-catalog', update: true, form: 'catalog', incomplete: false, revision: 'empty-update', entries: [] }, content: [{ type: 'text', text: 'empty update original' }] }] }
 const emptyUpdateProjected = projectSkillCatalogDecision(emptyUpdateDecision)
 checkTrue('T9-3c1 空 update catalog 无创造项时保持输入对象/含form-incomplete元数据/正文', emptyUpdateProjected === emptyUpdateDecision && emptyUpdateDecision.messages[0].source.form === 'catalog' && emptyUpdateDecision.messages[0].source.incomplete === false && emptyUpdateDecision.messages[0].source.revision === 'empty-update' && emptyUpdateDecision.messages[0].content[0].text === 'empty update original')
@@ -4100,7 +4100,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     const lcOldFalseAssembly = await assemble(lcOldFalseHarness, lcAgent, lcTools, lcSections)
     checkTrue('LC3b 反向对照：旧快照(false) vs 文件真值(true) → 首拍装配注入 extra-plan-bootstrap（判据敏感）', lcOldFalseAssembly.sections.some((section) => section.name === 'extra-plan-bootstrap'))
 
-    // DSH_CURRENT_RC2：同一 harness/Agent 在同一 W 夹具上 C=false→true→false 热翻转。
+    // 同一 harness/Agent 在同一 W 夹具上 C=false→true→false 热翻转。
     // 每次改写同时改变 size（7→421→7），不 sleep、不新建 Agent，不把冷启动冒充热读。
     process.env.DSH_EXTRA_PLAN_CONFIG_PATH = lcFlipFile
     writeFileSync(lcFlipFile, lcFixture(false, false, 7), 'utf8')
@@ -4119,7 +4119,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     const lcFlipFalseAgainSize = readFileSync(lcFlipFile, 'utf8').length
     const lcFlipFalseAgain = await lcFlipHarness['agent/pre-step'][0]({ agent: lcFlipAgent }, lcFlipNext)
     const lcFlipFalseAgainNames = catalogNamesOf(lcFlipFalseAgain)
-    checkTrue('LC3c DSH_CURRENT_RC2 同一 harness/Agent C false→true→false 即时投影、size stamp变化且不新建',
+    checkTrue('LC3c 同一 harness/Agent C false→true→false 即时投影、size stamp变化且不新建',
       expectedCreativeSkills.every((name) => !lcFlipFalseNames.includes(name))
       && expectedCreativeSkills.every((name) => lcFlipTrueNames.includes(name))
       && expectedCreativeSkills.every((name) => !lcFlipFalseAgainNames.includes(name))

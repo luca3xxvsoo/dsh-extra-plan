@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-13 15:39:36（脚本自动更新时间戳行）
+> 上次同步：2026-12-13 15:51:14（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -124,7 +124,7 @@
 | lib/host/services.js | 111 | 宿主服务访问适配器：14 个服务键的唯一真源与统一 getter，读取异常折叠为 undefined，能力探测只做形状判定，降级分支与告警文案留在调用方。 |
 | lib/host/session-events.js | 353 | 宿主会话事件行 → contract DTO 的唯一适配器：HOST_EVENT_KINDS 是全仓唯一宿主事件标识清单，各构造器只读 data.* 归一化、认不出的行落 unknown 并保留原下标；不丢弃/去重/排序，不写盘、不派生进程、不做闸门或预算判定。 |
 | lib/host/tool-execution.js | 181 | ToolExecution 形状适配器：八个宿主字段名与 16 键 DTO 的唯一登记点，toolExecutionOf 把执行对象摊成纯数据（含 hasSubFlag 严格 sub===true、parentRef 原值、isSubCall 判据），任何输入都不抛错，闸门判定与 deny 文案全部留在调用方。 |
-| lib/host/tool-subset.js | 98 | （待补充） |
+| lib/host/tool-subset.js | 98 | 自建工具子集 registry：鸭子类型对齐宿主 AgentToolRegistry（register／get／getAll／set／has／dispose），被 tools.include 收编的源；getAll 无参返回全量、带 scope 只返回该 scope 被 set 过的名，绝不回调宿主或持有作用域对象。 |
 | lib/host/tools.js | 212 | 工具面（tools 服务方法面）访问适配器：方法名常量表只含 include 与 restrict 两项（方法清单与计数由同一常量推导），其它模块一律经常量取用；取数走宿主内部两条通路——registrations.getAll(scope) 供 toolSchemas／toolDefinitions（restriction 之后的定义列表），names(scope).restrictable 供 restrictableNamesOf（restriction 之前的可收窄名集），两者同为本文件私有常量、不进方法名常量表且不得互换；服务或方法缺失一律折叠为降级值不抛错；include 的注册顺序与失败分类（重名、inclusion cycle）、restrict 的 allow／deny 语义与 disposer 释放时机全部留在调用方；不 import 宿主包、不写盘、不 spawn、不做业务判定。 |
 | lib/host/usage-log.js | 456 | 会话日志格式适配器：zstd 多帧解帧、帧边界切分、v4 JSONL 行识别、用量四桶、会话身份事实与错误诊断行三字段（ts/reason/message）的唯一真源；解析失败按明确降级值返回不抛错，账本聚合与归档决策不在本文件。 |
 | lib/live-config.js | 316 | 配置热读：11 项运行时 getter（含 webFetch）；1 项装载期权威设置（toolPresentationMode）只读并派生到内存 definition，不暴露为 getter；构造期读盘一次，后续按增强 stamp（dev/ino/size/mtimeNs/ctimeNs，兼容 ino/size/mtimeMs/ctimeMs）重读；未读到正文时整组回退并限频按需重试，已读到的解析/校验结果按版本缓存，不读 DSH_HOME 旧目录 |
@@ -208,7 +208,7 @@
 | index.js | consumeToolJobsNotice | L405-434 | tool-jobs 通知按 message.id 判重：首次有效通知仅解锁列表守卫。 | 消费与解锁语义见 ai-机制设计.md 六「session 生命周期与 usage 账本」的通知消费合同条。 |
 | index.js | userQuestionsServiceOf | L442-459 | 取宿主 userQuestions 的 ask 能力：先按 agent 作用域 ctx 取，失败回落到 apply 级 ctx，取不到返回 undefined。 |  |
 | index.js | askGateUser | L462-481 | 闸门提问通道：缺 id 的提问补齐稳定 id 后交 userQuestions.ask；服务缺失抛 NO_PROVIDER，由工具层转 channel-error。 |  |
-| index.js | registerInheritedToolDefinitions | L491-503 | （待补充） |  |
+| index.js | registerInheritedToolDefinitions | L491-503 | 在 apply 期各注册一次四个工具定义（save_plan／save_probe／edit_plan_draft／extra_plan_gate）到自建子集，任一构造失败即 warn 并返回 false。 |  |
 | index.js | selectChildModelOnCreate | L526-529 | 只在新建阶段按 Agent 复用模型决定；取消的尝试可在有效的新启动调用中重试，正常请求不重选。 |  |
 | index.js | resolveChildModelOnCreate | L531-593 | 按角色解析并提交模型选择；取消不保存为失败，真正启动异常继续交给请求侧原失败合同。 |  |
 | index.js | restrictableSnapshotOf | L619-622 | 把可收窄名集合转成排序数组供诊断落盘，null 原样透传 |  |
@@ -239,7 +239,7 @@
 | lib/agent-runtime.js | isPresetChild | L47-55 | 共用角色子代理判定：先检查会话头预设 ID，匹配后才调用 isSubagentChild 并转发 events。 | createAgentRuntime 内部闭包。 |
 | lib/agent-runtime.js | isPlannerChild | L60-62 | 每次按当前 Agent 的 header.agentPreset 与 isSubagentChild 判定 planner 子会话；不共享跨 Agent 的预设名布尔缓存，缺失必要信息返回 false。 |  |
 | lib/agent-runtime.js | isReviewerChild | L65-67 | 按当前 Agent 会话头的预设名与子会话判定验收者子代理，缺失必要信息或类型不符一律返回假。 |  |
-| lib/agent-runtime.js | toolSchemasOf | L72-81 | 防御式读取 agent scoped tools.schemas，失败/非数组返回 undefined |  |
+| lib/agent-runtime.js | toolSchemasOf | L72-81 | 防御式取工具契约：agent 作用域 port 与工具服务形状双闸，经 lib/host/tools.js 的 toolSchemas 取 restriction 之后的定义列表，失败/非数组返回 undefined。 |  |
 | lib/agent-runtime.js | applyChildPolicy | L83-94 | 仅按本 child 四角色 preset 追加 sandbox/mode，override 已是目标 mode 时幂等。 |  |
 | lib/agent-runtime.js | childBaseline | L99-103 | 判定委派仍有效时，为当前子会话应用四角色宿主 mode 的幂等策略；返回是否为 live child。 | createAgentRuntime 内部闭包。 |
 | lib/agent-session.js | sessionEvents | L21-29 | 取 agent.session 事件快照（缺失兜底空数组）；唯一来源 |  |
@@ -516,27 +516,27 @@
 | lib/host/tool-execution.js | toolArgsOf | L169-172 | 经 toolExecutionOf 取 args 四字段快照（state／text／value／parseFailed），不二次直读宿主形状。 |  |
 | lib/host/tool-execution.js | toolCallIdsOf | L174-177 | 经 toolExecutionOf 取 callId、rootCallId 与回落后的 rootId 三项。 |  |
 | lib/host/tool-execution.js | isSubToolCall | L179-181 | 经 toolExecutionOf 取 isSubCall，判据是 sub 严格为 true 或 parent 已提供。 |  |
-| lib/host/tool-subset.js | createToolSubset | L27-98 | （待补充） |  |
-| lib/host/tool-subset.js | live | L32-34 | （待补充） |  |
-| lib/host/tool-subset.js | register | L37-51 | （待补充） |  |
-| lib/host/tool-subset.js | getAll | L54-60 | （待补充） |  |
-| lib/host/tool-subset.js | get | L63-70 | （待补充） |  |
-| lib/host/tool-subset.js | set | L73-84 | （待补充） |  |
-| lib/host/tool-subset.js | has | L86-90 | （待补充） |  |
-| lib/host/tool-subset.js | dispose | L92-95 | （待补充） |  |
-| lib/host/tools.js | warnToolPathOnce | L58-64 | （待补充） |  |
-| lib/host/tools.js | warnTextOf | L67-74 | （待补充） |  |
-| lib/host/tools.js | registrationsListOf | L78-83 | （待补充） |  |
-| lib/host/tools.js | registeredDefinitionsOf | L88-106 | （待补充） |  |
-| lib/host/tools.js | namesRestrictableOf | L111-133 | （待补充） |  |
+| lib/host/tool-subset.js | createToolSubset | L27-98 | 创建工具子集 registry：definitions 为注册序 Map、scopeNames 为 Agent→名字集 WeakMap，disposed 后拒绝注册与 set。 |  |
+| lib/host/tool-subset.js | live | L32-34 | 存活断言：已 dispose 时抛错，供 register 与 set 前置调用。 |  |
+| lib/host/tool-subset.js | register | L37-51 | 登记一个定义（要求对象且 name 非空串），同名重复即抛；返回幂等 disposer。 |  |
+| lib/host/tool-subset.js | getAll | L54-60 | 全量取数：无参返回按注册序的全量定义数组；带 scope 时只返回该 scope 被 set 过的名，从未 set 过返回空数组。 |  |
+| lib/host/tool-subset.js | get | L63-70 | 单名取数：无 scope 给注册视图；带 scope 仅当该 scope 被 set 过且含此名时返回，否则 undefined。 |  |
+| lib/host/tool-subset.js | set | L73-84 | 整体替换该 scope 的名字集；含未注册名时整次抛错并列出全部未知名。 |  |
+| lib/host/tool-subset.js | has | L86-90 | 该 scope 是否被 set 过；已 dispose 或 scope 非对象一律 false。 |  |
+| lib/host/tool-subset.js | dispose | L92-95 | 清空全部注册与存活标记；此后 register／set 抛错、取数为空。 |  |
+| lib/host/tools.js | warnToolPathOnce | L58-64 | 通路一次性告警：同一 key 只写一条 extra-plan 前缀 warn，console 不可用时静默，不影响取数返回值。 |  |
+| lib/host/tools.js | warnTextOf | L67-74 | 告警文案的错误摘要：取 Error.message 或 String(error)，读取抛错时返回占位文本。 |  |
+| lib/host/tools.js | registrationsListOf | L78-83 | 取 registry.registrations.getAll 并绑定到 registrations：字段缺失、非对象或 getAll 非函数一律返回 null。 |  |
+| lib/host/tools.js | registeredDefinitionsOf | L88-106 | restriction 之后的定义列表：只经 registrations.getAll(scope)，四种失效路径都折叠 undefined 并各触发一次旁路告警。 |  |
+| lib/host/tools.js | namesRestrictableOf | L111-133 | restriction 之前的可收窄名集：只经 names(scope).restrictable，须为 Set；四种失效路径折叠 null 并各触发一次旁路告警。 |  |
 | lib/host/tools.js | toolsServiceOf | L139-149 | 作用域→工具服务解析的唯一入口：接受 agent（持 ctx）或 ctx（持 get），options.scopeProperty 时先读 scope.tools 属性再回落 get；服务未注入、无 get、get 抛错一律折叠 undefined，不判定可用分支。 |  |
 | lib/host/tools.js | methodOf | L152-155 | 方法取用：只判存在且为函数，返回绑定到服务句柄的函数，不可用返回 null，不替调用方决定分支。 |  |
 | lib/host/tools.js | hasToolsMethod | L158-161 | 单方法探测：等价 typeof tools[method] === 'function'，服务缺失或方法名非法返回 false。 |  |
-| lib/host/tools.js | toolSchemas | L165-168 | 工具契约取用：宿主 tools.schemas 的数组结果原样返回（不拷贝/裁剪/排序），非数组或抛出折叠 undefined。 |  |
-| lib/host/tools.js | toolDefinitions | L172-175 | SDK 定义取用：宿主 tools.definitions 的数组结果原样返回，非数组或抛出折叠 undefined。 |  |
-| lib/host/tools.js | restrictableNamesOf | L182-185 | 可收窄名快照：view(scope).restrictableNames 为 Set 时返回，其余（含视图不可得、非 Set）一律 null，不在本文件做裁剪决策。 |  |
+| lib/host/tools.js | toolSchemas | L165-168 | 工具契约取用：与 toolDefinitions 同一通路，只经 registrations.getAll(scope) 取 restriction 之后的定义列表；数组原样返回，取不到折叠 undefined 不抛错。 |  |
+| lib/host/tools.js | toolDefinitions | L172-175 | SDK 定义取用：与 toolSchemas 同一通路，只经 registrations.getAll(scope)；数组原样返回，取不到折叠 undefined 不抛错。 |  |
+| lib/host/tools.js | restrictableNamesOf | L182-185 | 可收窄名快照（restriction 之前语义）：只经 names(scope).restrictable，须为 Set 才返回，其余折叠 null；不得与 toolSchemas／toolDefinitions 的数据源混用。 |  |
 | lib/host/tools.js | restrictTools | L191-196 | 工具面裁剪：{ allow } 或 { deny } 原样透传，宿主 disposer 原样交调用方不调用不释放；服务/方法缺失降级 null，宿主 restrict 自身抛出原样上抛不吞错。 |  |
-| lib/host/tools.js | includeRegistry | L202-212 | （待补充） |  |
+| lib/host/tools.js | includeRegistry | L202-212 | 把自建子集 registry 交给宿主 tools.include 收编，返回 { ok, reason, value, error }：服务缺失 no-service、方法缺失 no-method、宿主抛出折叠 threw 不向上抛。 |  |
 | lib/host/usage-log.js | noCancelCheck | L109 | 未注入 checkCancel 时的空取消检查，恒返回 undefined。 |  |
 | lib/host/usage-log.js | cancelCheckOf | L111-113 | 从 options 取 checkCancel 函数，非普通对象或非函数时回落到空检查。 |  |
 | lib/host/usage-log.js | zstdFrameEndAt | L116-144 | 从帧起始偏移按 zstd 帧头与块结构算出该帧结束偏移，缺损或非法块边界返回 null，不调用外部解码器。 |  |
@@ -858,8 +858,8 @@
 | lib/runtime-diagnostics.js | appendDiagnostic | L96-101 | 以 UTF-8 同步追加一行 JSONL；转发显式取因选项，默认准备失败返回假，序列化与追加异常仍传播 |  |
 | lib/runtime-diagnostics.js | recordAgentError | L103-120 | 同步追加 agent/error 回合错误及其 cause 链；失败吞错，按准备原因每个入口模块实例最多告警一次 | 与 recordRequestError 同诊断模式 |
 | lib/runtime-lifecycle.js | createRuntimeLifecycle | L9-137 | 按 apply 建立运行时生命周期，集中工具注册、prober 认领与 run_code 拒绝记录，状态不跨实例共享。 |  |
-| lib/runtime-lifecycle.js | toolNamesFor | L29-36 | （待补充） |  |
-| lib/runtime-lifecycle.js | applyToolSubset | L41-48 | （待补充） |  |
+| lib/runtime-lifecycle.js | toolNamesFor | L29-36 | 按相位与角色产出该 agent 此刻应见的工具名集：引导期为空数组；save_plan 与 edit_plan_draft 给规划者或非子代理；save_probe 给非子代理或已认领探查者；extra_plan_gate 只给非子代理。 |  |
+| lib/runtime-lifecycle.js | applyToolSubset | L41-48 | 把 toolNamesFor 的结果写入该 agent 的名字集，失败只 warn 不向钩子抛出。 |  |
 | lib/runtime-lifecycle.js | probePresetStateOf | L51-59 | 单次读取原始预设，区分精确探查者、明确其他角色、缺失字符串身份和读取异常 |  |
 | lib/runtime-lifecycle.js | probeClaimFor | L61-79 | 精确 prober 直接放行；明确非探查者及身份读取异常不补认领；缺失身份才查 sticky 或按同父名额和无写工具条件首次扣减。 |  |
 | lib/runtime-lifecycle.js | recordProbeClaim | L81-83 | 为父会话累加待认领探查配额，配额留在 per-apply 映射，父实例写入子实例读不到。 |  |
