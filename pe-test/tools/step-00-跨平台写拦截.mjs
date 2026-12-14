@@ -296,6 +296,71 @@ for (const cmd of pwshShouldAllow) check(`放行 pwsh: ${cmd}`, gateDeny(pwshExe
 check('pwshCommandOf 对象形状', pwshCommandOf(pwshExec('Get-ChildItem')) === 'Get-ChildItem')
 check('pwshCommandOf 字符串 JSON', pwshCommandOf(pwshExec('Get-ChildItem', 'string')) === 'Get-ChildItem')
 
+console.log('== B1 shell-mutation 修复专项回归（#27–#40） ==')
+const b1Tick = String.fromCharCode(96)
+const b1Cases = [
+  // #27 平台引号/转义语义，以及 Bash 反引号命令替换的递归判定
+  ['#27 PowerShell 双引号在反斜杠后正常闭合', pwshExec('Write-Output "C:\\tmp\\" ; Remove-Item x'), true],
+  ['#27 PowerShell 子表达式内双引号在反斜杠后闭合', pwshExec('$(Write-Output "C:\\tmp\\" ; Remove-Item x)'), true],
+  ['#27 Bash 反引号命令替换递归判定', bashExec('echo ' + b1Tick + 'rm -f x' + b1Tick), true],
+  ['#27 Bash 双引号内反引号命令替换', bashExec('echo "' + b1Tick + 'rm -f x' + b1Tick + '"'), true],
+  ['#27 Bash 子表达式内单引号反斜杠字面', bashExec("$(printf x 'a\\' ; rm -f y)"), true],
+  ['#27 Bash 子表达式内反引号只读对照', bashExec('$(echo ' + b1Tick + 'date' + b1Tick + ')'), false],
+  // #28 单引号字面语义（Bash 只认下一个单引号；PowerShell 连续两个单引号为字面量）
+  ['#28 Bash 单引号内反斜杠为字面量', bashExec("printf x 'a\\' ; rm -f y"), true],
+  ['#28 PowerShell 单引号连续两引号为字面量', pwshExec("Write-Output 'it''s ; Remove-Item x'"), false],
+  ['#28 PowerShell 单引号连续两引号后的命令仍判写', pwshExec("Write-Output 'it''s'; Remove-Item x"), true],
+  // #29 重定向左邻/右邻只认紧邻字符
+  ['#29 PowerShell 空白隔开的减号不豁免裸 >', pwshExec('Write-Output foo- > out.txt'), true],
+  // #30 command 的 -p 不吞下一词，-v/-V 查询只读终止
+  ['#30 command -p 只消费自身选项', bashExec('command -p rm x'), true],
+  ['#30 command -v 只查询命令位置', bashExec('command -v rm'), false],
+  ['#30 command -V 只查询命令位置', bashExec('command -V rm'), false],
+  // #31 Bash 命令位编辑器写目标（含引号目标）
+  ['#31 vim 带引号目标', bashExec('vim "notes file.txt"'), true],
+  ['#31 nano 带引号目标', bashExec("nano 'notes.txt'"), true],
+  ['#31 vi 带引号目标', bashExec('vi "x"'), true],
+  ['#31 vim 无目标维持放行边界', bashExec('vim'), false],
+  ['#31 引号内 vim 文本是参数不是命令', bashExec('echo "vim notes.txt"'), false],
+  // #32 PowerShell 块头条件内的命令继续按命令位扫描
+  ['#32 PowerShell if 条件括号内命令被执行', pwshExec("if (Remove-Item x) { 'ok' }"), true],
+  ['#32 PowerShell 块头与括号粘连的条件内命令', pwshExec("if(Remove-Item x){ 'ok' }"), true],
+  ['#32 PowerShell 条件中的只读命令参数不误判', pwshExec("if (Test-Path Remove-Item) { 'ok' }"), false],
+  // #33 命令位独立括号分组入口，参数位括号不误判
+  ['#33 PowerShell 独立括号分组', pwshExec('( Remove-Item x )'), true],
+  ['#33 Bash 独立括号分组', bashExec('( rm x )'), true],
+  ['#33 Bash 参数位括号不误判', bashExec('echo ( rm x )'), false],
+  ['#33 PowerShell 参数位括号不误判', pwshExec('Write-Output ( Remove-Item x )'), false],
+  // #34 [fd]>&[fd] 是重定向词元，不切出伪命令位
+  ['#34 Bash 前缀 2>&1 后 rm 仍在命令位', bashExec('2>&1 rm -f x'), true],
+  ['#34 Bash 尾部流合并不切出新命令', bashExec('echo x 2>&1'), false],
+  // #35 内层 shell 按 basename + 可选 .exe 识别
+  ['#35 powershell.exe 内层命令', pwshExec('powershell.exe -Command "Remove-Item x"'), true],
+  ['#35 pwsh.exe 内层命令', pwshExec('pwsh.exe -Command "Remove-Item x"'), true],
+  ['#35 带目录路径的 powershell.exe 内层命令', pwshExec('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -Command "Remove-Item x"'), true],
+  ['#35 Bash 带路径内层 shell', bashExec("/bin/bash -c 'rm x'"), true],
+  ['#35 powershell.exe 只读内层命令对照', pwshExec('powershell.exe -Command "Get-ChildItem"'), false],
+  // #36 Bash 函数定义开块后保持命令位
+  ['#36 Bash 粘连函数定义开块后保持命令位', bashExec('foo(){ rm -f x; }'), true],
+  ['#36 Bash 引号内函数定义文本不误判', bashExec("echo 'foo(){ rm -f x; }'"), false],
+  // #37 PowerShell 赋值等号两侧任意空白组合
+  ['#37 PowerShell 空白后紧贴等号的赋值', pwshExec('$x =Remove-Item y'), true],
+  ['#37 PowerShell 类型约束赋值同理', pwshExec('[string]$x =Remove-Item y'), true],
+  ['#37 PowerShell 引号内赋值文本不误判', pwshExec("Write-Output '$x =Remove-Item y'"), false],
+  // #38 引号外词内花括号组合参与收块、续块与开块
+  ['#38 PowerShell 词内 }else{ 收块续块开块', pwshExec('if($t){ Get-Item x }else{ Remove-Item y }'), true],
+  ['#38 PowerShell 词内 }catch{ 收块续块开块', pwshExec('try{ Get-Item x }catch{ Remove-Item y }'), true],
+]
+for (const [label, exec, expected] of b1Cases) check('B1 ' + label, gateDeny(exec) === expected)
+// #39 每段迭代预算耗尽返回 SHELL_UNCERTAIN；纯参数跳过不耗预算
+const b1LongCondition = 'if (' + Array.from({ length: 32 }, (_, i) => '$w' + i).join(' -or ') + ') { Remove-Item x }'
+const b1LongEvidence = pwshMutationEvidence(pwshExec(b1LongCondition))
+check('B1 #39 长条件超过迭代预算返回 SHELL_UNCERTAIN', b1LongEvidence !== null && b1LongEvidence.rule === 'SHELL_UNCERTAIN')
+const b1LongArgs = Array.from({ length: 48 }, (_, i) => 'a' + i).join(' ')
+check('B1 #39 长只读参数列表不耗尽判定预算', gateDeny(bashExec('echo ' + b1LongArgs)) === false)
+// #40 块内 ScriptBlock 字面量实参的花括号不是可执行块入口
+check('B1 #40 块内 ScriptBlock 字面量实参不开启可执行块', pwshMutationEvidence(pwshExec("if ($true) { Write-Output { Remove-Item x } }")) === null)
+
 console.log('')
 console.log(`结果：${pass} 通过，${fail} 失败`)
 if (fail > 0) {

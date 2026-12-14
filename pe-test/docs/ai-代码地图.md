@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-14 00:07:12（脚本自动更新时间戳行）
+> 上次同步：2026-12-14 23:57:11（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -158,7 +158,7 @@
 | lib/sdk-text-cache.js | 161 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
 | lib/settings-contract.js | 177 | 服务端设置 descriptor 单一合同：11 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
 | lib/settings.js | 276 | 11 字段 volatile Config 与宿主行投影；settings apply 同时作为诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重调度且两者分离；启动即执行 startupPrune 与 startupArchive；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
-| lib/shell-mutation.js | 524 | 跨平台命令文本解码与 pwsh/bash 写形态判定；纯函数、不持有 apply 状态 |
+| lib/shell-mutation.js | 671 | 跨平台命令文本解码与 pwsh/bash 写形态判定；纯函数、不持有 apply 状态 |
 | lib/usage-ledger-background.js | 224 | 后台账本调度 controller：只快照可信 pathContext，按 owner 单飞与 hostDataRoot 串行创建固定 Worker，处理协议、协作取消和 exit 后终态；不复制扫描算法。 |
 | lib/usage-ledger-worker.js | 118 | 真实 Worker 入口：重建 pathContext 并复用同步 startupArchive 完成扫描、解析与发布，传递小型终态结果，响应共享取消位后关闭 port。 |
 | lib/usage-ledger.js | 1129 | 账本唯一实现：默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`；扫描聚合 + 覆盖式更新 + 启动入口（常量与身份键 → 扫描 %DSH_HOME%/sessions 下 v4 会话日志并按九字段身份聚合 → 按日志 mtime 与账本 ts 判定 changed、只对变化文件按递进窗口读首帧并判白名单才解析 → 读现有 archive 后覆盖式更新、单调性保护、说明行、单 archive temp→rename 原子发布 → startupArchive 启动入口）；固定15键（rootSessionId/agentPreset 可空）、四桶口径、严格白名单、一次 `O_EXCL` 简易互斥（拿不到即跳过、不接管不删他人锁），失败按需留痕，可处理异常返回结构化状态，正常由 settings Worker 调用；直调 API 仍同步，真实启动及内存风险需另行验证；共享目录中的其他日志不由本模块接管。 |
@@ -1092,27 +1092,27 @@
 | lib/shell-mutation.js | commandTextOf | L40-47 | 从执行参数里取命令文本：兼容 JSON 字符串与对象两种形态，缺失或非法返回空串 |  |
 | lib/shell-mutation.js | pwshCommandOf | L49 | PowerShell 侧的命令取文本入口，直接复用通用取文本逻辑，不额外解析也不做参数校验 |  |
 | lib/shell-mutation.js | bashCommandOf | L50 | bash 侧的命令取文本入口，与 PowerShell 侧共用同一取文本实现不另设规则 |  |
-| lib/shell-mutation.js | shellWords | L55-83 | 把单段命令切成词元，记录是否被引号包裹并处理反引号转义，供命令位状态机判定裸写动词 |  |
-| lib/shell-mutation.js | pwshCommandSegmentsText | L89-121 | 为 PowerShell 扫描排除注释并合并显式续行 |  |
-| lib/shell-mutation.js | bashCommandSegmentsText | L124-148 | 剔除 Bash 词首行注释，保留引号和参数中的普通文字 |  |
-| lib/shell-mutation.js | hasPwshDownloadOutput | L150-165 | 检查当前 PowerShell 下载命令的顶层 `OutFile` 参数 |  |
-| lib/shell-mutation.js | splitShellSegments | L167-193 | 按分号、换行与与或管道把命令切段，引号内分隔符不切段，仅做切分不改变每段的原词序 |  |
-| lib/shell-mutation.js | shellParenEnd | L195-214 | 自左圆括号配平到配对右括号，跳过引号与转义，未闭合时返回文本末尾交由调用方自行兜底 |  |
-| lib/shell-mutation.js | executableShellSubexpressions | L216-241 | 提取可执行的美元括号与数组子表达式内层文本，双引号内与反引号转义按可执行内容处理 |  |
-| lib/shell-mutation.js | shellSyntaxText | L243-258 | 生成只留语法符号的镜像文本，引号内容与转义一律抹为空格，供语法级写形态正则做匹配 |  |
-| lib/shell-mutation.js | isInnerShellWord | L262-265 | 判断词元是否为内层 shell 命令名，含 cmd.exe 路径形态，比较前统一转小写 |  |
-| lib/shell-mutation.js | innerShellScript | L266-287 | 按受支持解释器识别内层脚本参数，无法确定则交由上游保守处理 |  |
-| lib/shell-mutation.js | isEnvAssignment | L289-291 | 判断词元是否为环境变量赋值前缀，形如标识符紧跟等号的裸赋值开头，参数位不参与判定 |  |
-| lib/shell-mutation.js | redirectEvidence | L299-312 | 裸写重定向判定：引号内、箭头左邻与右侧流合并豁免，其余判 PWSH_MUTATION。 |  |
-| lib/shell-mutation.js | syntaxRuleOf | L319-323 | 把语法级写形态正则映射回规则标识，非已知正则返回空而不臆造规则名，供拒绝文案取用 |  |
-| lib/shell-mutation.js | bareRuleOf | L325-329 | 把裸写动词正则映射回规则标识，未知正则返回空值，以免产出无主证据与错误的拒绝文案 |  |
-| lib/shell-mutation.js | mutationTextEvidence | L331-514 | 命令位状态机：保留跨段块状态，递归子表达式与内层 shell；脚本边界不明时给出不确定证据 |  |
-| lib/shell-mutation.js | nestedEvidenceOf | L344-356 | 对子表达式内层依次跑当前平台、PowerShell 与 bash 三套规则，返回首个命中证据 |  |
-| lib/shell-mutation.js | mutationEvidence | L516-519 | 按传入的取文本函数取命令后再判定，空命令直接返回空值，不进入命令位状态机也不报错 |  |
-| lib/shell-mutation.js | pwshMutationEvidence | L521 | PowerShell 入参的写判定，命中产出规则与词元组成的拒绝证据，本身不执行任何命令 |  |
-| lib/shell-mutation.js | bashMutationEvidence | L522 | bash 入参的写判定，命中产出拒绝证据对象，仅用于拦截与留证而不落实任何执行动作 |  |
-| lib/shell-mutation.js | pwshMutationMatches | L523 | PowerShell 侧的布尔写判定包装，等价于证据非空判定，不给调用方额外产出拒绝文案 |  |
-| lib/shell-mutation.js | bashMutationMatches | L524 | bash 侧的布尔写判定包装，供只关心是否拦截的调用方使用，不改变底层证据判定语义 |  |
+| lib/shell-mutation.js | shellWords | L57-103 | 把单段命令切成词元，记录是否被引号包裹并处理反引号转义，供命令位状态机判定裸写动词 |  |
+| lib/shell-mutation.js | pwshCommandSegmentsText | L109-141 | 为 PowerShell 扫描排除注释并合并显式续行 |  |
+| lib/shell-mutation.js | bashCommandSegmentsText | L144-168 | 剔除 Bash 词首行注释，保留引号和参数中的普通文字 |  |
+| lib/shell-mutation.js | hasPwshDownloadOutput | L170-185 | 检查当前 PowerShell 下载命令的顶层 `OutFile` 参数 |  |
+| lib/shell-mutation.js | splitShellSegments | L187-226 | 按分号、换行与与或管道把命令切段，引号内分隔符不切段，仅做切分不改变每段的原词序 |  |
+| lib/shell-mutation.js | shellParenEnd | L228-264 | 自左圆括号配平到配对右括号，跳过引号与转义，未闭合时返回文本末尾交由调用方自行兜底 |  |
+| lib/shell-mutation.js | executableShellSubexpressions | L266-308 | 提取可执行的美元括号与数组子表达式内层文本，双引号内与反引号转义按可执行内容处理 |  |
+| lib/shell-mutation.js | shellSyntaxText | L310-335 | 生成只留语法符号的镜像文本，引号内容与转义一律抹为空格，供语法级写形态正则做匹配 |  |
+| lib/shell-mutation.js | isInnerShellWord | L339-341 | 判断词元是否为内层 shell 命令名，含 cmd.exe 路径形态，比较前统一转小写 |  |
+| lib/shell-mutation.js | innerShellScript | L342-363 | 按受支持解释器识别内层脚本参数，无法确定则交由上游保守处理 |  |
+| lib/shell-mutation.js | isEnvAssignment | L365-367 | 判断词元是否为环境变量赋值前缀，形如标识符紧跟等号的裸赋值开头，参数位不参与判定 |  |
+| lib/shell-mutation.js | redirectEvidence | L375-384 | 裸写重定向判定：引号内、箭头左邻与右侧流合并豁免，其余判 PWSH_MUTATION。 |  |
+| lib/shell-mutation.js | syntaxRuleOf | L391-395 | 把语法级写形态正则映射回规则标识，非已知正则返回空而不臆造规则名，供拒绝文案取用 |  |
+| lib/shell-mutation.js | bareRuleOf | L397-401 | 把裸写动词正则映射回规则标识，未知正则返回空值，以免产出无主证据与错误的拒绝文案 |  |
+| lib/shell-mutation.js | mutationTextEvidence | L403-661 | 命令位状态机：保留跨段块状态，递归子表达式与内层 shell；脚本边界不明时给出不确定证据 |  |
+| lib/shell-mutation.js | nestedEvidenceOf | L416-428 | 对子表达式内层依次跑当前平台、PowerShell 与 bash 三套规则，返回首个命中证据 |  |
+| lib/shell-mutation.js | mutationEvidence | L663-666 | 按传入的取文本函数取命令后再判定，空命令直接返回空值，不进入命令位状态机也不报错 |  |
+| lib/shell-mutation.js | pwshMutationEvidence | L668 | PowerShell 入参的写判定，命中产出规则与词元组成的拒绝证据，本身不执行任何命令 |  |
+| lib/shell-mutation.js | bashMutationEvidence | L669 | bash 入参的写判定，命中产出拒绝证据对象，仅用于拦截与留证而不落实任何执行动作 |  |
+| lib/shell-mutation.js | pwshMutationMatches | L670 | PowerShell 侧的布尔写判定包装，等价于证据非空判定，不给调用方额外产出拒绝文案 |  |
+| lib/shell-mutation.js | bashMutationMatches | L671 | bash 侧的布尔写判定包装，供只关心是否拦截的调用方使用，不改变底层证据判定语义 |  |
 | lib/usage-ledger-background.js | isObject | L11-13 | 判定 owner/pathContext 是否可作为对象键，函数也视为对象。 |  |
 | lib/usage-ledger-background.js | errorDetails | L15-21 | 将 Worker/controller 异常收敛为 code/message 诊断对象。 |  |
 | lib/usage-ledger-background.js | normalizedRootOf | L23-28 | 规范化 hostDataRoot 为跨 owner 串行键，Windows 转小写；缺失归空根键。 |  |
