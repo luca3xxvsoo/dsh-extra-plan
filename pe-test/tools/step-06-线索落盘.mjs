@@ -1697,6 +1697,16 @@ try {
     checkTrue('S20a 非法 ' + name + ' 按预期拒绝', errorMessage.startsWith('save_probe:') && errorMessage.includes(expected))
     check('S20a 非法 ' + name + ' 无提交及落盘', [invalidEffects.atomic, readdirSync(invalidWork)], [0, []])
   }
+  const b2TaskNameLimitBefore = invalidEffects.atomic
+  let b2TaskNameError
+  try {
+    await invalidProbe.execute({ ...contextProbeArgs, taskName: 'x'.repeat(saveContractNamespace.PROBE_LIMITS.maxTaskNameLen + 1) }, execFake(invalidWork, 'prober'))
+  } catch (error) {
+    b2TaskNameError = error
+  }
+  const b2TaskNameMessage = b2TaskNameError instanceof Error ? b2TaskNameError.message : ''
+  checkTrue('B2 S20a 33 字 taskName 在 execute 校验阶段拒绝并报实际长度与上限', b2TaskNameError instanceof Error && b2TaskNameMessage.startsWith('save_probe:') && b2TaskNameMessage.includes('taskName') && b2TaskNameMessage.includes('长度 33') && b2TaskNameMessage.includes('上限 32'))
+  check('B2 S20a 超长 taskName 拒绝无 atomicCommit 且 invalidWork 无残留', [invalidEffects.atomic, readdirSync(invalidWork)], [b2TaskNameLimitBefore, []])
   const RealDate = globalThis.Date
   const fixedMillis = 1893456000123
   class FixedDate extends RealDate {

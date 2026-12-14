@@ -3357,6 +3357,16 @@ const PR = [
   ['PR33 focusAreas.range 非法报错含区间说明', { ...validProbe(), focusAreas: [{ path: EXISTING, range: 'L12-x', note: 'n' }] }, 'reject-all', ['range', '仅 focusAreas.range 允许从 1 开始的区间']],
   ['PR34 evidence[0].text 1000 字 → 过', { ...validProbe(), evidence: [{ path: EXISTING, text: 't'.repeat(PROBE_LIMITS.maxEvidenceTextLen) }] }, 'pass'],
   ['PR35 evidence[0].text 1001 字 → 拒', { ...validProbe(), evidence: [{ path: EXISTING, text: 't'.repeat(PROBE_LIMITS.maxEvidenceTextLen + 1) }] }, 'reject'],
+  ['B2-01 taskName 32 字 → 过', { ...validProbe(), taskName: 'x'.repeat(PROBE_LIMITS.maxTaskNameLen) }, 'pass'],
+  ['B2-02 taskName 33 字 → 拒并报实际长度与上限', { ...validProbe(), taskName: 'x'.repeat(PROBE_LIMITS.maxTaskNameLen + 1) }, 'reject-all', ['taskName', '长度 33', '上限 32']],
+  ['B2-03 taskName 数字 123 → 拒', { ...validProbe(), taskName: 123 }, 'reject-all', ['taskName', '必须是字符串']],
+  ['B2-04 taskName 对象 {} → 拒', { ...validProbe(), taskName: {} }, 'reject-all', ['taskName', '必须是字符串']],
+  ['B2-05 taskName 显式 null → 过', { ...validProbe(), taskName: null }, 'pass'],
+  ['B2-06 exclusions 缺省 scope → 过', { ...validProbe(), exclusions: [{ note: 'n' }] }, 'pass'],
+  ['B2-07 exclusions scope 为 null → 过', { ...validProbe(), exclusions: [{ scope: null, note: 'n' }] }, 'pass'],
+  ['B2-08 exclusions scope 为数字 1 → 拒', { ...validProbe(), exclusions: [{ scope: 1, note: 'n' }] }, 'reject-all', ['exclusions[0].scope', '必须是字符串']],
+  ['B2-09 exclusions scope 为对象 {} → 拒', { ...validProbe(), exclusions: [{ scope: {}, note: 'n' }] }, 'reject-all', ['exclusions[0].scope', '必须是字符串']],
+  ['B2-10 exclusions scope 为数组 [] → 拒', { ...validProbe(), exclusions: [{ scope: [], note: 'n' }] }, 'reject-all', ['exclusions[0].scope', '必须是字符串']],
 ]
 for (const [name, args, mode, substr] of PR) {
   const got = validateProbe(args, prFixtureRoot, PR_PATH_CONTEXT)
@@ -3383,6 +3393,42 @@ const pr36 = validateProbe({ ...validProbe(), fileMap: [{ path: prInstallFile, r
 checkTrue('PR36 installRoot 下既有文件（绝对路径）→ 过', pr36 === null)
 const pr37 = validateProbe({ ...validProbe(), fileMap: [{ path: join(prInstallRoot, 'missing.json'), relation: 'r' }] }, prFixtureRoot, PR_INSTALL_CONTEXT)
 checkTrue('PR37 installRoot 下不存在路径 → 拒并指明路径不存在', typeof pr37 === 'string' && pr37.includes('路径不存在'))
+// ── B2：validateProbe 空 cwd 路径门禁、单次调用局部 IO 缓存回归 ──
+const b2EmptyCwdMissingPath = 'b2-empty-cwd-missing.md'
+const b2EmptyCwdMissingArgs = { ...validProbe(), fileMap: [{ path: b2EmptyCwdMissingPath, relation: 'r' }] }
+const b2EmptyCwdMissing = validateProbe(b2EmptyCwdMissingArgs, '', PR_PATH_CONTEXT)
+checkTrue('B2 #3 空 cwd+有效 ctx 缺失相对路径 → 拒并指明路径不存在', typeof b2EmptyCwdMissing === 'string' && b2EmptyCwdMissing.includes('路径不存在'))
+const b2EmptyCwdExisting = validateProbe(validProbe(), '', PR_PATH_CONTEXT)
+checkTrue('B2 #3 空 cwd+有效 ctx 合法相对路径 → 过', b2EmptyCwdExisting === null)
+const b2EmptyCwdNoCtx = validateProbe(b2EmptyCwdMissingArgs, '')
+checkTrue('B2 #3 空 cwd 且无 ctx 仍返回 null', b2EmptyCwdNoCtx === null)
+const { default: b2Fs } = await import('node:fs')
+const { syncBuiltinESMExports: b2SyncBuiltinESMExports } = await import('node:module')
+const b2OriginalStatSync = b2Fs.statSync
+let b2StatSyncCalls = 0
+let b2CacheResult
+try {
+  b2Fs.statSync = function (...args) { b2StatSyncCalls += 1; return b2OriginalStatSync.apply(this, args) }
+  b2SyncBuiltinESMExports()
+  b2CacheResult = validateProbe({ ...validProbe(), evidence: [{ path: EXISTING, value: 'v' }] }, prFixtureRoot, PR_PATH_CONTEXT)
+} finally {
+  b2Fs.statSync = b2OriginalStatSync
+  b2SyncBuiltinESMExports()
+}
+checkTrue('B2 #2 三处相同有效路径返回 null 且 statSync 计数恰为 2', b2CacheResult === null && b2StatSyncCalls === 2)
+checkTrue('B2 #2 statSync 已恢复并同步回原导出', b2Fs.statSync === b2OriginalStatSync)
+const b2MissingPath = 'B2-三处相同缺失路径.md'
+const b2BadText = validateProbe({
+  ...validProbe(),
+  fileMap: [{ path: b2MissingPath, relation: 'r' }],
+  focusAreas: [{ path: b2MissingPath, note: 'n' }],
+  evidence: [{ path: b2MissingPath, value: 'v' }],
+}, prFixtureRoot, PR_PATH_CONTEXT)
+const b2BadSafe = typeof b2BadText === 'string' ? b2BadText : ''
+const b2BadFileIndex = b2BadSafe.indexOf('save_probe: fileMap[0].path 路径不存在：' + b2MissingPath)
+const b2BadFocusIndex = b2BadSafe.indexOf('save_probe: focusAreas[0].path 路径不存在：' + b2MissingPath)
+const b2BadEvidenceIndex = b2BadSafe.indexOf('save_probe: evidence[0].path 路径不存在：' + b2MissingPath)
+checkTrue('B2 #2 三处相同缺失路径聚合3条且按原顺序保留原值', b2BadSafe.includes('共发现 3 处违规') && b2BadFileIndex >= 0 && b2BadFocusIndex > b2BadFileIndex && b2BadEvidenceIndex > b2BadFocusIndex)
 let pr38Text = ''
 try {
   prepareWriteTarget(PR_INSTALL_CONTEXT, prInstallFile, { kind: 'host', capability: 'installRoot', purpose: 'probe-reference' })
