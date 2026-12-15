@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-15 19:35:44（脚本自动更新时间戳行）
+> 上次同步：2026-12-15 21:23:03（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -162,7 +162,7 @@
 | lib/usage-ledger-background.js | 198 | 后台账本调度 controller：只快照可信 pathContext，按 owner 单飞与 hostDataRoot 串行创建固定 Worker，处理协议、协作取消和 exit 后终态；不复制扫描算法。 |
 | lib/usage-ledger-protocol.js | 38 | 后台与 Worker 共用的私有传输协议：版本、终态、错误字段和能力快照；不访问宿主/文件系统。 |
 | lib/usage-ledger-worker.js | 92 | 真实 Worker 入口：重建 pathContext 并复用同步 startupArchive 完成扫描、解析与发布，传递小型终态结果，响应共享取消位；即使终态发送抛错也关闭端口。 |
-| lib/usage-ledger.js | 1129 | 账本唯一实现：默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`；扫描聚合 + 覆盖式更新 + 启动入口（常量与身份键 → 扫描 %DSH_HOME%/sessions 下 v4 会话日志并按九字段身份聚合 → 按日志 mtime 与账本 ts 判定 changed、只对变化文件按递进窗口读首帧并判白名单才解析 → 读现有 archive 后覆盖式更新、单调性保护、说明行、单 archive temp→rename 原子发布 → startupArchive 启动入口）；固定15键（rootSessionId/agentPreset 可空）、四桶口径、严格白名单、一次 `O_EXCL` 简易互斥（拿不到即跳过、不接管不删他人锁），失败按需留痕，可处理异常返回结构化状态，正常由 settings Worker 调用；直调 API 仍同步，真实启动及内存风险需另行验证；共享目录中的其他日志不由本模块接管。 |
+| lib/usage-ledger.js | 1126 | 账本唯一实现：默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`；扫描聚合 + 覆盖式更新 + 启动入口（常量与身份键 → 扫描 %DSH_HOME%/sessions 下 v4 会话日志并按九字段身份聚合 → 按日志 mtime 与账本 ts 判定 changed、只对变化文件按递进窗口读首帧并判白名单才解析 → 读现有 archive 后覆盖式更新、单调性保护、说明行、单 archive temp→rename 原子发布 → startupArchive 启动入口）；固定15键（rootSessionId/agentPreset 可空）、四桶口径、严格白名单、一次 `O_EXCL` 简易互斥（拿不到即跳过、不接管不删他人锁），失败按需留痕，可处理异常返回结构化状态，正常由 settings Worker 调用；直调 API 仍同步，真实启动及内存风险需另行验证；共享目录中的其他日志不由本模块接管。 |
 | pe-test/_shared/host-deps.mjs | 409 | 解析宿主依赖候选并注册隔离加载钩子 |
 | pe-test/_shared/host-preload.mjs | 52 | 测试侧预加载：从显式安装根环境变量解析真实宿主根并导出，缺失或非法即抛错、不回退 profile。 |
 | pe-test/_shared/plan-text.mjs | 27 | 测试侧：plan/checklist 渲染文本共享实现，step-00 与 step-06 共用同一份拼装逻辑。 |
@@ -1150,54 +1150,51 @@
 | lib/usage-ledger.js | rootSessionOf | L238-254 | 沿 parentById 链上溯求血缘根：depth 1 直接取 parent，更深逐级上溯，链路缺失或成环返回空串 |  |
 | lib/usage-ledger.js | emptyGroup | L256-275 | 按身份建零值聚合组：四桶与 calls 归零、seq 为 null、ts 空串 |  |
 | lib/usage-ledger.js | compareValues | L277-281 | 两值转字符串后比较（null/undefined 视作空串），返回 -1/0/1 |  |
-| lib/usage-ledger.js | rowSort | L283-289 | 行排序比较器：先按 IDENTITY_KEYS 逐键比较，再按 seq（null 视空）比较 |  |
-| lib/usage-ledger.js | addUsageToGroups | L291-313 | 按身份键累加进 groups：四桶与 calls 累加，seq/ts 只在本次 seq 不小于既有水位时更新 |  |
-| lib/usage-ledger.js | allowedOf | L315-319 | 白名单归一：未传用 ALLOWED_PRESETS，Set 转数组，数组原样，其余回落 ALLOWED_PRESETS |  |
-| lib/usage-ledger.js | scanUsageRowsOf | L321-411 | 按白名单解码日志、校验读取指纹、解析 usage 并按九字段聚合；可追踪整批失败以阻止水位推进。 |  |
-| lib/usage-ledger.js | markFailed | L328-332 | 把单个日志失败原因登记到 scanOutcome，供整批失败重试判定。 |  |
-| lib/usage-ledger.js | fingerprintStable | L333-350 | 读后重新 stat 比对 size/mtime，文件缺失或变化即登记失败。 |  |
-| lib/usage-ledger.js | checkCancel | L358 | 账本扫描中断检查点的局部闭包，转调 checkArchiveCancellation，供解码与解析两条消费路径共用。 |  |
-| lib/usage-ledger.js | scanUsageRows | L414-423 | 公开同步全量扫描：枚举并 stat 会话日志后调用 scanUsageRowsOf，返回扫描 rows/stats（按选项可附 scanOutcome），不在此执行归档单调性保护。 |  |
-| lib/usage-ledger.js | readWindowOf | L429-433 | 从文件偏移 0 读取指定长度窗口，返回实际读到的前缀字节。 |  |
-| lib/usage-ledger.js | firstFrameSessionByPath | L435-458 | 对已授权日志按 512、8192、65536 和整份窗口读取首帧；结构无效为空身份，缺失返回 null，其它读取异常为 scan-failed。 |  |
-| lib/usage-ledger.js | scanSessionPresets | L461-474 | 只对 changed 文件按 512、8192、65536、整份递进窗口读首帧，未变化文件零字节读取、size 与 mtime 复用枚举结果，在本轮内存收集身份/预设/父链供白名单与血缘使用，白名单由 `startupArchiveUnsafe` 过滤，不读写持久缓存。 |  |
-| lib/usage-ledger.js | mergedFsOps | L477-479 | 把注入的 fs 与默认实现合并，供夹具替换单点文件操作。 |  |
-| lib/usage-ledger.js | nowOf | L481-491 | 取当前毫秒时间：clock 可传函数或带 now() 的对象，非法值回落 Date.now() |  |
-| lib/usage-ledger.js | hostRootOf | L493-499 | 从 pathContext 取 host 数据根；空根即跳过本次启动扫描。 |  |
-| lib/usage-ledger.js | tokenNumber | L500-502 | 读组内 token 字段的非负有限数，非法归零 |  |
-| lib/usage-ledger.js | identityValue | L504-508 | 账本行身份键取值：delegationDepth 只收非负整数、schemaVersion 原样、其余只收字符串 |  |
-| lib/usage-ledger.js | groupSort | L510-516 | 合并组排序比较器：先按 IDENTITY_KEYS 逐键比较，再按 maxSeq（null 视空）比较 |  |
-| lib/usage-ledger.js | validDedupeKey | L518-524 | 判行能否提供去重水位：是对象且 sessionId 非空、seq 为非负整数 |  |
-| lib/usage-ledger.js | validationIssue | L526-545 | 单行 15 键与身份字段合法性检查，返回问题文本供严格解析组错误码。 |  |
-| lib/usage-ledger.js | parseStrictLedgerText | L548-582 | 严格解析既有 archive：坏 JSON、说明行位置、non-v2 与 15 键合法性逐行校验，不合法即拒绝发布。 |  |
-| lib/usage-ledger.js | identityOf | L584-588 | 按 IDENTITY_KEYS 从行抽出九字段身份对象 |  |
-| lib/usage-ledger.js | identityKeyOfRow | L590-593 | 把行身份的九字段序列化成 JSON 键，作为合并分组键 |  |
-| lib/usage-ledger.js | emptyGroupOf | L595-606 | 按九字段身份建立聚合组：四桶归零、maxSeq 为 null、latestTs 为空串。 |  |
-| lib/usage-ledger.js | groupFromArchiveRow | L608-617 | 账本行转合并组：四桶取行内值，seq 有效时记 maxSeq 并落到 latestTs |  |
-| lib/usage-ledger.js | groupFromScanRow | L620-630 | 扫描行转合并组：四桶与 calls 取扫描行值，seq 有效时保存水位并复制扫描行 ts；日志扫描行的 ts 为成功解析文件的 ISO 毫秒 mtime。 |  |
-| lib/usage-ledger.js | tokenTotalOf | L632-636 | 合并组四桶求和，用于单调性比较 |  |
-| lib/usage-ledger.js | mergedArchiveGroups | L641-684 | archive 现有行与本次扫描行按身份合并：覆盖式更新 + 单调性保护（小于现状保留旧值并记告警）。 |  |
-| lib/usage-ledger.js | finalizedGroups | L686-688 | 合并组按 groupSort 排序，供归档序列化读取。 |  |
-| lib/usage-ledger.js | assertUniqueArchiveRows | L690-698 | 同一完整身份出现多条累计行即报 duplicate-archive，发布前拒绝。 |  |
-| lib/usage-ledger.js | archiveRowOf | L700-718 | 把聚合身份投影为固定 15 键数据行（`ts` 取成功解析 session 文件的 ISO 毫秒 mtime、`seq` 取会话内事件序号且不作主键）。 |  |
-| lib/usage-ledger.js | archiveTextOf | L720-736 | 说明行（首行唯一）+ 数据行的序列化，归档文本唯一来源。 |  |
-| lib/usage-ledger.js | ensureLedgerDirectory | L738-745 | 上下文缺失直接返回；否则先授权再递归建账本目录，随后按目录类型回读校验，失败即抛错。 |  |
-| lib/usage-ledger.js | authorizeWriteTarget | L747-749 | 写目标 H/W 双根授权（prepareWriteTarget，含用途与期望类型）。 |  |
-| lib/usage-ledger.js | authorizeReadIfPresent | L751-757 | 读目标存在时做只读授权复核，缺失不报错。 |  |
-| lib/usage-ledger.js | optionalRead | L759-767 | 容错读：ENOENT 视为不存在，其它错误转 read-failed。 |  |
-| lib/usage-ledger.js | recordDiagnostic | L769-781 | 仅在原调用需要留痕时向 Host `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl` 按需追加一行 JSONL；字段恰为字符串 `ts`、`reason`、`message`，`ts` 为诊断发生时间；写失败静默忽略，不阻断启动。 |  |
-| lib/usage-ledger.js | reportFailure | L783-793 | 失败统一出口：warn + 写诊断行 + 返回 { status:'failed', reason, error }。 |  |
-| lib/usage-ledger.js | publishArchive | L797-814 | 单目标原子发布：写同目录临时文件 → 预算检查 → rename 覆盖 archive；失败清理临时文件、既有账本原样保留。 |  |
-| lib/usage-ledger.js | acquireArchiveLock | L819-839 | 一次 O_EXCL 创建 <archive>.lock 的简易互斥；拿不到即返回未获取，不等待、不接管死锁、不删他人锁。 |  |
-| lib/usage-ledger.js | releaseArchiveLock | L842-849 | 仅 unlink 本次 O_EXCL 创建的锁文件，失败只在 try/finally 内忽略，不抛给启动路径。 |  |
-| lib/usage-ledger.js | archiveLedger | L857-934 | 直调入口：给定 archive 路径的「聚合 + 覆盖式更新 + 原子发布」，不承担进程互斥。 |  |
-| lib/usage-ledger.js | checkBudget | L878-886 | 预算与 onCheck 阶段探针：超时抛 budget-timeout，阶段名供 step-00 M6 断言。 |  |
-| lib/usage-ledger.js | skipWithDiagnostic | L937-945 | 可预期跳过（无 host 根/锁忙/扫描失败）时返回 skipped，并仅在原 `recordDiagnostic` 需要留痕时按需写 usage 错误 JSONL；取消不记失败。 |  |
-| lib/usage-ledger.js | upToDateArchiveResult | L950-964 | 构造日志 mtime 与账本 ts 无变化的健康终态，报告 archive 现有行/字节并标记零完整用量扫描。 |  |
-| lib/usage-ledger.js | startupArchiveUnsafe | L966-1108 | 启动路径主体：host 根判定 → 路径解析与双根授权 → 枚举会话日志只做 statSync → 读旧账本建 sessionId 到 ts 索引并判 changed（目录名命中即跳过，查不到才用首帧 sessionId 兜底）→ 只对 changed 读首帧判白名单 → 命中才解析用量 → 简易锁 → 调 archiveLedger；失败转结构化结果，取消按 archive rename 提交边界处理。 |  |
-| lib/usage-ledger.js | identityOf | L1019-1024 | 按日志路径缓存首帧身份，同一轮扫描不重复读同一文件头。 |  |
-| lib/usage-ledger.js | ledgerHasTimestamp | L1025-1028 | 账本中该会话是否已有与文件 mtime 相等的 ts，用于跳过未变化文件。 |  |
-| lib/usage-ledger.js | startupArchive | L1112-1129 | 同步启动归档入口：捕获可处理异常并返回结构化状态，正常由 settings Worker 调用；不作无条件绝不阻断保证。 |  |
+| lib/usage-ledger.js | compareIdentityThen | L283-291 | 参数化比较器工厂：先按 IDENTITY_KEYS 逐键调用 compareValues，再按 tailKey 比较（null 视空），供行排序与合并组排序共用。 |  |
+| lib/usage-ledger.js | addUsageToGroups | L293-315 | 按身份键累加进 groups：四桶与 calls 累加，seq/ts 只在本次 seq 不小于既有水位时更新 |  |
+| lib/usage-ledger.js | allowedOf | L317-321 | 白名单归一：未传用 ALLOWED_PRESETS，Set 转数组，数组原样，其余回落 ALLOWED_PRESETS |  |
+| lib/usage-ledger.js | scanUsageRowsOf | L323-413 | 按白名单解码日志、校验读取指纹、解析 usage 并按九字段聚合；可追踪整批失败以阻止水位推进。 |  |
+| lib/usage-ledger.js | markFailed | L330-334 | 把单个日志失败原因登记到 scanOutcome，供整批失败重试判定。 |  |
+| lib/usage-ledger.js | fingerprintStable | L335-352 | 读后重新 stat 比对 size/mtime，文件缺失或变化即登记失败。 |  |
+| lib/usage-ledger.js | checkCancel | L360 | 账本扫描中断检查点的局部闭包，转调 checkArchiveCancellation，供解码与解析两条消费路径共用。 |  |
+| lib/usage-ledger.js | scanUsageRows | L416-425 | 公开同步全量扫描：枚举并 stat 会话日志后调用 scanUsageRowsOf，返回扫描 rows/stats（按选项可附 scanOutcome），不在此执行归档单调性保护。 |  |
+| lib/usage-ledger.js | readWindowOf | L431-435 | 从文件偏移 0 读取指定长度窗口，返回实际读到的前缀字节。 |  |
+| lib/usage-ledger.js | firstFrameSessionByPath | L437-460 | 对已授权日志按 512、8192、65536 和整份窗口读取首帧；结构无效为空身份，缺失返回 null，其它读取异常为 scan-failed。 |  |
+| lib/usage-ledger.js | scanSessionPresets | L463-476 | 只对 changed 文件按 512、8192、65536、整份递进窗口读首帧，未变化文件零字节读取、size 与 mtime 复用枚举结果，在本轮内存收集身份/预设/父链供白名单与血缘使用，白名单由 `startupArchiveUnsafe` 过滤，不读写持久缓存。 |  |
+| lib/usage-ledger.js | mergedFsOps | L479-481 | 把注入的 fs 与默认实现合并，供夹具替换单点文件操作。 |  |
+| lib/usage-ledger.js | nowOf | L483-493 | 取当前毫秒时间：clock 可传函数或带 now() 的对象，非法值回落 Date.now() |  |
+| lib/usage-ledger.js | hostRootOf | L495-501 | 从 pathContext 取 host 数据根；空根即跳过本次启动扫描。 |  |
+| lib/usage-ledger.js | tokenNumber | L502-504 | 读组内 token 字段的非负有限数，非法归零 |  |
+| lib/usage-ledger.js | validationIssue | L507-526 | 单行 15 键与身份字段合法性检查，返回问题文本供严格解析组错误码。 |  |
+| lib/usage-ledger.js | parseStrictLedgerText | L529-563 | 严格解析既有 archive：坏 JSON、说明行位置、non-v2 与 15 键合法性逐行校验，不合法即拒绝发布。 |  |
+| lib/usage-ledger.js | identityOf | L565-569 | 按 IDENTITY_KEYS 从行抽出九字段身份对象 |  |
+| lib/usage-ledger.js | emptyGroupOf | L571-582 | 按九字段身份建立聚合组：四桶归零、maxSeq 为 null、latestTs 为空串。 |  |
+| lib/usage-ledger.js | groupFromArchiveRow | L585-591 | 账本行转合并组：四桶取行内值，maxSeq 与 latestTs 直接取已通过 validationIssue 的账本行。 |  |
+| lib/usage-ledger.js | groupFromScanRow | L594-604 | 扫描行转合并组：四桶与 calls 取扫描行值，seq 有效时保存水位并复制扫描行 ts；日志扫描行的 ts 为成功解析文件的 ISO 毫秒 mtime。 |  |
+| lib/usage-ledger.js | tokenTotalOf | L606-610 | 合并组四桶求和，用于单调性比较 |  |
+| lib/usage-ledger.js | mergedArchiveGroups | L615-658 | archive 现有行与本次扫描行按身份合并：覆盖式更新 + 单调性保护（小于现状保留旧值并记告警）。 |  |
+| lib/usage-ledger.js | finalizedGroups | L660-662 | 合并组按 compareIdentityThen('maxSeq') 排序，供归档序列化读取。 |  |
+| lib/usage-ledger.js | assertUniqueArchiveRows | L664-672 | 同一完整身份出现多条累计行即报 duplicate-archive，发布前拒绝。 |  |
+| lib/usage-ledger.js | archiveRowOf | L674-692 | 把聚合身份投影为固定 15 键数据行（`ts` 取成功解析 session 文件的 ISO 毫秒 mtime、`seq` 取会话内事件序号且不作主键）。 |  |
+| lib/usage-ledger.js | archiveTextOf | L694-710 | 说明行（首行唯一）+ 数据行的序列化，归档文本唯一来源。 |  |
+| lib/usage-ledger.js | ensureLedgerDirectory | L712-719 | 上下文缺失直接返回；否则先授权再递归建账本目录，随后按目录类型回读校验，失败即抛错。 |  |
+| lib/usage-ledger.js | authorizeWriteTarget | L721-723 | 写目标 H/W 双根授权（prepareWriteTarget，含用途与期望类型）。 |  |
+| lib/usage-ledger.js | authorizeReadIfPresent | L725-731 | 读目标存在时做只读授权复核，缺失不报错。 |  |
+| lib/usage-ledger.js | optionalRead | L733-741 | 容错读：ENOENT 视为不存在，其它错误转 read-failed。 |  |
+| lib/usage-ledger.js | recordDiagnostic | L743-755 | 仅在原调用需要留痕时向 Host `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl` 按需追加一行 JSONL；字段恰为字符串 `ts`、`reason`、`message`，`ts` 为诊断发生时间；写失败静默忽略，不阻断启动。 |  |
+| lib/usage-ledger.js | reportFailure | L757-767 | 失败统一出口：warn + 写诊断行 + 返回 { status:'failed', reason, error }。 |  |
+| lib/usage-ledger.js | quarantineCorruptArchive | L770-789 | 启动归档持锁后复核坏旧账本：缺失或复核通过则不改名；仍坏则把坏账本改名留档为 .corrupt-，按复核错误码写诊断；随后由 archiveLedger 按缺账本路径全量重扫重建并发布。 |  |
+| lib/usage-ledger.js | publishArchive | L793-810 | 单目标原子发布：写同目录临时文件 → 预算检查 → rename 覆盖 archive；失败清理临时文件、既有账本原样保留。 |  |
+| lib/usage-ledger.js | acquireArchiveLock | L815-835 | 一次 O_EXCL 创建 <archive>.lock 的简易互斥；拿不到即返回未获取，不等待、不接管死锁、不删他人锁。 |  |
+| lib/usage-ledger.js | releaseArchiveLock | L838-845 | 仅 unlink 本次 O_EXCL 创建的锁文件，失败只在 try/finally 内忽略，不抛给启动路径。 |  |
+| lib/usage-ledger.js | archiveLedger | L853-930 | 直调入口：给定 archive 路径的「聚合 + 覆盖式更新 + 原子发布」，不承担进程互斥。 |  |
+| lib/usage-ledger.js | checkBudget | L874-882 | 预算与 onCheck 阶段探针：超时抛 budget-timeout，阶段名供 step-00 M6 断言。 |  |
+| lib/usage-ledger.js | skipWithDiagnostic | L933-941 | 可预期跳过（无 host 根/锁忙/扫描失败）时返回 skipped，并仅在原 `recordDiagnostic` 需要留痕时按需写 usage 错误 JSONL；取消不记失败。 |  |
+| lib/usage-ledger.js | upToDateArchiveResult | L946-960 | 构造日志 mtime 与账本 ts 无变化的健康终态，报告 archive 现有行/字节并标记零完整用量扫描。 |  |
+| lib/usage-ledger.js | startupArchiveUnsafe | L962-1105 | 启动路径主体：host 根判定 → 路径解析与双根授权 → 枚举会话日志只做 statSync → 读旧账本建 sessionId 到 ts 索引并判 changed（目录名命中即跳过，查不到才用首帧 sessionId 兜底）→ 只对 changed 读首帧判白名单 → 命中才解析用量 → 简易锁 → 调 archiveLedger；旧账本严格解析或唯一性校验失败时按全量重扫处理：取锁后先在锁内复核，仍坏则把坏账本改名留档为 .corrupt- 并写原错误码诊断，随后 archiveLedger 按缺账本路径以本轮全量扫描结果重建发布；直调 archiveLedger 仍以原错误码失败且不改写账本；失败转结构化结果，取消按 archive rename 提交边界处理。 |  |
+| lib/usage-ledger.js | identityOf | L1015-1020 | 按日志路径缓存首帧身份，同一轮扫描不重复读同一文件头。 |  |
+| lib/usage-ledger.js | ledgerHasTimestamp | L1021-1024 | 账本中该会话是否已有与文件 mtime 相等的 ts，用于跳过未变化文件。 |  |
+| lib/usage-ledger.js | startupArchive | L1109-1126 | 同步启动归档入口：捕获可处理异常并返回结构化状态，正常由 settings Worker 调用；不作无条件绝不阻断保证。 |  |
 | pe-test/_shared/host-deps.mjs | samePath | L15-17 | 测试侧：以 relative 结果为空判定两条路径同指一处，不做大小写归一与真实路径解析。 |  |
 | pe-test/_shared/host-deps.mjs | isWithinRoot | L19-23 | 测试侧：判定候选绝对路径是否位于根内（可等于根），非绝对或越界返回假，只做词法比较。 |  |
 | pe-test/_shared/host-deps.mjs | explicitPath | L25-31 | 测试侧：以显式安装根构造路径上下文并返回规范化根，失败转成带标签的说明性错误文本。 |  |

@@ -104,6 +104,7 @@ dsh-extra-plan/
 │   ├── settings.js                                           # 设置页宿主端
 │   ├── shell-mutation.js                                     # 写操作判定：跨平台命令解码与写形态
 │   ├── usage-ledger-background.js                            # usage 账本：调度管理
+│   ├── usage-ledger-protocol.js                              # usage 账本：主线程与后台归档 Worker 共用的内部传输协议
 │   ├── usage-ledger-worker.js                                # usage 账本：执行入口
 │   └── usage-ledger.js                                       # usage 账本
 ├── locale/

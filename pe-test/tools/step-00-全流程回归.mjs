@@ -2221,6 +2221,74 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
       assertArchiveRejected('M6 ' + label + '真实archiveLedger拒绝', text, code, 'dsh-m6-' + index + '-invalid-v2')
     }
 
+    // M6-B9：启动遇内容损坏的旧账本时，锁内复核后把坏账本改名留档 .corrupt-、按原错误码写一条诊断并用本轮全量扫描重建；第二次启动应为 up-to-date。
+    {
+      const b9SessionId = 'b9b9b9b9-1111-4222-8333-000000000001'
+      const b9BadJsonText = '{"schemaVersion":2,"sessionId":"' + b9SessionId + '"\n'
+      const b9Identity = { sessionId: b9SessionId, rootSessionId: b9SessionId, parentSessionId: '', delegationDepth: 0, agentPreset: 'extra-plan-executor', role: 'main', model: 'b9-model', provider: 'b9-provider', inputTokens: 11, cacheReadTokens: 22, cacheWriteTokens: 33, outputTokens: 44 }
+      const b9DuplicateText = [archiveRow({ ...b9Identity, seq: 1 }), archiveRow({ ...b9Identity, seq: 2 })].map((row) => JSON.stringify(row) + '\n').join('')
+      const b9Scenarios = [
+        { label: 'bad-json', text: b9BadJsonText, code: 'bad-json' },
+        { label: 'duplicate-archive', text: b9DuplicateText, code: 'duplicate-archive' },
+      ]
+      for (const scenario of b9Scenarios) {
+        const b9Dir = makeWTemp('dsh-m6-b9-' + scenario.label)
+        try {
+          const b9Home = join(b9Dir, 'home')
+          mkdirSync(b9Home, { recursive: true })
+          const b9Context = createPathContext({ workspaceRoot: b9Dir, hostDataRoot: b9Home })
+          const b9LedgerDir = join(b9Home, 'logs', 'dsh-extra-plan')
+          const b9Archive = join(b9LedgerDir, STEP00_ARCHIVE_FILE_NAME)
+          const b9Diagnostic = join(b9LedgerDir, 'extra-plan-usage-errors.jsonl')
+          mkdirSync(b9LedgerDir, { recursive: true })
+          const b9Log = join(b9Home, 'sessions', 'w1', 'session-' + b9SessionId, 'session.v4.jsonl.zstd')
+          mkdirSync(dirname(b9Log), { recursive: true })
+          const b9Events = [
+            { type: 'session', version: 4, id: b9SessionId, cwd: b9Dir, createdAt: Date.UTC(2026, 9, 22), agentPreset: '', delegationDepth: 0, parentSession: '', origin: '' },
+            { type: 'agent-preset/selected', agentPreset: 'extra-plan-executor', time: Date.UTC(2026, 9, 22, 0, 0, 1) },
+            { type: 'assistant/message', seq: 7, time: Date.UTC(2026, 9, 22, 0, 0, 7), data: { usage: { inputTokens: 11, cacheReadTokens: 22, cacheWriteTokens: 33, outputTokens: 44 }, message: { source: { model: 'b9-model', provider: 'b9-provider' } } } },
+          ]
+          writeFileSync(b9Log, zstdCompressSync(Buffer.from(b9Events.map((event) => JSON.stringify(event)).join('\n') + '\n', 'utf8')))
+          const b9CorruptBytes = Buffer.from(scenario.text, 'utf8')
+          writeFileSync(b9Archive, b9CorruptBytes)
+          const quarantinePrefix = 'extra-plan-usage-ledger.jsonl.corrupt-'
+          const quarantineNamesOf = () => readdirSync(b9LedgerDir).filter((name) => name.startsWith(quarantinePrefix))
+          const diagnosticsBefore = diagnosticRowsOf(b9Diagnostic)
+          const first = usageArchiveModule.startupArchive(b9Context, { budgetMs: 5000 })
+          const firstBytes = archiveBytesOf(b9Archive)
+          let firstProduct
+          try { firstProduct = decodeArchiveProduct(firstBytes) } catch { firstProduct = { rows: [], noticeLines: 0 } }
+          const firstRow = firstProduct.rows.find((row) => row.sessionId === b9SessionId)
+          const firstRowExact = firstRow !== undefined
+            && firstRow.schemaVersion === 2 && firstRow.rootSessionId === b9SessionId && firstRow.sessionId === b9SessionId && firstRow.parentSessionId === ''
+            && firstRow.agentPreset === 'extra-plan-executor' && firstRow.delegationDepth === 0 && firstRow.role === 'main' && firstRow.model === 'b9-model' && firstRow.provider === 'b9-provider'
+            && firstRow.inputTokens === 11 && firstRow.cacheReadTokens === 22 && firstRow.cacheWriteTokens === 33 && firstRow.outputTokens === 44
+          checkTrue('M6-B9 ' + scenario.label + ' 首次startup返回archived且重建账本含该会话精确身份/四桶/单说明行', first.status === 'archived' && firstProduct.noticeLines === 1 && firstProduct.rows.length === 1 && firstRowExact)
+          const quarantineNames = quarantineNamesOf()
+          const quarantinePath = quarantineNames.length === 1 ? join(b9LedgerDir, quarantineNames[0]) : undefined
+          const quarantineBytes = quarantinePath !== undefined && existsSync(quarantinePath) ? readFileSync(quarantinePath) : null
+          checkTrue('M6-B9 ' + scenario.label + ' 留档文件恰一份且.corrupt-前缀正确/字节等于写入坏账本原文', quarantineNames.length === 1 && quarantineBytes !== null && quarantineBytes.equals(b9CorruptBytes))
+          checkTrue('M6-B9 ' + scenario.label + ' 留档后无archive锁且除留档外无tmp/bak等残留', quarantineNames.length === 1 && !existsSync(b9Archive + '.lock') && archiveResiduals(b9LedgerDir, quarantineNames).length === 0)
+          const diagnosticsAfterFirst = diagnosticRowsOf(b9Diagnostic)
+          const diagnostic = diagnosticsAfterFirst.length === 1 ? diagnosticsAfterFirst[0] : null
+          const diagnosticExact = diagnostic !== null && typeof diagnostic === 'object' && !Array.isArray(diagnostic)
+            && Object.keys(diagnostic).sort().join(',') === 'message,reason,ts'
+            && typeof diagnostic.ts === 'string' && !Number.isNaN(Date.parse(diagnostic.ts)) && new Date(diagnostic.ts).toISOString() === diagnostic.ts
+            && diagnostic.reason === scenario.code
+            && typeof diagnostic.message === 'string' && quarantinePath !== undefined && diagnostic.message.includes(quarantinePath) && diagnostic.message.includes('重建')
+          checkTrue('M6-B9 ' + scenario.label + ' 首次startup仅新增一条三键诊断且reason为原错误码/message含留档路径与重建', diagnosticsBefore.length === 0 && diagnosticsAfterFirst.length === 1 && diagnosticExact)
+          const second = usageArchiveModule.startupArchive(b9Context, { budgetMs: 5000 })
+          const secondBytes = archiveBytesOf(b9Archive)
+          const diagnosticsAfterSecond = diagnosticRowsOf(b9Diagnostic)
+          const quarantineNamesAfterSecond = quarantineNamesOf()
+          console.log('M6-B9 EVIDENCE ' + JSON.stringify({ scenario: scenario.label, firstStatus: first.status, firstReason: first.reason ?? null, quarantineCount: quarantineNames.length, diagnosticCount: diagnosticsAfterFirst.length, diagnosticReason: diagnostic === null ? null : diagnostic.reason, secondStatus: second.status, secondReason: second.reason ?? null, secondArchiveUnchanged: secondBytes === firstBytes }))
+          checkTrue('M6-B9 ' + scenario.label + ' 二次startup为up-to-date且账本字节一致/诊断与留档数量不再增加', second.status === 'up-to-date' && secondBytes === firstBytes && diagnosticsAfterSecond.length === diagnosticsAfterFirst.length && quarantineNamesAfterSecond.length === quarantineNames.length && quarantineNames.length === 1)
+        } finally {
+          rmSync(b9Dir, { recursive: true, force: true })
+        }
+      }
+    }
+
     // 多行归档模块严格解析中途预算超时；阶段探针锚定 parse-archive。
     // 预算阈值刻意放宽（60000ms），超时唯一来源是 onCheck 阶段探针，不依赖真实时钟与机器速度。
     {
