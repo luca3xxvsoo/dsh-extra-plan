@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-15 19:13:48（脚本自动更新时间戳行）
+> 上次同步：2026-12-15 19:35:44（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -33,8 +33,8 @@
 | 规划子代理分支闸门（planner 写禁+预算） | index.js | plannerGateReason、shellMutationReason |
 | 会话事件快照／角色常量与身份识别（ROLE_IDS/ROLE_ORDERS 只描述身份与顺序，不承载权限）／单次快照复用（execEvents）／planner descriptor 缓存 | lib/agent-session.js、lib/agent-runtime.js、lib/runtime-lifecycle.js、lib/role-contract.js、index.js | sessionEvents、isSubagentChild、isLiveDelegation、createAgentRuntime、applyChildPolicy、isChild、isPlannerChild、toolSchemasOf、childBaseline |
 | 同步 usage 扫描/聚合/覆盖式更新／路径授权（同步入口 `scanUsageRows`/`archiveLedger`/`startupArchive`；扫描白名单、v4 多帧解压、九字段身份合并、单调性保护与单 archive temp→rename；`startupArchive` 先以日志 `mtime`→账本 `ts` 做增量判定裁定 changed，当轮内存模式/血缘识别由 `scanSessionPresets` 只对 changed 文件按递进窗口读首帧，白名单由 `startupArchiveUnsafe` 过滤后才解析，不读写持久 `session-presets`；默认 Host 账本为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，错误诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`（`ts`/`reason`/`message` 均为字符串），共享目录中的其他日志由各自功能独立管理，统计只读快照不负责归档事务） | lib/usage-ledger.js | enumerateSessionLogs、scanUsageRows、scanUsageRowsOf、scanSessionPresets、ensureLedgerDirectory、publishArchive |
-| settings 启动 Worker 从会话日志扫描用量／按日志及归档候选的父索引归属根会话（一级直取父，深链缺失、自指、成环或超限时根留空），按预设确定角色／账本按九字段身份聚合四桶、重复扫描结果恒等、本次扫描小于现状保留旧值并告警一次、`archiveRowOf` 的 `ts` 取成功解析 session 文件 ISO 毫秒 mtime／后台 controller owner 单飞与同根串行、保留失败编号与正文、取消提交边界 | lib/settings.js、lib/usage-ledger.js、lib/usage-ledger-background.js、lib/usage-ledger-worker.js | scanUsageRows、scanUsageRowsOf、rootSessionOf、mergedArchiveGroups、archiveRowOf、startUsageLedgerBackground、createWorkerHandle、settleAfterExit、validateAndRebuild |
-| 启动归档／插件内置自动归档／H 默认账本唯一严格归档（默认账本为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`；诊断仅按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`，每行仅有字符串 `ts`/`reason`/`message`；共享目录可含其他日志，本模块只管理本人两目标与 temp/lock；settings 行 apply 期只注册调度，存在 appReady 时在单层 root `ctx.effect` 内 `onReady` 之后经 `setImmediate` 发起固定 Worker，缺失或无 `onReady` 时回落 apply 内直接发起；主线程只传 pathContext 快照，Worker 复用 `startupArchive` 完成扫描/解压/聚合/严格解析/序列化/发布，失败只 `failed`/warn 不回退；`archiveLedger`/`startupArchive` 仍可同步直调；先按日志当前 `mtime` 与账本 `ts` 做统一 ISO 毫秒增量比较裁定 changed（相同跳过完整用量重扫，变化/回退/未入账才解析），只对 changed 文件按 512、8192、65536、整份递进窗口读首帧并判白名单、命中才解析；模式/血缘结果仅当轮内存，成功记文件 mtime，失败批次不推进 archive 水位并重试；不读写持久 `session-presets`，健康 up-to-date 零锁零写；首次 archive rename 前可协作取消并清本人 temp/lock，提交后返回真实 archived；单 archive temp→rename，不是双文件事务；预算 STARTUP_ARCHIVE_BUDGET_MS=3000ms 只在 archive 阶段检查点生效，不是扫描期限；可捕获的后台错误只报告失败/跳过并按需诊断留痕，apply 不等待归档、不会回退主线程同步扫描；账本路径由启动归档固定拼接，不受配置项影响；首条非空说明行位置、物理错误行号、成品发布前的固定15键和身份校验由本实现负责；账本锁独立授权并确认归属，options.onCheck 仅测试探针） | lib/usage-ledger.js、lib/usage-ledger-background.js、lib/usage-ledger-worker.js | archiveLedger、startupArchive、startupArchiveUnsafe、parseStrictLedgerText、assertUniqueArchiveRows、archiveTextOf、publishArchive、reportFailure、recordDiagnostic、acquireArchiveLock、startUsageLedgerBackground、createWorkerHandle |
+| settings 启动 Worker 从会话日志扫描用量／按日志及归档候选的父索引归属根会话（一级直取父，深链缺失、自指、成环或超限时根留空），按预设确定角色／账本按九字段身份聚合四桶、重复扫描结果恒等、本次扫描小于现状保留旧值并告警一次、`archiveRowOf` 的 `ts` 取成功解析 session 文件 ISO 毫秒 mtime／后台 controller owner 单飞与同根串行、保留失败编号与正文、取消提交边界／共享内部协议版本、终态与能力快照（合法缺省用途不显式传 null） | lib/settings.js、lib/usage-ledger.js、lib/usage-ledger-background.js、lib/usage-ledger-worker.js、lib/usage-ledger-protocol.js | scanUsageRows、scanUsageRowsOf、rootSessionOf、mergedArchiveGroups、archiveRowOf、startUsageLedgerBackground、createWorkerHandle、settleAfterExit、validateAndRebuild、capabilitySnapshot |
+| 启动归档／插件内置自动归档／H 默认账本唯一严格归档（默认账本为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`；诊断仅按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`，每行仅有字符串 `ts`/`reason`/`message`；共享目录可含其他日志，本模块只管理本人两目标与 temp/lock；settings 行 apply 期只注册调度，存在 appReady 时在单层 root `ctx.effect` 内 `onReady` 之后经 `setImmediate` 发起固定 Worker，缺失或无 `onReady` 时回落 apply 内直接发起；主线程只传 pathContext 快照，Worker 发送终态失败也关闭端口并由 error/exit 收敛，Worker 复用 `startupArchive` 完成扫描/解压/聚合/严格解析/序列化/发布，失败只 `failed`/warn 不回退；`archiveLedger`/`startupArchive` 仍可同步直调；先按日志当前 `mtime` 与账本 `ts` 做统一 ISO 毫秒增量比较裁定 changed（相同跳过完整用量重扫，变化/回退/未入账才解析），只对 changed 文件按 512、8192、65536、整份递进窗口读首帧并判白名单、命中才解析；模式/血缘结果仅当轮内存，成功记文件 mtime，失败批次不推进 archive 水位并重试；不读写持久 `session-presets`，健康 up-to-date 零锁零写；首次 archive rename 前可协作取消并清本人 temp/lock，提交后返回真实 archived；单 archive temp→rename，不是双文件事务；预算 STARTUP_ARCHIVE_BUDGET_MS=3000ms 只在 archive 阶段检查点生效，不是扫描期限；可捕获的后台错误只报告失败/跳过并按需诊断留痕，apply 不等待归档、不会回退主线程同步扫描；账本路径由启动归档固定拼接，不受配置项影响；首条非空说明行位置、物理错误行号、成品发布前的固定15键和身份校验由本实现负责；账本锁独立授权并确认归属，options.onCheck 仅测试探针） | lib/usage-ledger.js、lib/usage-ledger-background.js、lib/usage-ledger-worker.js、lib/usage-ledger-protocol.js | archiveLedger、startupArchive、startupArchiveUnsafe、parseStrictLedgerText、assertUniqueArchiveRows、archiveTextOf、publishArchive、reportFailure、recordDiagnostic、acquireArchiveLock、startUsageLedgerBackground、createWorkerHandle |
 | 方案与验收落盘／save_plan：spec → 按命中行反查 → 双卷渲染 → 文本合同与源、证据核实 → 双写；可修失败（含实际摘要超限）留同对草稿并提示续修工具和两条路径 | lib/save-tool-factories.js、lib/save-source-verification.js、lib/save-contract.js、index.js | defineSavePlan、verifyPlanSources、applyToolSubset、saveArtifactBase |
 | save_plan 结构化 spec／schema、任务早停、编号、独立默认组、检查引用、诊断与草稿分流 | lib/save-plan-spec.js | normalizeSpec |
 | save_plan Markdown 渲染器／同一中间模型→两份工件正文（跨文档镜像一次派生、任务级与收尾级期望显式落行、字段前缀与顺序固定、渲染后文本才进合同校验） | lib/save-plan-render.js | renderPlanMarkdown、renderChecklistMarkdown |
@@ -159,8 +159,9 @@
 | lib/settings-contract.js | 170 | 服务端设置 descriptor 单一合同：11 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
 | lib/settings.js | 236 | 11 字段 volatile Config 与宿主行投影；settings apply 同时作为诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重调度且两者分离；启动即执行 startupPrune 与 startupArchive；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
 | lib/shell-mutation.js | 671 | 跨平台命令文本解码与 pwsh/bash 写形态判定；纯函数、不持有 apply 状态 |
-| lib/usage-ledger-background.js | 224 | 后台账本调度 controller：只快照可信 pathContext，按 owner 单飞与 hostDataRoot 串行创建固定 Worker，处理协议、协作取消和 exit 后终态；不复制扫描算法。 |
-| lib/usage-ledger-worker.js | 118 | 真实 Worker 入口：重建 pathContext 并复用同步 startupArchive 完成扫描、解析与发布，传递小型终态结果，响应共享取消位后关闭 port。 |
+| lib/usage-ledger-background.js | 198 | 后台账本调度 controller：只快照可信 pathContext，按 owner 单飞与 hostDataRoot 串行创建固定 Worker，处理协议、协作取消和 exit 后终态；不复制扫描算法。 |
+| lib/usage-ledger-protocol.js | 38 | 后台与 Worker 共用的私有传输协议：版本、终态、错误字段和能力快照；不访问宿主/文件系统。 |
+| lib/usage-ledger-worker.js | 92 | 真实 Worker 入口：重建 pathContext 并复用同步 startupArchive 完成扫描、解析与发布，传递小型终态结果，响应共享取消位；即使终态发送抛错也关闭端口。 |
 | lib/usage-ledger.js | 1129 | 账本唯一实现：默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`；扫描聚合 + 覆盖式更新 + 启动入口（常量与身份键 → 扫描 %DSH_HOME%/sessions 下 v4 会话日志并按九字段身份聚合 → 按日志 mtime 与账本 ts 判定 changed、只对变化文件按递进窗口读首帧并判白名单才解析 → 读现有 archive 后覆盖式更新、单调性保护、说明行、单 archive temp→rename 原子发布 → startupArchive 启动入口）；固定15键（rootSessionId/agentPreset 可空）、四桶口径、严格白名单、一次 `O_EXCL` 简易互斥（拿不到即跳过、不接管不删他人锁），失败按需留痕，可处理异常返回结构化状态，正常由 settings Worker 调用；直调 API 仍同步，真实启动及内存风险需另行验证；共享目录中的其他日志不由本模块接管。 |
 | pe-test/_shared/host-deps.mjs | 409 | 解析宿主依赖候选并注册隔离加载钩子 |
 | pe-test/_shared/host-preload.mjs | 52 | 测试侧预加载：从显式安装根环境变量解析真实宿主根并导出，缺失或非法即抛错、不回退 profile。 |
@@ -1112,26 +1113,26 @@
 | lib/shell-mutation.js | pwshMutationMatches | L670 | PowerShell 侧的布尔写判定包装，等价于证据非空判定，不给调用方额外产出拒绝文案 |  |
 | lib/shell-mutation.js | bashMutationMatches | L671 | bash 侧的布尔写判定包装，供只关心是否拦截的调用方使用，不改变底层证据判定语义 |  |
 | lib/usage-ledger-background.js | isObject | L11-13 | 判定 owner/pathContext 是否可作为对象键，函数也视为对象。 |  |
-| lib/usage-ledger-background.js | errorDetails | L15-21 | 将 Worker/controller 异常收敛为 code/message 诊断对象。 |  |
-| lib/usage-ledger-background.js | normalizedRootOf | L23-28 | 规范化 hostDataRoot 为跨 owner 串行键，Windows 转小写；缺失归空根键。 |  |
-| lib/usage-ledger-background.js | capabilitySnapshot | L30-46 | 仅复制带 name/path/type/access/purpose 的原有能力描述，形成传给 Worker 的小型快照。 |  |
-| lib/usage-ledger-background.js | pathContextSnapshot | L48-55 | 从可信 pathContext 提取 workspaceRoot/hostDataRoot/hostCapabilities 快照，不传 ctx、函数或宿主对象。 |  |
-| lib/usage-ledger-background.js | normalizedResult | L57-67 | 把 Worker 终态限制为小型结构化结果，成功态去掉 error，其他状态收敛为 failed。 |  |
-| lib/usage-ledger-background.js | protocolFailure | L69-71 | 构造协议或退出类 failed 结果。 |  |
-| lib/usage-ledger-background.js | createWorkerHandle | L73-187 | 按固定包内 URL 创建 Worker，校验 ready/running/result 协议，监听 error/messageerror/exit，并让 done 在 exit 后结算。 |  |
-| lib/usage-ledger-background.js | send | L85-88 | 向未终态 Worker 发送协议消息，发送异常登记为失败。 |  |
-| lib/usage-ledger-background.js | markProtocolFailure | L89-93 | 标记协议错误、置共享取消位并请求 Worker 结束。 |  |
-| lib/usage-ledger-background.js | settleAfterExit | L94-109 | 仅在 Worker exit 后按错误、退出码或终态结算 done，覆盖无结果退出。 |  |
-| lib/usage-ledger-background.js | startUsageLedgerBackground | L189-224 | 按 owner WeakMap 单飞、按 hostDataRoot 尾链串行调度 Worker，返回 done/cancel；等待期取消不创建 Worker。 |  |
-| lib/usage-ledger-background.js | cancel | L210-215 | 幂等设置共享取消位并向已启动 Worker 发送 cancel，不 terminate 或 unref 活任务。 |  |
-| lib/usage-ledger-worker.js | errorDetails | L13-19 | 将 Worker 异常收敛为可传输的 code/message 诊断对象。 |  |
-| lib/usage-ledger-worker.js | resultOf | L21-33 | 将 startupArchive 结果投影为可传输的标量终态，禁止发送会话正文或账本内容。 |  |
-| lib/usage-ledger-worker.js | post | L35-38 | 向主线程发送带 version/id 的 ready/running/result 协议消息。 |  |
-| lib/usage-ledger-worker.js | close | L40-42 | 关闭 parentPort，使 Worker 在终态退出。 |  |
-| lib/usage-ledger-worker.js | finish | L44-49 | 只结算一次结果，发送 result 后关闭 parentPort。 |  |
-| lib/usage-ledger-worker.js | cancellationRequested | L51-53 | 读取共享 Int32 取消位，供 startupArchive 的 shouldCancel 检查。 |  |
-| lib/usage-ledger-worker.js | capabilitySnapshot | L55-70 | 从 workerData 快照恢复原有 capability 描述，拒绝越权字段。 |  |
-| lib/usage-ledger-worker.js | validateAndRebuild | L72-84 | 校验 workerData 的 version/id/cancelBuffer/pathContext，并用 createPathContext 重建授权上下文。 |  |
+| lib/usage-ledger-background.js | normalizedRootOf | L15-20 | 规范化 hostDataRoot 为跨 owner 串行键，Windows 转小写；缺失归空根键。 |  |
+| lib/usage-ledger-background.js | pathContextSnapshot | L22-29 | 从可信 pathContext 提取 workspaceRoot/hostDataRoot/hostCapabilities 快照，不传 ctx、函数或宿主对象。 |  |
+| lib/usage-ledger-background.js | normalizedResult | L31-42 | 把 Worker 终态限制为小型结构化结果，成功态去掉 error，其他状态收敛为 failed。 |  |
+| lib/usage-ledger-background.js | protocolFailure | L44-46 | 构造协议或退出类 failed 结果。 |  |
+| lib/usage-ledger-background.js | createWorkerHandle | L48-161 | 按固定包内 URL 创建 Worker，校验 ready/running/result 协议，监听 error/messageerror/exit，并让 done 在 exit 后结算。 |  |
+| lib/usage-ledger-background.js | send | L60-63 | 向未终态 Worker 发送协议消息，发送异常登记为失败。 |  |
+| lib/usage-ledger-background.js | markProtocolFailure | L64-68 | 标记协议错误、置共享取消位并请求 Worker 结束。 |  |
+| lib/usage-ledger-background.js | settleAfterExit | L69-84 | 仅在 Worker exit 后按错误、退出码或终态结算 done，覆盖无结果退出。 |  |
+| lib/usage-ledger-background.js | startUsageLedgerBackground | L163-198 | 按 owner WeakMap 单飞、按 hostDataRoot 尾链串行调度 Worker，返回 done/cancel；等待期取消不创建 Worker。 |  |
+| lib/usage-ledger-background.js | cancel | L184-189 | 幂等设置共享取消位并向已启动 Worker 发送 cancel，不 terminate 或 unref 活任务。 |  |
+| lib/usage-ledger-protocol.js | isNonFailureStatus | L5-7 | 判断归档已写、无需更新、取消或跳过四种非失败终态。 |  |
+| lib/usage-ledger-protocol.js | isTerminalStatus | L9-11 | 判断消息协议认可的全部终态：非失败终态及 failed。 |  |
+| lib/usage-ledger-protocol.js | errorDetails | L14-20 | 将异常归一为可传输的 code/message，保留实际诊断文本。 |  |
+| lib/usage-ledger-protocol.js | capabilitySnapshot | L23-38 | 只投影名称、路径、类型、访问级别与显式字符串用途；内部缺省用途不传 null，Worker 仍经路径策略重建。 |  |
+| lib/usage-ledger-worker.js | resultOf | L13-25 | 将 startupArchive 结果投影为可传输的标量终态，禁止发送会话正文或账本内容。 |  |
+| lib/usage-ledger-worker.js | post | L27-30 | 向主线程发送带 version/id 的 ready/running/result 协议消息。 |  |
+| lib/usage-ledger-worker.js | close | L32-34 | 关闭 parentPort，使 Worker 在终态退出。 |  |
+| lib/usage-ledger-worker.js | finish | L36-44 | 仅发送一次 result；finally 关闭 parentPort，发送异常走 Worker error/exit。 |  |
+| lib/usage-ledger-worker.js | cancellationRequested | L46-48 | 读取共享 Int32 取消位，供 startupArchive 的 shouldCancel 检查。 |  |
+| lib/usage-ledger-worker.js | validateAndRebuild | L50-62 | 校验 workerData 的 version/id/cancelBuffer/pathContext，并用 createPathContext 重建授权上下文。 |  |
 | lib/usage-ledger.js | isSchemaDocRow | L97-99 | 说明行判定：kind=「账本说明」且说明/键均为字符串，三字段全形才算，避免把垃圾行当说明行吞掉。 |  |
 | lib/usage-ledger.js | archiveError | L111-115 | 构造带 code 字段的 Error（new Error(message) 后挂 code），归档/统计失败统一经它抛错 |  |
 | lib/usage-ledger.js | checkArchiveCancellation | L117-121 | 在扫描、解析、合并和发布前检查 shouldCancel，统一抛出 archive-cancelled。 |  |

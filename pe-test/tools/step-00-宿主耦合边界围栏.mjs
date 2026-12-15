@@ -292,7 +292,7 @@ const BASELINE = {
     },
   },
   R5: {
-    // 零触点 23 文件：R1-R4 全部必须 0 命中。
+    // 零触点 24 文件：R1-R4 全部必须 0 命中。
     zeroTouchFiles: [
       'lib/gate-words.js',
       'lib/log-retention.js',
@@ -316,6 +316,7 @@ const BASELINE = {
       'lib/sdk-text-cache.js',
       'lib/settings-contract.js',
       'lib/usage-ledger-background.js',
+      'lib/usage-ledger-protocol.js',
       'lib/usage-ledger-worker.js',
     ],
   },

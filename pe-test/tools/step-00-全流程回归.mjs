@@ -3181,6 +3181,90 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     }
     const detailedFailure = await startUsageLedgerBackground({}, failureModesContext, { workerFactory: (_url, opts) => new Worker('(' + reportRunFailure.toString() + ')()', { ...opts, eval: true }) }).done
     checkTrue('M6-WORKER 09-08 运行失败的结构化错误正文保真', detailedFailure?.reason === 'fixture-report' && detailedFailure.error?.message === '合成账本读回失败')
+    const neutralContext = createPathContext({ workspaceRoot: failureModesRoot })
+    const diagnosticRead = { type: 'file', path: join(failureModesRoot, 'diagnostic.jsonl'), access: 'read' }
+    const capabilityContext = createPathContext({
+      workspaceRoot: failureModesRoot,
+      hostCapabilities: { optional: diagnosticRead, scoped: { ...diagnosticRead, purpose: 'config-editor' } },
+    })
+    let sentCapabilities
+    const purposeMessages = []
+    const purposeResult = await runBackground({}, capabilityContext, { workerFactory: (url, opts) => {
+      sentCapabilities = opts.workerData.pathContext.hostCapabilities
+      const worker = new Worker(url, opts)
+      worker.on('message', ({ type }) => { purposeMessages.push(type) })
+      return worker
+    } })
+    const syncPurposeResult = usageArchiveModule.startupArchive(capabilityContext)
+    const { purpose: _optionalPurpose, ...optionalFields } = capabilityContext.hostCapabilities.optional
+    console.log('B8_PURPOSE_ROUND_TRIP=' + JSON.stringify({ status: purposeResult.status, reason: purposeResult.reason, code: purposeResult.error?.code, messages: purposeMessages, onWire: sentCapabilities?.optional?.purpose, sync: syncPurposeResult.status }))
+    checkTrue('M6-WORKER B8 缺省 purpose 不破坏授权重建及真实 Worker 往返', _optionalPurpose === null && !Object.hasOwn(sentCapabilities.optional, 'purpose') && isDeepStrictEqual(sentCapabilities.optional, optionalFields) && isDeepStrictEqual(sentCapabilities.scoped, capabilityContext.hostCapabilities.scoped) && purposeMessages.join(',') === 'ready,running,result' && purposeResult.threadId > 0 && purposeResult.status === 'skipped' && purposeResult.reason === 'no-host-root' && purposeResult.status === syncPurposeResult.status && purposeResult.reason === syncPurposeResult.reason)
+    const invalidPurposeResult = await runBackground({}, neutralContext, { workerFactory: (url, opts) => {
+      const pathContext = { ...opts.workerData.pathContext, hostCapabilities: { optional: { ...optionalFields, purpose: 17 } } }
+      return new Worker(url, { ...opts, workerData: { ...opts.workerData, pathContext } })
+    } })
+    checkTrue('M6-WORKER B8 WorkerData 非字符串 purpose 仍被拒绝', invalidPurposeResult.status === 'failed' && invalidPurposeResult.reason === 'worker-init-failed' && invalidPurposeResult.error?.code === 'PURPOSE_REQUIRED')
+    let explicitNullError
+    try { createPathContext({ workspaceRoot: failureModesRoot, hostCapabilities: { optional: { ...diagnosticRead, purpose: null } } }) } catch (error) { explicitNullError = error }
+    checkTrue('M6-WORKER B8 路径策略仍拒绝显式 null purpose', explicitNullError?.code === 'PURPOSE_REQUIRED')
+
+    const b8WorkerFile = join(failureModesRoot, 'b8-protocol-fixture.mjs')
+    const b8WorkerSource = [
+      "import { parentPort, threadId, workerData } from 'node:worker_threads'",
+      "if (workerData.mode === 'post-failure') {",
+      "  const observed = new Int32Array(workerData.observed)",
+      "  const post = parentPort.postMessage.bind(parentPort)",
+      "  const close = parentPort.close.bind(parentPort)",
+      "  parentPort.postMessage = (message) => {",
+      "    if (message.type !== 'result') return post(message)",
+      "    Atomics.add(observed, 0, 1)",
+      "    throw Object.assign(new Error('B8 injected result post failure'), { code: 'b8-result-post' })",
+      "  }",
+      "  parentPort.close = () => { Atomics.add(observed, 1, 1); close() }",
+      "  await import(workerData.entry)",
+      "} else {",
+      "  const post = (type, payload) => parentPort.postMessage({ type, version: 1, id: workerData.id, ...payload })",
+      "  post('ready', { threadId })",
+      "  if (workerData.mode === 'repeat-ready') post('ready', { threadId })",
+      "  post('running', { threadId })",
+      "  post('result', { result: { status: workerData.mode === 'bad-status' ? 'unknown' : 'archived' } })",
+      "  if (workerData.mode === 'nonzero') process.exitCode = 9",
+      "  parentPort.close()",
+      "}",
+    ].join('\n')
+    writeFileSync(b8WorkerFile, b8WorkerSource, 'utf8')
+    const { spawnSync: b8SyntaxCheck } = await import('node:child_process')
+    const b8Syntax = b8SyntaxCheck(process.execPath, ['--check', b8WorkerFile], { stdio: 'inherit', timeout: 15000 })
+    if (b8Syntax.status !== 0) throw b8Syntax.error || new Error('B8 Worker fixture syntax check failed')
+    for (const [mode, reason] of [['repeat-ready', 'worker-protocol'], ['bad-status', 'worker-protocol'], ['nonzero', 'worker-exit']]) {
+      const b8Result = await runBackground({}, neutralContext, { workerFactory: (_url, opts) => new Worker(b8WorkerFile, { ...opts, workerData: { ...opts.workerData, mode } }) })
+      checkTrue('M6-WORKER B8 协议异常明确失败 ' + mode, b8Result.status === 'failed' && b8Result.reason === reason && b8Result.error?.code === reason)
+    }
+
+    const observed = new SharedArrayBuffer(8)
+    const counts = new Int32Array(observed)
+    const postMessages = []
+    let postWorker
+    let exitSeen = false
+    let timeout
+    const postHandle = startUsageLedgerBackground({}, neutralContext, { workerFactory: (url, opts) => {
+      postWorker = new Worker(b8WorkerFile, { ...opts, workerData: { ...opts.workerData, mode: 'post-failure', entry: url.href, observed } })
+      postWorker.on('message', ({ type }) => { postMessages.push(type) })
+      postWorker.on('exit', () => { exitSeen = true })
+      return postWorker
+    } })
+    const nextSameRoot = startUsageLedgerBackground({}, neutralContext)
+    const postResult = await Promise.race([postHandle.done, new Promise((resolve) => { timeout = setTimeout(() => resolve(null), 4000) })])
+    clearTimeout(timeout)
+    const postEvidence = { timedOut: postResult === null, exitSeen, postAttempts: Atomics.load(counts, 0), closeCalls: Atomics.load(counts, 1), messages: postMessages, result: postResult }
+    if (postResult === null && postWorker !== undefined) {
+      await postWorker.terminate() // 只清理失败夹具，不参与通过判定。
+      await postHandle.done
+    }
+    const nextSameRootResult = await nextSameRoot.done
+    console.log('B8_RESULT_POST_FAILURE=' + JSON.stringify({ ...postEvidence, nextStatus: nextSameRootResult.status }))
+    checkTrue('M6-WORKER B8 result 发送抛错仍 close，自然退出后保留原错且释放同根队列', !postEvidence.timedOut && postEvidence.exitSeen && postEvidence.postAttempts === 1 && postEvidence.closeCalls === 1 && postMessages.join(',') === 'ready,running' && postResult.status === 'failed' && postResult.reason === 'b8-result-post' && postResult.error?.code === 'b8-result-post' && postResult.error?.message === 'B8 injected result post failure' && nextSameRootResult.status === 'skipped' && nextSameRootResult.reason === 'no-host-root')
+
     const busyWorkerSource = readFileSync(busyWorkerFile, 'utf8')
     const busyParseReplay = busyWorkerSource.includes("parentPort.postMessage({ type: 'running'") && busyWorkerSource.includes('Atomics.load(release, 0)')
     checkTrue('M6-WORKER 忙算Worker正文回放含running与共享release轮询', busyParseReplay)
@@ -3238,9 +3322,9 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const layoutOtherCwd = join(layoutRoot, 'other-cwd')
     mkdirSync(layoutLib, { recursive: true })
     mkdirSync(layoutOtherCwd, { recursive: true })
-    for (const name of ['usage-ledger.js', 'usage-ledger-background.js', 'usage-ledger-worker.js', 'path-policy.js', 'role-contract.js', 'runtime-static.js']) copyFileSync(join('lib', name), join(layoutLib, name))
+    for (const name of ['usage-ledger.js', 'usage-ledger-background.js', 'usage-ledger-protocol.js', 'usage-ledger-worker.js', 'path-policy.js', 'role-contract.js', 'runtime-static.js']) copyFileSync(join('lib', name), join(layoutLib, name))
     // 复制闭包补齐 lib/host/：lib/usage-ledger.js 现 import './host/usage-log.js'，
-    // 只复制上述 6 个扁平文件会让被复制包解析不到该说明符（ERR_MODULE_NOT_FOUND）；宿主目录整体带上，
+    // 只复制上述顶层文件会让被复制包解析不到该说明符（ERR_MODULE_NOT_FOUND）；宿主目录整体带上，
     // 后续 import 链新增宿主模块也无需再改这里。判据不变：仍是同目录 type布局 + 不同 cwd 下加载并归档。
     mkdirSync(join(layoutLib, 'host'), { recursive: true })
     for (const name of readdirSync(join('lib', 'host'))) {
