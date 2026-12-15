@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-15 10:27:35（脚本自动更新时间戳行）
+> 上次同步：2026-12-15 14:52:26（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -155,7 +155,7 @@
 | lib/save-probe-validation.js | 188 | save_probe 参数校验：数组/条目/长度/总量/path 存在性/range/evidence 聚合拒绝 |
 | lib/save-source-verification.js | 352 | 核实源文件、证据和路径上下文；反查及后验按命中行定位，同一行重复不拦，已授权的同请求源版本稳定才复用。 |
 | lib/save-tool-factories.js | 499 | 创建保存工具；规范化先于上下文，按行定位后渲染和核实；正式输出两路径，后段失败可写当次渲染草稿。 |
-| lib/sdk-text-cache.js | 161 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
+| lib/sdk-text-cache.js | 160 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
 | lib/settings-contract.js | 177 | 服务端设置 descriptor 单一合同：11 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
 | lib/settings.js | 276 | 11 字段 volatile Config 与宿主行投影；settings apply 同时作为诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重调度且两者分离；启动即执行 startupPrune 与 startupArchive；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
 | lib/shell-mutation.js | 671 | 跨平台命令文本解码与 pwsh/bash 写形态判定；纯函数、不持有 apply 状态 |
@@ -1055,15 +1055,15 @@
 | lib/save-tool-factories.js | render | L472-474 | 探查工具结果渲染：按是否带证据选择证据报告或线索形态，只影响正文不影响文件名前缀 |  |
 | lib/save-tool-factories.js | execute | L477-494 | 探查工具执行体：先校验参数与路径再落盘线索文件，避免非法调用消耗工件基准序号与目录 |  |
 | lib/sdk-text-cache.js | isWeakKey | L7-9 | 判定值能否作为 WeakMap 键：非空对象或函数为真，原始值与 null 一律为假。 |  |
-| lib/sdk-text-cache.js | numberTag | L11-17 | 为数值生成稳定标签，区分 NaN、正负无穷与负零，避免指纹把不同数值混成同一份。 |  |
-| lib/sdk-text-cache.js | isArrayIndexKey | L19-23 | 判定字符串是否为合法数组下标键：非负整数、小于 4294967295 且字符串形式与原值一致。 |  |
-| lib/sdk-text-cache.js | encode | L27-89 | 把渲染输入编码成保序签名；数组专门编码，遇访问器、symbol、循环引用或不支持的对象形状则放弃。 |  |
-| lib/sdk-text-cache.js | sdkSchemasFingerprint | L91-99 | 对 schema 生成保守指纹字符串，编码失败或抛错时返回 undefined，调用方据此走无缓存路径。 |  |
-| lib/sdk-text-cache.js | sdkTextCacheEntryMatches | L101-107 | 判断缓存条目是否命中：指纹、language 与 renderer 三者全等才算命中，条目缺失即未命中。 |  |
-| lib/sdk-text-cache.js | renderUncached | L109-119 | 渲染但不写缓存：渲染函数不是函数或返回非字符串时抛类型错误，供无法缓存时直接回退。 |  |
-| lib/sdk-text-cache.js | createSdkTextCache | L121-161 | 创建 apply 级按 agent 分键的内存缓存，只暴露读取与释放方法，不持有会话标识或装配对象。 |  |
-| lib/sdk-text-cache.js | dispose | L124-126 | 释放指定 agent 的缓存条目：仅在键可入 WeakMap 时删除，非法键静默忽略不报错。 |  |
-| lib/sdk-text-cache.js | getOrCreate | L128-158 | 同指纹、同语言、同渲染函数的条目返回缓存 Promise，否则合并并发渲染，失败即删除条目不回写。 |  |
+| lib/sdk-text-cache.js | numberTag | L11-14 | 除负零单独标记外，使用 String 生成稳定数值标签，保留 NaN、正负无穷等数值的区分。 |  |
+| lib/sdk-text-cache.js | isArrayIndexKey | L16-20 | 判定字符串是否为合法数组下标键：非负整数、小于 4294967295 且字符串形式与原值一致。 |  |
+| lib/sdk-text-cache.js | encode | L25-88 | 把渲染输入编码成保序签名；只为当前 realm 的普通数组签名，遇访问器、symbol、循环引用或不支持的对象形状则放弃。 |  |
+| lib/sdk-text-cache.js | sdkSchemasFingerprint | L90-98 | 对 schema 生成保守指纹字符串，编码失败或抛错时返回 undefined，调用方据此走无缓存路径。 |  |
+| lib/sdk-text-cache.js | sdkTextCacheEntryMatches | L100-106 | 判断缓存条目是否命中：指纹、language 与 renderer 三者全等才算命中，条目缺失即未命中。 |  |
+| lib/sdk-text-cache.js | renderUncached | L108-118 | 渲染但不写缓存：渲染函数不是函数或返回非字符串时抛类型错误，供无法缓存时直接回退。 |  |
+| lib/sdk-text-cache.js | createSdkTextCache | L120-160 | 创建 apply 级按 agent 分键的内存缓存，只暴露读取与释放方法，不持有会话标识或装配对象。 |  |
+| lib/sdk-text-cache.js | dispose | L123-125 | 释放指定 agent 的缓存条目：仅在键可入 WeakMap 时删除，非法键静默忽略不报错。 |  |
+| lib/sdk-text-cache.js | getOrCreate | L127-157 | 同指纹、同语言、同渲染函数的条目返回缓存 Promise，否则合并并发渲染，失败即删除条目不回写。 |  |
 | lib/settings-contract.js | isString | L5 | 设置标量校验：仅原始字符串判真，其余类型含 String 包装对象一律返回 false。 |  |
 | lib/settings-contract.js | isPositiveInteger | L6 | 设置标量校验：仅大于零的整数判真，小数、NaN、字符串与布尔值一律判否，不抛错。 |  |
 | lib/settings-contract.js | isBoolean | L7 | 设置标量校验：仅布尔原始值判真，字符串 true 与 0/1 之类的近似值一律判否。 |  |

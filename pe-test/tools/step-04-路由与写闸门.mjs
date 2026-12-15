@@ -7,6 +7,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { isDeepStrictEqual } from 'node:util'
+import { runInNewContext } from 'node:vm'
 import { readFileSync, writeFileSync, existsSync, readdirSync, rmSync, mkdirSync } from 'node:fs'
 import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
@@ -3770,6 +3771,50 @@ Object.defineProperty(getterSchema, 'name', { enumerable: true, get: () => 'gett
 checkTrue('P2-10 指纹覆盖嵌套 parameters/output、数组与对象键顺序及字段存在性',
   fingerprintNestedA !== fingerprintNestedB && fingerprintNestedA !== fingerprintOutputB && fingerprintOrderA !== fingerprintOrderB && fingerprintAbsent !== fingerprintUndefined)
 checkTrue('P2-11 无法无损签名时 cache miss（循环引用/getter 不写入 entry）', sdkSchemasFingerprint([cyclicSchema]) === undefined && sdkSchemasFingerprint([getterSchema]) === undefined)
+{
+  const fingerprintOfValue = (value) => sdkSchemasFingerprint([{ name: 'b5-number', parameters: { value } }])
+  const numbers = [0, -0, NaN, Infinity, -Infinity, Number.MIN_VALUE, Number.MAX_VALUE, -1.5, 1.5]
+  const values = [...numbers, ...new Set(numbers.map((value) => Object.is(value, -0) ? '-0' : String(value)))]
+  const fingerprints = values.map(fingerprintOfValue)
+  checkTrue('B5-14 数值边界和同值文本的指纹均可区分且稳定',
+    fingerprints.every((fingerprint, index) => typeof fingerprint === 'string' && fingerprint === fingerprintOfValue(values[index]))
+    && new Set(fingerprints).size === values.length)
+
+  class FormattedExamples extends Array {
+    toJSON() { return ['formatted-option'] }
+  }
+  const schemasOf = (examples) => [{ name: 'b5-array', parameters: { examples } }]
+  const plain = schemasOf(['normal-option'])
+  const subclass = FormattedExamples.of('normal-option')
+  const formatted = schemasOf(subclass)
+  const plainFingerprint = sdkSchemasFingerprint(plain)
+  checkTrue('B5-15 普通数组仍可签名，顶层和嵌套子类均拒签',
+    typeof plainFingerprint === 'string' && plainFingerprint === sdkSchemasFingerprint(schemasOf(['normal-option']))
+    && sdkSchemasFingerprint(subclass) === undefined && sdkSchemasFingerprint(formatted) === undefined)
+
+  const cache = createSdkTextCache()
+  const agent = {}
+  const renderCalls = []
+  const renderer = (schemas) => { renderCalls.push(schemas); return JSON.stringify(schemas) }
+  const first = await cache.getOrCreate(agent, plain, 'typescript', renderer)
+  const second = await cache.getOrCreate(agent, formatted, 'typescript', renderer)
+  const third = await cache.getOrCreate(agent, formatted, 'typescript', renderer)
+  const fourth = await cache.getOrCreate(agent, plain, 'typescript', renderer)
+  checkTrue('B5-15 子类两次直渲染正确文本，不读取或覆盖普通数组缓存',
+    first === JSON.stringify(plain) && second === JSON.stringify(formatted) && third === second && fourth === first
+    && renderCalls.length === 3 && renderCalls[0] === plain && renderCalls[1] === formatted && renderCalls[2] === formatted)
+
+  const foreign = schemasOf(runInNewContext('["normal-option"]'))
+  const foreignCache = createSdkTextCache()
+  const foreignAgent = {}
+  const foreignCalls = []
+  const foreignRenderer = (schemas) => { foreignCalls.push(schemas); return JSON.stringify(schemas) }
+  const foreignFirst = await foreignCache.getOrCreate(foreignAgent, foreign, 'typescript', foreignRenderer)
+  const foreignSecond = await foreignCache.getOrCreate(foreignAgent, foreign, 'typescript', foreignRenderer)
+  checkTrue('B5-15 其他 realm 的普通数组拒签但保持原输入和渲染文本',
+    sdkSchemasFingerprint(foreign) === undefined && foreignFirst === JSON.stringify(plain) && foreignSecond === foreignFirst
+    && foreignCalls.length === 2 && foreignCalls.every((input) => input === foreign))
+}
 const p2ConcurrentAgent = { session: { header: { id: 'p2-concurrent' } } }
 let concurrentResolve
 let concurrentCalls = 0
