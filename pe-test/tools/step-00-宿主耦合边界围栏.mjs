@@ -410,7 +410,7 @@ const BASELINE = {
       'lib/preset-sync.js': ['readFileSync/call', 'readFileSync/call', 'readFileSync/call'],
       'lib/runtime-diagnostics.js': ['appendFileSync/variable', 'mkdirSync/member'],
       'lib/save-persistence.js': ['closeSync/variable', 'existsSync/member', 'existsSync/member', 'existsSync/member', 'existsSync/member', 'existsSync/member', 'existsSync/variable', 'fstatSync/variable', 'lstatSync/member', 'lstatSync/variable', 'mkdirSync/variable', 'mkdirSync/variable', 'openSync/variable', 'readFileSync/member', 'readFileSync/member', 'renameSync/member', 'renameSync/member', 'renameSync/variable', 'unlinkSync/member', 'unlinkSync/variable', 'unlinkSync/variable', 'writeFileSync/member', 'writeFileSync/member', 'writeFileSync/variable'],
-      'lib/save-source-verification.js': ['readFileSync/member', 'readFileSync/member', 'statSync/variable'],
+      'lib/save-source-verification.js': ['readFileSync/member', 'statSync/variable', 'closeSync/variable', 'fstatSync/variable', 'openSync/variable', 'readSync/variable'],
       'lib/usage-ledger.js': ['appendFileSync/member', 'closeSync/variable', 'closeSync/variable', 'fstatSync/variable', 'lstatSync/member', 'mkdirSync/member', 'openSync/variable', 'openSync/variable', 'readFileSync/call', 'readFileSync/variable', 'readFileSync/variable', 'readSync/variable', 'renameSync/variable', 'statSync/call', 'statSync/call', 'unlinkSync/member', 'unlinkSync/variable', 'writeFileSync/variable', 'writeSync/variable'],
     },
   },

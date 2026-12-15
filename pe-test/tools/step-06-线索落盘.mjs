@@ -12,8 +12,9 @@ import { createPathContext } from '../../lib/path-policy.js'
 import { renderProbeMarkdown } from '../../lib/save-contract.js'
 // save_plan 新契约：spec 规范化/渲染/锚点反查/源核实均为公开实现，夹具按真实执行口径复用而不复制实现。
 import { normalizeSpec as normalizeG3Spec } from '../../lib/save-plan-spec.js'
+import { parseAnchorRange, parseLocation, pathKey } from '../../lib/save-plan-shared-checks.js'
 import { renderPlanMarkdown as renderG3PlanMarkdown, renderChecklistMarkdown as renderG3ChecklistMarkdown } from '../../lib/save-plan-render.js'
-import { createSourceEntryResolver as createG3SourceResolver, anchorLookupPoint as lookupG3Anchor, isProbeEvidenceReport, verifyPlanSources as verifyG3PlanSources } from '../../lib/save-source-verification.js'
+import { createSourceEntryResolver as createG3SourceResolver, anchorLookupPoint as lookupG3Anchor, isProbeEvidenceReport, verifyPlanSources as verifyG3PlanSources, verifyProbeEvidenceRef } from '../../lib/save-source-verification.js'
 import { parseTaskDocument as parseG3TaskDocument } from '../../lib/save-plan-markdown-parser.js'
 import { join } from 'node:path'
 
@@ -439,6 +440,33 @@ for (const [label, text, want] of [
   ['普通正文不是标题', proofHeading + '\n', false],
   ['长且未完整读取的标题', '# ' + proofHeading + '（' + 'x'.repeat(4100) + '）\n', false],
 ]) check('G5 只分类文首标题·' + label, isProbeEvidenceReport(Buffer.from(text, 'utf8')), want)
+const proofLine = Buffer.from('# ' + proofHeading, 'utf8')
+const exactWindow = Buffer.concat([Buffer.alloc(4096 - proofLine.length - 1, 0x20), Buffer.from('\n'), proofLine])
+const headContext = pathContextForDir(work)
+const headState = { cache: new Map() }
+function headEvidenceError(path) {
+  try {
+    verifyProbeEvidenceRef(work, path, headState, headContext)
+    return ''
+  } catch (error) { return String(error.message) }
+}
+for (const [name, body, valid] of [
+  ['short', proofLine, true],
+  ['bom', Buffer.from('\uFEFF\r\n# ' + proofHeading + '（夹具）\r\n', 'utf8'), true],
+  ['exact-eof', exactWindow, true],
+  ['cut-heading', Buffer.concat([exactWindow, Buffer.from('x')]), false],
+  ['long-body', Buffer.concat([proofLine, Buffer.from('\n'), Buffer.alloc(64 * 1024, 0x61)]), true],
+  ['late-title', Buffer.concat([Buffer.alloc(4096, 0x20), Buffer.from('\n'), proofLine]), false],
+]) {
+  const path = 'evidence-head-' + name + '.md'
+  writeFileSync(join(work, path), body)
+  const message = headEvidenceError(path)
+  checkTrue('G5 有界证据读取·' + name, valid ? message === '' : message.startsWith('save_plan: 【探查者已核实】证据文件缺「' + proofHeading + '」标题：'))
+}
+const cachedProofPath = 'evidence-head-long-body.md'
+checkTrue('G5 证据头复用且不污染完整源缓存', headEvidenceError(cachedProofPath) === '' && headState.cache.size === 0)
+unlinkSync(join(work, cachedProofPath))
+checkTrue('G5 已缓存证据仍要核实路径与存在性', headEvidenceError(cachedProofPath).startsWith('save_plan: 【探查者已核实】证据文件不存在：'))
 // G5 任务11：旧「证据：」与推荐「证据来源：」均实际走 save_plan 校验；
 // 缺失推荐证据必须在 atomicCommit 前拒绝，不能以存在性字符串断言替代实现调用。
 const evidenceBase = g3FixtureCases[0][1]
@@ -1144,21 +1172,67 @@ g3EnsureSource(g3LineHitPath, 'repeat title\nababa ababa\nrepeat title\nunique h
 const g3LineCache = createG3SourceResolver(pathContextForDir(work))
 const g3LineEntry = g3LineCache.resolve(g3LineHitPath)
 checkTrue('G3-K 已授权条目先只保存元数据', g3LineEntry.exists === true && g3LineEntry.buffer === null)
+check('G3-K 严格修改位置保留 L 前缀', parseLocation(' L2-3 '), { start: 2, end: 3 })
+check('G3-K 严格修改位置允许最大安全整数', parseLocation('L9007199254740991'), { start: Number.MAX_SAFE_INTEGER, end: Number.MAX_SAFE_INTEGER })
+for (const range of ['2-3', 'L2-L3', '2-L3']) {
+  check('G3-K 可选范围保留宽松格式 ' + range, parseAnchorRange(range), { start: 2, end: 3 })
+  check('G3-K 严格修改位置不接受宽松格式 ' + range, parseLocation(range), null)
+}
+for (const range of ['L0', 'L01', 'L-1', 'L3-2', 'L9007199254740992']) {
+  check('G3-K 两类范围都拒绝非法端点 ' + range, [parseLocation(range), parseAnchorRange(range)], [null, null])
+}
+check('G3-K Windows 路径键统一斜杠和大小写', pathKey('A\\B.txt', { platform: 'win32' }), 'a/b.txt')
+check('G3-K 非 Windows 路径键保留大小写', pathKey('A\\B.txt', { platform: 'linux' }), 'A/B.txt')
+for (const [location, reason] of [
+  ['2', '修改位置格式无效'],
+  ['L2-L3', '修改位置格式无效'],
+  ['L3-2', '修改位置不是安全正整数区间'],
+  ['L9007199254740992', '修改位置不是安全正整数区间'],
+  ['L5', '修改位置超出源文件实际行数'],
+]) {
+  const fileRecords = [{ path: g3LineHitPath, operation: '修改', points: [{ id: 'M1', modificationLocation: location, anchor: 'aba' }] }]
+  let message = ''
+  try { verifyG3PlanSources({ tasks: [{ fileRecords }] }, pathContextForDir(work)) } catch (error) { message = String(error.message) }
+  checkTrue('G3-K 实际源核实保留修改位置诊断 ' + location, message.startsWith(reason + '：' + g3LineHitPath + '#M1'))
+}
 for (const [label, anchor, range, wantLine, message] of [
   ['精确行号忽略外部命中', 'repeat title', 'L3', 'L3', ''],
   ['范围内只命中一行', 'repeat title', 'L2-3', 'L3', ''],
+  ['裸数字精确范围', 'repeat title', '3', 'L3', ''],
+  ['右端带 L 的可选范围', 'repeat title', '2-L3', 'L3', ''],
   ['全文件唯一命中行', 'unique heading', undefined, 'L4', ''],
   ['同一行重复且重叠', 'aba', undefined, 'L2', ''],
   ['范围内多行', 'repeat title', 'L1-3', '', '命中多行'],
   ['全文件多行', 'repeat title', undefined, '', '命中多行'],
   ['范围内无命中', 'repeat title', 'L2', '', '锚点未找到'],
   ['范围越界', 'repeat title', 'L3-5', '', '锚点范围无效'],
+  ['倒序范围', 'repeat title', 'L3-2', '', '锚点范围无效'],
 ]) {
   const point = { id: 'M1', anchor, range, location: '' }
   const errors = lookupG3Anchor(g3LineEntry, g3LineHitPath, point)
   checkTrue('G3-K 反查按行·' + label, point.location === wantLine && (message === '' ? errors.length === 0 : errors.length === 1 && errors[0].includes(message)))
 }
+const candidateFixturePath = 'fixtures/候选诊断.txt'
+const candidatePrefix = '锚点未找到：' + candidateFixturePath + '#M1'
+const shortCandidateLines = ['c', 'a', 'ab', 'cab', 'ba', 'abcx', '']
+const unicodeCandidateLines = ['', 'a', 'a🙂', 'ba', 'a🙂', 'a'.repeat(163), '🙂a', '', 'ba']
+for (const [label, lines, anchor, range, detail] of [
+  ['全范围中高分行靠后且两条同分', shortCandidateLines, 'abc!', '', '；候选 L6：abcx；候选 L3：ab；候选 L4：cab'],
+  ['限定范围且多种行长', shortCandidateLines, 'abc!', 'L2-4', '；候选 L3：ab；候选 L4：cab；候选 L2：a'],
+  ['代理项与并列顺序', unicodeCandidateLines, '🧪aγ', '', '；候选 L2：a；候选 L3：a🙂；候选 L4：ba'],
+  ['仅一条超长候选', unicodeCandidateLines, '🧪aγ', 'L6', '；候选 L6：' + 'a'.repeat(160) + '…'],
+  ['范围内无非空候选', shortCandidateLines, 'abc!', 'L7', ''],
+]) {
+  const point = { id: 'M1', anchor, range, location: '' }
+  const diagnostics = lookupG3Anchor({ exists: true, text: '预解码夹具', lines }, candidateFixturePath, point)
+  check('G3-K 低分候选诊断逐字一致·' + label, [point.location, diagnostics], ['', [candidatePrefix + detail]])
+}
 const g3LineSpec = g3OperationSpec(g3OperationRecord(g3LineHitPath, '修改', { anchor: 'aba' }))
+g3LineSpec.tasks[0].files[0].points[0].range = '1-L3'
+check('G3-K spec 前置接受宽松范围', normalizeG3Spec(g3LineSpec).diagnostics, [])
+const g3LineInvalidRangeSpec = structuredClone(g3LineSpec)
+g3LineInvalidRangeSpec.tasks[0].files[0].points[0].range = 'L3-2'
+checkTrue('G3-K spec 前置保留倒序诊断', normalizeG3Spec(g3LineInvalidRangeSpec).diagnostics.includes('spec.tasks[0].files[0].points[0].range：行号范围必须是 L12 或 L12-34（收到“L3-2”）'))
 let g3LineSaveError = ''
 try { await opDef.execute({ spec: g3LineSpec }, execFake(work)) } catch (error) { g3LineSaveError = String(error.message) }
 check('G3-K 同行重叠真实工厂保存通过', g3LineSaveError, '')
