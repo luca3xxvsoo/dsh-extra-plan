@@ -91,7 +91,8 @@ let patch
 const presetSettings = await import('../../lib/preset-settings.js')
 const { parsePresetYaml, SETTING_DEFINITIONS } = presetSettings
 try { patch = parsePresetYaml(patchText) } catch (error) { console.error('FAIL  patch YAML parse: ' + String(error)); settingsBootstrapFixture.cleanup(); process.exit(1) }
-const { Config } = await import('../../lib/settings.js')
+const settingsEntry = await import('dsh-extra-plan/settings')
+const { Config } = settingsEntry
 const { createLiveConfig } = await import('../../lib/live-config.js')
 const { createGateRuntime, GATE_WORD_FIELDS } = await import('../../lib/gate-words.js')
 for (const key of settingsEnvKeys) {
@@ -103,6 +104,8 @@ for (const key of settingsEnvKeys) {
 delete process.env.DSH_HOME
 const descriptorKeys = SETTING_DEFINITIONS.map((definition) => definition.key)
 const configDict = Config !== undefined && Config !== null && Config.dict !== undefined && Config.dict !== null ? Config.dict : {}
+check('B7-25 公开 settings 入口保留原有必要导出，仅移除行 ID 再导出',
+  isDeepStrictEqual(Object.keys(settingsEntry).sort(), ['Config', 'apply', 'inject', 'name']))
 const configKeys = Object.keys(configDict)
 check('全局 Config 超时时长缺省 3，接受 1 和 30', Config({}).modelProbeTimeoutSeconds.get() === 3 && [1, 30].every(value => Config({ modelProbeTimeoutSeconds: value }).modelProbeTimeoutSeconds.get() === value))
 for (const value of [0, 31, 1.5, '3']) {
@@ -331,7 +334,7 @@ async function start(editor, options = {}) {
       trace.push('inject:' + name)
       // 三个固定注入子作用域都补 get(name)：lib/host/port 的服务读取族先走 child.get，成员属性保留同值（旧读取口）。
       if (name === 'loader') {
-        const loaderService = { builtins: {} }
+        const loaderService = { builtins: Object.hasOwn(options, 'loaderBuiltins') ? options.loaderBuiltins : {} }
         request.outcome = 'callback'
         callback({ get: (key) => key === 'loader' ? loaderService : undefined, loader: loaderService, effect: (fn) => fn() })
         return
@@ -368,10 +371,10 @@ async function start(editor, options = {}) {
       }
       throw new Error('unexpected inject ' + deps.join(','))
     },
-    effect: (fn) => {
+    effect: options.rootEffectMode === 'missing' ? undefined : (fn) => {
       const cleanup = fn()
       rootCleanups.push(cleanup)
-      return cleanup
+      return options.rootEffectMode === 'returns-undefined' ? undefined : cleanup
     },
   }
   proxy.readViaGet = () => targetCtx.get('configEditor')
@@ -2372,10 +2375,10 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
       }
       corePluginModule.apply(ctx, { gateWords: syncGateWords })
     }
-    const openCleanupRun = async (fixture, rootIdentity, settingsModule = cleanupSettingsModule, withReady = true) => {
+    const openCleanupRun = async (fixture, rootIdentity, settingsModule = cleanupSettingsModule, withReady = true, rootEffectMode) => {
       const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { persistDocument: true, profileContext: fixture.webProfileContext })
       const ready = createCleanupAppReady()
-      const run = await start(editor, { appReady: withReady ? ready.service : undefined, rootIdentity, settingsModule })
+      const run = await start(editor, { appReady: withReady ? ready.service : undefined, rootIdentity, settingsModule, rootEffectMode })
       const opened = { run, ready, fixture, closed: false }
       activeRuns.add(opened)
       observedRuns.push(opened)
@@ -2483,6 +2486,33 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
     activeRuns.add(noRootOpened)
     observedRuns.push(noRootOpened)
     await closeCleanupRun(noRootOpened)
+    const noEffectWarning = 'diagnostic log prune skipped: root dispose effect unavailable'
+    const countWarningsSince = (from, text) => warningLines.slice(from).filter((line) => line.includes(text)).length
+    const missingEffectRoot = {}
+    const beforeMissingEffect = warningLines.length
+    const beforeEffectFixtureSchedule = timerStats.scheduled
+    const missingEffectRun = await openCleanupRun(cleanupFixture, missingEffectRoot, cleanupSettingsModule, true, 'missing')
+    check('B7-21 合法根缺 effect 时仅告警一次，不注册或调度清理',
+      countWarningsSince(beforeMissingEffect, noEffectWarning) === 1 && cleanupRecordOf(missingEffectRoot, cleanupFixture) === undefined
+      && missingEffectRun.ready.state.listeners.length === 0 && timerStats.scheduled === beforeEffectFixtureSchedule)
+    await closeCleanupRun(missingEffectRun)
+    const voidEffectRoot = {}
+    const beforeVoidEffect = warningLines.length
+    const voidEffectRun = await openCleanupRun(cleanupFixture, voidEffectRoot, cleanupSettingsModule, true, 'returns-undefined')
+    voidEffectRun.ready.signalPrune()
+    check('B7-21 同步进入 effect 但返回 undefined 不误报，清理仍按 appReady 调度',
+      countWarningsSince(beforeVoidEffect, noEffectWarning) === 0 && cleanupRecordOf(voidEffectRoot, cleanupFixture)?.status === 'scheduled'
+      && voidEffectRun.ready.state.listeners.length === 2 && timerStats.scheduled === beforeEffectFixtureSchedule + 1)
+    await closeCleanupRun(voidEffectRun)
+    for (const [label, loaderBuiltins] of [['null', null], ['undefined', undefined]]) {
+      const beforeCarrier = warningLines.length
+      const carrier = await start(makeEditor(), { mount: true, loaderBuiltins, allowApplyError: true, settingsModule: cleanupSettingsModule })
+      check('B7-26 builtins ' + label + ' 降级告警一次且进入后续注入',
+        carrier.applyError === undefined && countWarningsSince(beforeCarrier, 'Loader Group，Client carrier 未挂载') === 1
+        && isDeepStrictEqual(carrier.proxy.injectRequests.map(({ deps, outcome }) => [deps[0], outcome]),
+          [['loader', 'callback'], ['settings', 'callback'], ['configEditor', 'callback']]))
+      await closeCleanupRun({ run: carrier, closed: false })
+    }
     errorReaddir = true
     const errorRoot = {}
     const beforeFallbackSchedule = timerStats.scheduled
@@ -2492,6 +2522,8 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
     if (errorTimer !== undefined) fireTimer(errorTimer)
     const errorBarrier = await waitForCleanupRecord(errorRoot, errorFixture)
     check('G3 清理错误只warn且清理链可继续', errorTimer !== undefined && errorBarrier.done && warningLines.some((line) => line.includes('diagnostic log prune failed') && line.includes('g3-forced-prune-error')) && renameCounts.error === 0)
+    check('B7-23 清理失败仍完成，记录不含无人读取的 error 字段',
+      errorBarrier.done && !Object.hasOwn(errorBarrier.record, 'error'))
     errorReaddir = false
     await closeCleanupRun(errorRun)
     check('G3 全部fake appReady保持未commit且无root清理错误', observedRuns.every((opened) => opened.ready.state.commits === 0) && cleanupErrors.length === 0)
