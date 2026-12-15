@@ -27,10 +27,10 @@ const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const DSH_INSTALL_ROOT = typeof process.env.DSH_INSTALL_ROOT === 'string' && process.env.DSH_INSTALL_ROOT.trim() !== ''
   ? process.env.DSH_INSTALL_ROOT.trim()
   : null
-// TARGET_PEER_RANGE是单版本精确目标：插件只声明 0.3.0-rc.1，不放宽到正式版、其它rc或更旧版本。
-const TARGET_PEER_RANGE = '0.3.0-rc.1'
+// TARGET_PEER_RANGE是双版本精确并集目标：插件只声明 0.3.0-rc.1 || 0.3.0-rc.2，不放宽到正式版、其它rc或更旧版本。
+const TARGET_PEER_RANGE = '0.3.0-rc.1 || 0.3.0-rc.2'
 const LEGACY_HOST_VERSIONS = ['0.1.7-rc.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.0-rc.2']
-const TARGET_SCHEMASTERY_PEER = '~3.19.0'
+const TARGET_SCHEMASTERY_PEER = '~3.20.0'
 const PRESET_DIR = join(REPO_ROOT, 'assets', 'presets', 'extra-plan')
 const file = join(PRESET_DIR, 'agent.cordis.yml')
 const presetFile = join(PRESET_DIR, 'preset.yml')
@@ -95,7 +95,7 @@ function check(label, condition) {
 }
 
 // S-静态安装包入口：显式读取 DSH_INSTALL_ROOT 下 dsh-tool-cordis 已安装包入口，提取工具名静态集合；
-// 未设置目标根时不伪造 0.3.0-rc.1 单版本宿主结论。
+// 未设置目标根时不伪造 0.3.0-rc.1 || 0.3.0-rc.2 双版本宿主结论。
 const hostCordisManifestPath = targetManifestPath('dsh-tool-cordis')
 const hostCordisEntry = hostCordisManifestPath === null ? null : join(dirname(hostCordisManifestPath), 'lib', 'index.js')
 if (hostCordisEntry !== null && existsSync(hostCordisEntry)) {
@@ -240,7 +240,7 @@ check('M4 核心包 LICENSE 存在于包根且为 MIT 文本', rootLicenseText !
 check('M4 核心包 package.json license=MIT', packageJson.license === 'MIT')
 check('B2 package 保留生成器文件与手动生成命令', packageFiles.includes('scripts/generate-runtime-defaults.mjs') && packageJson.scripts['generate:runtime-defaults'] === 'node scripts/generate-runtime-defaults.mjs', true)
 check('M1 核心 manifest name/version/repository/client/deps/patch/private 契约', packageJson.name === 'dsh-extra-plan' && packageJson.repository === 'git+https://github.com/luca3xxvsoo/dsh-extra-plan.git' && packageJson.dsh?.bundle?.patch === './cordis.patch.yml' && packageJson.dsh?.client?.platform === 'web' && Array.isArray(packageJson.dsh?.client?.inject) && packageJson.dependencies?.['js-yaml'] === '^4.2.0' && !Object.prototype.hasOwnProperty.call(packageJson, 'private') && !JSON.stringify(packageJson).includes('@local/dsh-extra-plan'))
-check('M2 核心包 engines/peer 四字段均为 0.3.0-rc.1 单版本',
+check('M2 核心包 engines/peer 四字段均为 0.3.0-rc.1 || 0.3.0-rc.2 双版本精确并集',
   packageJson.engines?.dsh === TARGET_PEER_RANGE
   && packageJson.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE
   && packageJson.peerDependencies?.['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE
@@ -771,7 +771,7 @@ for (const [label, modes, native, ptc] of [['zero', [], 0, 0], ['native+native',
 }
 
 // S2：宿主 runtime 包不得进入 dependencies；只能由 peerDependencies 声明。
-// dsh/dsh-llm 的 0.3.0-rc.1 单版本精确值是版本门控，不等价于实机兼容结论。
+// dsh/dsh-llm 的 0.3.0-rc.1 || 0.3.0-rc.2 双版本精确并集是版本门控，不等价于实机兼容结论。
 const pluginPkgFile = join(REPO_ROOT, 'package.json')
 let pluginPkg
 try { pluginPkg = JSON.parse(readFileSync(pluginPkgFile, 'utf8')) } catch { pluginPkg = undefined }
@@ -782,19 +782,19 @@ const hostLeaks = Object.keys(pluginDeps).filter((name) => name.startsWith('@dee
 check('S2 dependencies 不含 @deepseek-ai/* 宿主包（profile 不得出现第二份宿主副本）'
   + (hostLeaks.length > 0 ? '，实际: ' + hostLeaks.join(', ') : ''),
   pluginPkg !== undefined && hostLeaks.length === 0)
-check('S2 engines.dsh 与三项 @deepseek-ai peer 同值 0.3.0-rc.1；schemastery peer 单独校验',
+check('S2 engines.dsh 与三项 @deepseek-ai peer 同值 0.3.0-rc.1 || 0.3.0-rc.2；schemastery peer 单独校验',
   pluginPeers['@deepseek-ai/dsh'] === TARGET_PEER_RANGE
   && pluginPeers['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE
   && pluginPeers['@deepseek-ai/dsh-agent-preset'] === TARGET_PEER_RANGE
   && pluginPkg?.engines?.dsh === TARGET_PEER_RANGE)
-check('S2 peerDependencies 不使用 caret/compatibility 豁免，且精确单版本仍由宿主供给，schemastery 仍由宿主供给',
+check('S2 peerDependencies 不使用 caret/compatibility 豁免，且精确并集声明仍由宿主供给，schemastery 仍由宿主供给',
   typeof pluginPeers['@deepseek-ai/schemastery'] === 'string' && pluginPeers['@deepseek-ai/schemastery'] !== '' &&
   !String(pluginPeers['@deepseek-ai/dsh']).includes('^') && !String(pluginPeers['@deepseek-ai/dsh-llm']).includes('^'))
 
 const semanticPositiveCases = Object.freeze([
-  { label: 'DSH_TARGET_RC1', version: '0.3.0-rc.1' },
+  { label: 'DSH_TARGET_RC1', version: '0.3.0-rc.1' }, { label: 'DSH_TARGET_RC2', version: '0.3.0-rc.2' },
 ])
-// 负例表：0.2.2-rc.0..rc.6 与正式版 0.2.2 只作「必须被拒绝」的边界负例，不属于当前支持范围。
+// 负例表：0.3.0-rc.0/rc.3/正式版 0.3.0 与 0.2.2-rc.0..rc.6/正式版 0.2.2 只作「必须被拒绝」的边界负例，不属于当前支持范围。
 const semanticNegativeCases = Object.freeze([
   { label: 'DSH_BOUNDARY_RC0', version: '0.2.2-rc.0' },
   { label: 'DSH_BOUNDARY_UNSUPPORTED', version: '0.2.2-rc.6' },
@@ -830,13 +830,13 @@ if (DSH_INSTALL_ROOT === null || targetDsh === null || targetDshLlm === null) {
     && LEGACY_HOST_VERSIONS.every((version) => !semver.satisfies(version, declaredDsh, { includePrerelease: true }) && !semver.satisfies(version, declaredLlm, { includePrerelease: true })))
 }
 if (semanticSemver === null) {
-  console.log('SKIP  {"scope":"VERSION-BOUNDARY","reason":"无可用 semver 宿主上下文，未伪造单版本正例/相邻版本负例结论"}')
+  console.log('SKIP  {"scope":"VERSION-BOUNDARY","reason":"无可用 semver 宿主上下文，未伪造双版本正例/相邻版本负例结论"}')
 } else {
-  // 正例只保留目标单版本；边界负例表独立维护，不从产品range反推expected。
+  // 正例只保留两个目标版本；边界负例表独立维护，不从产品range反推expected。
   for (const positive of semanticPositiveCases) {
-    check('S2 ' + positive.label + ' ' + positive.version + ' 正例落在单版本精确声明', semanticSemver.satisfies(positive.version, TARGET_PEER_RANGE, { includePrerelease: true }))
+    check('S2 ' + positive.label + ' ' + positive.version + ' 正例落在双版本精确并集声明', semanticSemver.satisfies(positive.version, TARGET_PEER_RANGE, { includePrerelease: true }))
   }
-  check('S2 rc.0/rc.6/正式版/历史 0.2.2 五版本/旧版均被单版本精确声明拒绝', semanticNegativeCases.every(({ version }) => !semanticSemver.satisfies(version, TARGET_PEER_RANGE, { includePrerelease: true })))
+  check('S2 不在双版本精确并集内的边界/历史版本均被拒绝', semanticNegativeCases.every(({ version }) => !semanticSemver.satisfies(version, TARGET_PEER_RANGE, { includePrerelease: true })) && ['0.3.0-rc.0', '0.3.0-rc.3', '0.3.0'].every((version) => !semanticSemver.satisfies(version, TARGET_PEER_RANGE, { includePrerelease: true })))
 }
 
 const appBootManifestPath = targetManifestPath('dsh-app-boot')
@@ -872,26 +872,26 @@ if (typeof appBoot?.evaluatePluginCompatibility === 'function' && targetDsh !== 
       check('S2 ' + negative.label + ' app-boot负例 ' + actual.label + ' runtime=' + negative.version + ' issue与输入一致', typeof engineRange === 'string' && issueMatchesInput)
     }
   }
-  // 缺陷副本：engines 只收窄到另一个 0.3.0 版本（0.3.0-rc.2），peer 保持目标单版本 TARGET_PEER_RANGE；
+  // 缺陷副本：engines 只收窄到范围外版本（0.3.0-rc.3），peer 保持目标双版本精确并集 TARGET_PEER_RANGE；
   // 与健康副本不同值，才能证明 engines 门控在 peer 满足时依旧生效。
-  const enginesRc1OnlyManifest = {
+  const enginesOutsideOnlyManifest = {
     ...packageJson,
-    engines: { ...(packageJson.engines || {}), dsh: '0.3.0-rc.2' },
+    engines: { ...(packageJson.engines || {}), dsh: '0.3.0-rc.3' },
   }
-  const enginesRc1OnlyPeerUnion = enginesRc1OnlyManifest.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE
-    && enginesRc1OnlyManifest.peerDependencies?.['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE
-    && enginesRc1OnlyManifest.peerDependencies?.['@deepseek-ai/dsh-agent-preset'] === TARGET_PEER_RANGE
-  check('S2 缺陷副本只收窄engines到0.3.0-rc.2且peer仍为单版本目标声明', enginesRc1OnlyManifest.engines?.dsh === '0.3.0-rc.2' && enginesRc1OnlyPeerUnion)
+  const enginesOutsideOnlyPeerUnion = enginesOutsideOnlyManifest.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE
+    && enginesOutsideOnlyManifest.peerDependencies?.['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE
+    && enginesOutsideOnlyManifest.peerDependencies?.['@deepseek-ai/dsh-agent-preset'] === TARGET_PEER_RANGE
+  check('S2 缺陷副本只收窄engines到0.3.0-rc.3且peer仍为双版本目标声明', enginesOutsideOnlyManifest.engines?.dsh === '0.3.0-rc.3' && enginesOutsideOnlyPeerUnion)
   for (const positive of semanticPositiveCases) {
-    const issue = appBoot.evaluatePluginCompatibility(enginesRc1OnlyManifest, noExemptions, positive.version)
-    console.log('APP_BOOT_DEFECT_CASE ' + JSON.stringify({ manifest: 'dsh-extra-plan-engines-rc2-only', name: enginesRc1OnlyManifest.name, version: enginesRc1OnlyManifest.version, label: positive.label, runtimeVersion: positive.version, sourceRootRuntimeVersion, engines: enginesRc1OnlyManifest.engines, peerDependencies: enginesRc1OnlyManifest.peerDependencies, issue }))
+    const issue = appBoot.evaluatePluginCompatibility(enginesOutsideOnlyManifest, noExemptions, positive.version)
+    console.log('APP_BOOT_DEFECT_CASE ' + JSON.stringify({ manifest: 'dsh-extra-plan-engines-rc3-only', name: enginesOutsideOnlyManifest.name, version: enginesOutsideOnlyManifest.version, label: positive.label, runtimeVersion: positive.version, sourceRootRuntimeVersion, engines: enginesOutsideOnlyManifest.engines, peerDependencies: enginesOutsideOnlyManifest.peerDependencies, issue }))
     const defectExpected = issue !== undefined
       && issue.exempted === false
-      && issue.name === enginesRc1OnlyManifest.name
-      && issue.version === enginesRc1OnlyManifest.version
+      && issue.name === enginesOutsideOnlyManifest.name
+      && issue.version === enginesOutsideOnlyManifest.version
       && issue.runtimeVersion === positive.version
-      && issue.requirements?.['engines.dsh'] === '0.3.0-rc.2'
-    check('S2 缺陷副本app-boot无豁免 runtime=' + positive.version + '（engines 收窄到 0.3.0-rc.2，目标单版本 0.3.0-rc.1 必被拒绝）', defectExpected)
+      && issue.requirements?.['engines.dsh'] === '0.3.0-rc.3'
+    check('S2 缺陷副本app-boot无豁免 runtime=' + positive.version + '（engines 收窄到 0.3.0-rc.3，目标双版本 0.3.0-rc.1 || 0.3.0-rc.2 必被拒绝）', defectExpected)
   }
 } else {
   console.log('NOT-RUN  {"scope":"APP-BOOT-COMPATIBILITY","reason":"未取得显式DSH_INSTALL_ROOT下的app-boot公开evaluatePluginCompatibility、dsh/dsh-llm manifest或有效runtimeVersion，未伪造双根宿主结论"}' + (appBootLoadError === null ? '' : ' error=' + String(appBootLoadError?.message || appBootLoadError)))
@@ -1019,7 +1019,7 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
     rmSync(h1EmptyRoot, { recursive: true, force: true })
   }
 }
-console.log('HUMAN  单版本宿主与实机模型行为【未核实·HUMAN】：本脚本仅证明 0.3.0-rc.1 精确声明门、显式样本根隔离及本脚本实际执行的只读加载门控范围；不证明其它 API/全量矩阵/真实 GUI/provider/模型通过')
+console.log('HUMAN  双版本宿主与实机模型行为【未核实·HUMAN】：本脚本仅证明 0.3.0-rc.1 || 0.3.0-rc.2 精确并集声明门、显式样本根隔离及本脚本实际执行的只读加载门控范围；不证明其它 API/全量矩阵/真实 GUI/provider/模型通过')
 
 // S3：包级与全局管理行两条 locale 通道经 exports 真实解析。
 const LOCALE_CHANNELS = [
