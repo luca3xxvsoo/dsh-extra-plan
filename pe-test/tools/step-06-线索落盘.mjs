@@ -66,7 +66,8 @@ const saveContractNamespace = await import(pathToFileURL(fileURLToPath(new URL('
 const { saveArtifactBase } = saveContractNamespace
 const { validateSavePlanContract } = await import(pathToFileURL(fileURLToPath(new URL('../../lib/save-plan-validation.js', import.meta.url))).href)
 const { validateProbe } = await import(pathToFileURL(fileURLToPath(new URL('../../lib/save-probe-validation.js', import.meta.url))).href)
-const { createSaveToolFactories } = await import(pathToFileURL(fileURLToPath(new URL('../../lib/save-tool-factories.js', import.meta.url))).href)
+const saveFactories = await import(pathToFileURL(fileURLToPath(new URL('../../lib/save-tool-factories.js', import.meta.url))).href)
+const { createSaveToolFactories, preparePlanDocuments } = saveFactories
 import { DEFAULT_EXPLORE_BUDGET } from '../../lib/preset-defaults.generated.js'
 import { parsePresetYaml } from '../../lib/preset-settings.js'
 import { createGateRuntime } from '../../lib/gate-words.js'
@@ -1537,6 +1538,63 @@ const invalidRefModel = normalizeG3Spec(invalidRefSpec)
 checkTrue('G3-H 非法检查引用走 normalize 层拒绝（spec. 路径精确指向违规字段）', invalidRefModel.diagnostics.length === 1 && invalidRefModel.diagnostics[0].startsWith('spec.tasks[0].formalAcceptance[1]'))
 function includesG3DraftHint(message, files) {
   return message.includes('可用 edit_plan_draft 修改草稿') && files.length === 2 && files.every((file) => file?.name.endsWith('.md_mid') && message.includes('.extra-plan/draft/' + file.name))
+}
+{
+  // B4：对照规范诊断中的回显与真实字段，沿用普通 Node 夹具，不触碰真实宿主。
+  let commits = 0
+  const drafts = []
+  const pathContext = pathContextForDir(work)
+  const factory = createSaveToolFactories({
+    savePlanDir: '.extra-plan',
+    atomicCommit: () => { commits += 1 },
+    atomicReplace: (_dir, files) => { drafts.push(files) },
+    getPathContext: () => pathContext,
+  })
+  checkTrue('B4-9 探查公开描述使用四字段总量上限', factory.defineSaveProbe().description.includes('总量最多 ' + saveContractNamespace.PROBE_LIMITS.maxTotalChars + ' 字'))
+  check('B4-10 只移除内部文本复核的导出', Object.keys(saveFactories), [
+    'createSaveToolFactories', 'cwdOf', 'pathContextOf', 'preparePlanDocuments', 'specDiagnosticsMessage',
+    'unexploredMarkerOf', 'verifyPlanSources', 'verifyProbeEvidenceRef',
+  ])
+
+  const marker = '【待确认：B4夹具】'
+  const markedSpec = cloneG3Spec(g3LegalBaseSpec)
+  markedSpec.dispatchNote = marker
+  const rejected = preparePlanDocuments(normalizeG3Spec(markedSpec), { cwd: work, pathContext })
+  check('B4-12 失败只返回 failures，真实标记原文与路径仍在',
+    [Object.keys(rejected), rejected.failures.find(({ stage }) => stage === 'unexplored')?.markers],
+    [['failures'], [{ marker, path: 'spec.dispatchNote' }]])
+  const skipped = preparePlanDocuments(normalizeG3Spec(g3LegalBaseSpec), { cwd: work, pathContext, verifyText: false })
+  check('B4-12 不复核文本时只返回空失败数组', skipped, { failures: [] })
+  const rendered = preparePlanDocuments(normalizeG3Spec(g3LegalBaseSpec), { cwd: work, pathContext })
+  check('B4-12 正常文本复核仍交付原正文与空失败数组', rendered, {
+    planText: g3FixtureCases[0][1].plan, checklistText: g3FixtureCases[0][1].checklist, failures: [],
+  })
+
+  const rangePath = 'spec.tasks[0].files[0].points[0].range'
+  const missing = 'b4-missing-range-proof-fixture.md'
+  const evidenceRef = '【探查者已核实】证据来源：' + missing
+  const savePlan = factory.defineSavePlan()
+  for (const [label, range] of [['标记', marker], ['证据', evidenceRef]]) {
+    const spec = cloneG3Spec(g3LineInvalidRangeSpec)
+    spec.tasks[0].files[0].points[0].range = range
+    const before = drafts.length
+    let message = ''
+    try { await savePlan.execute({ spec }, execFake(work)) } catch (error) { message = String(error.message) }
+    const files = drafts[before] || []
+    const base = files[0]?.name.slice('方案-'.length, -'.md_mid'.length)
+    const pair = base && files.length === 2 ? saveContractNamespace.readSpecDraftPair(base, files[0].content, files[1].content) : null
+    checkTrue('B4-13 ' + label + '原结构诊断保留，零正式提交且原 spec 成对封存',
+      message.includes('spec 结构规范失败') && message.includes(rangePath + '：行号范围必须是')
+      && commits === 0 && drafts.length === before + 1 && includesG3DraftHint(message, files) && pair?.json === JSON.stringify(spec, null, 2))
+    const lines = message.split('\n')
+    if (label === '标记') {
+      check('B4-13 标记仅命中真实 range 字段', lines.filter((line) => line.startsWith('- 命中标记')),
+        ['- 命中标记「' + marker + '」：' + rangePath])
+    } else {
+      check('B4-13 只对真实 range 中缺失的证据报错一次', lines.filter((line) => line.includes('证据文件不存在：')),
+        ['save_plan: 【探查者已核实】证据文件不存在：' + JSON.stringify(missing)])
+    }
+  }
 }
 const invalidEffects = { atomic: 0, replace: 0, files: [] }
 const invalidFactory = createSaveToolFactories({

@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-15 09:47:37（脚本自动更新时间戳行）
+> 上次同步：2026-12-15 10:27:35（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -154,7 +154,7 @@
 | lib/save-plan-validation.js | 881 | save_plan 文本合同校验与统一编排：模式/任务/路径所有权/依赖与执行组 DAG/资源/检查引用与验收组/收尾全局/摘要早拒；调用共享 Markdown 解析器，并兼容转发原解析导出；不启动代理或执行命令。 |
 | lib/save-probe-validation.js | 188 | save_probe 参数校验：数组/条目/长度/总量/path 存在性/range/evidence 聚合拒绝 |
 | lib/save-source-verification.js | 352 | 核实源文件、证据和路径上下文；反查及后验按命中行定位，同一行重复不拦，已授权的同请求源版本稳定才复用。 |
-| lib/save-tool-factories.js | 497 | 创建保存工具；规范化先于上下文，按行定位后渲染和核实；正式输出两路径，后段失败可写当次渲染草稿。 |
+| lib/save-tool-factories.js | 499 | 创建保存工具；规范化先于上下文，按行定位后渲染和核实；正式输出两路径，后段失败可写当次渲染草稿。 |
 | lib/sdk-text-cache.js | 161 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
 | lib/settings-contract.js | 177 | 服务端设置 descriptor 单一合同：11 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
 | lib/settings.js | 276 | 11 字段 volatile Config 与宿主行投影；settings apply 同时作为诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重调度且两者分离；启动即执行 startupPrune 与 startupArchive；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
@@ -1034,26 +1034,26 @@
 | lib/save-source-verification.js | unexploredMarkerOf | L348-352 | 方括号包裹的未探查/待确认标记判定：非字符串返回 null，命中返回匹配文本；save_plan 与 edit_plan_draft 共用同一判定与同一时机（合同校验之前），否则草稿工具会旁路未探查拒绝 |  |
 | lib/save-tool-factories.js | specDiagnosticsMessage | L15-17 | 以字段路径逐项格式化 spec 诊断。 |  |
 | lib/save-tool-factories.js | messageOf | L19-21 | 错误转文本的一行兜底：Error 实例取 message，其它抛出值直接 String，不抛错也不加前缀，供失败说明与详情拼接。 |  |
-| lib/save-tool-factories.js | verifyPlanDocuments | L24-50 | 复用文本合同、源文件与证据核实；返回失败阶段，不写文件。 |  |
-| lib/save-tool-factories.js | walkModelText | L53-64 | 深遍历中间模型的文本：字符串交给 visit，数组按 [i]、普通对象按 .键 递归拼字段路径，Map 等非 Object 原型与其它标量整枝跳过。 |  |
-| lib/save-tool-factories.js | modelFileEntries | L67-81 | 拍平模型文件条目：任务卷附 spec.tasks[i].files[j]、收尾卷附 spec.closure.files[j] 字段路径，供锚点诊断定位。 |  |
-| lib/save-tool-factories.js | modelMarkerHits | L83-90 | 在模型全部字符串上扫未探查/待确认标记，命中即记下标记原文与带 spec. 前缀的字段路径，供 save_plan 拒绝带标记方案。 |  |
-| lib/save-tool-factories.js | modelEvidenceRefs | L92-98 | 扫模型全部字符串抽取探查证据引用，按首次出现顺序去重成数组，供证据核实在渲染前逐条执行。 |  |
-| lib/save-tool-factories.js | anchorFailedKeyOf | L101-103 | 拼点位键：pathKey 归一化后的路径加 # 与点位 M 编号，作为锚点失败与 spec 已拦点位的集合键，保证同一根因只报一次。 |  |
-| lib/save-tool-factories.js | isSuppressedAnchorCascade | L106-113 | 判定源核实失败是否属锚点未回填的确定性级联：只认「修改位置格式无效：」开头且 path#id 已在失败点集合中的详情，其余照常上报。 |  |
-| lib/save-tool-factories.js | collectSpecAnchorBlockedPoints | L116-139 | 从 model.diagnostics 按 spec.tasks[i].files[j].points[k].anchor 与 spec.closure.files[j].points[k].anchor 两种形态抽取 spec 层 anchor 诊断点位，供 preparePlanDocuments 跳过锚点反查与抑制源核实级联 |  |
-| lib/save-tool-factories.js | preparePlanDocuments | L144-236 | 共享锚点反查、双卷渲染、未探查判断与终检；只准备不落盘。 |  |
-| lib/save-tool-factories.js | resolveSaveContext | L239-253 | 为两个保存工具统一构造会话标识、产出目录与工件基准名，任一步失败只影响本次调用不重试 |  |
-| lib/save-tool-factories.js | createSaveToolFactories | L256-497 | 按显式目录与持久化依赖构造两个保存工具定义，不持有宿主会话状态，失败只抛错不落盘 |  |
-| lib/save-tool-factories.js | replaceFiles | L259-262 | 草稿写盘的依赖选择：有 atomicReplace 走其覆盖语义，缺省回落 atomicCommit；两者签名不同，按各自形状调用 |  |
-| lib/save-tool-factories.js | dumpDrafts | L267-281 | 失败草稿落盘：仅在上下文可用时写 <context.dir>/draft 下 方案-/验收- 两份 .md_mid 供 edit_plan_draft 就地修复，否则只降级为一句提示；写失败也只降级说明，绝不掩盖调用方原本的报错 |  |
-| lib/save-tool-factories.js | relativeOf | L279 | 草稿提示用的展示路径：把 <savePlanDir>/draft/<name> 拼成反斜杠转正斜杠的串，只出现在提示文案里，不参与白名单或落盘判定 |  |
-| lib/save-tool-factories.js | defineSavePlan | L283-380 | 组装保存方案工具定义：参数合同、路径数组输出渲染与严格落盘执行体，成功只回传文件路径 |  |
-| lib/save-tool-factories.js | render | L295-297 | 方案工具结果渲染：把落盘路径数组交给方案渲染器输出可读文本，不改动结果值与调用参数 |  |
-| lib/save-tool-factories.js | execute | L300-378 | 方案工具执行体：校验参数与合同、核实源文件与证据后原子双写，成功只回传两个落盘路径 |  |
-| lib/save-tool-factories.js | defineSaveProbe | L382-494 | 一次调用取得目录规则并复用；校验后单写报告并返回路径。 |  |
-| lib/save-tool-factories.js | render | L470-472 | 探查工具结果渲染：按是否带证据选择证据报告或线索形态，只影响正文不影响文件名前缀 |  |
-| lib/save-tool-factories.js | execute | L475-492 | 探查工具执行体：先校验参数与路径再落盘线索文件，避免非法调用消耗工件基准序号与目录 |  |
+| lib/save-tool-factories.js | verifyPlanDocuments | L24-50 | 工厂内部文本层复核：复用文本合同、源文件与证据核实；返回失败阶段，不写文件。 |  |
+| lib/save-tool-factories.js | walkModelText | L53-68 | 深遍历中间模型的文本：排除根层派生 diagnostics，数组按 [i]、普通对象按 .键 递归拼字段路径；Map 等非 Object 原型与其它标量跳过。 |  |
+| lib/save-tool-factories.js | modelFileEntries | L71-85 | 拍平模型文件条目：任务卷附 spec.tasks[i].files[j]、收尾卷附 spec.closure.files[j] 字段路径，供锚点诊断定位。 |  |
+| lib/save-tool-factories.js | modelMarkerHits | L87-94 | 扫描模型文本的未探查/待确认标记，不重扫根层 diagnostics；保留命中原文和真实 spec 字段路径。 |  |
+| lib/save-tool-factories.js | modelEvidenceRefs | L96-102 | 从模型文本抽取探查证据引用，不重扫根层 diagnostics；按首次出现顺序去重，渲染前逐条核实。 |  |
+| lib/save-tool-factories.js | anchorFailedKeyOf | L105-107 | 拼点位键：pathKey 归一化后的路径加 # 与点位 M 编号，作为锚点失败与 spec 已拦点位的集合键，保证同一根因只报一次。 |  |
+| lib/save-tool-factories.js | isSuppressedAnchorCascade | L110-117 | 判定源核实失败是否属锚点未回填的确定性级联：只认「修改位置格式无效：」开头且 path#id 已在失败点集合中的详情，其余照常上报。 |  |
+| lib/save-tool-factories.js | collectSpecAnchorBlockedPoints | L120-143 | 从 model.diagnostics 按 spec.tasks[i].files[j].points[k].anchor 与 spec.closure.files[j].points[k].anchor 两种形态抽取 spec 层 anchor 诊断点位，供 preparePlanDocuments 跳过锚点反查与抑制源核实级联 |  |
+| lib/save-tool-factories.js | preparePlanDocuments | L148-239 | 共享锚点反查、双卷渲染、未探查判断与终检；只准备不落盘。 |  |
+| lib/save-tool-factories.js | resolveSaveContext | L242-255 | 为两个保存工具统一构造会话标识、产出目录与工件基准名，任一步失败只影响本次调用不重试 |  |
+| lib/save-tool-factories.js | createSaveToolFactories | L258-499 | 按显式目录与持久化依赖构造两个保存工具定义，不持有宿主会话状态，失败只抛错不落盘 |  |
+| lib/save-tool-factories.js | replaceFiles | L261-264 | 草稿写盘的依赖选择：有 atomicReplace 走其覆盖语义，缺省回落 atomicCommit；两者签名不同，按各自形状调用 |  |
+| lib/save-tool-factories.js | dumpDrafts | L269-283 | 失败草稿落盘：仅在上下文可用时写 <context.dir>/draft 下 方案-/验收- 两份 .md_mid 供 edit_plan_draft 就地修复，否则只降级为一句提示；写失败也只降级说明，绝不掩盖调用方原本的报错 |  |
+| lib/save-tool-factories.js | relativeOf | L281 | 草稿提示用的展示路径：把 <savePlanDir>/draft/<name> 拼成反斜杠转正斜杠的串，只出现在提示文案里，不参与白名单或落盘判定 |  |
+| lib/save-tool-factories.js | defineSavePlan | L285-382 | 组装保存方案工具定义：参数合同、路径数组输出渲染与严格落盘执行体，成功只回传文件路径 |  |
+| lib/save-tool-factories.js | render | L297-299 | 方案工具结果渲染：把落盘路径数组交给方案渲染器输出可读文本，不改动结果值与调用参数 |  |
+| lib/save-tool-factories.js | execute | L302-380 | 方案工具执行体：校验参数与合同、核实源文件与证据后原子双写，成功只回传两个落盘路径 |  |
+| lib/save-tool-factories.js | defineSaveProbe | L384-496 | 一次调用取得目录规则并复用；校验后单写报告并返回路径。 |  |
+| lib/save-tool-factories.js | render | L472-474 | 探查工具结果渲染：按是否带证据选择证据报告或线索形态，只影响正文不影响文件名前缀 |  |
+| lib/save-tool-factories.js | execute | L477-494 | 探查工具执行体：先校验参数与路径再落盘线索文件，避免非法调用消耗工件基准序号与目录 |  |
 | lib/sdk-text-cache.js | isWeakKey | L7-9 | 判定值能否作为 WeakMap 键：非空对象或函数为真，原始值与 null 一律为假。 |  |
 | lib/sdk-text-cache.js | numberTag | L11-17 | 为数值生成稳定标签，区分 NaN、正负无穷与负零，避免指纹把不同数值混成同一份。 |  |
 | lib/sdk-text-cache.js | isArrayIndexKey | L19-23 | 判定字符串是否为合法数组下标键：非负整数、小于 4294967295 且字符串形式与原值一致。 |  |
