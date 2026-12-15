@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-15 14:52:26（脚本自动更新时间戳行）
+> 上次同步：2026-12-15 15:33:47（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -156,7 +156,7 @@
 | lib/save-source-verification.js | 352 | 核实源文件、证据和路径上下文；反查及后验按命中行定位，同一行重复不拦，已授权的同请求源版本稳定才复用。 |
 | lib/save-tool-factories.js | 499 | 创建保存工具；规范化先于上下文，按行定位后渲染和核实；正式输出两路径，后段失败可写当次渲染草稿。 |
 | lib/sdk-text-cache.js | 160 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
-| lib/settings-contract.js | 177 | 服务端设置 descriptor 单一合同：11 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
+| lib/settings-contract.js | 170 | 服务端设置 descriptor 单一合同：11 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
 | lib/settings.js | 276 | 11 字段 volatile Config 与宿主行投影；settings apply 同时作为诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重调度且两者分离；启动即执行 startupPrune 与 startupArchive；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
 | lib/shell-mutation.js | 671 | 跨平台命令文本解码与 pwsh/bash 写形态判定；纯函数、不持有 apply 状态 |
 | lib/usage-ledger-background.js | 224 | 后台账本调度 controller：只快照可信 pathContext，按 owner 单飞与 hostDataRoot 串行创建固定 Worker，处理协议、协作取消和 exit 后终态；不复制扫描算法。 |
@@ -1068,14 +1068,14 @@
 | lib/settings-contract.js | isPositiveInteger | L6 | 设置标量校验：仅大于零的整数判真，小数、NaN、字符串与布尔值一律判否，不抛错。 |  |
 | lib/settings-contract.js | isBoolean | L7 | 设置标量校验：仅布尔原始值判真，字符串 true 与 0/1 之类的近似值一律判否。 |  |
 | lib/settings-contract.js | isMode | L11 | 呈现模式校验：仅 native 与 ptc 两个冻结选项判真，其余字符串含大小写变体一律判否。 |  |
-| lib/settings-contract.js | setting | L38-62 | 冻结单条设置 descriptor：补齐 type 并复制各定位器，别名与 UI 选项一并深冻结。 |  |
-| lib/settings-contract.js | settingsRowLocator | L68-72 | 权威值落点定位：settings 行 id 加规范行名双条件，缺省路径为 config 下的键名。 |  |
-| lib/settings-contract.js | sourceLocator | L73 | 当前模板源定位器：extra-plan 行 config 下按键取值，供默认生成与模板校验使用，不读取历史行值。 |  |
-| lib/settings-contract.js | validator | L135 | modelProbeTimeoutSeconds 的取值校验：必须是正整数且不超过 30 秒，与 UI 控件的 1~30 范围一致，越界即判非法值。 |  |
-| lib/settings-contract.js | createDefaultSettings | L151-153 | 按 descriptor 键集合从生成常量取默认值，键序与定义表一致，不读运行期配置。 |  |
-| lib/settings-contract.js | getSettingDefinition | L167-169 | 按键查设置 descriptor，未注册的键返回 undefined，不做默认值兜底。 |  |
-| lib/settings-contract.js | validateSettingValue | L171-173 | 用 descriptor 校验器判定设置入参，descriptor 缺失或校验器非函数时返回 false，不抛错。 |  |
-| lib/settings-contract.js | normalizeSettingValue | L175-177 | 有 normalize 就调用它归一，否则原值返回，不做类型转换、校验与默认值兜底。 |  |
+| lib/settings-contract.js | setting | L34-57 | 冻结单条设置 descriptor：保留 scalarType 并复制各定位器，别名与 UI 选项一并深冻结。 |  |
+| lib/settings-contract.js | settingsRowLocator | L63-67 | 权威值落点定位：settings 行 id 加规范行名双条件，路径固定为 config 下的键名。 |  |
+| lib/settings-contract.js | sourceLocator | L68 | 当前模板源定位器：extra-plan 行 config 下按键取值，供默认生成与模板校验使用，不读取历史行值。 |  |
+| lib/settings-contract.js | validator | L130 | modelProbeTimeoutSeconds 的取值校验：必须是正整数且不超过 30 秒，与 UI 控件的 1~30 范围一致，越界即判非法值。 |  |
+| lib/settings-contract.js | createDefaultSettings | L146-148 | 按 descriptor 键集合从生成常量取默认值，键序与定义表一致，不读运行期配置。 |  |
+| lib/settings-contract.js | getSettingDefinition | L160-162 | 按键查设置 descriptor，未注册的键返回 undefined，不做默认值兜底。 |  |
+| lib/settings-contract.js | validateSettingValue | L164-166 | 用 descriptor 校验器判定设置入参，descriptor 缺失或校验器非函数时返回 false，不抛错。 |  |
+| lib/settings-contract.js | normalizeSettingValue | L168-170 | 有 normalize 就调用它归一，否则原值返回，不做类型转换、校验与默认值兜底。 |  |
 | lib/settings.js | mountClientCarrier | L33-45 | 按 loader 共享挂载客户端载体并按引用计数复用，返回释放函数且重复释放只生效一次。 |  |
 | lib/settings.js | schemaField | L48-50 | 把设置描述符转成 schemastery 字段，区分布尔、整数与字符串三类并带上默认值与 volatile。 |  |
 | lib/settings.js | diagnosticPruneRootOf | L59-67 | 从上下文取 root 或把上下文自身作为 root，仅接受对象/函数；缺失、非法或取值异常返回 null。 |  |

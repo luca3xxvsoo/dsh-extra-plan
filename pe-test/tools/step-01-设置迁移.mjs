@@ -7,16 +7,15 @@ import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_SETTINGS } from '../../lib/preset-defaults.generated.js'
-import {
-  SETTING_DEFINITIONS,
-  SETTINGS_ROW_ID,
-  captureRowSettings,
-  parsePresetYaml,
-} from '../../lib/preset-settings.js'
+import * as presetSettings from '../../lib/preset-settings.js'
 import * as presetSyncModule from '../../lib/preset-sync.js'
 import { GATE_WORD_FIELDS, validateGateWords } from '../../lib/gate-words.js'
 import { createOutput } from '../_shared/test-output.mjs'
 
+const {
+  SETTING_DEFINITIONS, SETTINGS_ROW_ID, SETTINGS_ROW_NAME, PROJECTION_SETTING_DEFINITIONS,
+  HOST_ROW_IDS, MODE_BY_ROW_ID, captureRowSettings, parsePresetYaml,
+} = presetSettings
 const {
   assetDefinition,
   roleDefinitionOf,
@@ -234,6 +233,26 @@ function currentOnlyOptions(settingsValues, counters) {
 
 check('M17 当前 mountPresetSync 导出为函数', typeof presetSyncModule.mountPresetSync === 'function')
 check('V04 descriptor 十一键顺序与稳定 settings locator', SETTING_DEFINITIONS.length === 11 && descriptorKeys.join('|') === expectedKeys && SETTING_DEFINITIONS.every((item) => item.rowLocator.rowId === SETTINGS_ROW_ID))
+{
+  const mode = SETTING_DEFINITIONS.find((item) => item.key === 'toolPresentationMode')
+  check('B6-16 十一项仅由 scalarType 描述类型并保持生成默认值',
+    SETTING_DEFINITIONS.map((item) => item.scalarType).join('|') === 'boolean|boolean|mode|boolean|boolean|string|string|integer|integer|string|boolean'
+    && SETTING_DEFINITIONS.every((item) => !Object.hasOwn(item, 'type') && Object.is(item.defaultValue, DEFAULT_SETTINGS[item.key])))
+  check('B6-17/18 旧导出不可见，投影仍是单项冻结集合且引用同一个 descriptor',
+    !Object.hasOwn(presetSettings, 'HOST_ROW_LEAF_KEYS') && !Object.hasOwn(presetSettings, 'HOST_ROW_SETTING_DEFINITIONS')
+    && mode !== undefined && Object.isFrozen(PROJECTION_SETTING_DEFINITIONS)
+    && PROJECTION_SETTING_DEFINITIONS.length === 1 && PROJECTION_SETTING_DEFINITIONS[0] === mode)
+  check('B6-19 十一项权威定位同时匹配 id、规范名和 config 路径',
+    SETTING_DEFINITIONS.every(({ key, rowLocator }) => isDeepStrictEqual(rowLocator, {
+      rowId: SETTINGS_ROW_ID, rowName: SETTINGS_ROW_NAME, path: 'config.' + key,
+    })))
+  check('B6-19 十项普通模板定位原样，工具模式源只按执行器行身份定位',
+    SETTING_DEFINITIONS.filter((item) => item !== mode).every(({ key, sourceLocator }) => isDeepStrictEqual(sourceLocator, {
+      rowId: 'extra-plan', path: 'config.' + key,
+    })) && isDeepStrictEqual(mode?.sourceLocator, {
+      rowIds: [HOST_ROW_IDS.toolPresentationMode.native, HOST_ROW_IDS.toolPresentationMode.ptc], modeByRowId: MODE_BY_ROW_ID,
+    }))
+}
 check('V04 合法 gateWords 恰六键且输入不可变', (() => { const before = structuredClone(gate); const after = validateGateWords(gate); return Object.keys(after).length === 6 && isDeepStrictEqual(gate, before) })())
 const definition = assetDefinition()
 check('M21 主资产可解析且保留17条插件行', Array.isArray(definition.plugins) && definition.plugins.length === 17)
