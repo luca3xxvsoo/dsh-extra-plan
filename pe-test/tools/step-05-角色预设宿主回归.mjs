@@ -6,7 +6,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { symlinkSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { createIsolatedEnv, makeFixtureDir } from '../_shared/workspace-paths.mjs'
+import { createOutput } from '../_shared/test-output.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
 import { createHostPort } from '../../lib/host/port.js'
 import { registerHostDeps } from '../_shared/host-deps.mjs'
@@ -41,7 +43,7 @@ await registerHostDeps()
 // 本仓插件名映射到源码，等价于生产安装后的 'dsh-extra-plan' 解析，不改宿主也不写仓库。
 const moduleHooks = await import('node:module')
 if (typeof moduleHooks.registerHooks === 'function') {
-  const PLUGIN_ENTRY = pathToFileURL(join(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), 'index.js')).href
+  const PLUGIN_ENTRY = pathToFileURL(PLUGIN_PATH).href
   moduleHooks.registerHooks({ resolve(specifier, context, nextResolve) {
     if (specifier === 'dsh-extra-plan') return { url: PLUGIN_ENTRY, shortCircuit: true }
     return nextResolve(specifier, context)
@@ -58,34 +60,92 @@ let pass = 0
 let fail = 0
 let incomplete = 0
 let firstFailure = null
+const output = createOutput({ argv: process.argv.slice(2) })
+// callLine 只跳过本脚本的输出助手帧，返回真实断言调用点所在行。
+const CALL_LINE_SKIP = new Set(['callLine', 'check', 'incompleteCheck'])
+const SELF_FILE_COMPARE = process.platform === 'win32' ? resolve(THIS_FILE).toLowerCase() : resolve(THIS_FILE)
 function callLine() {
   const stack = String(new Error().stack || '').split('\n')
-  for (const line of stack) {
-    if (!line.includes(THIS_FILE)) continue
-    const match = /:(\d+):(\d+)\)?$/.exec(line.trim())
-    if (match !== null) return Number(match[1])
+  for (const raw of stack) {
+    const line = raw.trim()
+    if (!line.startsWith('at ')) continue
+    let fnName = ''
+    let url = ''
+    let lineNumber = ''
+    const named = /^at\s+(?:async\s+)?(.+?)\s+\((file:\/\/.+):(\d+):(\d+)\)$/.exec(line)
+    if (named !== null) {
+      fnName = named[1]
+      url = named[2]
+      lineNumber = named[3]
+    } else {
+      const bare = /^at\s+(?:async\s+)?(file:\/\/.+):(\d+):(\d+)$/.exec(line)
+      if (bare === null) continue
+      url = bare[1]
+      lineNumber = bare[2]
+    }
+    if (CALL_LINE_SKIP.has(fnName.replace(/^async\s+/, ''))) continue
+    let framePath
+    try { framePath = resolve(fileURLToPath(url)) } catch { continue }
+    const comparable = process.platform === 'win32' ? framePath.toLowerCase() : framePath
+    if (comparable === SELF_FILE_COMPARE) return Number(lineNumber)
   }
   return 0
 }
 function check(label, condition, detail = '') {
-  if (condition) { pass += 1; console.log('PASS  ' + label); return true }
+  if (condition) {
+    pass += 1
+    // compact 静默；verbose 只输出成功断言名；full 恢复期望/实际证据。
+    output.assertion(true, label, true, detail === '' ? true : detail)
+    return true
+  }
   fail += 1
   const line = callLine()
   if (firstFailure === null) firstFailure = { label, line }
-  console.log('FAIL  ' + label + '  @line ' + String(line) + (detail === '' ? '' : '：' + detail))
+  // 失败始终完整可见（共享合同写 stderr），标签保留准确 @line 与诊断。
+  output.assertion(false, label + '  @line ' + String(line), true, detail === '' ? false : detail)
   return false
 }
 function incompleteCheck(label, detail) {
   incomplete += 1
   const line = callLine()
   if (firstFailure === null) firstFailure = { label, line }
-  console.log('INCOMPLETE  ' + label + '  @line ' + String(line) + '：' + detail)
+  // INCOMPLETE 不是断言成功，任何模式都不压缩。
+  output.emit('INCOMPLETE  ' + label + '  @line ' + String(line) + '：' + detail)
 }
 function namesOf(schemas) {
   return Array.isArray(schemas) ? schemas.map((schema) => (schema !== null && typeof schema === 'object' && typeof schema.name === 'string') ? schema.name : String(schema)) : []
 }
 function sectionTexts(assembly) {
   return Array.isArray(assembly.sections) ? assembly.sections.map((section) => typeof section.text === 'string' ? section.text : '').join('\n') : ''
+}
+function signatureSummary(signature) {
+  if (typeof signature !== 'string') return null
+  return { length: signature.length, sha256: createHash('sha256').update(signature, 'utf8').digest('hex') }
+}
+// 失败定位：首差索引 + 以首差为中心、前后各至多 radius 个字符的有限窗口（不输出两份完整 JSON）。
+function firstDiffWindow(initialSignature, finalSignature, radius = 80) {
+  const left = typeof initialSignature === 'string' ? initialSignature : ''
+  const right = typeof finalSignature === 'string' ? finalSignature : ''
+  if (typeof initialSignature === 'string' && typeof finalSignature === 'string' && left === right) return null
+  const limit = Math.min(left.length, right.length)
+  let index = 0
+  while (index < limit && left.charCodeAt(index) === right.charCodeAt(index)) index += 1
+  const windowStart = Math.max(0, index - radius)
+  return {
+    firstDiffIndex: index,
+    initialLength: left.length,
+    finalLength: right.length,
+    windowStart,
+    windowRadius: radius,
+    before: left.slice(windowStart, index),
+    initialAfter: left.slice(index, Math.min(left.length, index + radius)),
+    finalAfter: right.slice(index, Math.min(right.length, index + radius)),
+  }
+}
+function modeEventsDiffSummary(initialEvents, finalEvents) {
+  const left = Array.isArray(initialEvents) ? initialEvents : []
+  const right = Array.isArray(finalEvents) ? finalEvents : []
+  return { initialCount: left.length, finalCount: right.length, signatureDiff: firstDiffWindow(JSON.stringify(left), JSON.stringify(right)) }
 }
 
 const { assetDefinitions, assetDefinition, definitionWithProjection, roleDefinitionsWithPresentation, mountPresetSync, readDefinitionGateWords } = await import('../../lib/preset-sync.js')
@@ -109,9 +169,9 @@ const mainDefinition = assetDefinition()
 const mainPersonaRow = (mainDefinition.plugins.find((row) => row.id === 'persona') || {})
 const mainPersonaPrefix = mainPersonaRow.config !== undefined && typeof mainPersonaRow.config.prefix === 'string' ? mainPersonaRow.config.prefix : ''
 const MAIN_PERSONA_SENTINEL = mainPersonaPrefix.slice(0, 24)
-console.log('HOST_INSTALL_ROOT=' + INSTALL_ROOT)
-console.log('BATCH_DIR=' + BATCH_DIR)
-console.log('MAIN_PERSONA_SENTINEL=' + JSON.stringify(MAIN_PERSONA_SENTINEL))
+output.emit('HOST_INSTALL_ROOT=' + INSTALL_ROOT)
+output.emit('BATCH_DIR=' + BATCH_DIR)
+output.emit('MAIN_PERSONA_SENTINEL=' + JSON.stringify(MAIN_PERSONA_SENTINEL))
 
 async function runMode(mode, defaultSandboxMode) {
   let root
@@ -179,30 +239,48 @@ async function runMode(mode, defaultSandboxMode) {
     for (const row of rows) await root.loader.create(row)
     await root.loader.await()
     for (const entry of root.loader.entries()) entries.set(entry.options.id, entry)
-    console.log('CORE_SERVICES=' + mode + '=ok')
+    output.detail('CORE_SERVICES=' + mode + '=ok')
     const fsResolveOk = root.fs !== undefined && root.fs !== null && typeof root.fs.resolve === "function"
     const fsTarget = fsResolveOk ? await root.fs.resolve(modeWorkspace) : undefined
     check('组0 ' + mode + ' 宿主 fs 提供方公开 resolve 可用', fsResolveOk && fsTarget !== undefined && fsTarget !== null && typeof fsTarget.targetKey === "string" && typeof root.fs.processPath(fsTarget) === "string")
 
     // ptc 的 root registry 只暴露 run_code，registry 逐工具面在 ptc 下无证据力；
     // 真实可见面取 tools:sdk 段落文本（必须并上 ToolStep，否则该段落恒为空串）。
+    // sdkObserved 仅在 tools:sdk 文本实际存在、找到 ToolArgsMap 块且解析到至少一个键时为 true。
     async function sdkFaceOf(agent) {
       const toolStep = ToolStep.capture(root.tools, agent)
       const assembly = await root.systemPrompt.assemble({ ...assembleContextFor(agent), toolStep })
-      const section = assembly.sections.find((item) => item.name === 'tools:sdk')
+      const sections = assembly !== null && assembly !== undefined && Array.isArray(assembly.sections) ? assembly.sections : []
+      const section = sections.find((item) => item.name === 'tools:sdk')
       const text = section !== undefined && typeof section.text === 'string' ? section.text : ''
       const start = text.indexOf('interface ToolArgsMap {')
       const end = start < 0 ? -1 : text.indexOf('interface ToolOutputMap {', start)
       const block = start < 0 ? '' : (end < 0 ? text.slice(start) : text.slice(start, end))
       const names = [...block.matchAll(/^ {2}("?)([A-Za-z_$][A-Za-z0-9_$]*)\1\??: /gm)].map((match) => match[2])
-      return { assembly, names }
+      const sdkObserved = section !== undefined && typeof section.text === 'string' && text !== '' && start >= 0 && names.length > 0
+      return { assembly, names, sdkObserved }
     }
-    // ptc 的 F 相装配可能被 bootstrap 收窄整段替换、不含 tools:sdk 段，此时 SDK 绑定面不可得；
-    // 回落 agent 作用域的可见注册面（restriction 之后，与根无关），两模式语义同源。
+    // 观测对象：native 保留 ToolStep/assembly.tools admission 口径并 observed=true；
+    // PTC 仅当 sdkObserved 才以 SDK 解析键名为可见面，绝不回退 registrations.getAll，也不把空数组当负向证明。
+    // 每角色只装配一次：按 agent 缓存观测对象，后续检查复用同一对象。
+    const toolFaceCache = new WeakMap()
     async function reachableToolNames(agent) {
-      if (mode === 'native') return namesOf((await sdkFaceOf(agent)).assembly.tools)
-      const face = await sdkFaceOf(agent)
-      return face.names.length > 0 ? face.names : namesOf(root.tools.registrations.getAll(agent))
+      if (toolFaceCache.has(agent)) return toolFaceCache.get(agent)
+      let observation
+      try {
+        const face = await sdkFaceOf(agent)
+        if (mode === 'native') {
+          observation = { names: namesOf(face.assembly.tools), observed: true, assembly: face.assembly, error: null }
+        } else if (face.sdkObserved) {
+          observation = { names: face.names, observed: true, assembly: face.assembly, error: null }
+        } else {
+          observation = { names: [], observed: false, assembly: face.assembly, error: 'PTC SDK 工具面未观测：tools:sdk 段缺失、ToolArgsMap 缺失或解析到 0 个键' }
+        }
+      } catch (error) {
+        observation = { names: [], observed: false, assembly: null, error: error instanceof Error ? error.stack || error.message : String(error) }
+      }
+      toolFaceCache.set(agent, observation)
+      return observation
     }
 
     const sourceDefinitions = assetDefinitions()
@@ -281,7 +359,7 @@ async function runMode(mode, defaultSandboxMode) {
       const after = await snapshot()
       const detail = { registers: registers - 5, releases, writes, savedMode: row.entry.options.config.toolPresentationMode, diagnostics, ...after }
       check('PRESET_SYNC_REAL_NOTIFY five still resolve without broken, native retained; register=0 dispose=0', healthy(after) && detail.registers === 0 && releases === 0 && writes === 1 && detail.savedMode === 'ptc' && diagnostics.length === 0, JSON.stringify(detail))
-      console.log('PRESET_SYNC_REAL_EVIDENCE=' + JSON.stringify(detail))
+      output.detail('PRESET_SYNC_REAL_EVIDENCE=' + JSON.stringify(detail))
     } else {
       for (const definition of definitions) adapters.push(await root.plugin(AgentPresetAdapter, definition))
     }
@@ -297,7 +375,8 @@ async function runMode(mode, defaultSandboxMode) {
     let toolSubagentRow = null
     const rowEntry = entries.get('tool-subagent')
     const toolSubagentMounted = rowEntry !== undefined && rowEntry.fiber !== undefined && rowEntry.fiber !== null && rowEntry.fiber.state === 2
-    check('组2 ' + mode + ' tool-subagent 三键行装载成功（provider/toolName/agentPreset），即宿主 assertProvider 通过', toolSubagentMounted, rowEntry === undefined ? 'loader entry missing' : 'fiberState=' + String(rowEntry.fiber === undefined ? 'undefined' : rowEntry.fiber.state))
+    const fiberState = rowEntry === undefined ? 'undefined' : (rowEntry.fiber === undefined ? 'undefined' : (rowEntry.fiber === null ? 'null' : String(rowEntry.fiber.state)))
+    check('组2 ' + mode + ' tool-subagent 三键行装载成功（provider/toolName/agentPreset），即宿主 assertProvider 通过', toolSubagentMounted, rowEntry === undefined ? 'loader entry missing' : 'fiberState=' + fiberState)
     if (rowEntry !== undefined) {
       const config = rowEntry.options !== undefined && rowEntry.options.config !== undefined ? rowEntry.options.config : {}
       toolSubagentRow = { provider: config.provider, toolName: config.toolName, agentPreset: config.agentPreset, keys: Object.keys(config).sort() }
@@ -399,8 +478,14 @@ async function runMode(mode, defaultSandboxMode) {
     async function checkScopedTools(label, agent, expected) {
       const reach = await reachableToolNames(agent)
       for (const toolName of ['wait_agent', 'interrupt_agent']) {
-        const observed = reach.includes(toolName)
-        check('SCOPED_TOOL ' + scenarioKey + ' ' + label + ' ' + toolName + ' reach + ' + mode, observed === expected, JSON.stringify({ observed, expected, mode }))
+        const scopedLabel = 'SCOPED_TOOL ' + scenarioKey + ' ' + label + ' ' + toolName + ' reach + ' + mode
+        if (!reach.observed) {
+          // PTC SDK 未观测：不得用空集合生成 PASS/FAIL，逐条记结构化 INCOMPLETE（保留 expected 正负对照）。
+          incompleteCheck(scopedLabel, JSON.stringify({ scenarioKey, role: label, mode, sdkObserved: false, expected, detail: reach.error }))
+          continue
+        }
+        const observed = reach.names.includes(toolName)
+        check(scopedLabel, observed === expected, JSON.stringify({ observed, expected, mode, sdkObserved: reach.observed }))
       }
     }
 
@@ -412,8 +497,14 @@ async function runMode(mode, defaultSandboxMode) {
     await checkScopedTools('nested', waitNestedAgent, false)
     const waitUnmanagedAgent = await createWaitFixture('unmanaged', 'wait-fixture-control')
     await checkScopedTools('unmanaged', waitUnmanagedAgent, true)
-    const waitMainToolNames = await reachableToolNames(waitMainAgent)
-    check('SCOPED_TOOL ' + scenarioKey + ' 主会话保留 send_message/list_agents', ['send_message', 'list_agents'].every((name) => waitMainToolNames.includes(name)))
+    const waitMainFace = await reachableToolNames(waitMainAgent)
+    const waitMainKeepLabel = 'SCOPED_TOOL ' + scenarioKey + ' 主会话保留 send_message/list_agents'
+    const waitMainKeepExpected = ['send_message', 'list_agents']
+    if (waitMainFace.observed) {
+      check(waitMainKeepLabel, waitMainKeepExpected.every((name) => waitMainFace.names.includes(name)), JSON.stringify({ observed: waitMainFace.names, sdkObserved: waitMainFace.observed }))
+    } else {
+      incompleteCheck(waitMainKeepLabel, JSON.stringify({ scenarioKey, role: 'main', mode, sdkObserved: false, expected: 'keep', detail: waitMainFace.error }))
+    }
 
     const plannerAgent = await createChild('extra-plan-planner', 1)
     check('组3 ' + mode + ' planner 子会话 header.agentPreset === extra-plan-planner', plannerAgent.session.header.agentPreset === 'extra-plan-planner', String(plannerAgent.session.header.agentPreset))
@@ -423,9 +514,14 @@ async function runMode(mode, defaultSandboxMode) {
     const executorAgent = await createChild('extra-plan-executor', 2)
     const executorTools = await reachableToolNames(executorAgent)
     const FORBIDDEN = ['subagent', 'workflow', 'ralph', 'ask_user_question', 'todo_write']
-    check('组4 ' + mode + ' executor 工具面不含 subagent/workflow/ralph/ask_user_question/todo_write', FORBIDDEN.every((name) => !executorTools.includes(name)), JSON.stringify(FORBIDDEN.filter((name) => executorTools.includes(name))))
-    check('组4 ' + mode + ' executor 工具面含 write 与 edit', executorTools.includes('write') && executorTools.includes('edit'), JSON.stringify(executorTools))
-    console.log('EXECUTOR_TOOLS=' + JSON.stringify({ mode, tools: executorTools }))
+    if (executorTools.observed) {
+      check('组4 ' + scenarioKey + ' executor 工具面不含 subagent/workflow/ralph/ask_user_question/todo_write', FORBIDDEN.every((name) => !executorTools.names.includes(name)), JSON.stringify(FORBIDDEN.filter((name) => executorTools.names.includes(name))))
+      check('组4 ' + scenarioKey + ' executor 工具面含 write 与 edit', executorTools.names.includes('write') && executorTools.names.includes('edit'), JSON.stringify(executorTools.names))
+    } else {
+      incompleteCheck('组4 ' + scenarioKey + ' executor 工具面不含 subagent/workflow/ralph/ask_user_question/todo_write', JSON.stringify({ scenarioKey, role: 'executor', mode, sdkObserved: false, detail: executorTools.error, expected: 'absent', names: executorTools.names }))
+      incompleteCheck('组4 ' + scenarioKey + ' executor 工具面含 write 与 edit', JSON.stringify({ scenarioKey, role: 'executor', mode, sdkObserved: false, detail: executorTools.error, expected: ['write', 'edit'], names: executorTools.names }))
+    }
+    output.detail('EXECUTOR_TOOLS=' + JSON.stringify({ scenarioKey, mode, sdkObserved: executorTools.observed, tools: executorTools.names, detail: executorTools.error ?? null }))
     const reviewerAgent = await createChild('extra-plan-reviewer', 3)
     const proberAgent = await createChild('extra-plan-prober', 4)
     const childSessionCases = [['executor', executorAgent], ['planner', plannerAgent], ['reviewer', reviewerAgent], ['prober', proberAgent]]
@@ -437,18 +533,29 @@ async function runMode(mode, defaultSandboxMode) {
       const currentModeEvents = Array.isArray(currentSnapshot) ? currentSnapshot.filter((event) => event !== null && typeof event === 'object' && event.type === 'sandbox/mode') : []
       const snapshotUnchanged = observation !== undefined && currentSnapshotSignature === observation.snapshotSignature
       const modeEventsUnchanged = observation !== undefined && JSON.stringify(currentModeEvents) === JSON.stringify(observation.modeEvents)
-      check('组3 ' + scenarioKey + ' ' + roleName + ' 所有child创建后snapshot未串改', snapshotUnchanged && modeEventsUnchanged, JSON.stringify({ id: session.header.id, snapshotUnchanged, modeEventsUnchanged, initialSnapshotSignature: observation?.snapshotSignature ?? null, finalSnapshotSignature: currentSnapshotSignature }))
-      console.log('CHILD_SESSION_STATE=' + JSON.stringify({ scenario: scenarioKey, role: roleName, preset: session.header.agentPreset, id: session.header.id, snapshotUnchanged, modeEventsUnchanged, initialModeEvents: observation?.modeEvents ?? [], finalModeEvents: currentModeEvents }))
+      // 成功 detail 仅布尔/长度/sha256；失败才附首差索引、有限前后窗口与 modeEvents 差异摘要。完整快照仍留在内存观察与落盘 trace 中。
+      const snapshotOk = snapshotUnchanged && modeEventsUnchanged
+      const snapshotBase = { id: session.header.id, snapshotUnchanged, modeEventsUnchanged, initialSignature: signatureSummary(observation?.snapshotSignature ?? null), finalSignature: signatureSummary(currentSnapshotSignature) }
+      const snapshotDetail = snapshotOk ? JSON.stringify(snapshotBase) : JSON.stringify({ ...snapshotBase, firstDiff: firstDiffWindow(observation?.snapshotSignature ?? null, currentSnapshotSignature), modeEventsDiff: modeEventsDiffSummary(observation?.modeEvents ?? [], currentModeEvents) })
+      check('组3 ' + scenarioKey + ' ' + roleName + ' 所有child创建后snapshot未串改', snapshotOk, snapshotDetail)
+      output.detail('CHILD_SESSION_STATE=' + JSON.stringify({ scenario: scenarioKey, role: roleName, preset: session.header.agentPreset, id: session.header.id, snapshotUnchanged, modeEventsUnchanged, initialModeEvents: observation?.modeEvents ?? [], finalModeEvents: currentModeEvents }))
     }
     const mainCurrentSnapshot = mainSession.snapshotEvents()
     const mainCurrentSnapshotSignature = Array.isArray(mainCurrentSnapshot) ? JSON.stringify(mainCurrentSnapshot) : null
     const mainCurrentModeEvents = Array.isArray(mainCurrentSnapshot) ? mainCurrentSnapshot.filter((event) => event !== null && typeof event === 'object' && event.type === 'sandbox/mode') : []
     const mainSnapshotUnchanged = mainCurrentSnapshotSignature === mainInitialSnapshotSignature
     const mainModeEventsUnchanged = JSON.stringify(mainCurrentModeEvents) === JSON.stringify(mainInitialModeEvents)
-    check('组3 ' + scenarioKey + ' 真实主会话在所有child创建后无状态串改或sandbox/mode append', mainIsRootLike && mainSnapshotUnchanged && mainModeEventsUnchanged, JSON.stringify({ id: mainSession.header?.id, mainSnapshotUnchanged, mainModeEventsUnchanged, initialSnapshotSignature: mainInitialSnapshotSignature, finalSnapshotSignature: mainCurrentSnapshotSignature }))
-    console.log('ROOT_SESSION_STATE=' + JSON.stringify({ scenario: scenarioKey, role: 'root', id: mainSession.header?.id, rootLike: mainIsRootLike, snapshotUnchanged: mainSnapshotUnchanged, modeEventsUnchanged: mainModeEventsUnchanged, initialModeEvents: mainInitialModeEvents, finalModeEvents: mainCurrentModeEvents }))
+    const mainSnapshotOk = mainIsRootLike && mainSnapshotUnchanged && mainModeEventsUnchanged
+    const mainSnapshotBase = { id: mainSession.header?.id, mainIsRootLike, mainSnapshotUnchanged, mainModeEventsUnchanged, initialSignature: signatureSummary(mainInitialSnapshotSignature), finalSignature: signatureSummary(mainCurrentSnapshotSignature) }
+    const mainSnapshotDetail = mainSnapshotOk ? JSON.stringify(mainSnapshotBase) : JSON.stringify({ ...mainSnapshotBase, firstDiff: firstDiffWindow(mainInitialSnapshotSignature, mainCurrentSnapshotSignature), modeEventsDiff: modeEventsDiffSummary(mainInitialModeEvents, mainCurrentModeEvents) })
+    check('组3 ' + scenarioKey + ' 真实主会话在所有child创建后无状态串改或sandbox/mode append', mainSnapshotOk, mainSnapshotDetail)
+    output.detail('ROOT_SESSION_STATE=' + JSON.stringify({ scenario: scenarioKey, role: 'root', id: mainSession.header?.id, rootLike: mainIsRootLike, snapshotUnchanged: mainSnapshotUnchanged, modeEventsUnchanged: mainModeEventsUnchanged, initialModeEvents: mainInitialModeEvents, finalModeEvents: mainCurrentModeEvents }))
     const plannerTools = await reachableToolNames(plannerAgent)
-    check('组5 ' + mode + ' planner 工具面不含 write/edit 且含只读 shell pwsh', !plannerTools.includes('write') && !plannerTools.includes('edit') && plannerTools.includes('pwsh'), JSON.stringify({ write: plannerTools.includes('write'), edit: plannerTools.includes('edit'), pwsh: plannerTools.includes('pwsh') }))
+    if (plannerTools.observed) {
+      check('组5 ' + scenarioKey + ' planner 工具面不含 write/edit 且含只读 shell pwsh', !plannerTools.names.includes('write') && !plannerTools.names.includes('edit') && plannerTools.names.includes('pwsh'), JSON.stringify({ write: plannerTools.names.includes('write'), edit: plannerTools.names.includes('edit'), pwsh: plannerTools.names.includes('pwsh') }))
+    } else {
+      incompleteCheck('组5 ' + scenarioKey + ' planner 工具面不含 write/edit 且含只读 shell pwsh', JSON.stringify({ scenarioKey, role: 'planner', mode, sdkObserved: false, detail: plannerTools.error, names: plannerTools.names, expected: { write: false, edit: false, pwsh: true } }))
+    }
     // M1（组5）真实收窄口径：宿主 tools.getAll(agent) 是 registry 视图（不含 `when` 判据、scope 自有注册豁免 restrict），
     // 模型可见面必须取「本步 admission」（ToolStep.capture 的 declarations）口径，才与真实会话 F 面 toolNames 同源。
     // 相位先显式判定：会话未落盘任何 tool/call 事件即 F 相位；F 相位必须恰为 pwsh+read（win32 无 bash），
@@ -456,13 +563,21 @@ async function runMode(mode, defaultSandboxMode) {
     const plannerSnapshotEvents = typeof plannerAgent.session.snapshotEvents === 'function' ? plannerAgent.session.snapshotEvents() : []
     const plannerSawToolCall = Array.isArray(plannerSnapshotEvents) && plannerSnapshotEvents.some((event) => event !== null && typeof event === 'object' && (event.type === 'tool/call' || (Array.isArray(event.type) && event.type.includes('tool/call'))))
     const plannerPhase = plannerSawToolCall ? 'L' : 'F'
-    check('组5 ' + mode + ' 夹具相位判定为 F（planner 未落盘 tool/call 事件）', plannerPhase === 'F', JSON.stringify({ phase: plannerPhase, toolCallSeen: plannerSawToolCall, events: plannerSnapshotEvents.length }))
-    const plannerStep = ToolStep.capture(root.tools, plannerAgent)
-    const plannerStepNames = mode === 'native' ? namesOf(plannerStep.declarations) : await reachableToolNames(plannerAgent)
+    check('组5 ' + scenarioKey + ' 夹具相位判定为 F（planner 未落盘 tool/call 事件）', plannerPhase === 'F', JSON.stringify({ phase: plannerPhase, toolCallSeen: plannerSawToolCall, events: plannerSnapshotEvents.length }))
+    // native 保留 ToolStep.capture/declarations 口径；PTC 复用同一观测 face，不二次装配。
+    const plannerStep = mode === 'native' ? ToolStep.capture(root.tools, plannerAgent) : null
+    const plannerStepNames = mode === 'native' ? namesOf(plannerStep.declarations) : plannerTools.names
     const plannerStepSorted = [...plannerStepNames].sort()
     const PLANNER_F_FORBIDDEN = ['web_search', 'cordis_inspect', 'save_plan', 'bash']
-    check('组5 ' + mode + ' F 相位 planner 本步可见面恰为 pwsh+read（win32 无 bash）且不含 web_search/cordis/save_plan', plannerPhase === 'F' && JSON.stringify(plannerStepSorted) === JSON.stringify(['pwsh', 'read']) && PLANNER_F_FORBIDDEN.every((name) => !plannerStepNames.includes(name)), JSON.stringify({ phase: plannerPhase, admitted: plannerStepNames, registryFace: plannerTools, forbiddenPresent: PLANNER_F_FORBIDDEN.filter((name) => plannerStepNames.includes(name)) }))
-    console.log('PLANNER_TOOLS=' + JSON.stringify({ mode, tools: plannerTools }))
+    // 精确排序集合 ['pwsh','read'] 已蕴含 PLANNER_F_FORBIDDEN 全部不在场；列表仅留给 forbiddenPresent 失败说明。
+    const plannerFLabel = '组5 ' + scenarioKey + ' F 相位 planner 本步可见面恰为 pwsh+read（win32 无 bash）且不含 web_search/cordis/save_plan'
+    const plannerFDetail = JSON.stringify({ phase: plannerPhase, admitted: plannerStepNames, registryFace: plannerTools.names, forbiddenPresent: PLANNER_F_FORBIDDEN.filter((name) => plannerStepNames.includes(name)), sdkObserved: plannerTools.observed, detail: plannerTools.error ?? null })
+    if (mode === 'native' || plannerTools.observed) {
+      check(plannerFLabel, plannerPhase === 'F' && JSON.stringify(plannerStepSorted) === JSON.stringify(['pwsh', 'read']), plannerFDetail)
+    } else {
+      incompleteCheck(plannerFLabel, JSON.stringify({ scenarioKey, role: 'planner', mode, sdkObserved: false, detail: plannerTools.error, phase: plannerPhase, admitted: plannerStepNames }))
+    }
+    output.detail('PLANNER_TOOLS=' + JSON.stringify({ scenarioKey, mode, sdkObserved: plannerTools.observed, tools: plannerTools.names, detail: plannerTools.error ?? null }))
 
     const CONTROL_BINDING_NAMES = ['send_message', 'interrupt_agent']
     const CORDIS_BINDING_NAMES = ['cordis_inspect']
@@ -489,10 +604,17 @@ async function runMode(mode, defaultSandboxMode) {
       const modeEventCount = 1
       const modeOk = observation !== undefined && observation.override === expectedOverride && observation.effectiveMode === expectedMode && observation.modeEvents.length === modeEventCount && (lastModeEvent === null ? modeEventCount === 0 : lastEventMode === expectedMode)
       check('组3 ' + scenarioKey + ' ' + roleName + ' 创建后固定mode/override', modeOk, JSON.stringify({ expectedMode, expectedOverride: expectedOverride ?? null, override: observation?.override ?? null, effectiveMode: observation?.effectiveMode ?? null, modeEvents: observation?.modeEvents ?? [] }))
-      console.log('ROLE_SESSION=' + JSON.stringify({ scenario: scenarioKey, mode, defaultSandboxMode, role: roleName, preset: agent.session.header.agentPreset, id: agent.session.header.id, override: observation?.override ?? null, lastMode: observation?.effectiveMode ?? null, lastModeEvent, childModeEvents: observation?.modeEvents ?? [] }))
+      output.detail('ROLE_SESSION=' + JSON.stringify({ scenario: scenarioKey, mode, defaultSandboxMode, role: roleName, preset: agent.session.header.agentPreset, id: agent.session.header.id, override: observation?.override ?? null, lastMode: observation?.effectiveMode ?? null, lastModeEvent, childModeEvents: observation?.modeEvents ?? [] }))
       await checkScopedTools(roleName, agent, false)
-      const schemaNames = await reachableToolNames(agent)
-      if (roleName === 'reviewer') check('组4 ' + mode + ' reviewer 工具面不含 write/edit', !schemaNames.includes('write') && !schemaNames.includes('edit'), JSON.stringify(schemaNames))
+      // 每角色只装配/取得一次 tool face：checkScopedTools 已取得，后续组4/组8/PTC 全部复用同一缓存观测对象。
+      const face = await reachableToolNames(agent)
+      const schemaObserved = face.observed === true
+      const schemaNames = Array.isArray(face.names) ? face.names : []
+      if (roleName === 'reviewer') {
+        const reviewerLabel = '组4 ' + scenarioKey + ' reviewer 工具面不含 write/edit'
+        if (schemaObserved) check(reviewerLabel, !schemaNames.includes('write') && !schemaNames.includes('edit'), JSON.stringify(schemaNames))
+        else incompleteCheck(reviewerLabel, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: false, detail: face.error, expected: 'absent', names: schemaNames }))
+      }
       const bindingDefinitions = CONTROL_BINDING_NAMES.map((name) => root.tools.get(name, agent))
       const bindingNames = bindingDefinitions.map((definition) => definition === undefined || definition === null ? undefined : definition.name)
       // 口径 B：registry 层（不带 agent 作用域）该名必须仍是真实定义——C=0 只走 agent 作用域 restrict deny，不改注册表。
@@ -500,32 +622,42 @@ async function runMode(mode, defaultSandboxMode) {
       const cordisRegistryNames = cordisRegistryDefinitions.map((definition) => definition === undefined || definition === null ? undefined : definition.name)
       const cordisDefinitions = CORDIS_BINDING_NAMES.map((name) => root.tools.get(name, agent))
       const cordisNames = cordisDefinitions.map((definition) => definition === undefined || definition === null ? undefined : definition.name)
-      const controlAbsent = CONTROL_BINDING_NAMES.every((name, index) => !schemaNames.includes(name) && bindingNames[index] === undefined)
+      const controlBindingsAbsent = bindingNames.every((name) => name === undefined)
       const cordisRegistryOk = mode === 'native' ? CORDIS_BINDING_NAMES.every((name, index) => cordisRegistryNames[index] === name) : namesOf(root.tools.registrations.getAll()).includes('cordis_inspect')
-      const cordisAgentVisible = CORDIS_BINDING_NAMES.map((name, index) => schemaNames.includes(name) && cordisNames[index] === name)
-      // 可见面按 creativeMode 分支：C=0 时必须被过滤（schema 与 get(agent) 同时缺席）；C=1 时必须可见且为真实定义。
-      const cordisVisibleOk = creativeMode ? cordisAgentVisible.every((visible) => visible) : cordisAgentVisible.every((visible) => visible === false)
+      // 逐名记录 schemas/get(agent) 两处观测：C=1 要求 inSchemas&&bound；C=0 要求 !inSchemas&&!bound（仅单侧残留即失败）。
+      const cordisAgentVisible = CORDIS_BINDING_NAMES.map((name, index) => ({ name, inSchemas: schemaNames.includes(name), bound: cordisNames[index] === name }))
+      const cordisBoundOk = creativeMode ? cordisAgentVisible.every((item) => item.bound) : cordisAgentVisible.every((item) => !item.bound)
+      // 独立保护核对：get(name,agent)/registry 层不依赖 SDK 文本，SDK 缺失时仍必须核对。
+      check('组8 ' + mode + ' ' + roleName + ' get(name,agent)/registry 绑定独立保护（C=1 真实定义、C=0 get 侧缺席）', controlBindingsAbsent && cordisRegistryOk && cordisBoundOk, JSON.stringify({ creativeMode, mode, role: roleName, sdkObserved: schemaObserved, control: bindingNames, cordisRegistry: cordisRegistryNames, cordis: cordisNames, visible: cordisAgentVisible }))
+      const controlAbsent = CONTROL_BINDING_NAMES.every((name, index) => !schemaNames.includes(name) && bindingNames[index] === undefined)
+      const cordisVisibleOk = creativeMode
+        ? cordisAgentVisible.every((item) => item.inSchemas && item.bound)
+        : cordisAgentVisible.every((item) => !item.inSchemas && !item.bound)
       const cordisOk = cordisRegistryOk && cordisVisibleOk
-      check('组8 ' + mode + ' ' + roleName + ' schemas/get 无 send/interrupt 且 Cordis 单工具为真实定义', controlAbsent && cordisOk, JSON.stringify({ creativeMode, names: schemaNames, control: bindingNames, cordisRegistry: cordisRegistryNames, cordis: cordisNames, visible: cordisAgentVisible }))
+      const group8Label = '组8 ' + mode + ' ' + roleName + ' schemas/get 无 send/interrupt 且 Cordis 单工具为真实定义'
+      const group8Detail = JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: schemaObserved, creativeMode, names: schemaNames, control: bindingNames, cordisRegistry: cordisRegistryNames, cordis: cordisNames, visible: cordisAgentVisible, detail: face.error ?? null })
+      if (schemaObserved) check(group8Label, controlAbsent && cordisOk, group8Detail)
+      else incompleteCheck(group8Label, group8Detail)
       if (mode === 'ptc') {
-        let assembly = null
-        let assemblyError = ''
-        try {
-          assembly = (await sdkFaceOf(agent)).assembly
-        } catch (error) {
-          assemblyError = error instanceof Error ? error.message : String(error)
-        }
-        const assemblySections = assembly !== null && Array.isArray(assembly.sections) ? assembly.sections : []
-        const assemblyTools = assembly !== null ? namesOf(assembly.tools) : []
-        const sdkSection = assemblySections.find((section) => section.name === 'tools:sdk')
-        const sdkText = sdkSection === undefined ? '' : (typeof sdkSection.text === 'string' ? sdkSection.text : '')
-        const ptcTopLevelOk = assemblyTools.length === 1 && assemblyTools[0] === 'run_code'
-        const sdkFaceNames = (await sdkFaceOf(agent)).names
-        const ptcTextOk = !sdkFaceNames.includes('send_message') && !sdkFaceNames.includes('interrupt_agent')
-        check('组8 ' + mode + ' ' + roleName + ' PTC F 顶层仅 run_code、SDK 无 send/interrupt、Cordis schemas/get 保留', ptcTopLevelOk && controlAbsent && cordisOk && ptcTextOk, JSON.stringify({ topLevel: assemblyTools, sections: assemblySections.map((section) => section.name), sdkControlAbsent: ptcTextOk, cordis: cordisNames, assemblyError }))
-        console.log('ROLE_BINDING=' + JSON.stringify({ mode, role: roleName, phase: 'F', creative: false, schemas: schemaNames, controlBindings: bindingNames, cordisBindings: cordisNames, topLevel: assemblyTools, sdkControlAbsent: ptcTextOk, sdkCordisObserved: sdkFaceNames.includes('cordis_inspect') }))
+        // 复用角色循环同一 face（reachableToolNames 每角色只装配一次），不在 try 外二次 sdkFaceOf；缺失 SDK 不含糊成空 names PASS。
+        const assembly = face.assembly
+        const assemblyAvailable = assembly !== null && assembly !== undefined
+        const assemblyError = face.error === null || face.error === undefined ? '' : String(face.error)
+        const assemblySections = assemblyAvailable && Array.isArray(assembly.sections) ? assembly.sections : []
+        const assemblyTools = assemblyAvailable ? namesOf(assembly.tools) : []
+        const ptcObserved = face.observed === true
+        const sectionsDetail = { scenarioKey, role: roleName, mode, sdkObserved: ptcObserved, topLevel: assemblyTools, sections: assemblySections.map((section) => section.name), assemblyError }
+        // 顶层只由 available assembly.tools 判定；装配异常属于证据缺口，记 INCOMPLETE 而非伪 FAIL。
+        if (assemblyAvailable) check('组8 ' + mode + ' ' + roleName + ' PTC F 顶层仅 run_code', assemblyTools.length === 1 && assemblyTools[0] === 'run_code', JSON.stringify(sectionsDetail))
+        else incompleteCheck('组8 ' + mode + ' ' + roleName + ' PTC F 顶层仅 run_code', JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: false, detail: assemblyError === '' ? 'assembly unavailable' : assemblyError, assemblyAvailable }))
+        // SDK 文本负向证据独立成条：仅 sdkObserved 时按解析键名判定，缺失记独立 INCOMPLETE。
+        const sdkNegativeLabel = '组8 ' + mode + ' ' + roleName + ' PTC SDK 文本无 send_message/interrupt_agent'
+        const sdkNegativeOk = !schemaNames.includes('send_message') && !schemaNames.includes('interrupt_agent')
+        if (ptcObserved) check(sdkNegativeLabel, sdkNegativeOk, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: true, sdkKeys: schemaNames, send_message: schemaNames.includes('send_message'), interrupt_agent: schemaNames.includes('interrupt_agent') }))
+        else incompleteCheck(sdkNegativeLabel, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: false, detail: assemblyError === '' ? 'PTC SDK 工具面未观测' : assemblyError, sdkKeys: schemaNames }))
+        output.detail('ROLE_BINDING=' + JSON.stringify({ scenarioKey, mode, role: roleName, phase: 'F', creative: false, sdkObserved: ptcObserved, sdkKeys: schemaNames, schemas: schemaNames, controlBindings: bindingNames, cordisBindings: cordisNames, visible: cordisAgentVisible, topLevel: assemblyTools, sdkControlAbsent: ptcObserved ? sdkNegativeOk : 'NOT-RUN', sdkCordisObserved: ptcObserved ? schemaNames.includes('cordis_inspect') : null, assemblyError: assemblyError === '' ? null : assemblyError }))
       } else {
-        console.log('ROLE_BINDING=' + JSON.stringify({ mode, role: roleName, phase: 'native', creative: false, schemas: schemaNames, controlBindings: bindingNames, cordisBindings: cordisNames, sdkControlAbsent: 'NOT-RUN' }))
+        output.detail('ROLE_BINDING=' + JSON.stringify({ scenarioKey, mode, role: roleName, phase: 'native', creative: false, sdkObserved: 'NOT-RUN', schemas: schemaNames, controlBindings: bindingNames, cordisBindings: cordisNames, visible: cordisAgentVisible, sdkControlAbsent: 'NOT-RUN' }))
       }
     }
 
@@ -536,7 +668,7 @@ async function runMode(mode, defaultSandboxMode) {
       plannerPrompt = sectionTexts(plannerAssembly)
     } catch (error) {
       plannerPrompt = ''
-      console.log('ASSEMBLE_ERROR=' + JSON.stringify({ mode, role: 'planner', phase: mode === 'ptc' ? 'F' : 'native', creative: false, error: error instanceof Error ? error.message : String(error) }))
+      output.error('ASSEMBLE_ERROR=' + JSON.stringify({ mode, role: 'planner', phase: mode === 'ptc' ? 'F' : 'native', creative: false, error: error instanceof Error ? error.message : String(error) }))
     }
     const rolePersona = ROLE_PERSONAS['extra-plan-planner']
     const roleDefinition = definitions.find((item) => item.id === 'extra-plan-planner')
@@ -544,7 +676,7 @@ async function runMode(mode, defaultSandboxMode) {
     check('组6 ' + mode + ' planner personaPrefix 基础注册层保持原文（不证明最终请求）', typeof rolePersona === 'string' && rolePersona !== '' && rolePrefix === rolePersona, 'prefixLen=' + String(typeof rolePrefix === 'string' ? rolePrefix.length : 0))
     check('组6 ' + mode + ' planner assembleContextFor 返回文本（不把基础 persona 当最终请求）', plannerPrompt !== '', 'promptLen=' + String(plannerPrompt.length))
     check('组6 ' + mode + ' planner 组装输出不含主会话 persona 前缀', plannerPrompt !== '' && MAIN_PERSONA_SENTINEL !== '' && !plannerPrompt.includes(MAIN_PERSONA_SENTINEL))
-    console.log('ASSEMBLY=' + JSON.stringify({ mode, role: 'planner', phase: mode === 'ptc' ? 'F' : 'native', creative: false, textObserved: plannerPrompt !== '', sectionNames: plannerAssembly === null ? [] : plannerAssembly.sections.map((section) => section.name), contextNames: plannerAssembly === null ? [] : plannerAssembly.contexts.map((context) => context.name) }))
+    output.detail('ASSEMBLY=' + JSON.stringify({ mode, role: 'planner', phase: mode === 'ptc' ? 'F' : 'native', creative: false, textObserved: plannerPrompt !== '', sectionNames: plannerAssembly === null ? [] : plannerAssembly.sections.map((section) => section.name), contextNames: plannerAssembly === null ? [] : plannerAssembly.contexts.map((context) => context.name) }))
 
     let fallbackOk = false
     let fallbackDetail = ''
@@ -560,14 +692,24 @@ async function runMode(mode, defaultSandboxMode) {
     const nativeProjected = definitionWithProjection({ toolPresentationMode: 'ptc' })
     check('组7 ' + mode + ' 合法值 ptc 原样投影为 ptc executor 行（回落只作用于旧值）', nativeProjected.plugins.find((item) => item.id === 'tool-executor-ptc') !== undefined && nativeProjected.plugins.find((item) => item.id === 'tool-executor-ptc').config === undefined)
   } catch (error) {
-    incompleteCheck('角色预设宿主回归集成层[' + mode + ']', error instanceof Error ? error.stack || error.message : String(error))
+    incompleteCheck('角色预设宿主回归集成层[' + scenarioKey + '] (mode=' + mode + ', defaultSandboxMode=' + defaultSandboxMode + ')', error instanceof Error ? error.stack || error.message : String(error))
   } finally {
-    await Promise.all(adapters.map((dispose) => Promise.resolve(typeof dispose === 'function' ? dispose() : undefined)))
+    // 逐 adapter 清理：拒绝或同步抛出只报告，不逃出 finally，也不阻断其余 adapter/handles/root 与后续场景；不改变退出分类。
+    const adapterDisposeFailures = []
+    for (const [index, adapter] of adapters.entries()) {
+      if (typeof adapter !== 'function') continue
+      try { await adapter() } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        adapterDisposeFailures.push({ index, message })
+        output.error('宿主 adapter dispose failed [' + scenarioKey + ' adapter#' + String(index) + ']：' + message)
+      }
+    }
+    if (adapterDisposeFailures.length > 0) output.error('宿主 adapter dispose 汇总 [' + scenarioKey + ']：失败 ' + String(adapterDisposeFailures.length) + ' 项；已继续清理其余 handles 与 Cordis root')
     for (const handle of handles) {
-      try { await handle.dispose() } catch (error) { console.error('宿主 handle dispose failed: ' + (error instanceof Error ? error.message : String(error))) }
+      try { await handle.dispose() } catch (error) { output.error('宿主 handle dispose failed: ' + (error instanceof Error ? error.message : String(error))) }
     }
     if (root !== undefined) {
-      try { if (root.fiber !== undefined && typeof root.fiber.dispose === 'function') await root.fiber.dispose() } catch (error) { console.error('Cordis root dispose failed: ' + (error instanceof Error ? error.message : String(error))) }
+      try { if (root.fiber !== undefined && typeof root.fiber.dispose === 'function') await root.fiber.dispose() } catch (error) { output.error('Cordis root dispose failed: ' + (error instanceof Error ? error.message : String(error))) }
     }
   }
 }
@@ -577,10 +719,14 @@ for (const mode of ['native', 'ptc']) {
     await runMode(mode, defaultSandboxMode)
   }
 }
-console.log('CONTROL_BINDINGS=四角色 schemas/get/native/PTC SDK 均无 send_message/interrupt_agent；Cordis 单工具 schemas/get 真实存在；真实投递/中断=HUMAN/NOT-RUN；createChild 非 managedActivation')
-console.log('HUMAN 真实 provider/模型行为/GUI/生产 profile/消息投递/中断生命周期: 未核实，不计 PASS；native/PTC SDK 仅完成静态呈现核对')
-console.log('首失败=' + (firstFailure === null ? '无' : firstFailure.label + ' @line ' + String(firstFailure.line)))
-console.log('通过 ' + pass + ', 失败 ' + fail + ', INCOMPLETE ' + incomplete)
+if (fail === 0 && incomplete === 0) {
+  output.emit('CONTROL_BINDINGS=四角色 schemas/get/native/PTC SDK 均无 send_message/interrupt_agent；Cordis 单工具 schemas/get 真实存在；真实投递/中断=HUMAN/NOT-RUN；createChild 非 managedActivation')
+} else {
+  output.emit('CONTROL_BINDINGS=NOT-CONCLUDED 未成立：失败 ' + String(fail) + '，INCOMPLETE ' + String(incomplete) + '，不得视为四角色均正常；真实投递/中断=HUMAN/NOT-RUN；createChild 非 managedActivation')
+}
+output.emit('HUMAN 真实 provider/模型行为/GUI/生产 profile/消息投递/中断生命周期: 未核实，不计 PASS；native/PTC SDK 仅完成静态呈现核对')
+output.emit('首失败=' + (firstFailure === null ? '无' : firstFailure.label + ' @line ' + String(firstFailure.line)))
+output.emit('通过 ' + pass + ', 失败 ' + fail + ', INCOMPLETE ' + incomplete)
 process.exitCode = fail === 0 && incomplete === 0 ? 0 : 1
 for (const [key, value] of Object.entries(previousEnv)) {
   if (value === undefined) delete process.env[key]

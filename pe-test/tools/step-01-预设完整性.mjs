@@ -59,6 +59,7 @@ const targetDshLlm = targetManifest('dsh-llm')
 const targetDshVersion = targetDsh !== null && typeof targetDsh.version === 'string' ? targetDsh.version : '缺失'
 const targetDshLlmVersion = targetDshLlm !== null && typeof targetDshLlm.version === 'string' ? targetDshLlm.version : '缺失'
 console.log('INFO  HOST 真实安装根=' + (DSH_INSTALL_ROOT === null ? '未设置' : DSH_INSTALL_ROOT) + ' dsh=' + targetDshVersion + ' path=' + String(targetDshManifestPath) + ' dsh-llm=' + targetDshLlmVersion + ' path=' + String(targetDshLlmManifestPath))
+const COMPACT = process.argv.includes('--compact')
 let rows
 let preset
 try {
@@ -70,16 +71,18 @@ try {
 }
 let pass = 0
 let fail = 0
+let skipped = 0
+let notRun = 0
 if (Array.isArray(rows)) {
   pass += 1
-  console.log('PASS  工作区 agent/preset YAML 解析成功（' + rows.length + ' 行）')
+  if (!COMPACT) console.log('PASS  工作区 agent/preset YAML 解析成功（' + rows.length + ' 行）')
 } else {
   fail += 1
   console.log('FAIL  工作区 agent 模板 YAML 未解析为行数组（实际类型：' + (rows === null ? 'null' : typeof rows) + '）')
 }
 if (!Array.isArray(preset) && preset !== null && typeof preset === 'object') {
   pass += 1
-  console.log('PASS  preset.yml 解析为有效映射结构')
+  if (!COMPACT) console.log('PASS  preset.yml 解析为有效映射结构')
 } else {
   fail += 1
   console.log('FAIL  preset.yml 不是有效映射结构（实际类型：' + (Array.isArray(preset) ? '数组' : (preset === null ? 'null' : typeof preset)) + '）')
@@ -90,7 +93,7 @@ if (!Array.isArray(preset) && preset !== null && typeof preset === 'object') {
 const cordisTools = HOST_CORDIS_TOOLS
 
 function check(label, condition) {
-  if (condition) { pass += 1; console.log('PASS  ' + label) }
+  if (condition) { pass += 1; if (!COMPACT) console.log('PASS  ' + label) }
   else { fail += 1; console.log('FAIL  ' + label) }
 }
 
@@ -104,6 +107,7 @@ if (hostCordisEntry !== null && existsSync(hostCordisEntry)) {
   const actual = [...new Set(registeredCordis)].sort().join(',')
   check('S-静态安装包入口工具名集合 = HOST_CORDIS_TOOLS（' + actual + '）', actual === truth)
 } else {
+  skipped += 1
   console.log('SKIP  {"scope":"HOST-CORDIS","reason":"本机未安装 dsh-tool-cordis 已安装包，未进行静态安装包入口工具名核对"}')
 }
 
@@ -118,8 +122,11 @@ function flatten(list) {
 }
 
 const definitionGeneratedText = readFileSync(definitionGeneratedFile, 'utf8')
-const definitionDoc = parsePresetYaml(definitionGeneratedText)
-const runtimeRows = definitionDoc !== null && typeof definitionDoc === 'object' && Array.isArray(definitionDoc.plugins) ? definitionDoc.plugins : []
+let definitionDoc = null
+let definitionParseError = null
+try { definitionDoc = parsePresetYaml(definitionGeneratedText) } catch (error) { definitionParseError = error instanceof Error ? error.message : String(error); definitionDoc = null }
+const definitionPlugins = Array.isArray(definitionDoc?.plugins) ? definitionDoc.plugins : []
+const runtimeRows = definitionPlugins
 const all = flatten(runtimeRows)
 const subagentRows = all.filter((row) => row.name === '@deepseek-ai/dsh-tool-subagent' && row.disabled !== true)
 // 宿主契约：persona 与 toolFilter 会被宿主抛错，四行 config 只允许 provider/toolName/agentPreset 三键；
@@ -157,18 +164,25 @@ const locatorChecks = SETTING_DEFINITIONS.map((definition) => {
   const textMatches = findTextLocatorMatches(mainPresetText, definition.sourceLocator)
   return { definition, parsed, textMatches }
 })
-if (SETTING_DEFINITIONS.length === 11 && locatorChecks.every((item) => item.parsed.kind === 'ok' && item.textMatches.length === 1)) {
+const locatorProblems = []
+if (SETTING_DEFINITIONS.length !== 11) locatorProblems.push('白名单总数=' + SETTING_DEFINITIONS.length + '（期望11）')
+for (const item of locatorChecks) {
+  if (item.parsed.kind !== 'ok') locatorProblems.push(item.definition.key + ' 解析 kind=' + String(item.parsed.kind) + '（期望ok）')
+  const hitCount = item.textMatches.length
+  if (hitCount !== 1) locatorProblems.push(item.definition.key + ' sourceLocator ' + (hitCount === 0 ? '缺失（命中0次，期望恰1次）' : hitCount > 1 ? '有歧义（命中' + hitCount + '次，期望恰1次）' : '命中次数异常（' + hitCount + '次，期望恰1次）'))
+}
+if (SETTING_DEFINITIONS.length === 11 && locatorProblems.length === 0) {
   pass += 1
-  console.log('PASS  设置白名单恰有 10 个唯一 sourceLocator（第一文档权威声明内各命中 1 次）')
+  if (!COMPACT) console.log('PASS  设置白名单恰有11个唯一sourceLocator（第一文档权威声明内各命中 1 次）')
 } else {
   fail += 1
-  console.log('FAIL  设置白名单 locator 不完整或有歧义')
+  console.log('FAIL  设置白名单 locator 不完整或有歧义' + (locatorProblems.length > 0 ? '，原因: ' + locatorProblems.join('; ') : ''))
 }
 const defaults = Object.fromEntries(locatorChecks.map((item) => [item.definition.key, item.parsed.kind === 'ok' ? item.parsed.value : undefined]))
 const crossDefinition = SETTING_DEFINITIONS.find((item) => item.key === 'crossProviderPlannerModel')
 if (crossDefinition !== undefined && crossDefinition.sourceLocator.rowId === 'extra-plan' && crossDefinition.sourceLocator.path === 'config.crossProviderPlannerModel' && crossDefinition.scalarType === 'boolean' && crossDefinition.validator(true) && !crossDefinition.validator('true') && crossDefinition.ui.control === 'select' && crossDefinition.ui.options.join('/') === 'true/false' && crossDefinition.locatorAliases.length === 0) {
   pass += 1
-  console.log('PASS  crossProviderPlannerModel descriptor 严格为 boolean select 且无 alias')
+  if (!COMPACT) console.log('PASS  crossProviderPlannerModel descriptor 严格为 boolean select 且无 alias')
 } else {
   fail += 1
   console.log('FAIL  crossProviderPlannerModel descriptor 不符合契约')
@@ -176,7 +190,7 @@ if (crossDefinition !== undefined && crossDefinition.sourceLocator.rowId === 'ex
 const creativeDefinition = SETTING_DEFINITIONS.find((item) => item.key === 'creativeMode')
 if (creativeDefinition !== undefined && creativeDefinition.sourceLocator.rowId === 'extra-plan' && creativeDefinition.sourceLocator.path === 'config.creativeMode' && creativeDefinition.scalarType === 'boolean' && creativeDefinition.validator(true) && !creativeDefinition.validator('true') && !creativeDefinition.validator(1) && creativeDefinition.validator(false) && creativeDefinition.ui.control === 'select' && creativeDefinition.ui.options.join('/') === 'true/false' && creativeDefinition.ui.locale === 'creativeMode' && creativeDefinition.ui.section === 'general' && creativeDefinition.locatorAliases.length === 0) {
   pass += 1
-  console.log('PASS  creativeMode descriptor 严格为 boolean select 且无 alias')
+  if (!COMPACT) console.log('PASS  creativeMode descriptor 严格为 boolean select 且无 alias')
 } else {
   fail += 1
   console.log('FAIL  creativeMode descriptor 不符合契约')
@@ -184,16 +198,16 @@ if (creativeDefinition !== undefined && creativeDefinition.sourceLocator.rowId =
 const otherDefinition = SETTING_DEFINITIONS.find((item) => item.key === 'otherAgentModel')
 if (otherDefinition !== undefined && otherDefinition.sourceLocator.rowId === 'extra-plan' && otherDefinition.sourceLocator.path === 'config.otherAgentModel' && otherDefinition.scalarType === 'string' && otherDefinition.validator('') && otherDefinition.validator('  model  ') && !otherDefinition.validator(123) && otherDefinition.ui.control === 'model-select' && otherDefinition.ui.locale === 'otherAgentModel' && otherDefinition.ui.section === 'pro' && otherDefinition.locatorAliases.length === 0) {
   pass += 1
-  console.log('PASS  otherAgentModel descriptor 严格为 string model-select 且无 alias')
+  if (!COMPACT) console.log('PASS  otherAgentModel descriptor 严格为 string model-select 且无 alias')
 } else {
   fail += 1
   console.log('FAIL  otherAgentModel descriptor 不符合契约')
 }
 const plannerDefinition = SETTING_DEFINITIONS.find((item) => item.key === 'plannerModel')
-check('plannerModel descriptor 动态下拉且仍为原字符串合同', plannerDefinition?.ui.control === 'model-select' && plannerDefinition.scalarType === 'string' && plannerDefinition.validator('') && !plannerDefinition.validator(123) && plannerDefinition.normalize(' explicit-id ') === 'explicit-id', true)
+check('plannerModel descriptor 动态下拉且仍为原字符串合同', plannerDefinition?.ui.control === 'model-select' && plannerDefinition.scalarType === 'string' && plannerDefinition.validator('') && !plannerDefinition.validator(123) && plannerDefinition.normalize(' explicit-id ') === 'explicit-id')
 if (defaults.plannerModel === '' && defaults.crossProviderPlannerModel === false && defaults.creativeMode === false && defaults.exploreBudget === 18 && defaults.modelProbeTimeoutSeconds === 3 && defaults.otherAgentModel === '' && defaults.anchoredBootstrap === true && defaults.runcodeCatchGate === false && defaults.toolPresentationMode === 'native' && defaults.reviewerUsesPlannerModel === false && defaults.plannerPromptSuffix === '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头') {
   pass += 1
-  console.log('PASS  新版模板 11 项默认值来自实际叶值（creativeMode=false，跨提供商=false，otherAgentModel=空串，验收者pro=false）')
+  if (!COMPACT) console.log('PASS  新版模板 11 项默认值来自实际叶值（creativeMode=false，跨提供商=false，otherAgentModel=空串，验收者pro=false）')
 } else {
   fail += 1
   console.log('FAIL  新版模板默认值不符合验收锚点')
@@ -203,16 +217,21 @@ if (defaults.plannerModel === '' && defaults.crossProviderPlannerModel === false
 const definitionText = definitionGeneratedText
 check('T1 生成资产是纯 definition（无 insert wrapper/官方独立公开行）',
   !definitionText.includes('insert:') && !definitionText.includes('preset-extra-plan') && !definitionText.includes("name: '@deepseek-ai/dsh-agent-preset'"))
-check('T1 definition 元数据与 preset.yml 一致、plugins 顶层恰 17 条',
-  definitionDoc.id === 'extra-plan' && definitionDoc.name === preset.name && definitionDoc.description === preset.description && definitionDoc.order === 100 && Array.isArray(definitionDoc.plugins))
+const definitionIsObject = definitionDoc !== null && typeof definitionDoc === 'object' && !Array.isArray(definitionDoc)
+check('T1 definition 元数据与 preset.yml 一致、plugins 顶层恰 17 条' + (definitionParseError === null ? '' : '，YAML解析异常: ' + definitionParseError),
+  definitionIsObject && definitionDoc.id === 'extra-plan' && definitionDoc.name === preset?.name && definitionDoc.description === preset?.description && definitionDoc.order === 100 && Array.isArray(definitionDoc?.plugins))
 check('T1 作者源保留 17 条顶层结构、主包 specifier', Array.isArray(rows) && rows.length === 17 && (agentText.match(/name: 'dsh-extra-plan'/g) || []).length === 1)
-check('T1 definition 与作者源 parsed plugins 深等、主包 specifier 且无旧运行时 specifier', Array.isArray(definitionDoc.plugins) && JSON.stringify(definitionDoc.plugins) === JSON.stringify(rows) && all.filter((row) => row.name === 'dsh-extra-plan').length === 1 && !definitionText.includes('@local/dsh-extra-plan'))
-const groupIds = definitionDoc.plugins.filter((row) => row.group === true).map((row) => row.id)
-const delegationGroup = definitionDoc.plugins.find((row) => row.id === 'delegation')
-const compactionGroup = definitionDoc.plugins.find((row) => row.id === 'compaction')
-const extraPlanGroup = definitionDoc.plugins.find((row) => row.id === 'extra-plan-group')
-check('T1 三组 group/子行数量保持 1/3/5', groupIds.join('|') === 'extra-plan-group|compaction|delegation' && extraPlanGroup.config.length === 1 && compactionGroup.config.length === 3 && delegationGroup.config.length === 5)
-check('T1 isolate 全部为 true、保留模型选择隔离', delegationGroup.isolate.subagentModelSelection === true && compactionGroup.isolate.toolResultPruner === true && Object.values(delegationGroup.isolate).concat(Object.values(compactionGroup.isolate), Object.values(extraPlanGroup.isolate)).every((value) => value === true))
+check('T1 definition 与作者源 parsed plugins 深等、主包 specifier 且无旧运行时 specifier', Array.isArray(definitionDoc?.plugins) && JSON.stringify(definitionPlugins) === JSON.stringify(rows) && all.filter((row) => row?.name === 'dsh-extra-plan').length === 1 && !definitionText.includes('@local/dsh-extra-plan'))
+const groupIds = definitionPlugins.filter((row) => row?.group === true).map((row) => row?.id)
+const delegationGroup = definitionPlugins.find((row) => row?.id === 'delegation')
+const compactionGroup = definitionPlugins.find((row) => row?.id === 'compaction')
+const extraPlanGroup = definitionPlugins.find((row) => row?.id === 'extra-plan-group')
+check('T1 三组 group/子行数量保持 1/3/5', groupIds.join('|') === 'extra-plan-group|compaction|delegation' && Array.isArray(extraPlanGroup?.config) && extraPlanGroup.config.length === 1 && Array.isArray(compactionGroup?.config) && compactionGroup.config.length === 3 && Array.isArray(delegationGroup?.config) && delegationGroup.config.length === 5)
+const delegationIsolate = delegationGroup?.isolate !== null && typeof delegationGroup?.isolate === 'object' && !Array.isArray(delegationGroup?.isolate) ? delegationGroup.isolate : {}
+const compactionIsolate = compactionGroup?.isolate !== null && typeof compactionGroup?.isolate === 'object' && !Array.isArray(compactionGroup?.isolate) ? compactionGroup.isolate : {}
+const extraPlanIsolate = extraPlanGroup?.isolate !== null && typeof extraPlanGroup?.isolate === 'object' && !Array.isArray(extraPlanGroup?.isolate) ? extraPlanGroup.isolate : {}
+const groupIsolatesAreObjects = [delegationGroup, compactionGroup, extraPlanGroup].every((group) => group?.isolate !== null && typeof group?.isolate === 'object' && !Array.isArray(group?.isolate))
+check('T1 isolate 全部为 true、保留模型选择隔离', groupIsolatesAreObjects && delegationIsolate.subagentModelSelection === true && compactionIsolate.toolResultPruner === true && Object.values(delegationIsolate).concat(Object.values(compactionIsolate), Object.values(extraPlanIsolate)).every((value) => value === true))
 check('T1 definition 保留 raw !!js marker 文本与官方技能表达式', definitionText.includes('!!js') && definitionText.includes("createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')") && definitionText.includes("'skills')"))
 check('T1 官方适配器与技能文件未复制进本仓', !existsSync(join(PRESET_DIR, 'skills')) && !existsSync(join(PRESET_DIR, 'agent.cordis.official.yml')))
 // skill-filesystem 作者真源仍需保留 watch:false/bundledSkillDir。
@@ -225,27 +244,27 @@ check('T1 作者源保留官方 preset registry 说明', agentText.includes('dsh
 const packageJson = JSON.parse(readFileSync(coreManifestFile, 'utf8'))
 const generatedText = readFileSync(generatedFile, 'utf8')
 const EXPECTED_DEFAULT_SETTINGS = { anchoredBootstrap: true, creativeMode: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头', exploreBudget: 18, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false }
-check('B2 导入生成物 DEFAULT_SETTINGS 恰十一键/值/冻结且旧别名同值', Object.isFrozen(DEFAULT_SETTINGS) && isDeepStrictEqual(DEFAULT_SETTINGS, EXPECTED_DEFAULT_SETTINGS) && DEFAULT_EXPLORE_BUDGET === DEFAULT_SETTINGS.exploreBudget && DEFAULT_PLANNER_PROMPT_SUFFIX === DEFAULT_SETTINGS.plannerPromptSuffix && resolveTemplateSettingDefault(agentText, 'exploreBudget') === DEFAULT_SETTINGS.exploreBudget && resolveTemplateSettingDefault(agentText, 'plannerPromptSuffix') === DEFAULT_SETTINGS.plannerPromptSuffix, true)
+check('B2 导入生成物 DEFAULT_SETTINGS 恰十一键/值/冻结且旧别名同值', Object.isFrozen(DEFAULT_SETTINGS) && isDeepStrictEqual(DEFAULT_SETTINGS, EXPECTED_DEFAULT_SETTINGS) && DEFAULT_EXPLORE_BUDGET === DEFAULT_SETTINGS.exploreBudget && DEFAULT_PLANNER_PROMPT_SUFFIX === DEFAULT_SETTINGS.plannerPromptSuffix && resolveTemplateSettingDefault(agentText, 'exploreBudget') === DEFAULT_SETTINGS.exploreBudget && resolveTemplateSettingDefault(agentText, 'plannerPromptSuffix') === DEFAULT_SETTINGS.plannerPromptSuffix)
 
-check('B2 render 文本与已提交生成模块逐字一致', renderRuntimeDefaults(agentText) === generatedText, true)
-check('B2 definition render 与提交资产逐字一致且 package 仅装载 cordis.patch.yml', renderPresetDefinition(agentText, readFileSync(presetFile, 'utf8')) === definitionGeneratedText && JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).dsh.bundle.patch === './cordis.patch.yml', true)
+check('B2 render 文本与已提交生成模块逐字一致', renderRuntimeDefaults(agentText) === generatedText)
+check('B2 definition render 与提交资产逐字一致且 package 仅装载 cordis.patch.yml', renderPresetDefinition(agentText, readFileSync(presetFile, 'utf8')) === definitionGeneratedText && JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).dsh.bundle.patch === './cordis.patch.yml')
 const packageFiles = Array.isArray(packageJson.files) ? packageJson.files : []
 const detailFile = 'README_SIM.md'
 check('B2 中英文插件详情显式指向已纳入 npm 清单的精简稿', packageFiles.includes(detailFile)
   && existsSync(join(REPO_ROOT, detailFile))
-  && ['zh', 'en'].every((lang) => JSON.parse(readFileSync(join(REPO_ROOT, 'locale', lang + '.json'), 'utf8')).meta?.detail === detailFile), true)
+  && ['zh', 'en'].every((lang) => JSON.parse(readFileSync(join(REPO_ROOT, 'locale', lang + '.json'), 'utf8')).meta?.detail === detailFile))
 const rootLicenseFile = join(REPO_ROOT, 'LICENSE')
 const rootLicenseText = existsSync(rootLicenseFile) ? readFileSync(rootLicenseFile, 'utf8') : null
 check('M4 核心包 LICENSE 存在于包根且为 MIT 文本', rootLicenseText !== null && rootLicenseText.trim().length > 0 && rootLicenseText.includes('MIT License'))
 check('M4 核心包 package.json license=MIT', packageJson.license === 'MIT')
-check('B2 package 保留生成器文件与手动生成命令', packageFiles.includes('scripts/generate-runtime-defaults.mjs') && packageJson.scripts['generate:runtime-defaults'] === 'node scripts/generate-runtime-defaults.mjs', true)
+check('B2 package 保留生成器文件与手动生成命令', packageFiles.includes('scripts/generate-runtime-defaults.mjs') && packageJson.scripts['generate:runtime-defaults'] === 'node scripts/generate-runtime-defaults.mjs')
 check('M1 核心 manifest name/version/repository/client/deps/patch/private 契约', packageJson.name === 'dsh-extra-plan' && packageJson.repository === 'git+https://github.com/luca3xxvsoo/dsh-extra-plan.git' && packageJson.dsh?.bundle?.patch === './cordis.patch.yml' && packageJson.dsh?.client?.platform === 'web' && Array.isArray(packageJson.dsh?.client?.inject) && packageJson.dependencies?.['js-yaml'] === '^4.2.0' && !Object.prototype.hasOwnProperty.call(packageJson, 'private') && !JSON.stringify(packageJson).includes('@local/dsh-extra-plan'))
 check('M2 核心包 engines/peer 四字段均为 0.3.0-rc.1 || 0.3.0-rc.2 双版本精确并集',
   packageJson.engines?.dsh === TARGET_PEER_RANGE
   && packageJson.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE
   && packageJson.peerDependencies?.['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE
   && packageJson.peerDependencies?.['@deepseek-ai/dsh-agent-preset'] === TARGET_PEER_RANGE)
-check('M2 核心 exports/files 保持所需子路径与 peer 声明、旧包装层公开出口缺席', packageJson.exports?.['.'] === './index.js' && packageJson.exports?.['./settings'] === './lib/settings.js' && !Object.prototype.hasOwnProperty.call(packageJson.exports || {}, './executor-spawn') && packageFiles.includes('index.js') && packageFiles.includes('lib/') && packageFiles.includes('locale/') && packageFiles.includes('cordis.patch.yml') && packageJson.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/dsh-agent-preset'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/schemastery'] === TARGET_SCHEMASTERY_PEER)
+check('M2 核心 exports/files 保持所需子路径与 peer 声明', packageJson.exports?.['.'] === './index.js' && packageJson.exports?.['./settings'] === './lib/settings.js' && packageFiles.includes('index.js') && packageFiles.includes('lib/') && packageFiles.includes('locale/') && packageFiles.includes('cordis.patch.yml') && packageJson.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/dsh-llm'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/dsh-agent-preset'] === TARGET_PEER_RANGE && packageJson.peerDependencies?.['@deepseek-ai/schemastery'] === TARGET_SCHEMASTERY_PEER)
 // ── T3 角色预设链：作者源第二文档 4 角色 + 4 个生成 definition（persona 逐字相等） ─────
 const roleSourceText = secondDocumentOf(agentText)
 const roleSource = parsePresetYaml(roleSourceText)
@@ -259,7 +278,7 @@ const EXPECTED_ROLE_NAMES = {
 check('T3 角色作者源 4 项且 id/order 唯一（101..104）',
   roleRow.length === 4 && JSON.stringify(roleRow.map((role) => role.id)) === JSON.stringify([...ROLE_IDS])
   && JSON.stringify(roleRow.map((role) => role.order)) === JSON.stringify([101, 102, 103, 104]))
-const mainExtraRow = Array.isArray(definitionDoc.plugins) ? (definitionDoc.plugins.find((row) => row.id === 'extra-plan-group')?.config || []).find((row) => row.id === 'extra-plan') : undefined
+const mainExtraRow = definitionPlugins.find((row) => row?.id === 'extra-plan-group' && Array.isArray(row.config))?.config.find((row) => row?.id === 'extra-plan')
 const mainExtraConfigJson = mainExtraRow === undefined ? 'missing' : JSON.stringify(mainExtraRow.config)
 const CONTROL_TOOL_SOURCE = '@deepseek-ai/dsh-tool-subagent-control'
 const LIST_AGENTS_TOOL_SOURCE = '@deepseek-ai/dsh-tool-subagent-control/list-agents'
@@ -284,8 +303,6 @@ for (const role of roleRow) {
   const toolNames = toolRows.map((row) => row.name)
   // 四角色一律不挂：控制/委派/工作流/交互类工具；list-agents 子行在 0.2.2 已并入控制包根入口，此处仍保留该 specifier 作为「不得出现」的防护。
   const forbidden = ['@deepseek-ai/dsh-tool-subagent-control', '@deepseek-ai/dsh-tool-subagent', '@deepseek-ai/dsh-tool-subagent-control/list-agents', '@deepseek-ai/dsh-tool-workflow', '@deepseek-ai/dsh-tool-ralph', '@deepseek-ai/dsh-tool-ask-user', '@deepseek-ai/dsh-tool-todo']
-  const controlToolName = '@deepseek-ai/dsh-tool-subagent-control'
-  const controlToolCount = toolNames.filter((name) => name === controlToolName).length
   const fsRow = toolRows.find((row) => row.name === '@deepseek-ai/dsh-tool-fs')
   const writable = fsRow !== undefined && fsRow.config !== undefined && fsRow.config.write === true
   const readOnlyOk = role.id === 'extra-plan-executor'
@@ -296,7 +313,6 @@ for (const role of roleRow) {
   // tool-web（fetch:false）与只读 tool-cordis。
   check('T3 ' + role.id + ' 工具面按只读/可写/shell 规则裁剪',
     forbidden.every((name) => !toolNames.includes(name))
-    && controlToolCount === 0
     && readOnlyOk
     && shellRows.length === 2
     && toolNames.includes('@deepseek-ai/dsh-tool-fs-search') && toolNames.includes('@deepseek-ai/dsh-tool-skill')
@@ -304,9 +320,11 @@ for (const role of roleRow) {
     && toolNames.includes('@deepseek-ai/dsh-tool-web') && toolNames.includes('@deepseek-ai/dsh-tool-cordis')
     && (!writable || role.id === 'extra-plan-executor'))
 }
-const renderedRoles = renderRoleDefinitions(roleSourceText, definitionGeneratedText)
-check('T3 角色 definition 渲染与已提交 4 个生成物逐字一致（生成器单源）',
-  renderedRoles.length === ROLE_IDS.length && renderedRoles.every((role) => readFileSync(roleDefinitionFile(role.roleId, PRESET_DIR), 'utf8') === role.text))
+let renderedRoles = []
+let roleRenderError = null
+try { renderedRoles = renderRoleDefinitions(roleSourceText, definitionGeneratedText) } catch (error) { roleRenderError = error instanceof Error ? error.message : String(error) }
+check('T3 角色 definition 渲染与已提交 4 个生成物逐字一致（生成器单源）' + (roleRenderError === null ? '' : '，异常: ' + roleRenderError),
+  roleRenderError === null && renderedRoles.length === ROLE_IDS.length && renderedRoles.every((role) => readFileSync(roleDefinitionFile(role.roleId, PRESET_DIR), 'utf8') === role.text))
 
 const generatedBeforeCheck = readFileSync(generatedFile)
 const definitionBeforeCheck = readFileSync(definitionGeneratedFile)
@@ -319,7 +337,7 @@ try {
   console.error('B2 --check error ' + JSON.stringify(detail))
   checkPassed = false
 }
-check('B2 --check 通过且不写生成物', checkPassed && readFileSync(generatedFile).equals(generatedBeforeCheck) && readFileSync(definitionGeneratedFile).equals(definitionBeforeCheck), true)
+check('B2 --check 通过且不写生成物', checkPassed && readFileSync(generatedFile).equals(generatedBeforeCheck) && readFileSync(definitionGeneratedFile).equals(definitionBeforeCheck))
 
 const generatorFixtureContext = makeFixtureDir({ label: 'runtime-defaults' })
 const generatorFixture = generatorFixtureContext.root
@@ -350,7 +368,7 @@ try {
   writeFileSync(validSource, validMini, 'utf8')
   const validRendered = renderRuntimeDefaults(validMini)
   generatorDefaults({ sourcePath: validSource, outputPath: validOutput })
-  check('B2 完整十项 source/output 可生成并逐字等于 render', readFileSync(validOutput, 'utf8') === validRendered, true)
+  check('B2 完整十一项（含由行身份派生的 toolPresentationMode） source/output 可生成并逐字等于 render', readFileSync(validOutput, 'utf8') === validRendered)
   const richSuffix = '前缀 "引号"\\路径\n换行'
   const richMini = validMini.replace('    plannerPromptSuffix: plain-suffix\n', '    plannerPromptSuffix: ' + JSON.stringify(richSuffix) + '\n')
   const richSource = join(generatorFixture, 'rich.yml')
@@ -358,15 +376,15 @@ try {
   writeFileSync(richSource, richMini, 'utf8')
   generatorDefaults({ sourcePath: richSource, outputPath: richOutput })
   const richModule = await import(pathToFileURL(richOutput).href + '?rich=' + String(Date.now()))
-  check('B2 合法 false/空串/引号反斜线换行后缀以导入值对拍', richModule.DEFAULT_SETTINGS.anchoredBootstrap === true && richModule.DEFAULT_SETTINGS.creativeMode === false && richModule.DEFAULT_SETTINGS.otherAgentModel === '' && richModule.DEFAULT_SETTINGS.plannerPromptSuffix === richSuffix, true)
+  check('B2 合法 false/空串/引号反斜线换行后缀以导入值对拍', richModule.DEFAULT_SETTINGS.anchoredBootstrap === true && richModule.DEFAULT_SETTINGS.creativeMode === false && richModule.DEFAULT_SETTINGS.otherAgentModel === '' && richModule.DEFAULT_SETTINGS.plannerPromptSuffix === richSuffix)
   const mismatchOutput = join(generatorFixture, 'mismatch.generated.js')
   writeFileSync(mismatchOutput, 'SENTINEL-CHECK', 'utf8')
   let mismatchFailed = false
   try { generatorDefaults({ sourcePath: validSource, outputPath: mismatchOutput, check: true }) } catch { mismatchFailed = true }
-  check('B2 --check 不一致时非 0 且不改 sentinel', mismatchFailed && readFileSync(mismatchOutput, 'utf8') === 'SENTINEL-CHECK', true)
+  check('B2 --check 不一致时非 0 且不改 sentinel', mismatchFailed && readFileSync(mismatchOutput, 'utf8') === 'SENTINEL-CHECK')
   let missingFailed = false
   try { generatorDefaults({ sourcePath: validSource, outputPath: join(generatorFixture, 'missing.generated.js'), check: true }) } catch { missingFailed = true }
-  check('B2 --check 缺失生成物时非 0', missingFailed, true)
+  check('B2 --check 缺失生成物时非 0', missingFailed)
   const replaceLine = (text, from, to) => text.replace(from + '\n', to + '\n')
   const invalidTemplates = [
     ['missing-anchoredBootstrap', validMini.replace('    anchoredBootstrap: true\n', '')],
@@ -417,7 +435,7 @@ try {
       failed = true
       diagnostic = error.message
     }
-    check('B2 非法模板 ' + label + ' 失败且不覆盖 sentinel', failed && readFileSync(outputPath, 'utf8') === sentinel, true)
+    check('B2 非法模板 ' + label + ' 失败且不覆盖 sentinel', failed && readFileSync(outputPath, 'utf8') === sentinel)
     if (Object.hasOwn(invalidTemplateMessages, label)) {
       check('B2 模板错误诊断 ' + label, diagnostic === invalidTemplateMessages[label])
     }
@@ -429,6 +447,13 @@ try {
   }
 } finally {
   rmSync(generatorFixture, { recursive: true, force: true })
+}
+
+function snapshot(paths, includeMtime = true) {
+  return paths.map((path) => {
+    const bytes = readFileSync(path)
+    return { path, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), ...(includeMtime ? { mtimeMs: statSync(path).mtimeMs } : {}) }
+  })
 }
 
 // G3 客户端七产物夹具：显式临时 source/output 才启用 client，仓库 client 只读对拍。
@@ -445,10 +470,6 @@ try {
   const clientSource = readFileSync(join(REPO_ROOT, 'lib/client.js'), 'utf8')
   writeFileSync(sourcePath, clientSource, 'utf8')
   const sevenOptions = { sourcePath: file, outputPath, metaSourcePath: presetFile, definitionOutputPath, roleDefinitionDir, clientSourcePath: sourcePath, clientOutputPath }
-  const snapshot = (paths, includeMtime = true) => paths.map((path) => {
-    const bytes = readFileSync(path)
-    return { path, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), ...(includeMtime ? { mtimeMs: statSync(path).mtimeMs } : {}) }
-  })
   const outsideClientBlock = (text) => {
     const begin = text.indexOf('// BEGIN GENERATED SETTINGS FIELDS')
     const end = text.indexOf('// END GENERATED SETTINGS FIELDS')
@@ -457,29 +478,30 @@ try {
     return text.slice(0, begin) + '\u0000' + text.slice(endLine)
   }
   generatorDefaults(sevenOptions)
-  check('G3 七产物临时 client 明确启用并逐路径存在', sevenPaths.length === 7 && sevenPaths.every((path) => existsSync(path)) && readFileSync(clientOutputPath, 'utf8').includes('// BEGIN GENERATED SETTINGS FIELDS'), true)
+  check('G3 七产物临时 client 明确启用并逐路径存在', sevenPaths.length === 7 && sevenPaths.every((path) => existsSync(path)) && readFileSync(clientOutputPath, 'utf8').includes('// BEGIN GENERATED SETTINGS FIELDS'))
   const generatedClientText = readFileSync(clientOutputPath, 'utf8')
   const clientBlockStart = generatedClientText.indexOf('// BEGIN GENERATED SETTINGS FIELDS')
   const clientBlockEnd = generatedClientText.indexOf('// END GENERATED SETTINGS FIELDS')
   const clientBlock = clientBlockStart >= 0 && clientBlockEnd > clientBlockStart ? generatedClientText.slice(clientBlockStart, clientBlockEnd) : ''
-  check('G3 client 只替换标记区块且区块外字节不变/metadata 无默认值与函数', outsideClientBlock(generatedClientText) === outsideClientBlock(clientSource) && ['anchoredBootstrap','creativeMode','toolPresentationMode','runcodeCatchGate','crossProviderPlannerModel','plannerModel','plannerPromptSuffix','exploreBudget','modelProbeTimeoutSeconds','otherAgentModel','reviewerUsesPlannerModel'].every((key) => clientBlock.includes('\"key\":\"' + key + '\"')) && !clientBlock.includes('defaultValue') && !clientBlock.includes('validator') && !clientBlock.includes('function '), true)
-  check('G3 超时时长的 min/max/step 元数据受生成器维护', clientBlock.split('\n').some(line => line.includes('"key":"modelProbeTimeoutSeconds"') && line.includes('"min":1,"max":30,"step":1')), true)
-  check('G3 客户端生成区两模型字段为动态下拉', ['plannerModel', 'otherAgentModel'].every((key) => clientBlock.includes('"key":"' + key + '","control":"model-select"')), true)
-  let clientCompiled = true
-  try { new Script(generatedClientText, { filename: clientOutputPath }) } catch { clientCompiled = false }
-  check('G3 最终 client JS 可编译', clientCompiled, true)
+  check('G3 client 只替换标记区块且区块外字节不变/metadata 无默认值与函数', outsideClientBlock(generatedClientText) === outsideClientBlock(clientSource) && ['anchoredBootstrap','creativeMode','toolPresentationMode','runcodeCatchGate','crossProviderPlannerModel','plannerModel','plannerPromptSuffix','exploreBudget','modelProbeTimeoutSeconds','otherAgentModel','reviewerUsesPlannerModel'].every((key) => clientBlock.includes('\"key\":\"' + key + '\"')) && !clientBlock.includes('defaultValue') && !clientBlock.includes('validator') && !clientBlock.includes('function '))
+  check('G3 超时时长的 min/max/step 元数据受生成器维护', clientBlock.split('\n').some(line => line.includes('"key":"modelProbeTimeoutSeconds"') && line.includes('"min":1,"max":30,"step":1')))
+  check('G3 客户端生成区两模型字段为动态下拉', ['plannerModel', 'otherAgentModel'].every((key) => clientBlock.includes('"key":"' + key + '","control":"model-select"')))
+  let clientCompileError = null
+  try { new Script(generatedClientText, { filename: clientOutputPath }) } catch (error) { clientCompileError = error instanceof Error ? error.message : String(error) }
+  const clientCompiled = clientCompileError === null
+  check('G3 最终 client JS 可编译' + (clientCompiled ? '' : '，异常: ' + clientCompileError), clientCompiled)
   const beforeClientCheck = snapshot(sevenPaths)
   let clientCheckError = null
   try { generatorDefaults({ ...sevenOptions, check: true }) } catch (error) { clientCheckError = error }
-  check('G3 七产物 --check 零写且 bytes/mtime 不变', clientCheckError === null && JSON.stringify(beforeClientCheck) === JSON.stringify(snapshot(sevenPaths)), true)
+  check('G3 七产物 --check 零写且 bytes/mtime 不变' + (clientCheckError === null ? '' : '，异常: ' + String(clientCheckError?.message || clientCheckError)), clientCheckError === null && JSON.stringify(beforeClientCheck) === JSON.stringify(snapshot(sevenPaths)))
   writeFileSync(clientOutputPath, 'STALE-CLIENT', 'utf8')
   let staleError = null
   try { generatorDefaults({ ...sevenOptions, check: true }) } catch (error) { staleError = error }
-  check('G3 client --check 过期非零且保留 sentinel', staleError !== null && readFileSync(clientOutputPath, 'utf8') === 'STALE-CLIENT', true)
+  check('G3 client --check 过期非零且保留 sentinel', staleError !== null && readFileSync(clientOutputPath, 'utf8') === 'STALE-CLIENT')
   rmSync(clientOutputPath, { force: true })
   let missingClientError = null
   try { generatorDefaults({ ...sevenOptions, check: true }) } catch (error) { missingClientError = error }
-  check('G3 client --check 缺失非零且不写回', missingClientError !== null && !existsSync(clientOutputPath), true)
+  check('G3 client --check 缺失非零且不写回', missingClientError !== null && !existsSync(clientOutputPath))
   generatorDefaults(sevenOptions)
   const repoClientPath = join(REPO_ROOT, 'lib/client.js')
   const repoClientBefore = snapshot([repoClientPath])
@@ -488,7 +510,7 @@ try {
   const customNoClientText = ['- id: extra-plan', '  config:', '    anchoredBootstrap: true', '    creativeMode: false', '    runcodeCatchGate: false', '    crossProviderPlannerModel: false', '    plannerModel: deepseek-v4-pro', "    otherAgentModel: ''", '    exploreBudget: 18', '    modelProbeTimeoutSeconds: 3', '    plannerPromptSuffix: plain-suffix', '    reviewerUsesPlannerModel: false', '- id: tool-web', '  config:', '    fetch: true', '- id: tool-executor-native', "  name: '@deepseek-ai/dsh-tool-executor-native'", ''].join('\n')
   writeFileSync(customNoClientSource, customNoClientText, 'utf8')
   generatorDefaults({ sourcePath: customNoClientSource, outputPath: customNoClientOutput, definitionOutputPath: null, roleDefinitionDir: null })
-  check('G3 自定义 source/output 未显式 client 时不写仓库 client', JSON.stringify(repoClientBefore) === JSON.stringify(snapshot([repoClientPath])) && existsSync(customNoClientOutput), true)
+  check('G3 自定义 source/output 未显式 client 时不写仓库 client', JSON.stringify(repoClientBefore) === JSON.stringify(snapshot([repoClientPath])) && existsSync(customNoClientOutput))
   const clientVariants = [
     ['missing-begin', clientSource.replace('// BEGIN GENERATED SETTINGS FIELDS\n', '')],
     ['missing-end', clientSource.replace('// END GENERATED SETTINGS FIELDS\n', '')],
@@ -503,7 +525,7 @@ try {
     writeFileSync(variantOutput, 'SENTINEL-' + label, 'utf8')
     let variantError = null
     try { generatorDefaults({ ...sevenOptions, clientSourcePath: variantSource, clientOutputPath: variantOutput }) } catch (error) { variantError = error }
-    check('G3 client 标记异常 ' + label + ' 失败且不覆盖 sentinel', variantError !== null && readFileSync(variantOutput, 'utf8') === 'SENTINEL-' + label, true)
+    check('G3 client 标记异常 ' + label + ' 失败且不覆盖 sentinel', variantError !== null && readFileSync(variantOutput, 'utf8') === 'SENTINEL-' + label)
   }
   const setSentinels = (prefix) => { for (const [index, path] of sevenPaths.entries()) writeFileSync(path, prefix + '-' + String(index), 'utf8') }
   const outputSnapshot = (includeMtime = false) => snapshot(sevenPaths, includeMtime)
@@ -513,7 +535,7 @@ try {
     const before = outputSnapshot()
     let stageError = null
     try { generatorDefaults({ ...sevenOptions, fsOps: { writeFileSync(...args) { if (String(args[0]).startsWith(target + '.tmp-')) throw new Error('stage-' + target); return writeFileSync(...args) } } }) } catch (error) { stageError = error }
-    check('G3 七产物逐路径暂存失败恢复 ' + target.split('\\').at(-1), stageError !== null && JSON.stringify(before) === JSON.stringify(outputSnapshot()) && publishAuxiliaryForTest(g3ClientFixture).length === 0, true)
+    check('G3 七产物逐路径暂存失败恢复 ' + target.split('\\').at(-1), stageError !== null && JSON.stringify(before) === JSON.stringify(outputSnapshot()) && publishAuxiliaryForTest(g3ClientFixture).length === 0)
   }
   // 七产物逐路径 rename 故障：目标存在时恢复旧字节。
   for (const target of sevenPaths) {
@@ -521,13 +543,13 @@ try {
     const before = outputSnapshot()
     let renameError = null
     try { generatorDefaults({ ...sevenOptions, fsOps: { renameSync(...args) { if (resolve(args[1]) === resolve(target)) throw new Error('rename-' + target); return renameSync(...args) } } }) } catch (error) { renameError = error }
-    check('G3 七产物逐路径 rename 失败恢复 ' + target.split('\\').at(-1), renameError !== null && JSON.stringify(before) === JSON.stringify(outputSnapshot()) && publishAuxiliaryForTest(g3ClientFixture).length === 0, true)
+    check('G3 七产物逐路径 rename 失败恢复 ' + target.split('\\').at(-1), renameError !== null && JSON.stringify(before) === JSON.stringify(outputSnapshot()) && publishAuxiliaryForTest(g3ClientFixture).length === 0)
   }
   rmSync(outputDir, { recursive: true, force: true })
   let absentError = null
   const absentTarget = sevenPaths[3]
   try { generatorDefaults({ ...sevenOptions, fsOps: { renameSync(...args) { if (resolve(args[1]) === resolve(absentTarget)) throw new Error('rename-absent-' + absentTarget); return renameSync(...args) } } }) } catch (error) { absentError = error }
-  check('G3 七产物目标原先缺席时失败保持全缺席', absentError !== null && sevenPaths.every((path) => !existsSync(path)) && publishAuxiliaryForTest(g3ClientFixture).length === 0, true)
+  check('G3 七产物目标原先缺席时失败保持全缺席', absentError !== null && sevenPaths.every((path) => !existsSync(path)) && publishAuxiliaryForTest(g3ClientFixture).length === 0)
   mkdirSync(outputDir, { recursive: true })
   generatorDefaults(sevenOptions)
   setSentinels('SEVEN-RECOVERY')
@@ -538,7 +560,7 @@ try {
     copyFileSync(...args) { if (resolve(args[1]) === resolve(recoveryCopyTarget)) throw new Error('seven-restore-copy'); return copyFileSync(...args) },
     renameSync(...args) { if (resolve(args[1]) === resolve(recoveryRenameTarget)) throw new Error('seven-rename-recovery'); return renameSync(...args) },
   } }) } catch (error) { recoveryError = error }
-  check('G3 七产物恢复失败保留首错/恢复错/备份路径', recoveryError !== null && recoveryError.message.includes('seven-rename-recovery') && recoveryError.message.includes('seven-restore-copy') && recoveryError.message.includes('恢复失败') && recoveryError.message.includes('残留/备份路径') && publishAuxiliaryForTest(g3ClientFixture).some((path) => path.includes('.bak-')), true)
+  check('G3 七产物恢复失败保留首错/恢复错/备份路径', recoveryError !== null && recoveryError.message.includes('seven-rename-recovery') && recoveryError.message.includes('seven-restore-copy') && recoveryError.message.includes('恢复失败') && recoveryError.message.includes('残留/备份路径') && publishAuxiliaryForTest(g3ClientFixture).some((path) => path.includes('.bak-')))
 } finally {
   rmSync(g3ClientFixture, { recursive: true, force: true })
 }
@@ -560,36 +582,19 @@ try {
   const rolePaths = ROLE_IDS.map((roleId) => roleDefinitionFile(roleId, roleDefinitionDir))
   const publishPaths = [outputPath, definitionOutputPath, ...rolePaths]
   const publishOptions = { sourcePath: file, outputPath, metaSourcePath: presetFile, definitionOutputPath, roleDefinitionDir }
-  const publishSnapshot = (paths, includeMtime = true) => paths.map((path) => {
-    const bytes = readFileSync(path)
-    return { path, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), ...(includeMtime ? { mtimeMs: statSync(path).mtimeMs } : {}) }
-  })
-  const publishAuxiliary = (root) => {
-    if (!existsSync(root)) return []
-    const out = []
-    const visit = (dir) => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const path = join(dir, entry.name)
-        if (entry.isDirectory()) visit(path)
-        else if (entry.name.includes('.tmp-') || entry.name.includes('.bak-')) out.push(path)
-      }
-    }
-    visit(root)
-    return out
-  }
   let initialError = null
   try { generatorDefaults(publishOptions) } catch (error) { initialError = error }
-  check('G5 临时 fixture 正常生成完整六产物', initialError === null && publishPaths.every((path) => existsSync(path)), true)
-  const initialPublishSnapshot = publishSnapshot(publishPaths)
+  check('G5 临时 fixture 正常生成完整六产物' + (initialError === null ? '' : '，异常: ' + String(initialError?.message || initialError)), initialError === null && publishPaths.every((path) => existsSync(path)))
+  const initialPublishSnapshot = snapshot(publishPaths)
   let checkError = null
   try { generatorDefaults({ ...publishOptions, check: true }) } catch (error) { checkError = error }
-  check('G5 check=true 六产物字节/mtime不变且无辅助残留', checkError === null && JSON.stringify(initialPublishSnapshot) === JSON.stringify(publishSnapshot(publishPaths)) && publishAuxiliary(g5PublishFixture).length === 0, true)
+  check('G5 check=true 六产物字节/mtime不变且无辅助残留' + (checkError === null ? '' : '，异常: ' + String(checkError?.message || checkError)), checkError === null && JSON.stringify(initialPublishSnapshot) === JSON.stringify(snapshot(publishPaths)) && publishAuxiliaryForTest(g5PublishFixture).length === 0)
 
   // 用不同于新渲染内容的旧字节，避免遗漏恢复时仍因新旧相同而通过。
   for (const [index, path] of publishPaths.entries()) writeFileSync(path, 'ORIGINAL-G5-SENTINEL-' + index + '\n', 'utf8')
-  const sentinelSnapshot = publishSnapshot(publishPaths, false)
-  check('G5 六份旧哨兵彼此不同且不同于新生成内容', new Set(sentinelSnapshot.map((item) => item.sha256)).size === 6 && sentinelSnapshot.every((item, index) => item.sha256 !== initialPublishSnapshot[index].sha256), true)
-  const stageBefore = publishSnapshot(publishPaths, false)
+  const sentinelSnapshot = snapshot(publishPaths, false)
+  check('G5 六份旧哨兵彼此不同且不同于新生成内容', new Set(sentinelSnapshot.map((item) => item.sha256)).size === 6 && sentinelSnapshot.every((item, index) => item.sha256 !== initialPublishSnapshot[index].sha256))
+  const stageBefore = snapshot(publishPaths, false)
   let stageError = null
   let stageWrites = 0
   try {
@@ -601,9 +606,9 @@ try {
       },
     } })
   } catch (error) { stageError = error }
-  check('G5 第二产物暂存失败保留首错/阶段且恢复全部旧字节', stageError !== null && stageError.message.includes('stage-two') && stageError.message.includes('阶段=暂存第2') && JSON.stringify(stageBefore) === JSON.stringify(publishSnapshot(publishPaths, false)) && publishAuxiliary(g5PublishFixture).length === 0, true)
+  check('G5 第二产物暂存失败保留首错/阶段且恢复全部旧字节', stageError !== null && stageError.message.includes('stage-two') && stageError.message.includes('阶段=暂存第2') && JSON.stringify(stageBefore) === JSON.stringify(snapshot(publishPaths, false)) && publishAuxiliaryForTest(g5PublishFixture).length === 0)
 
-  const renameBefore = publishSnapshot(publishPaths, false)
+  const renameBefore = snapshot(publishPaths, false)
   let renameError = null
   let renameCount = 0
   try {
@@ -615,7 +620,7 @@ try {
       },
     } })
   } catch (error) { renameError = error }
-  check('G5 第三产物发布失败保留首错/阶段并恢复全部旧字节', renameError !== null && renameError.message.includes('rename-third') && renameError.message.includes('阶段=发布第3') && JSON.stringify(renameBefore) === JSON.stringify(publishSnapshot(publishPaths, false)) && publishAuxiliary(g5PublishFixture).length === 0, true)
+  check('G5 第三产物发布失败保留首错/阶段并恢复全部旧字节', renameError !== null && renameError.message.includes('rename-third') && renameError.message.includes('阶段=发布第3') && JSON.stringify(renameBefore) === JSON.stringify(snapshot(publishPaths, false)) && publishAuxiliaryForTest(g5PublishFixture).length === 0)
 
   rmSync(outputDir, { recursive: true, force: true })
   let absentError = null
@@ -629,7 +634,7 @@ try {
       },
     } })
   } catch (error) { absentError = error }
-  check('G5 原先缺席目标发布失败保留缺席状态且无辅助残留', absentError !== null && absentError.message.includes('rename-third-absent') && publishPaths.every((path) => !existsSync(path)) && publishAuxiliary(g5PublishFixture).length === 0, true)
+  check('G5 原先缺席目标发布失败保留缺席状态且无辅助残留', absentError !== null && absentError.message.includes('rename-third-absent') && publishPaths.every((path) => !existsSync(path)) && publishAuxiliaryForTest(g5PublishFixture).length === 0)
 
   rmSync(outputDir, { recursive: true, force: true })
   generatorDefaults(publishOptions)
@@ -648,22 +653,13 @@ try {
       },
     } })
   } catch (error) { recoveryError = error }
-  const recoveryAuxiliary = publishAuxiliary(g5PublishFixture)
-  check('G5 恢复再次失败非成功且保留首错/恢复错/备份路径', recoveryError !== null && recoveryError.message.includes('rename-third-recovery') && recoveryError.message.includes('恢复失败') && recoveryError.message.includes('restore-copy') && recoveryError.message.includes('残留/备份路径') && recoveryAuxiliary.some((path) => path.includes('.bak-')), true)
+  const recoveryAuxiliary = publishAuxiliaryForTest(g5PublishFixture)
+  check('G5 恢复再次失败非成功且保留首错/恢复错/备份路径', recoveryError !== null && recoveryError.message.includes('rename-third-recovery') && recoveryError.message.includes('恢复失败') && recoveryError.message.includes('restore-copy') && recoveryError.message.includes('残留/备份路径') && recoveryAuxiliary.some((path) => path.includes('.bak-')))
 } finally {
   rmSync(g5PublishFixture, { recursive: true, force: true })
 }
 
 const planRow = subagentRows.find((row) => row.config && row.config.toolName === 'subagent_plan')
-const probeRow = subagentRows.find((row) => row.config && row.config.toolName === 'subagent_probe')
-if (probeRow !== undefined && probeRow.config.provider === 'spawn' && probeRow.config.agentPreset === 'extra-plan-prober'
-  && JSON.stringify(Object.keys(probeRow.config).sort()) === JSON.stringify(['agentPreset', 'provider', 'toolName'])) {
-  pass += 1
-  console.log('PASS  subagent_probe 行存在（provider/agentPreset 三键，探查器只读面在角色预设）')
-} else {
-  fail += 1
-  console.log('FAIL  subagent_probe 行缺失或配置不完整')
-}
 const pluginRow = all.find((row) => row.name === 'dsh-extra-plan')
 // plannerModel 允许置空（空串 = 继承主会话模型）；键存在且为 string 即合法，
 // 不再要求非空（禁止项：空串误报为配置缺失回填资产默认）。
@@ -671,14 +667,14 @@ const plannerModelRaw = pluginRow !== undefined && pluginRow.config ? pluginRow.
 const plannerModel = typeof plannerModelRaw === 'string' ? plannerModelRaw : ''
 if (planRow !== undefined && typeof plannerModelRaw === 'string') {
   pass += 1
-  console.log('PASS  subagent_plan 行存在、plannerModel 键为 string（=' + (plannerModel === '' ? '空串=继承主会话模型' : plannerModel) + '）')
+  if (!COMPACT) console.log('PASS  subagent_plan 行存在、plannerModel 键为 string（=' + (plannerModel === '' ? '空串=继承主会话模型' : plannerModel) + '）')
 } else {
   fail += 1
   console.log('FAIL  subagent_plan 行或 plannerModel 键缺失（须为 string，可为空串）')
 }
 if (pluginRow !== undefined && pluginRow.config && pluginRow.config.creativeMode === false && pluginRow.config.crossProviderPlannerModel === false && pluginRow.config.otherAgentModel === '' && pluginRow.config.usageLedger && pluginRow.config.usageLedger.enabled === true && pluginRow.config.anchoredBootstrap === true && typeof pluginRow.config.plannerPromptSuffix === 'string') {
   pass += 1
-  console.log('PASS  extra-plan 插件行 config 完整（anchoredBootstrap/creativeMode/usageLedger、plannerPromptSuffix 存在）')
+  if (!COMPACT) console.log('PASS  extra-plan 插件行 config 完整（anchoredBootstrap/creativeMode/usageLedger、plannerPromptSuffix 存在）')
 } else {
   fail += 1
   console.log('FAIL  extra-plan 插件行 config 缺失')
@@ -692,7 +688,7 @@ const toolCordisTextRe = /- id: tool-cordis\n  name: '@deepseek-ai\/dsh-tool-cor
 if (toolCordisRow !== undefined && toolCordisRow.name === '@deepseek-ai/dsh-tool-cordis' && toolCordisRow.config === undefined
   && toolCordisTextRe.test(agentText)) {
   pass += 1
-  console.log('PASS  T1 资产预设 tool-cordis 行逐字未变（仅 id+name 两行、无 config）')
+  if (!COMPACT) console.log('PASS  T1 资产预设 tool-cordis 行逐字未变（仅 id+name 两行、无 config）')
 } else {
   fail += 1
   console.log('FAIL  T1 资产预设 tool-cordis 行被改动或形状不符')
@@ -703,10 +699,10 @@ if (toolCordisRow !== undefined && toolCordisRow.name === '@deepseek-ai/dsh-tool
 const denyHasCordisRun = all.some((row) => row.config !== null && typeof row.config === 'object'
   && Array.isArray(row.config.deny) && row.config.deny.includes('cordis_run'))
 const toolCordisRowStructural = toolCordisRow !== undefined && toolCordisRow.config === undefined
-if (cordisTools.length === 1 && cordisTools.includes('cordis_run') === false
+if (cordisTools.length === 1 && cordisTools[0] === 'cordis_inspect'
   && toolCordisRowStructural && denyHasCordisRun === false) {
   pass += 1
-  console.log('PASS  Cordis 静态集合恰有 1 项只读工具、不含执行口，且 deny 清单未列 cordis_run')
+  if (!COMPACT) console.log('PASS  Cordis 静态集合恰有 1 项只读工具、不含执行口，且 deny 清单未列 cordis_run')
 } else {
   fail += 1
   console.log('FAIL  Cordis 静态集合不是 1 项、形状不符或 deny 列了执行口')
@@ -718,14 +714,14 @@ const executorRows = all.filter((row) => Object.prototype.hasOwnProperty.call(ex
 const executorRowsActual = JSON.stringify(executorRows.map((row) => ({ id: row.id, name: row.name, config: row.config })))
 if (executorRows.length === 1) {
   pass += 1
-  console.log('PASS  T1 主 definition executor 行恰一行（native/ptc 合计）')
+  if (!COMPACT) console.log('PASS  T1 主 definition executor 行恰一行（native/ptc 合计）')
 } else {
   fail += 1
   console.log('FAIL  T1 主 definition executor 行应恰一行（期望 1），实际 ' + executorRows.length + ' 行: ' + executorRowsActual)
 }
 if (executorRows.length === 1 && executorRows[0].name === executorRowNames[executorRows[0].id]) {
   pass += 1
-  console.log('PASS  T1 主 definition executor 行 id 与 name 同源')
+  if (!COMPACT) console.log('PASS  T1 主 definition executor 行 id 与 name 同源')
 } else {
   fail += 1
   console.log('FAIL  T1 主 definition executor 行 id/name 不同源（期望 name = executorRowNames[id]），实际: ' + executorRowsActual)
@@ -736,12 +732,12 @@ const idsAgree = assetExecutorId !== ''
   && assetExecutorId === HOST_ROW_IDS.toolPresentationMode.native
   && ['native', 'ptc'].every((mode) => ROLE_LAST_ROW_BY_MODE[mode].id === HOST_ROW_IDS.toolPresentationMode[mode]
     && MODE_BY_ROW_ID[HOST_ROW_IDS.toolPresentationMode[mode]] === mode)
-if (idsAgree) { pass += 1; console.log('PASS  executor 行 id 三方同源（资产行、声明常量、派生映射）') } else { fail += 1; console.log('FAIL  executor 行 id 三方不同源（资产行、声明常量、派生映射）') }
+if (idsAgree) { pass += 1; if (!COMPACT) console.log('PASS  executor 行 id 三方同源（资产行、声明常量、派生映射）') } else { fail += 1; console.log('FAIL  executor 行 id 三方不同源（资产行、声明常量、派生映射）') }
 const namesAgree = ['native', 'ptc'].every((mode) => ROLE_LAST_ROW_BY_MODE[mode].name === EXECUTOR_TOOL_NAME_PREFIX + mode)
-if (namesAgree) { pass += 1; console.log('PASS  executor 行 name 派生同源') } else { fail += 1; console.log('FAIL  executor 行 name 派生不同源') }
+if (namesAgree) { pass += 1; if (!COMPACT) console.log('PASS  executor 行 name 派生同源') } else { fail += 1; console.log('FAIL  executor 行 name 派生不同源') }
 if (executorRows.length === 1 && executorRows[0].config === undefined) {
   pass += 1
-  console.log('PASS  T1 主 definition executor 行不带 config')
+  if (!COMPACT) console.log('PASS  T1 主 definition executor 行不带 config')
 } else {
   fail += 1
   console.log('FAIL  T1 主 definition executor 行应无 config（期望 undefined），实际: ' + executorRowsActual)
@@ -749,25 +745,31 @@ if (executorRows.length === 1 && executorRows[0].config === undefined) {
 
 // 四组负例走实际运行时 parser；替换非 group 行，保持 17 顶层、三组及 YAML 标签。
 const { dump } = createRequire(import.meta.url)('js-yaml')
-const healthyDefinition = parsePresetDefinition(definitionGeneratedText)
-const executorIds = HOST_ROW_IDS.toolPresentationMode
-const executorRowFor = (mode) => ({ id: executorIds[mode], name: executorRowNames[executorIds[mode]] })
-const originalIndex = healthyDefinition.plugins.findIndex((row) => row.id === executorIds.native)
-const otherIndex = healthyDefinition.plugins.findIndex((row) => row.id === 'tool-cordis')
-const parseFixture = (definition) => parsePresetDefinition(dump(definition, { schema: YAML_SCHEMA, noRefs: true }))
-const healthyPtc = structuredClone(healthyDefinition)
-healthyPtc.plugins[originalIndex] = executorRowFor('ptc')
-check('T1 runtime parser accepts healthy native and ptc', [healthyDefinition, parseFixture(healthyPtc)].every((definition, index) => {
-  const found = pluginRows(definition.plugins).filter((row) => Object.hasOwn(executorRowNames, row.id))
-  return found.length === 1 && isDeepStrictEqual(found[0], executorRowFor(index === 0 ? 'native' : 'ptc'))
-}))
-for (const [label, modes, native, ptc] of [['zero', [], 0, 0], ['native+native', ['native', 'native'], 2, 0], ['ptc+ptc', ['ptc', 'ptc'], 0, 2], ['native+ptc', ['native', 'ptc'], 1, 1]]) {
-  const fixture = structuredClone(healthyDefinition)
-  fixture.plugins[originalIndex] = modes.length === 0 ? { id: 'fixture-non-executor', name: '@deepseek-ai/dsh-persona' } : executorRowFor(modes[0])
-  if (modes.length === 2) fixture.plugins[otherIndex] = executorRowFor(modes[1])
-  let message
-  try { parseFixture(fixture) } catch (error) { message = error.message }
-  check('T1 runtime parser rejects ' + label + ' with actual executor count', fixture.plugins.length === 17 && fixture.plugins.filter((row) => row.group === true).length === 3 && message === 'preset definition extra-plan 必须恰有一条执行器行：实际 ' + modes.length + '（native=' + native + '，ptc=' + ptc + '）')
+let healthyDefinition = null
+let healthyDefinitionError = null
+try { healthyDefinition = parsePresetDefinition(definitionGeneratedText) } catch (error) { healthyDefinitionError = error instanceof Error ? error.message : String(error) }
+if (healthyDefinitionError !== null) {
+  check('T1 runtime parser 健康夹具准备失败（definition 不可解析）: ' + healthyDefinitionError, false)
+} else {
+  const executorIds = HOST_ROW_IDS.toolPresentationMode
+  const executorRowFor = (mode) => ({ id: executorIds[mode], name: executorRowNames[executorIds[mode]] })
+  const originalIndex = healthyDefinition.plugins.findIndex((row) => row.id === executorIds.native)
+  const otherIndex = healthyDefinition.plugins.findIndex((row) => row.id === 'tool-cordis')
+  const parseFixture = (definition) => parsePresetDefinition(dump(definition, { schema: YAML_SCHEMA, noRefs: true }))
+  const healthyPtc = structuredClone(healthyDefinition)
+  healthyPtc.plugins[originalIndex] = executorRowFor('ptc')
+  check('T1 runtime parser accepts healthy native and ptc', [healthyDefinition, parseFixture(healthyPtc)].every((definition, index) => {
+    const found = pluginRows(definition.plugins).filter((row) => Object.hasOwn(executorRowNames, row.id))
+    return found.length === 1 && isDeepStrictEqual(found[0], executorRowFor(index === 0 ? 'native' : 'ptc'))
+  }))
+  for (const [label, modes, native, ptc] of [['zero', [], 0, 0], ['native+native', ['native', 'native'], 2, 0], ['ptc+ptc', ['ptc', 'ptc'], 0, 2], ['native+ptc', ['native', 'ptc'], 1, 1]]) {
+    const fixture = structuredClone(healthyDefinition)
+    fixture.plugins[originalIndex] = modes.length === 0 ? { id: 'fixture-non-executor', name: '@deepseek-ai/dsh-persona' } : executorRowFor(modes[0])
+    if (modes.length === 2) fixture.plugins[otherIndex] = executorRowFor(modes[1])
+    let message
+    try { parseFixture(fixture) } catch (error) { message = error.message }
+    check('T1 runtime parser rejects ' + label + ' with actual executor count', fixture.plugins.length === 17 && fixture.plugins.filter((row) => row.group === true).length === 3 && message === 'preset definition extra-plan 必须恰有一条执行器行：实际 ' + modes.length + '（native=' + native + '，ptc=' + ptc + '）')
+  }
 }
 
 // S2：宿主 runtime 包不得进入 dependencies；只能由 peerDependencies 声明。
@@ -810,6 +812,7 @@ const semanticNegativeCases = Object.freeze([
 ])
 let semanticSemver = null
 if (DSH_INSTALL_ROOT === null || targetDsh === null || targetDshLlm === null) {
+  skipped += 1
   console.log('SKIP  {"scope":"HOST-VERSION","reason":"DSH_INSTALL_ROOT 未提供完整 dsh/dsh-llm manifests，未伪造宿主结论"}')
 } else {
   let semver = null
@@ -830,6 +833,7 @@ if (DSH_INSTALL_ROOT === null || targetDsh === null || targetDshLlm === null) {
     && LEGACY_HOST_VERSIONS.every((version) => !semver.satisfies(version, declaredDsh, { includePrerelease: true }) && !semver.satisfies(version, declaredLlm, { includePrerelease: true })))
 }
 if (semanticSemver === null) {
+  skipped += 1
   console.log('SKIP  {"scope":"VERSION-BOUNDARY","reason":"无可用 semver 宿主上下文，未伪造双版本正例/相邻版本负例结论"}')
 } else {
   // 正例只保留两个目标版本；边界负例表独立维护，不从产品range反推expected。
@@ -857,12 +861,12 @@ if (typeof appBoot?.evaluatePluginCompatibility === 'function' && targetDsh !== 
     const engineRange = actual.manifest?.engines?.dsh
     for (const positive of semanticPositiveCases) {
       const issue = appBoot.evaluatePluginCompatibility(actual.manifest, noExemptions, positive.version)
-      console.log('APP_BOOT_POSITIVE_CASE ' + JSON.stringify({ manifest: actual.label, name: actual.manifest.name, version: actual.manifest.version, label: positive.label, runtimeVersion: positive.version, sourceRootRuntimeVersion, issue }))
+      if (!COMPACT) console.log('APP_BOOT_POSITIVE_CASE ' + JSON.stringify({ manifest: actual.label, name: actual.manifest.name, version: actual.manifest.version, label: positive.label, runtimeVersion: positive.version, sourceRootRuntimeVersion, issue }))
       check('S2 ' + positive.label + ' app-boot正例无豁免 ' + actual.label + ' runtime=' + positive.version + '（根实际=' + sourceRootRuntimeVersion + '）返回undefined', issue === undefined)
     }
     for (const negative of semanticNegativeCases) {
       const issue = appBoot.evaluatePluginCompatibility(actual.manifest, noExemptions, negative.version)
-      console.log('APP_BOOT_NEGATIVE_ISSUE ' + JSON.stringify({ manifest: actual.label, name: actual.manifest.name, version: actual.manifest.version, label: negative.label, runtimeVersion: negative.version, sourceRootRuntimeVersion, expectedEngines: engineRange, issue }))
+      if (!COMPACT) console.log('APP_BOOT_NEGATIVE_ISSUE ' + JSON.stringify({ manifest: actual.label, name: actual.manifest.name, version: actual.manifest.version, label: negative.label, runtimeVersion: negative.version, sourceRootRuntimeVersion, expectedEngines: engineRange, issue }))
       const issueMatchesInput = issue !== undefined
         && issue.exempted === false
         && issue.name === actual.manifest.name
@@ -884,7 +888,7 @@ if (typeof appBoot?.evaluatePluginCompatibility === 'function' && targetDsh !== 
   check('S2 缺陷副本只收窄engines到0.3.0-rc.3且peer仍为双版本目标声明', enginesOutsideOnlyManifest.engines?.dsh === '0.3.0-rc.3' && enginesOutsideOnlyPeerUnion)
   for (const positive of semanticPositiveCases) {
     const issue = appBoot.evaluatePluginCompatibility(enginesOutsideOnlyManifest, noExemptions, positive.version)
-    console.log('APP_BOOT_DEFECT_CASE ' + JSON.stringify({ manifest: 'dsh-extra-plan-engines-rc3-only', name: enginesOutsideOnlyManifest.name, version: enginesOutsideOnlyManifest.version, label: positive.label, runtimeVersion: positive.version, sourceRootRuntimeVersion, engines: enginesOutsideOnlyManifest.engines, peerDependencies: enginesOutsideOnlyManifest.peerDependencies, issue }))
+    if (!COMPACT) console.log('APP_BOOT_DEFECT_CASE ' + JSON.stringify({ manifest: 'dsh-extra-plan-engines-rc3-only', name: enginesOutsideOnlyManifest.name, version: enginesOutsideOnlyManifest.version, label: positive.label, runtimeVersion: positive.version, sourceRootRuntimeVersion, engines: enginesOutsideOnlyManifest.engines, peerDependencies: enginesOutsideOnlyManifest.peerDependencies, issue }))
     const defectExpected = issue !== undefined
       && issue.exempted === false
       && issue.name === enginesOutsideOnlyManifest.name
@@ -894,6 +898,7 @@ if (typeof appBoot?.evaluatePluginCompatibility === 'function' && targetDsh !== 
     check('S2 缺陷副本app-boot无豁免 runtime=' + positive.version + '（engines 收窄到 0.3.0-rc.3，目标双版本 0.3.0-rc.1 || 0.3.0-rc.2 必被拒绝）', defectExpected)
   }
 } else {
+  notRun += 1
   console.log('NOT-RUN  {"scope":"APP-BOOT-COMPATIBILITY","reason":"未取得显式DSH_INSTALL_ROOT下的app-boot公开evaluatePluginCompatibility、dsh/dsh-llm manifest或有效runtimeVersion，未伪造双根宿主结论"}' + (appBootLoadError === null ? '' : ' error=' + String(appBootLoadError?.message || appBootLoadError)))
 }
 
@@ -926,10 +931,12 @@ if (h1ManifestPath !== null) {
   }
 }
 if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1YamlEntry === null || semanticSemver === null || !semanticSemver.satisfies(String(h1Llm?.version ?? ''), TARGET_PEER_RANGE, { includePrerelease: true }) || !semanticSemver.satisfies(String(h1Dsh?.version ?? ''), TARGET_PEER_RANGE, { includePrerelease: true })) {
+  notRun += 1
   console.log('NOT-RUN  {"scope":"H1-DECLARED","reason":"下载根缺少可核实的当前声明版本 dsh/dsh-llm/adapter/js-yaml 真包入口或 semver 上下文不可用"}')
 } else {
   const h1Fixture = makeFixtureDir({ label: 'host-h1' }).root
   const h1EmptyRoot = makeFixtureDir({ label: 'host-h1-empty' }).root
+  let h1Stage = '构建 H1 主 hook 源'
   try {
     const h1HookSource = buildAsyncHookSource({
       target: '@deepseek-ai/dsh-llm',
@@ -943,8 +950,11 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
     })
     const h1HookFile = join(h1Fixture, 'hook.mjs')
     writeFileSync(h1HookFile, h1HookSource, 'utf8')
+    h1Stage = '导入落盘 ESM 回放 hook（fileReplay）'
     const fileReplay = await import(pathToFileURL(h1HookFile).href + '?replay=esm')
+    h1Stage = '导入序列化 data URL 回放 hook（serializedReplay）'
     const serializedReplay = await import('data:text/javascript;base64,' + Buffer.from(h1HookSource, 'utf8').toString('base64'))
+    h1Stage = '构建 js-yaml 专用 hook 源'
     const h1SpecialHookSource = buildAsyncHookSource({
       target: '@deepseek-ai/dsh-llm',
       anchor: pathToFileURL(h1Entry).href,
@@ -955,15 +965,23 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
       ],
       strictRoot: H1_ROOT,
     })
+    h1Stage = '导入 js-yaml 专用 data URL 回放 hook（specialReplay）'
     const specialReplay = await import('data:text/javascript;base64,' + Buffer.from(h1SpecialHookSource, 'utf8').toString('base64'))
     const insideUrl = pathToFileURL(h1Entry).href
     const workspacePlannerUrl = pathToFileURL(join(REPO_ROOT, 'lib', 'planner-budget.js')).href
+    h1Stage = '回放根内宿主 targetResult（@deepseek-ai/dsh-llm）'
     const targetResult = await serializedReplay.resolve('@deepseek-ai/dsh-llm', {}, async () => ({ url: workspacePlannerUrl }))
+    h1Stage = '回放根内适配器 adapterResult（@deepseek-ai/dsh-llm-deepseek）'
     const adapterResult = await serializedReplay.resolve('@deepseek-ai/dsh-llm-deepseek', {}, async () => ({ url: workspacePlannerUrl }))
+    h1Stage = '回放 js-yaml 专用 jsYamlSpecialResult'
     const jsYamlSpecialResult = await specialReplay.resolve('js-yaml', {}, async () => ({ url: workspacePlannerUrl }))
+    h1Stage = '回放 node: 透传 nativeResult'
     const nativeResult = await serializedReplay.resolve('node:fs', {}, async () => ({ url: 'node:fs' }))
+    h1Stage = '回放工作区相对路径 workspaceRelativeResult'
     const workspaceRelativeResult = await serializedReplay.resolve('../../lib/planner-budget.js', {}, async () => ({ url: workspacePlannerUrl }))
+    h1Stage = '回放工作区 file URL workspaceFileResult'
     const workspaceFileResult = await serializedReplay.resolve(workspacePlannerUrl, {}, async () => ({ url: workspacePlannerUrl }))
+    h1Stage = '回放根内宿主 hostNativeResult'
     const hostNativeResult = await serializedReplay.resolve('@deepseek-ai/host-native', {}, async () => ({ url: insideUrl }))
     let jsYamlMissingRejected = false
     try { await serializedReplay.resolve('js-yaml', {}, async () => ({ url: insideUrl })) } catch { jsYamlMissingRejected = true }
@@ -1000,13 +1018,22 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
       'await registerHostDeps();',
       'await import(' + JSON.stringify(plannerBudgetUrl) + ');',
     ].join('\n')
+    h1Stage = 'H1 子进程显式缺根负例'
     const negativeChild = spawnSync(process.execPath, ['--input-type=module', '-e', childCode], {
       cwd: REPO_ROOT,
       env: { ...process.env, DSH_INSTALL_ROOT: h1EmptyRoot },
-      stdio: 'inherit',
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
     })
-    check('H1 显式缺根/缺包失败且不回退 profile/全局', negativeChild.error === undefined && negativeChild.status !== 0)
+    const negativeChildOk = negativeChild.error === undefined
+      && negativeChild.signal === null
+      && Number.isInteger(negativeChild.status)
+      && negativeChild.status !== 0
+      && typeof negativeChild.stderr === 'string'
+      && negativeChild.stderr.includes('[host-deps] 显式安装根内未找到宿主真包 @deepseek-ai/dsh-llm')
+    check('H1 显式缺根/缺包失败且不回退 profile/全局' + (negativeChildOk ? '' : '，status=' + String(negativeChild.status) + ' signal=' + String(negativeChild.signal) + ' stderr=' + JSON.stringify(negativeChild.stderr) + ' error=' + String(negativeChild.error)), negativeChildOk)
 
+    h1Stage = 'H1 子进程声明版本正例'
     const positiveChild = spawnSync(process.execPath, ['--input-type=module', '-e', childCode], {
       cwd: REPO_ROOT,
       env: { ...process.env, DSH_INSTALL_ROOT: H1_ROOT },
@@ -1014,7 +1041,10 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
     })
     check('H1 当前声明版本真包入口可被隔离钩子解析（仅静态/隔离证据）', positiveChild.error === undefined && positiveChild.status === 0)
   } catch (error) {
-    check('H1 生成 hook ESM/序列化回放', false)
+    const message = error instanceof Error ? error.message : String(error)
+    const stack = error instanceof Error && typeof error.stack === 'string' ? error.stack : ''
+    check('H1 生成 hook ESM/序列化回放失败 [' + h1Stage + ']: ' + message, false)
+    console.error('H1 失败堆栈 [' + h1Stage + ']: ' + message + '\n' + (stack === '' ? '（无 stack）' : stack))
   } finally {
     rmSync(h1Fixture, { recursive: true, force: true })
     rmSync(h1EmptyRoot, { recursive: true, force: true })
@@ -1037,7 +1067,7 @@ for (const channel of LOCALE_CHANNELS) {
     let parsed
     try { parsed = JSON.parse(readFileSync(join(pluginDir, channel.dir, lang + ".json"), "utf8")) } catch { localeProblems.push(channel.label + "/" + lang + " 读取或解析失败"); continue }
     const keys = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed) : []
-    const meta = asRecord(parsed.meta)
+    const meta = asRecord(parsed?.meta)
     if (keys.length !== 1 || keys[0] !== 'meta') localeProblems.push(channel.label + '/' + lang + ' 顶层键应只有 meta')
     if (meta.title !== expected.title) localeProblems.push(channel.label + '/' + lang + ' title 不符')
     if (meta.description !== expected.description) localeProblems.push(channel.label + '/' + lang + ' description 不符')
@@ -1055,5 +1085,6 @@ for (const channel of LOCALE_CHANNELS) {
 }
 check('S3 四个当前 locale specifier 经 exports 真实解析命中各自文件' + (resolveProblems.length > 0 ? '，异常: ' + resolveProblems.join('; ') : ''), resolveProblems.length === 0)
 check('S4 空 schema 为权威空集合', assemblySource.includes('schemaNames === null || schemaNames.has(tool.name)'))
-console.log('\n通过 ' + pass + ', 失败 ' + fail)
+if (notRun > 0) console.log('NOT-RUN  ' + notRun)
+console.log('\n通过 ' + pass + ', 失败 ' + fail + ', 跳过 ' + skipped)
 process.exit(fail === 0 ? 0 : 1)

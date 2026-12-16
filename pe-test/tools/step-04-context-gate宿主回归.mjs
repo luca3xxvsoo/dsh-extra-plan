@@ -18,15 +18,6 @@ const GATE_PATH = join(ROOT, 'lib', 'gate-decisions.js')
 const ASSEMBLY_PATH = join(ROOT, 'lib', 'assembly-presentation.js')
 const AUTHOR_SOURCE_PATH = join(ROOT, 'assets', 'presets', 'extra-plan', 'agent.cordis.yml')
 const INSTALL_ROOT_RAW = typeof process.env.DSH_INSTALL_ROOT === 'string' && process.env.DSH_INSTALL_ROOT.trim() !== '' ? process.env.DSH_INSTALL_ROOT.trim() : null
-const contextFixture = makeFixtureDir({ label: 'context-gate' })
-const BATCH_DIR = contextFixture.root
-const HOME_DIR = join(BATCH_DIR, 'home')
-const SESSION_ROOT = join(BATCH_DIR, 'sessions')
-const WORKSPACE = join(BATCH_DIR, 'workspace')
-const SKILLS_ROOT = join(BATCH_DIR, 'skills')
-const TRACE_PATH = join(BATCH_DIR, 'request-trace.json')
-const DURABLE_PATH = join(BATCH_DIR, 'durable-events.json')
-const PUBLICATION_INDEX_PATH = join(BATCH_DIR, 'context-publication-index.json')
 const CONTEXT_GATE_FIXTURE_TEXT = Object.freeze({
   agents: '# context-gate fixture\nfixture baseline instructions\n',
   // dsh-doc 是唯一创造类技能夹具；agent-experience / ordinary-skill 是两项普通技能，不归创造类。
@@ -34,35 +25,20 @@ const CONTEXT_GATE_FIXTURE_TEXT = Object.freeze({
   currentAgentExperience: '---\nname: agent-experience\ndescription: rc2 current ordinary fixture skill\n---\nrc2 current ordinary skill body\n',
   currentOrdinarySkill: '---\nname: ordinary-skill\ndescription: rc2 current ordinary fixture skill\n---\nrc2 current ordinary skill body\n'
 })
-mkdirSync(HOME_DIR, { recursive: true })
-mkdirSync(SESSION_ROOT, { recursive: true })
-mkdirSync(join(WORKSPACE, '.git'), { recursive: true })
-mkdirSync(join(SKILLS_ROOT, 'dsh-doc'), { recursive: true })
-mkdirSync(join(SKILLS_ROOT, 'agent-experience'), { recursive: true })
-mkdirSync(join(SKILLS_ROOT, 'ordinary-skill'), { recursive: true })
-writeFileSync(join(WORKSPACE, 'AGENTS.md'), CONTEXT_GATE_FIXTURE_TEXT.agents, 'utf8')
-writeFileSync(join(SKILLS_ROOT, 'dsh-doc', 'SKILL.md'), CONTEXT_GATE_FIXTURE_TEXT.currentDshDoc, 'utf8')
-writeFileSync(join(SKILLS_ROOT, 'agent-experience', 'SKILL.md'), CONTEXT_GATE_FIXTURE_TEXT.currentAgentExperience, 'utf8')
-writeFileSync(join(SKILLS_ROOT, 'ordinary-skill', 'SKILL.md'), CONTEXT_GATE_FIXTURE_TEXT.currentOrdinarySkill, 'utf8')
 
 const CONTEXT_ENV_KEYS = Object.freeze(['DSH_HOME', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CACHE_HOME', 'DSH_EXTRA_PLAN_CAPTURE_DIR', 'DSH_EXTRA_PLAN_REPORT_DIR', 'TEMP', 'TMP', 'TMPDIR', 'DSH_PROFILE', 'DSH_EXTRA_PLAN_CONFIG_PATH'])
-const previousEnv = Object.fromEntries(CONTEXT_ENV_KEYS.map((key) => [key, process.env[key]]))
-const contextIsolatedEnv = createIsolatedEnv({ fixture: contextFixture, extra: { DSH_PROFILE: 'context-gate', DSH_EXTRA_PLAN_CONFIG_PATH: undefined } })
-for (const key of CONTEXT_ENV_KEYS) {
-  const value = contextIsolatedEnv[key]
-  if (value === undefined) delete process.env[key]
-  else process.env[key] = value
-}
-const INSTALL_ROOT = INSTALL_ROOT_RAW === null ? null : createPathContext({ hostDataRoot: INSTALL_ROOT_RAW }).hostDataRoot
-await registerHostDeps()
-const { Context } = await import('@deepseek-ai/cordis')
-const { default: Loader } = await import('@deepseek-ai/cordis-plugin-loader')
-const { LlmAdapter } = await import('@deepseek-ai/dsh-llm')
-const { parsePresetYaml } = await import('../../lib/preset-settings.js')
 
 let pass = 0
 let fail = 0
 let incomplete = 0
+let root
+let controlled
+let registration
+let handle
+let trace = []
+let durableMessages = []
+let durableEvents = []
+let publicationState
 function check(label, condition, detail = '') {
   if (condition) { pass += 1; console.log('PASS  ' + label) }
   else { fail += 1; console.log('FAIL  ' + label + (detail === '' ? '' : '：' + detail)) }
@@ -105,6 +81,84 @@ function userMessagePublicationRecords(events) {
       content: safeCopy(message?.content ?? null)
     }]
   })
+}
+function evaluateBootstrapPublicationBoundary(events, toolCalls) {
+  const toolCallSeqs = (Array.isArray(toolCalls) ? toolCalls : []).map((event) => event?.seq).filter(Number.isInteger)
+  const boundarySeq = toolCallSeqs.length > 0 ? Math.min(...toolCallSeqs) : null
+  const fRecords = userMessagePublicationRecords(events)
+  const allSeqsInteger = fRecords.length > 0 && fRecords.every((record) => Number.isInteger(record.seq))
+  const violations = allSeqsInteger ? fRecords.filter((record) => record.seq < boundarySeq && CONTEXT_PUBLICATION_KINDS.includes(record.kind)) : []
+  return { ok: Number.isFinite(boundarySeq) && allSeqsInteger && violations.length === 0, boundarySeq, fRecordCount: fRecords.length, violations }
+}
+function evaluatePublicationAssertions(requests, expectedSeries, expectedTotals) {
+  const rows = Array.isArray(requests) ? requests : []
+  const isMissingValue = (value) => value === null || value === undefined
+  const hasRealAnomalies = (request) => {
+    const modelAnomalies = request?.publicationIndex?.model?.anomalies
+    const durableAnomalies = request?.publicationIndex?.durable?.anomalies
+    return (Array.isArray(modelAnomalies) && modelAnomalies.length > 0) || (Array.isArray(durableAnomalies) && durableAnomalies.length > 0)
+  }
+  const hasMissingPublicationData = (request) => {
+    const model = request?.publicationIndex?.model
+    const durable = request?.publicationIndex?.durable
+    return isMissingValue(model?.newIdCounts) || isMissingValue(model?.newIdTotal) || isMissingValue(durable?.newDurableCounts) || isMissingValue(durable?.newDurableTotal) || isMissingValue(durable?.all) || isMissingValue(durable?.newDurable)
+  }
+  const rowClasses = rows.map((request) => {
+    const status = request?.publicationIndex?.status
+    if (status === 'FAIL' || hasRealAnomalies(request)) return 'DETERMINABLE_FAIL'
+    if (status === 'INCOMPLETE' || hasMissingPublicationData(request)) return 'INCOMPLETE'
+    if (status === 'PASS') return 'PASS'
+    return 'DETERMINABLE_FAIL'
+  })
+  const hasIncomplete = rowClasses.includes('INCOMPLETE')
+  const requestShapeOk = Array.isArray(requests) && rows.length === 6
+  const expectedValid = Array.isArray(expectedSeries) && expectedSeries.length === 6 && Array.isArray(expectedTotals) && expectedTotals.length === 6
+  const newIdSeries = CONTEXT_PUBLICATION_KINDS.map((_, kindIndex) => rows.map((request) => request?.publicationIndex?.model?.newIdCounts?.[kindIndex]))
+  const newDurableSeries = CONTEXT_PUBLICATION_KINDS.map((_, kindIndex) => rows.map((request) => request?.publicationIndex?.durable?.newDurableCounts?.[kindIndex]))
+  const newIdTotals = rows.map((request) => countTotal(request?.publicationIndex?.model?.newIdCounts))
+  const newDurableTotals = rows.map((request) => countTotal(request?.publicationIndex?.durable?.newDurableCounts))
+  const undetermined = (rowIndex, value) => rowClasses[rowIndex] === 'INCOMPLETE' && isMissingValue(value)
+  const seriesViolations = (series, expected) => rows.flatMap((_, rowIndex) => undetermined(rowIndex, series[rowIndex]) || series[rowIndex] === expected[rowIndex] ? [] : [rowIndex])
+  const rowsUnique = (records) => Array.isArray(records) && records.every(isPublicationRecordValid) && new Set(records.map((record) => record.id)).size === records.length && new Set(records.map((record) => record.seq)).size === records.length
+  const uniquenessViolations = rows.flatMap((request, rowIndex) => {
+    const rowClass = rowClasses[rowIndex]
+    const publicationIndex = request?.publicationIndex
+    if (rowClass === 'PASS') return publicationIndex?.status === 'PASS' && rowsUnique(publicationIndex?.durable?.all) && rowsUnique(publicationIndex?.durable?.newDurable) ? [] : [rowIndex]
+    if (rowClass === 'INCOMPLETE') return [publicationIndex?.durable?.all, publicationIndex?.durable?.newDurable].some((records) => Array.isArray(records) && records.length > 0 && !rowsUnique(records)) ? [rowIndex] : []
+    return [rowIndex]
+  })
+  const crossCheckViolations = rows.flatMap((request, rowIndex) => {
+    const rowClass = rowClasses[rowIndex]
+    const publicationIndex = request?.publicationIndex
+    const crossCheck = publicationIndex?.crossCheck
+    if (publicationIndex?.status === 'FAIL' || hasRealAnomalies(request) || crossCheck?.status === 'FAIL') return [rowIndex]
+    if (rowClass === 'INCOMPLETE') {
+      if (isMissingValue(crossCheck)) return []
+      if (Array.isArray(crossCheck)) return crossCheck.length === 0 ? [] : [rowIndex]
+      if (typeof crossCheck !== 'object') return [rowIndex]
+      const crossStatus = crossCheck.status
+      if (crossStatus === 'INCOMPLETE' || isMissingValue(crossStatus)) return []
+      return crossStatus === 'PASS' && crossCheck.ok === true ? [] : [rowIndex]
+    }
+    return crossCheck?.ok === true ? [] : [rowIndex]
+  })
+  const makeAssertion = (id, label, violations, observed = {}) => {
+    const forcedFailure = !requestShapeOk || !expectedValid
+    const status = forcedFailure || violations.length > 0 ? 'FAIL' : hasIncomplete ? 'DEFER_INCOMPLETE' : 'PASS'
+    const detail = status === 'FAIL' ? JSON.stringify(forcedFailure ? { reason: '请求数或期望序列不满足原六请求门槛', requestCount: rows.length, violations } : { rows: violations, ...observed }) : ''
+    return { id, label, status, violations, detail }
+  }
+  const assertions = [
+    makeAssertion('new-id-agent-instructions', '新增agent-instructions ID计数精确为 [0,0,0,1,0,0]', seriesViolations(newIdSeries[0], expectedSeries), { observed: newIdSeries[0], expected: expectedSeries }),
+    makeAssertion('new-id-skill-catalog', '新增skill-catalog ID计数精确为 [0,0,0,1,0,0]', seriesViolations(newIdSeries[1], expectedSeries), { observed: newIdSeries[1], expected: expectedSeries }),
+    makeAssertion('new-durable-agent-instructions', '新增agent-instructions durable发布计数精确为 [0,0,0,1,0,0]', seriesViolations(newDurableSeries[0], expectedSeries), { observed: newDurableSeries[0], expected: expectedSeries }),
+    makeAssertion('new-durable-skill-catalog', '新增skill-catalog durable发布计数精确为 [0,0,0,1,0,0]', seriesViolations(newDurableSeries[1], expectedSeries), { observed: newDurableSeries[1], expected: expectedSeries }),
+    makeAssertion('new-id-total', '新增ID合计精确为 [0,0,0,2,0,0]', seriesViolations(newIdTotals, expectedTotals), { observed: newIdTotals, expected: expectedTotals }),
+    makeAssertion('new-durable-total', '新增durable发布合计精确为 [0,0,0,2,0,0]', seriesViolations(newDurableTotals, expectedTotals), { observed: newDurableTotals, expected: expectedTotals }),
+    makeAssertion('publication-index-unique', '六请求publication索引及新增元数据ID/seq均唯一', uniquenessViolations),
+    makeAssertion('model-durable-cross-check', '模型新增与durable发布双向按ID/指纹对应', crossCheckViolations)
+  ]
+  return { requestCount: rows.length, hasIncomplete, rowClasses, hasDeterminableFailure: assertions.some((assertion) => assertion.status === 'FAIL'), assertions }
 }
 function rawContextMessageMetadata(messages) {
   if (!Array.isArray(messages)) return []
@@ -375,7 +429,6 @@ function compareFinalContextEvidence(requestIndexes, lastModelRaw, finalSurfaceR
     finalSurface: byId(finalSurfaceRecords),
     cumulativeDurable: byId(expectedDurable),
     finalDurable: byId(finalDurableRecords),
-    cumulativeDurableBySeq: bySeq(expectedDurable),
     finalDurableBySeq: bySeq(finalDurableRecords)
   }
   const compareSignatures = (leftName, leftMap, rightName, rightMap) => {
@@ -421,6 +474,58 @@ function compareFinalContextEvidence(requestIndexes, lastModelRaw, finalSurfaceR
   }
   const status = anomalies.length > 0 ? 'FAIL' : 'PASS'
   return { ok: status === 'PASS', status, missing: [], anomalies: [...new Set(anomalies)], differences }
+}
+function formatFinalConsistencyFailure(finalConsistency, completeEvidencePath, maxLength = 800) {
+  const differences = Array.isArray(finalConsistency?.differences) ? finalConsistency.differences : []
+  const kindCounts = new Map()
+  for (const difference of differences) {
+    const kind = typeof difference?.kind === 'string' && difference.kind !== '' ? difference.kind : 'unknown'
+    kindCounts.set(kind, (kindCounts.get(kind) || 0) + 1)
+  }
+  const byKind = Object.fromEntries([...kindCounts.entries()].sort(([left], [right]) => left.localeCompare(right)))
+  const pathText = String(completeEvidencePath ?? '')
+  const counts = 'differences total=' + String(differences.length) + ' byKind=' + JSON.stringify(byKind)
+  const marker = ' [摘要截断]'
+  const suffix = ' | 完整differences见落盘final.consistency.differences'
+  const samplesLabel = ' | samples='
+  const evidenceLabel = ' | completeEvidence='
+  const sampleCount = Math.min(3, differences.length)
+  if (!(maxLength > 0)) return ''
+  const buildSamples = (pathLimit, count) => {
+    let truncated = false
+    const samples = differences.slice(0, count).map((difference) => {
+      let kind = String(difference?.kind ?? 'unknown')
+      if (kind.length > 48) { kind = kind.slice(0, 48) + '…'; truncated = true }
+      let path = String(difference?.path ?? '')
+      if (path.length > pathLimit) { path = path.slice(0, pathLimit) + '…'; truncated = true }
+      return { kind, path }
+    })
+    return { text: JSON.stringify(samples), truncated }
+  }
+  const full = buildSamples(160, sampleCount)
+  const fullText = counts + samplesLabel + full.text + evidenceLabel + pathText + suffix
+  if (fullText.length + (full.truncated ? marker.length : 0) <= maxLength) return fullText + (full.truncated ? marker : '')
+  for (const pathLimit of [120, 96, 72, 48, 32, 24, 16, 8, 4, 0]) {
+    const candidate = buildSamples(pathLimit, sampleCount)
+    const boundedText = counts + samplesLabel + candidate.text + evidenceLabel + pathText + suffix + marker
+    if (boundedText.length <= maxLength) return boundedText
+  }
+  const remaining = maxLength - counts.length - marker.length - suffix.length - evidenceLabel.length
+  if (remaining >= samplesLabel.length + 2 + (pathText.length > 0 ? 2 : 0)) {
+    for (let count = sampleCount; count >= 0; count -= 1) {
+      for (const pathLimit of [160, 120, 96, 72, 48, 32, 24, 16, 8, 4, 0]) {
+        const candidate = buildSamples(pathLimit, count)
+        const pathBudget = remaining - samplesLabel.length - candidate.text.length
+        if (pathBudget < (pathText.length > 0 ? 2 : 0)) continue
+        const pathOutput = pathText.length <= pathBudget ? pathText : pathText.slice(0, pathBudget - 1) + '…'
+        const boundedText = counts + samplesLabel + candidate.text + evidenceLabel + pathOutput + suffix + marker
+        if (boundedText.length <= maxLength) return boundedText
+      }
+    }
+  }
+  if (counts.length + marker.length <= maxLength) return counts + marker
+  if (maxLength <= marker.length) return marker.slice(0, maxLength)
+  return counts.slice(0, maxLength - marker.length) + marker
 }
 function publicationKindCounts(records) {
   if (!Array.isArray(records)) return null
@@ -486,7 +591,43 @@ async function inspectPersistence(service, expectedHeader, expectedEvents) {
   return { ok, detail: ok ? 'flush/stat/list/open/read/close及非空durable prefix均核对通过' : failure || '持久化快照、header或durable prefix不匹配' }
 }
 
-const plugin = await import(pathToFileURL(PLUGIN_PATH).href)
+async function main() {
+  let previousEnv = null
+  try {
+    previousEnv = Object.fromEntries(CONTEXT_ENV_KEYS.map((key) => [key, process.env[key]]))
+    publicationState = createPublicationState()
+    const contextFixture = makeFixtureDir({ label: 'context-gate' })
+    const BATCH_DIR = contextFixture.root
+    const HOME_DIR = join(BATCH_DIR, 'home')
+    const SESSION_ROOT = join(BATCH_DIR, 'sessions')
+    const WORKSPACE = join(BATCH_DIR, 'workspace')
+    const SKILLS_ROOT = join(BATCH_DIR, 'skills')
+    const TRACE_PATH = join(BATCH_DIR, 'request-trace.json')
+    const DURABLE_PATH = join(BATCH_DIR, 'durable-events.json')
+    const PUBLICATION_INDEX_PATH = join(BATCH_DIR, 'context-publication-index.json')
+    mkdirSync(HOME_DIR, { recursive: true })
+    mkdirSync(SESSION_ROOT, { recursive: true })
+    mkdirSync(join(WORKSPACE, '.git'), { recursive: true })
+    mkdirSync(join(SKILLS_ROOT, 'dsh-doc'), { recursive: true })
+    mkdirSync(join(SKILLS_ROOT, 'agent-experience'), { recursive: true })
+    mkdirSync(join(SKILLS_ROOT, 'ordinary-skill'), { recursive: true })
+    writeFileSync(join(WORKSPACE, 'AGENTS.md'), CONTEXT_GATE_FIXTURE_TEXT.agents, 'utf8')
+    writeFileSync(join(SKILLS_ROOT, 'dsh-doc', 'SKILL.md'), CONTEXT_GATE_FIXTURE_TEXT.currentDshDoc, 'utf8')
+    writeFileSync(join(SKILLS_ROOT, 'agent-experience', 'SKILL.md'), CONTEXT_GATE_FIXTURE_TEXT.currentAgentExperience, 'utf8')
+    writeFileSync(join(SKILLS_ROOT, 'ordinary-skill', 'SKILL.md'), CONTEXT_GATE_FIXTURE_TEXT.currentOrdinarySkill, 'utf8')
+    const contextIsolatedEnv = createIsolatedEnv({ fixture: contextFixture, extra: { DSH_PROFILE: 'context-gate', DSH_EXTRA_PLAN_CONFIG_PATH: undefined } })
+    for (const key of CONTEXT_ENV_KEYS) {
+      const value = contextIsolatedEnv[key]
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    const INSTALL_ROOT = INSTALL_ROOT_RAW === null ? null : createPathContext({ hostDataRoot: INSTALL_ROOT_RAW }).hostDataRoot
+    await registerHostDeps()
+    const { Context } = await import('@deepseek-ai/cordis')
+    const { default: Loader } = await import('@deepseek-ai/cordis-plugin-loader')
+    const { LlmAdapter } = await import('@deepseek-ai/dsh-llm')
+    const { parsePresetYaml } = await import('../../lib/preset-settings.js')
+    const plugin = await import(pathToFileURL(PLUGIN_PATH).href)
 const gate = plugin.decisions
 const assetRows = parsePresetYaml(readFileSync(join(ROOT, 'assets', 'presets', 'extra-plan', 'agent.cordis.yml'), 'utf8'))
 function flatten(rows, out = []) {
@@ -629,14 +770,6 @@ class ControlledAdapter extends LlmAdapter {
   }
 }
 
-let root
-let controlled
-let registration
-let handle
-let trace = []
-let durableMessages = []
-let durableEvents = []
-const publicationState = createPublicationState()
 try {
   root = new Context()
   await root.plugin(Loader, { baseUrl: import.meta.url })
@@ -781,7 +914,6 @@ try {
   const toolCalls = events.filter((event) => event !== null && typeof event === 'object' && (event.type === 'tool/call' || Array.isArray(event.type) && event.type.includes('tool/call')))
   check('首个durable tool/call由受控adapter真实进入Session', toolCalls.length >= 1)
   durableMessages = handle.agent.session.deriveMessages()
-  durableEvents = safeCopy(events)
   check('首个tool/call后L请求恢复agent-instructions与skill-catalog', trace.length >= 4 && countKinds(trace[trace.length - 1].messages, ['agent-instructions', 'skill-catalog']) >= 1)
   const visibleAfterFirstL = handle.agent.session.deriveMessages()
   const visibleCatalogs = Array.isArray(visibleAfterFirstL) ? visibleAfterFirstL.filter((message) => sourceKind(message) === 'skill-catalog') : []
@@ -817,17 +949,15 @@ try {
   console.log('PUBLICATION_TOTAL_NEW_DURABLE_COUNTS=' + JSON.stringify(newDurableTotals))
   const expectedNewPublicationSeries = [0, 0, 0, 1, 0, 0]
   const expectedNewPublicationTotals = [0, 0, 0, 2, 0, 0]
-  check('新增agent-instructions ID计数精确为 [0,0,0,1,0,0]', requestCountStatus(trace) === 'PASS' && JSON.stringify(newIdSeries[0]) === JSON.stringify(expectedNewPublicationSeries))
-  check('新增skill-catalog ID计数精确为 [0,0,0,1,0,0]', requestCountStatus(trace) === 'PASS' && JSON.stringify(newIdSeries[1]) === JSON.stringify(expectedNewPublicationSeries))
-  check('新增agent-instructions durable发布计数精确为 [0,0,0,1,0,0]', requestCountStatus(trace) === 'PASS' && JSON.stringify(newDurableSeries[0]) === JSON.stringify(expectedNewPublicationSeries))
-  check('新增skill-catalog durable发布计数精确为 [0,0,0,1,0,0]', requestCountStatus(trace) === 'PASS' && JSON.stringify(newDurableSeries[1]) === JSON.stringify(expectedNewPublicationSeries))
-  check('新增ID合计精确为 [0,0,0,2,0,0]', requestCountStatus(trace) === 'PASS' && JSON.stringify(newIdTotals) === JSON.stringify(expectedNewPublicationTotals))
-  check('新增durable发布合计精确为 [0,0,0,2,0,0]', requestCountStatus(trace) === 'PASS' && JSON.stringify(newDurableTotals) === JSON.stringify(expectedNewPublicationTotals))
-  const publicationRowsUnique = (rows) => Array.isArray(rows) && rows.every(isPublicationRecordValid) && new Set(rows.map((record) => record.id)).size === rows.length && new Set(rows.map((record) => record.seq)).size === rows.length
-  check('六请求publication索引及新增元数据ID/seq均唯一', requestCountStatus(trace) === 'PASS' && trace.every((request) => request.publicationIndex?.status === 'PASS' && publicationRowsUnique(request.publicationIndex?.durable?.all) && publicationRowsUnique(request.publicationIndex?.durable?.newDurable)))
-  check('模型新增与durable发布双向按ID/指纹对应', requestCountStatus(trace) === 'PASS' && trace.every((request) => request.publicationIndex?.crossCheck?.ok === true))
+  const publicationAssertions = evaluatePublicationAssertions(trace, expectedNewPublicationSeries, expectedNewPublicationTotals)
+  for (const assertion of publicationAssertions.assertions) {
+    if (assertion.status === 'PASS') check(assertion.label, true)
+    else if (assertion.status === 'FAIL') check(assertion.label, false, assertion.detail)
+    else console.log('SKIP ' + assertion.label + '：证据INCOMPLETE且可判定数据无偏离，缺证由INCOMPLETE承接')
+  }
   check('新增发布记录seq/id/kind无缺失或重复异常', trace.every((request) => (request.publicationIndex?.model?.anomalies || []).length === 0 && (request.publicationIndex?.durable?.anomalies || []).length === 0))
-  check('F阶段durable user/message不含两类source', countKinds(durableMessages.slice(0, Math.min(4, durableMessages.length)), ['agent-instructions', 'skill-catalog']) === 0)
+  const bootstrapPublication = evaluateBootstrapPublicationBoundary(events, toolCalls)
+  check('F阶段durable user/message不含两类source', bootstrapPublication.ok, JSON.stringify({ boundarySeq: bootstrapPublication.boundarySeq, fRecordCount: bootstrapPublication.fRecordCount, violations: bootstrapPublication.violations }))
   const currentKinds = messageKinds(durableMessages)
   check('L阶段durable surface含agent-instructions或skill-catalog', currentKinds.includes('agent-instructions') && currentKinds.includes('skill-catalog'))
   const catalogMessage = durableMessages.find((message) => sourceKind(message) === 'skill-catalog')
@@ -907,12 +1037,14 @@ try {
   const finalUserMessageIds = new Set((finalUserRecords || []).filter((record) => record.kind === 'user').map((record) => record.id))
   const incompleteRequests = trace.filter((request) => request.publicationIndex?.status === 'INCOMPLETE').map((request) => request.requestIndex)
   if (!Array.isArray(durableEvents) || incompleteRequests.length > 0) incompleteCheck('context双来源最终证据完整性', !Array.isArray(durableEvents) ? '缺少最终snapshotEvents' : '请求缺少完整模型/发布证据: ' + JSON.stringify(incompleteRequests))
-  check('最终durable snapshot覆盖第5/6请求user/message', requestCountStatus(trace) === 'PASS' && Array.isArray(durableEvents) && finalUserMessageIds.has('context-gate-user-4') && finalUserMessageIds.has('context-gate-user-5'))
+  if (Array.isArray(durableEvents) && incompleteRequests.length === 0) {
+    check('最终durable snapshot覆盖第5/6请求user/message', requestCountStatus(trace) === 'PASS' && Array.isArray(durableEvents) && finalUserMessageIds.has('context-gate-user-4') && finalUserMessageIds.has('context-gate-user-5'))
+  }
   const finalModelRaw = Array.isArray(trace.at(-1)?.publicationIndex?.model?.raw) ? trace.at(-1).publicationIndex.model.raw : null
   const finalSurfaceRecords = Array.isArray(durableMessages) ? rawContextMessageMetadata(durableMessages) : null
   const finalContextDurable = Array.isArray(finalUserRecords) ? finalUserRecords.filter((record) => CONTEXT_PUBLICATION_KINDS.includes(record.kind)).map(publicationMetadata) : null
   const finalConsistency = compareFinalContextEvidence(trace.map((request) => request.publicationIndex || null), finalModelRaw, finalSurfaceRecords, finalContextDurable)
-  if (finalConsistency.status === 'FAIL') check('context双来源最终一致性', false, JSON.stringify(finalConsistency.differences))
+  if (finalConsistency.status === 'FAIL') check('context双来源最终一致性', false, formatFinalConsistencyFailure(finalConsistency, PUBLICATION_INDEX_PATH))
   else if (finalConsistency.status === 'INCOMPLETE') incompleteCheck('context双来源最终一致性', JSON.stringify(finalConsistency.missing))
   else check('context双来源最终一致性', finalConsistency.ok === true)
   const publicationEvidence = {
@@ -954,23 +1086,38 @@ try {
 } catch (error) {
   const detail = error instanceof Error ? error.stack || error.message : String(error)
   const dependencyMissing = error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND' || /Cannot find (?:package|module)|missing dependency|not installed/i.test(detail)
-  if (dependencyMissing) incompleteCheck('真实宿主/公共AgentLoop集成层', detail)
-  else check('真实宿主/公共AgentLoop集成层', false, detail)
+    if (dependencyMissing) incompleteCheck('真实宿主/公共AgentLoop集成层', detail)
+    else check('真实宿主/公共AgentLoop集成层', false, detail)
+  }
+  } catch (error) {
+    const detail = error instanceof Error ? error.stack || error.message : String(error)
+    const dependencyMissing = error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND' || /Cannot find (?:package|module)|missing dependency|not installed/i.test(detail) || /缺少显式\s*(?:DSH_INSTALL_ROOT|安装根)/i.test(detail)
+    if (dependencyMissing) incompleteCheck('真实宿主初始化/导入层', detail)
+    else check('真实宿主初始化/导入层', false, detail)
+  } finally {
+    if (handle !== undefined) {
+      try { await handle.dispose() } catch (error) { console.error('宿主handle dispose failed: ' + (error instanceof Error ? error.message : String(error))) }
+    }
+    if (registration !== undefined) {
+      try { registration() } catch {}
+    }
+    if (root !== undefined) {
+      try { if (root.fiber !== undefined && typeof root.fiber.dispose === 'function') await root.fiber.dispose() } catch (error) { console.error('Cordis root dispose failed: ' + (error instanceof Error ? error.message : String(error))) }
+    }
+    if (previousEnv !== null) {
+      try {
+        for (const [key, value] of Object.entries(previousEnv)) {
+          if (value === undefined) delete process.env[key]
+          else process.env[key] = value
+        }
+      } catch (error) {
+        console.error('环境恢复 failed: ' + (error instanceof Error ? error.message : String(error)))
+      }
+    }
+    console.log('真实provider/生产/GUI/HUMAN: NOT-RUN')
+    console.log('NOT-RUN  1')
+    console.log('通过 ' + pass + ', 失败 ' + fail + ', INCOMPLETE ' + incomplete)
+    process.exitCode = fail === 0 && incomplete === 0 ? 0 : 1
+  }
 }
-
-if (handle !== undefined) {
-  try { await handle.dispose() } catch (error) { console.error('宿主handle dispose failed: ' + (error instanceof Error ? error.message : String(error))) }
-}
-if (registration !== undefined) {
-  try { registration() } catch {}
-}
-if (root !== undefined) {
-  try { if (root.fiber !== undefined && typeof root.fiber.dispose === 'function') await root.fiber.dispose() } catch (error) { console.error('Cordis root dispose failed: ' + (error instanceof Error ? error.message : String(error))) }
-}
-console.log('真实provider/生产/GUI/HUMAN: NOT-RUN')
-console.log('通过 ' + pass + ', 失败 ' + fail + ', INCOMPLETE ' + incomplete)
-process.exitCode = fail === 0 && incomplete === 0 ? 0 : 1
-for (const [key, value] of Object.entries(previousEnv)) {
-  if (value === undefined) delete process.env[key]
-  else process.env[key] = value
-}
+await main()
