@@ -55,7 +55,6 @@ function proveCandidate(root, candidate, label, options = {}) {
   const rootRealPath = options.rootRealPath || physicalRoot(root, label + ' root')
   let cursor = candidate
   let candidateStat = null
-  let candidateRealPath = null
   let actualStat = null
   while (true) {
     let stat
@@ -77,7 +76,6 @@ function proveCandidate(root, candidate, label, options = {}) {
     if (!isWithinRoot(rootRealPath, realPath)) throw new Error('[host-deps] 真实路径越过显式安装根: ' + label + ' -> ' + realPath)
     if (samePath(cursor, candidate)) {
       candidateStat = stat
-      candidateRealPath = realPath
       try { actualStat = statSync(cursor) } catch (error) {
         throw new Error('[host-deps] 候选不可读取: ' + label + ' -> ' + String(error && error.code || error))
       }
@@ -88,7 +86,7 @@ function proveCandidate(root, candidate, label, options = {}) {
     cursor = parent
   }
   if (options.requireExists === true && candidateStat === null) throw new Error('[host-deps] 候选不存在: ' + label + ' -> ' + candidate)
-  return { rootRealPath, candidateStat, candidateRealPath, actualStat, exists: candidateStat !== null }
+  return { actualStat, exists: candidateStat !== null }
 }
 
 function checkHostResolvedResult(root, result, label) {
@@ -118,12 +116,10 @@ function anchorCandidates(strictRoot) {
   const rootNodeModules = join(strictRoot, 'node_modules')
   return [
     {
-      scope: 'installation',
       nodeModules: rootNodeModules,
       pkg: join(rootNodeModules, SCOPE, PKG_NAME, 'package.json'),
     },
     {
-      scope: 'installation',
       nodeModules: join(rootNodeModules, SCOPE, DSH_PKG_NAME, 'node_modules'),
       pkg: join(rootNodeModules, SCOPE, DSH_PKG_NAME, 'node_modules', SCOPE, PKG_NAME, 'package.json'),
     },
@@ -149,51 +145,61 @@ function exportTarget(pkg, subpath) {
   return subpath === '.' ? pkg.main : undefined
 }
 
-function entryOf(pkgPath, subpath = '.', strictRoot) {
-  const manifestProof = proveCandidate(strictRoot, pkgPath, 'package manifest ' + pkgPath)
-  if (!manifestProof.exists || manifestProof.actualStat === null || !manifestProof.actualStat.isFile()) return null
+function manifestState(pkgPath, strictRoot, label, options = {}) {
+  const proof = proveCandidate(strictRoot, pkgPath, label, options)
+  if (!proof.exists || proof.actualStat === null || !proof.actualStat.isFile()) return { pkg: null, reason: '缺少 package.json' }
   let pkg = null
-  try { pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) } catch { return null }
-  if (pkg === null || typeof pkg !== 'object') return null
+  try { pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) } catch { return { pkg: null, reason: '清单 JSON 解析失败' } }
+  if (pkg === null || typeof pkg !== 'object') return { pkg: null, reason: '清单不是 JSON 对象' }
+  return { pkg, reason: '' }
+}
+
+function locateEntry(pkgPath, pkg, subpath, strictRoot) {
   let rel = exportTarget(pkg, subpath)
   if (typeof rel !== 'string' || rel === '') {
-    if (subpath !== '.') return null
+    if (subpath !== '.') return { entry: null, reason: '清单 exports/main 未给出 ' + subpath + ' 入口' }
     rel = 'index.js'
   }
   const relativeEntry = rel.startsWith('./') ? rel.slice(2) : rel
   let entry = join(dirname(pkgPath), relativeEntry)
-  assertWithinRoot(strictRoot, entry, 'package entry ' + subpath)
-  let entryProof = proveCandidate(strictRoot, entry, 'package entry ' + subpath)
-  if (entryProof.exists && entryProof.actualStat !== null && entryProof.actualStat.isFile()) return entry
+  const entryProof = proveCandidate(strictRoot, entry, 'package entry ' + subpath)
+  if (entryProof.exists && entryProof.actualStat !== null && entryProof.actualStat.isFile()) return { entry, reason: '' }
   if (subpath === '.' && relativeEntry !== 'index.js') {
     entry = join(dirname(pkgPath), 'index.js')
-    assertWithinRoot(strictRoot, entry, 'package fallback entry')
-    entryProof = proveCandidate(strictRoot, entry, 'package fallback entry')
-    if (entryProof.exists && entryProof.actualStat !== null && entryProof.actualStat.isFile()) return entry
+    const fallbackProof = proveCandidate(strictRoot, entry, 'package fallback entry')
+    if (fallbackProof.exists && fallbackProof.actualStat !== null && fallbackProof.actualStat.isFile()) return { entry, reason: '' }
+    return { entry: null, reason: '入口文件不存在: ' + relativeEntry + ' 或 index.js' }
   }
-  return null
+  return { entry: null, reason: '入口文件不存在: ' + relativeEntry }
+}
+
+function entryOf(pkgPath, subpath = '.', strictRoot) {
+  const state = manifestState(pkgPath, strictRoot, 'package manifest ' + pkgPath)
+  if (state.pkg === null) return null
+  return locateEntry(pkgPath, state.pkg, subpath, strictRoot).entry
 }
 
 function findHostAnchor(strictRoot) {
   const rootRealPath = physicalRoot(strictRoot, 'DSH_INSTALL_ROOT')
   const candidates = anchorCandidates(strictRoot)
+  const probes = []
   for (const candidate of candidates) {
-    const manifestProof = proveCandidate(strictRoot, candidate.pkg, TARGET + ' manifest', { rootRealPath })
-    if (!manifestProof.exists || manifestProof.actualStat === null || !manifestProof.actualStat.isFile()) continue
-    const entry = entryOf(candidate.pkg, '.', strictRoot)
-    if (entry === null) continue
-    let version = '未知'
-    try {
-      const manifest = JSON.parse(readFileSync(candidate.pkg, 'utf8'))
-      if (manifest !== null && typeof manifest === 'object' && typeof manifest.version === 'string') version = manifest.version
-    } catch { /* entryOf 已确认入口，版本读取失败只保留未知 */ }
-    assertWithinRoot(strictRoot, candidate.pkg, TARGET + ' manifest')
-    assertWithinRoot(strictRoot, entry, TARGET)
-    return { nodeModules: candidate.nodeModules, entry, version, manifest: candidate.pkg }
+    const state = manifestState(candidate.pkg, strictRoot, TARGET + ' manifest', { rootRealPath })
+    if (state.pkg === null) {
+      probes.push(candidate.pkg + '（' + state.reason + '）')
+      continue
+    }
+    const located = locateEntry(candidate.pkg, state.pkg, '.', strictRoot)
+    if (located.entry === null) {
+      probes.push(candidate.pkg + '（' + located.reason + '）')
+      continue
+    }
+    const version = typeof state.pkg.version === 'string' ? state.pkg.version : '未知'
+    return { nodeModules: candidate.nodeModules, entry: located.entry, version, manifest: candidate.pkg }
   }
   throw new Error(
     '[host-deps] 显式安装根内未找到宿主真包 ' + TARGET + '，自检无法解析该依赖。已探测：' +
-    '\n  - ' + candidates.map((candidate) => candidate.pkg).join('\n  - ')
+    probes.map((probe) => '\n  - ' + probe).join('')
   )
 }
 
@@ -223,6 +229,13 @@ export function buildAsyncHookSource({ target, anchor, yaml, roots, scope = SCOP
     'const path = await import("node:path");',
     'const url = await import("node:url");',
     'const nativeRealpath = typeof fs.realpathSync.native === "function" ? fs.realpathSync.native : fs.realpathSync;',
+    'const HOOK_URL = import.meta.url;',
+    'function conciseHookError(error) {',
+    '  if (error !== null && typeof error === "object" && typeof error.stack === "string" && HOOK_URL.startsWith("data:")) {',
+    '    error.stack = error.stack.split(HOOK_URL).join("data:text/javascript;base64,<host-deps-hook>");',
+    '  }',
+    '  return error;',
+    '}',
     'function samePath(left, right) { return path.relative(left, right) === ""; }',
     'function isWithinRoot(root, candidate) {',
     '  if (typeof root !== "string" || typeof candidate !== "string" || !path.isAbsolute(root) || !path.isAbsolute(candidate)) return false;',
@@ -240,7 +253,6 @@ export function buildAsyncHookSource({ target, anchor, yaml, roots, scope = SCOP
     '  try { rootRealPath = options.rootRealPath || nativeRealpath(root); } catch (error) { throw new Error("[host-deps] 显式安装根无法证明真实路径: " + label + " -> " + String(error && error.code || error)); }',
     '  let cursor = candidate;',
     '  let candidateStat = null;',
-    '  let candidateRealPath = null;',
     '  let actualStat = null;',
     '  while (true) {',
     '    let stat;',
@@ -258,7 +270,6 @@ export function buildAsyncHookSource({ target, anchor, yaml, roots, scope = SCOP
     '    if (!isWithinRoot(rootRealPath, realPath)) throw new Error("[host-deps] 真实路径越过显式安装根: " + label + " -> " + realPath);',
     '    if (samePath(cursor, candidate)) {',
     '      candidateStat = stat;',
-    '      candidateRealPath = realPath;',
     '      try { actualStat = fs.statSync(cursor); } catch (error) { throw new Error("[host-deps] 候选不可读取: " + label + " -> " + String(error && error.code || error)); }',
     '    }',
     '    if (samePath(cursor, root)) break;',
@@ -267,7 +278,7 @@ export function buildAsyncHookSource({ target, anchor, yaml, roots, scope = SCOP
     '    cursor = parent;',
     '  }',
     '  if (options.requireExists === true && candidateStat === null) throw new Error("[host-deps] 候选不存在: " + label + " -> " + candidate);',
-    '  return { rootRealPath, candidateStat, candidateRealPath, actualStat, exists: candidateStat !== null };',
+    '  return { actualStat, exists: candidateStat !== null };',
     '}',
     'function checkHostResolvedResult(root, result, label) {',
     '  if (root === null || root === undefined) throw new Error("[host-deps] 缺少显式安装根: " + label);',
@@ -311,7 +322,9 @@ export function buildAsyncHookSource({ target, anchor, yaml, roots, scope = SCOP
     '    const pkgPath = path.join(root, SCOPE, packageName, "package.json");',
     '    const manifestProof = proveCandidate(STRICT_ROOT, pkgPath, specifier + " manifest");',
     '    if (!manifestProof.exists || manifestProof.actualStat === null || !manifestProof.actualStat.isFile()) continue;',
-    '    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));',
+    '    let pkg = null;',
+    '    try { pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")); } catch { continue; }',
+    '    if (pkg === null || typeof pkg !== "object") continue;',
     '    let rel = exportTarget(pkg, subpath);',
     '    if (typeof rel !== "string" || rel === "") {',
     '      if (subpath !== ".") continue;',
@@ -331,14 +344,21 @@ export function buildAsyncHookSource({ target, anchor, yaml, roots, scope = SCOP
     '}',
     'async function resolveHost(specifier, context, nextResolve) {',
     '  if (specifier === TARGET) return checkHostResolvedResult(STRICT_ROOT, { url: ANCHOR, shortCircuit: true }, specifier);',
-    '  if (specifier === "js-yaml" && YAML !== null) return checkHostResolvedResult(STRICT_ROOT, { url: YAML, shortCircuit: true }, specifier);',
+    '  if (specifier === "js-yaml") {',
+    '    if (YAML === null) throw new Error("[host-deps] 显式安装根内缺少 Host 依赖: js-yaml");',
+    '    return checkHostResolvedResult(STRICT_ROOT, { url: YAML, shortCircuit: true }, specifier);',
+    '  }',
     '  const scoped = specifier.startsWith(SCOPE + "/") ? scopedEntry(specifier) : null;',
     '  if (scoped !== null) return checkHostResolvedResult(STRICT_ROOT, { url: scoped, shortCircuit: true }, specifier);',
     '  return checkHostResolvedResult(STRICT_ROOT, await nextResolve(specifier, context), specifier);',
     '}',
     'export async function resolve(specifier, context, nextResolve) {',
-    '  if (isHostSpecifier(specifier)) return resolveHost(specifier, context, nextResolve);',
-    '  return nextResolve(specifier, context);',
+    '  try {',
+    '    if (isHostSpecifier(specifier)) return await resolveHost(specifier, context, nextResolve);',
+    '    return await nextResolve(specifier, context);',
+    '  } catch (error) {',
+    '    throw conciseHookError(error);',
+    '  }',
     '}',
   ]
   return lines.join(String.fromCharCode(10))

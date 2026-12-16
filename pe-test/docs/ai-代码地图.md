@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-15 21:23:03（脚本自动更新时间戳行）
+> 上次同步：2026-12-16 19:26:06（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -163,7 +163,7 @@
 | lib/usage-ledger-protocol.js | 38 | 后台与 Worker 共用的私有传输协议：版本、终态、错误字段和能力快照；不访问宿主/文件系统。 |
 | lib/usage-ledger-worker.js | 92 | 真实 Worker 入口：重建 pathContext 并复用同步 startupArchive 完成扫描、解析与发布，传递小型终态结果，响应共享取消位；即使终态发送抛错也关闭端口。 |
 | lib/usage-ledger.js | 1126 | 账本唯一实现：默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`；扫描聚合 + 覆盖式更新 + 启动入口（常量与身份键 → 扫描 %DSH_HOME%/sessions 下 v4 会话日志并按九字段身份聚合 → 按日志 mtime 与账本 ts 判定 changed、只对变化文件按递进窗口读首帧并判白名单才解析 → 读现有 archive 后覆盖式更新、单调性保护、说明行、单 archive temp→rename 原子发布 → startupArchive 启动入口）；固定15键（rootSessionId/agentPreset 可空）、四桶口径、严格白名单、一次 `O_EXCL` 简易互斥（拿不到即跳过、不接管不删他人锁），失败按需留痕，可处理异常返回结构化状态，正常由 settings Worker 调用；直调 API 仍同步，真实启动及内存风险需另行验证；共享目录中的其他日志不由本模块接管。 |
-| pe-test/_shared/host-deps.mjs | 409 | 解析宿主依赖候选并注册隔离加载钩子 |
+| pe-test/_shared/host-deps.mjs | 429 | 解析宿主依赖候选并注册隔离加载钩子 |
 | pe-test/_shared/host-preload.mjs | 52 | 测试侧预加载：从显式安装根环境变量解析真实宿主根并导出，缺失或非法即抛错、不回退 profile。 |
 | pe-test/_shared/plan-text.mjs | 27 | 测试侧：plan/checklist 渲染文本共享实现，step-00 与 step-06 共用同一份拼装逻辑。 |
 | pe-test/_shared/session-finder.mjs | 280 | 按会话ID或目录扫描定位日志并兼容三代命名 |
@@ -1200,20 +1200,22 @@
 | pe-test/_shared/host-deps.mjs | explicitPath | L25-31 | 测试侧：以显式安装根构造路径上下文并返回规范化根，失败转成带标签的说明性错误文本。 |  |
 | pe-test/_shared/host-deps.mjs | assertWithinRoot | L33-37 | 测试侧：根缺失或候选落在根外即抛错，根内则原样返回候选，供后续探查前统一拦截把关。 |  |
 | pe-test/_shared/host-deps.mjs | physicalRoot | L39-51 | 测试侧：对显式根取 realpath 并校验为可读目录，无法证明真实路径即抛错，不探测其它根。 |  |
-| pe-test/_shared/host-deps.mjs | proveCandidate | L53-92 | 测试侧：从候选沿父链逐级 lstat 与 realpath，证明每级都在真实根内，并返回候选路径证据。 |  |
-| pe-test/_shared/host-deps.mjs | checkHostResolvedResult | L94-105 | 测试侧：要求宿主解析结果为 file URL、落在显式根内且指向真实文件，否则抛出说明性错误。 |  |
-| pe-test/_shared/host-deps.mjs | isHostSpecifier | L107-109 | 测试侧：判定请求说明符是否属于宿主包（js-yaml 或 @deepseek-ai 作用域），其余视为普通模块。 |  |
-| pe-test/_shared/host-deps.mjs | explicitInstallRoot | L111-115 | 测试侧：读取并规范化安装根环境变量，缺失即抛错，不探测 profile、全局前缀或家目录。 |  |
-| pe-test/_shared/host-deps.mjs | anchorCandidates | L117-131 | 生成宿主依赖锚点目录候选并去重 |  |
-| pe-test/_shared/host-deps.mjs | exportTarget | L133-150 | 从依赖入口导出目标包的指定绑定 |  |
-| pe-test/_shared/host-deps.mjs | entryOf | L152-175 | 解析宿主依赖导出入口并校验路径 |  |
-| pe-test/_shared/host-deps.mjs | findHostAnchor | L177-198 | 选择可用宿主包锚点并报告候选来源 |  |
-| pe-test/_shared/host-deps.mjs | scopedEntryOf | L200-210 | 解析scoped包的本地入口路径 |  |
-| pe-test/_shared/host-deps.mjs | buildAsyncHookSource | L212-345 | 构造异步import钩子源码供隔离宿主依赖 |  |
-| pe-test/_shared/host-deps.mjs | registerHostDeps | L349-409 | 注册测试所需宿主依赖并校验实际版本 |  |
-| pe-test/_shared/host-deps.mjs | resolveScoped | L364-370 | 解析scoped宿主包候选路径 |  |
-| pe-test/_shared/host-deps.mjs | resolveBare | L371-377 | 解析非scoped宿主包候选路径 |  |
-| pe-test/_shared/host-deps.mjs | resolveOne | L379-391 | 按包名统一尝试scoped与bare解析 |  |
+| pe-test/_shared/host-deps.mjs | proveCandidate | L53-90 | 测试侧：从候选沿父链逐级 lstat 与 realpath，证明每级都在真实根内，并返回候选路径证据。 |  |
+| pe-test/_shared/host-deps.mjs | checkHostResolvedResult | L92-103 | 测试侧：要求宿主解析结果为 file URL、落在显式根内且指向真实文件，否则抛出说明性错误。 |  |
+| pe-test/_shared/host-deps.mjs | isHostSpecifier | L105-107 | 测试侧：判定请求说明符是否属于宿主包（js-yaml 或 @deepseek-ai 作用域），其余视为普通模块。 |  |
+| pe-test/_shared/host-deps.mjs | explicitInstallRoot | L109-113 | 测试侧：读取并规范化安装根环境变量，缺失即抛错，不探测 profile、全局前缀或家目录。 |  |
+| pe-test/_shared/host-deps.mjs | anchorCandidates | L115-127 | 生成宿主依赖锚点目录候选并去重 |  |
+| pe-test/_shared/host-deps.mjs | exportTarget | L129-146 | 从依赖入口导出目标包的指定绑定 |  |
+| pe-test/_shared/host-deps.mjs | manifestState | L148-155 | 测试侧：以 proveCandidate 证明清单路径，缺失或非普通文件返回「缺少 package.json」；读文件并 JSON.parse 一次，读或解析异常返回「清单 JSON 解析失败」，解析结果为空或 typeof 不是 object 时返回「清单不是 JSON 对象」（数组不被此判断排除），成功则返回解析对象与空原因。 |  |
+| pe-test/_shared/host-deps.mjs | locateEntry | L157-174 | 测试侧：经 exportTarget 按清单 exports/main 定位入口，根入口未声明时回退 index.js；候选经 proveCandidate 校验存在且为普通文件才返回入口路径与空原因，根入口候选缺失或不合格时再试 index.js，仍失败则返回空入口与失败原因文本。 |  |
+| pe-test/_shared/host-deps.mjs | entryOf | L176-180 | 解析宿主依赖导出入口并校验路径 |  |
+| pe-test/_shared/host-deps.mjs | findHostAnchor | L182-204 | 选择可用宿主包锚点并报告候选来源 |  |
+| pe-test/_shared/host-deps.mjs | scopedEntryOf | L206-216 | 解析scoped包的本地入口路径 |  |
+| pe-test/_shared/host-deps.mjs | buildAsyncHookSource | L218-365 | 构造异步import钩子源码供隔离宿主依赖 |  |
+| pe-test/_shared/host-deps.mjs | registerHostDeps | L369-429 | 注册测试所需宿主依赖并校验实际版本 |  |
+| pe-test/_shared/host-deps.mjs | resolveScoped | L384-390 | 解析scoped宿主包候选路径 |  |
+| pe-test/_shared/host-deps.mjs | resolveBare | L391-397 | 解析非scoped宿主包候选路径 |  |
+| pe-test/_shared/host-deps.mjs | resolveOne | L399-411 | 按包名统一尝试scoped与bare解析 |  |
 | pe-test/_shared/host-preload.mjs | preloadError | L8-13 | 构造带 host-preload 前缀、错误码与冻结明细的错误对象，供预加载各失败分支统一抛出。 |  |
 | pe-test/_shared/host-preload.mjs | isAbsolute | L15-18 | 按当前平台判定绝对路径：win32 兼容盘符与 UNC 前缀，其它平台要求前导斜杠，不做存在性检查。 |  |
 | pe-test/_shared/host-preload.mjs | explicitInstallRoot | L20-47 | 测试侧：校验安装根环境变量，拒绝空值、变量、家目录缩写、URI 与盘符相对路径，再取真实目录。 |  |

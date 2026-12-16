@@ -965,7 +965,8 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
     const workspaceRelativeResult = await serializedReplay.resolve('../../lib/planner-budget.js', {}, async () => ({ url: workspacePlannerUrl }))
     const workspaceFileResult = await serializedReplay.resolve(workspacePlannerUrl, {}, async () => ({ url: workspacePlannerUrl }))
     const hostNativeResult = await serializedReplay.resolve('@deepseek-ai/host-native', {}, async () => ({ url: insideUrl }))
-    const jsYamlInsideResult = await serializedReplay.resolve('js-yaml', {}, async () => ({ url: insideUrl }))
+    let jsYamlMissingRejected = false
+    try { await serializedReplay.resolve('js-yaml', {}, async () => ({ url: insideUrl })) } catch { jsYamlMissingRejected = true }
     let hostOutsideRejected = false
     try { await serializedReplay.resolve('@deepseek-ai/host-native', {}, async () => ({ url: workspacePlannerUrl })) } catch { hostOutsideRejected = true }
     let jsYamlOutsideRejected = false
@@ -976,7 +977,7 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
     try { await serializedReplay.resolve('@deepseek-ai/host-no-url', {}, async () => ({})) } catch { hostNoUrlRejected = true }
     let missingRejected = false
     try { await serializedReplay.resolve('@deepseek-ai/not-in-root', {}, async () => ({ url: workspacePlannerUrl })) } catch { missingRejected = true }
-    check('H1 ESM/序列化回放：工作区relative/file与node:透传、根内host/adapter/js-yaml专门路径放行、根外host拒绝',
+    check('H1 ESM/序列化回放：工作区relative/file与node:透传、根内host/adapter/js-yaml专门路径放行、根外host拒绝、缺 js-yaml 明确拒绝而非走下游',
       typeof fileReplay.resolve === 'function'
       && targetResult.url === insideUrl
       && adapterResult.url === pathToFileURL(h1AdapterEntry).href
@@ -985,7 +986,7 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
       && workspaceRelativeResult.url === workspacePlannerUrl
       && workspaceFileResult.url === workspacePlannerUrl
       && hostNativeResult.url === insideUrl
-      && jsYamlInsideResult.url === insideUrl
+      && jsYamlMissingRejected
       && hostOutsideRejected
       && jsYamlOutsideRejected
       && hostDataRejected
