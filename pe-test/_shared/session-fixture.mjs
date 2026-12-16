@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 import { DESCRIPTOR_MODE, EVENT } from '../../lib/host/contract.js'
 import { HOST_EVENT_KINDS } from '../../lib/host/session-events.js'
-import { decodeText, framesOf } from './zstd-frames.mjs'
+import { decodedJsonlLines, framesOf } from './zstd-frames.mjs'
 
 // 宿主事件标识的唯一清单在 lib/host/session-events.js（宿主标识 ↔ DTO 类型一一对应）；夹具按 DTO kind 反查宿主
 // type，故文件内不再出现这几类宿主标识字面量。映射缺失或非唯一即抛错，避免静默写出错形状的行。
@@ -40,9 +40,9 @@ const HOST_ONLY_TYPE = Object.freeze({
 // 宿主事件行信封：{ type, data }，键序与迁移前手写字面量一致（落盘字节依赖该顺序）。
 const hostEvent = (type, data) => ({ type, data })
 
-const session = (id, fields = {}) => hostEvent(HOST_ONLY_TYPE.SESSION, { id, ...fields })
+const session = (id, fields) => hostEvent(HOST_ONLY_TYPE.SESSION, { id, ...fields })
 const descriptor = () => hostEvent(HOST_TYPE.DESCRIPTOR, { mode: DESCRIPTOR_MODE.CONTINUABLE })
-const call = (name, callId, argumentsValue = {}) => hostEvent(HOST_TYPE.TOOL_CALL, { name, callId, arguments: JSON.stringify(argumentsValue) })
+const call = (name, callId, argumentsValue) => hostEvent(HOST_TYPE.TOOL_CALL, { name, callId, arguments: JSON.stringify(argumentsValue) })
 // 宿主消息信封（id/role/source/toolCallId/content 是宿主消息字段，不是 contract DTO 字段）：规范 tool 消息形态。
 // 不借用 contract 的 SPEAKER 常量当宿主 role/source.kind：两者语义不同源，混用会掩盖「宿主行 vs DTO」口径。
 const canonicalResultMessage = (callId, isError, text) => ({
@@ -65,15 +65,23 @@ function writeSession(directory, fileName, events) {
 
 function replayJsonl(file) {
   const compressed = readFileSync(file)
-  const frames = framesOf(compressed)
-  let text = ''
-  for (const frame of frames) text += decodeText(compressed, frame)
-  const rows = text.split(/\r?\n/).filter((row) => row.trim() !== '')
-  let invalid = 0
-  for (const row of rows) {
-    try { JSON.parse(row) } catch { invalid += 1 }
+  const frameCount = framesOf(compressed).length
+  const rows = []
+  try {
+    for (const { lineNo, line } of decodedJsonlLines(compressed)) {
+      if (line.trim() === '') continue
+      rows.push({ lineNo, line })
+    }
+  } catch (error) {
+    throw new Error('session-fixture replayJsonl failed: ' + file + ': ' + (error instanceof Error ? error.message : String(error)), { cause: error })
   }
-  return { frameCount: frames.length, rowCount: rows.length, invalid }
+  const invalidRows = []
+  for (const row of rows) {
+    try { JSON.parse(row.line) } catch (error) {
+      invalidRows.push({ lineNo: row.lineNo, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  return { file, frameCount, rowCount: rows.length, invalid: invalidRows.length, invalidRows }
 }
 
 function syntheticFrame(blocks, contentSize) {
@@ -95,7 +103,7 @@ function g5MultiFrame(raw, cuts) {
     if (end > start) frames.push(zstdCompressSync(raw.subarray(start, end)))
     start = end
   }
-  if (start < raw.length) frames.push(zstdCompressSync(raw.subarray(start)))
+  if (start !== raw.length) throw new Error('g5MultiFrame cuts 必须以 raw.length 结束')
   return Buffer.concat(frames)
 }
 function skippable(payload) {

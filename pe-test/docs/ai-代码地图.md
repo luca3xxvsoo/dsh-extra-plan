@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-16 20:36:37（脚本自动更新时间戳行）
+> 上次同步：2026-12-16 21:03:00（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -167,11 +167,11 @@
 | pe-test/_shared/host-preload.mjs | 49 | 测试侧预加载：从显式安装根环境变量解析真实宿主根并导出，缺失或非法即抛错、不回退 profile。 |
 | pe-test/_shared/plan-text.mjs | 27 | 测试侧：plan/checklist 渲染文本共享实现，step-00 与 step-06 共用同一份拼装逻辑。 |
 | pe-test/_shared/session-finder.mjs | 243 | 按会话ID或目录扫描定位日志并兼容三代命名 |
-| pe-test/_shared/session-fixture.mjs | 109 | step-06-08-v4取证回归专用夹具：session/request-header/tool-call/tool-result 事件构造、session.v4.jsonl.zstd 落盘、zstd 帧与多帧/可跳过帧构造；11 项导出（canonicalResultMessage 私有未导出） |
-| pe-test/_shared/test-output.mjs | 180 | 统一compact、verbose、full输出合同与raw证据哈希 |
-| pe-test/_shared/v4-tool-result.mjs | 36 | 识别v4会话日志并提取tool result |
+| pe-test/_shared/session-fixture.mjs | 117 | step-06-08-v4取证回归专用夹具：session/request-header/tool-call/tool-result 事件构造、session.v4.jsonl.zstd 落盘、zstd 帧与多帧/可跳过帧构造；11 项导出（canonicalResultMessage 私有未导出） |
+| pe-test/_shared/test-output.mjs | 186 | 统一compact、verbose、full输出合同与raw证据哈希 |
+| pe-test/_shared/v4-tool-result.mjs | 22 | 从 v4 事件提取 tool result（纯解析，无文件定位） |
 | pe-test/_shared/workspace-paths.mjs | 667 | 测试侧工作区路径合同：结构锚定维护根、夹具与隔离环境构造、维护参数解析与目标授权视图。 |
-| pe-test/_shared/zstd-frames.mjs | 105 | 解析zstd帧并解码会话文本 |
+| pe-test/_shared/zstd-frames.mjs | 126 | 解析zstd帧并解码会话文本 |
 | scripts/generate-runtime-defaults.mjs | 796 | 从 agent.cordis.yml 校验并生成 runtime 默认常量、纯主/角色 definition 与 client 标记区块（顶层结构逐字平移并保留 group/isolate/!!js）；默认仓库七输出，自定义 client 默认关闭；支持 --check 且坏源不覆盖 last-known-good（上次已知良好版本） |
 
 ## 函数索引
@@ -1262,35 +1262,35 @@
 | pe-test/_shared/session-fixture.mjs | inboxResult | L57 | 入参 callId/text，返回 agent/inbox/spliced 事件，isError 固定 true |  |
 | pe-test/_shared/session-fixture.mjs | badIdentityResult | L58 | 入参 callId/text，返回 source.callId 故意错配（other- 前缀）的 tool/result，用于身份非法取证 |  |
 | pe-test/_shared/session-fixture.mjs | writeSession | L60-64 | 入参目录/文件名/事件数组，mkdirSync 后 zstdCompressSync 写盘，无返回值 |  |
-| pe-test/_shared/session-fixture.mjs | replayJsonl | L66-77 | 入参压缩文件路径，返回 {frameCount,rowCount,invalid}，逐帧解码统计非法 JSON 行 |  |
-| pe-test/_shared/session-fixture.mjs | syntheticFrame | L79-89 | 入参 block 数组与 contentSize，手工拼 zstd 帧头与 3 字节 block header，返回 Buffer |  |
-| pe-test/_shared/session-fixture.mjs | g5MultiFrame | L91-100 | 入参 raw Buffer 与切点数组，按切点分帧压缩拼接，返回单 Buffer |  |
-| pe-test/_shared/session-fixture.mjs | skippable | L101-107 | 入参 payload，写 0x184d2a50 魔数与长度，返回可跳过帧 Buffer |  |
+| pe-test/_shared/session-fixture.mjs | replayJsonl | L66-85 | 入参压缩文件路径，用 decodedJsonlLines 流式严格解码并统计物理行与非法 JSON 行，返回 { file, frameCount, rowCount, invalid, invalidRows }，解码异常补文件路径。 |  |
+| pe-test/_shared/session-fixture.mjs | syntheticFrame | L87-97 | 入参 block 数组与 contentSize，手工拼 zstd 帧头与 3 字节 block header，返回 Buffer |  |
+| pe-test/_shared/session-fixture.mjs | g5MultiFrame | L99-108 | 入参 raw Buffer 与切点数组，按切点分帧压缩拼接，cuts 末项必须为 raw.length 否则抛错，返回单 Buffer。 |  |
+| pe-test/_shared/session-fixture.mjs | skippable | L109-115 | 入参 payload，写 0x184d2a50 魔数与长度，返回可跳过帧 Buffer |  |
 | pe-test/_shared/test-output.mjs | digest | L13-15 | 计算UTF-8文本SHA-256摘要 |  |
-| pe-test/_shared/test-output.mjs | normalize | L17-37 | 递归稳定化值并处理循环引用与特殊类型 |  |
+| pe-test/_shared/test-output.mjs | normalize | L17-37 | 递归稳定化值并处理循环引用与特殊类型，以无原型对象保留 __proto__ 等自有键。 |  |
 | pe-test/_shared/test-output.mjs | stableStringify | L39-43 | 按键排序序列化断言值 |  |
-| pe-test/_shared/test-output.mjs | parseOutputMode | L45-64 | 解析compact、verbose、full模式及优先级 |  |
-| pe-test/_shared/test-output.mjs | summarizeValue | L66-77 | 将成功大对象压缩为类型、键数和预览摘要 |  |
-| pe-test/_shared/test-output.mjs | assertionLine | L79-84 | 按模式渲染断言并始终保留失败差异 |  |
-| pe-test/_shared/test-output.mjs | createOutput | L86-116 | 创建统一断言、结构化输出与统计接口 |  |
-| pe-test/_shared/test-output.mjs | emit | L90-93 | 将普通行或错误行写入对应通道 |  |
-| pe-test/_shared/test-output.mjs | assertion | L94-97 | 输出断言行并返回布尔结果 |  |
-| pe-test/_shared/test-output.mjs | structured | L98-103 | 按模式输出完整值或稳定摘要 |  |
-| pe-test/_shared/test-output.mjs | detail | L104-106 | 仅在full或强制条件下输出细节 |  |
-| pe-test/_shared/test-output.mjs | marker | L107 | 输出SKIP、HUMAN等结构化状态标记 |  |
-| pe-test/_shared/test-output.mjs | summary | L108-114 | 输出统一通过失败及扩展状态统计 |  |
-| pe-test/_shared/test-output.mjs | workspaceTarget | L120-123 | 测试侧：把输出相对路径按工作区策略解析为受控目标，空串或非字符串直接抛错，不做兜底。 |  |
-| pe-test/_shared/test-output.mjs | workspacePathOf | L125-127 | 测试侧：返回工作区受控目标的绝对路径字符串，供证据读取与写盘复用，越界时直接抛错。 |  |
-| pe-test/_shared/test-output.mjs | prepareOutputDirectory | L129-137 | 测试侧：准备输出目录，目标缺失时按文件语义重试准备，仅吞目标缺失一类错误，其余抛出。 |  |
-| pe-test/_shared/test-output.mjs | prepareOutputFile | L139-142 | 测试侧：在工作区策略下准备输出文件目标，路径越界或非法即抛错，不做静默回退或兜底。 |  |
-| pe-test/_shared/test-output.mjs | fileEvidence | L144-154 | 读取文件并计算bytes、lines、SHA-256 |  |
-| pe-test/_shared/test-output.mjs | writeRawEvidence | L156-176 | 保存stdout、stderr并返回合并证据统计 |  |
-| pe-test/_shared/test-output.mjs | sha256Text | L178-180 | 对文本返回SHA-256用于raw复核 |  |
-| pe-test/_shared/v4-tool-result.mjs | isObject | L6 | 判定非空普通对象 |  |
-| pe-test/_shared/v4-tool-result.mjs | isToolResultType | L8-10 | 判定事件是否为tool/result类型 |  |
-| pe-test/_shared/v4-tool-result.mjs | isV4SessionFile | L12-14 | 判定路径是否为v4会话日志文件 |  |
-| pe-test/_shared/v4-tool-result.mjs | v4LogPath | L16-20 | 返回目录中的v4日志路径或空值 |  |
-| pe-test/_shared/v4-tool-result.mjs | toolResultOf | L22-36 | 从v4事件提取调用ID、错误标记和文本 |  |
+| pe-test/_shared/test-output.mjs | parseOutputMode | L47-70 | 解析 compact、verbose、full 模式及优先级；--output-mode 至多出现一次，每个值逐次校验。 |  |
+| pe-test/_shared/test-output.mjs | setExplicit | L51-57 | parseOutputMode 内部辅助：逐项校验显式输出模式值、拒绝重复并记录最终显式值。 |  |
+| pe-test/_shared/test-output.mjs | summarizeValue | L72-84 | 将成功大对象压缩为类型、键数和预览摘要，超长键名截断并附长度与摘要。 |  |
+| pe-test/_shared/test-output.mjs | assertionLine | L86-91 | 按模式渲染断言并始终保留失败差异 |  |
+| pe-test/_shared/test-output.mjs | createOutput | L93-123 | 创建统一断言、结构化输出与统计接口 |  |
+| pe-test/_shared/test-output.mjs | emit | L97-100 | 将普通行或错误行写入对应通道 |  |
+| pe-test/_shared/test-output.mjs | assertion | L101-104 | 输出断言行并返回布尔结果 |  |
+| pe-test/_shared/test-output.mjs | structured | L105-110 | 按模式输出完整值或稳定摘要 |  |
+| pe-test/_shared/test-output.mjs | detail | L111-113 | 仅在full或强制条件下输出细节 |  |
+| pe-test/_shared/test-output.mjs | marker | L114 | 输出SKIP、HUMAN等结构化状态标记 |  |
+| pe-test/_shared/test-output.mjs | summary | L115-121 | 输出统一通过失败及扩展状态统计 |  |
+| pe-test/_shared/test-output.mjs | workspaceTarget | L127-130 | 测试侧：把输出相对路径按工作区策略解析为受控目标，空串或非字符串直接抛错，不做兜底。 |  |
+| pe-test/_shared/test-output.mjs | workspacePathOf | L132-134 | 测试侧：返回工作区受控目标的绝对路径字符串，供证据读取与写盘复用，越界时直接抛错。 |  |
+| pe-test/_shared/test-output.mjs | prepareOutputDirectory | L136-144 | 测试侧：准备输出目录，目标缺失时按文件语义重试准备，仅吞目标缺失一类错误，其余抛出。 |  |
+| pe-test/_shared/test-output.mjs | prepareOutputFile | L146-149 | 测试侧：在工作区策略下准备输出文件目标，路径越界或非法即抛错，不做静默回退或兜底。 |  |
+| pe-test/_shared/test-output.mjs | contentEvidence | L151-153 | 统计文本 UTF-8 字节数、CRLF/LF 行数与 SHA-256，供 fileEvidence 与合并 raw 证据共用。 |  |
+| pe-test/_shared/test-output.mjs | fileEvidence | L155-160 | 读取文件并计算 bytes、lines、SHA-256，只接收单参路径。 |  |
+| pe-test/_shared/test-output.mjs | writeRawEvidence | L162-182 | 保存 stdout、stderr 并返回合并证据统计，与 fileEvidence 共用 contentEvidence。 |  |
+| pe-test/_shared/test-output.mjs | sha256Text | L184-186 | 对文本返回SHA-256用于raw复核 |  |
+| pe-test/_shared/v4-tool-result.mjs | isObject | L2 | 判定非空普通对象 |  |
+| pe-test/_shared/v4-tool-result.mjs | isToolResultType | L4-6 | 判定事件是否为tool/result类型 |  |
+| pe-test/_shared/v4-tool-result.mjs | toolResultOf | L8-22 | 从v4事件提取调用ID、错误标记和文本 |  |
 | pe-test/_shared/workspace-paths.mjs | factoryError | L11-16 | 构造带 code 与冻结 details 的 TypeError，统一夹具错误形状，不包装原始错误。 |  |
 | pe-test/_shared/workspace-paths.mjs | isAbsolute | L18-22 | 按平台判定路径是否绝对：Windows 认盘符与 UNC 前缀，其它平台只认斜杠开头。 |  |
 | pe-test/_shared/workspace-paths.mjs | lexical | L24-35 | 词法审查路径串：空值、NUL、变量、drive-relative 与 URI 一律拒绝，不查文件系统。 |  |
@@ -1327,11 +1327,10 @@
 | pe-test/_shared/workspace-paths.mjs | targetView | L517-534 | 把策略目标封装为只读视图，标注可写性与物理证明方式，其中写权限只授予工作区目标。 |  |
 | pe-test/_shared/workspace-paths.mjs | targetForInput | L536-555 | 按绝对性与根归属选择工作区或宿主目标，越界、缺宿主根或落在双根之外时都抛出错误。 |  |
 | pe-test/_shared/workspace-paths.mjs | createMaintenanceContext | L557-667 | 组装维护上下文：归一全部选项、定位会话与账本目标，最后输出授权矩阵与各用途能力表。 |  |
-| pe-test/_shared/zstd-frames.mjs | frameEndAt | L5-33 | 在已验证 magic 的帧起点解析 FCS/字典/checksum 与 raw/RLE/compressed 块，只返回当前帧结束位置；不完整或非法块边界返回 null。 | 私有边界算法由 framesOf 与严格逐帧解码复用，不扫描后续帧。 |
-| pe-test/_shared/zstd-frames.mjs | framesOf | L35-46 | 解析完整zstd帧及块边界 |  |
-| pe-test/_shared/zstd-frames.mjs | decodeText | L48-50 | 解压单帧并转为UTF-8文本 |  |
-| pe-test/_shared/zstd-frames.mjs | decompressedFrameBytes | L56-83 | 逐帧计算一次边界并解压，边界解析次数随帧数线性增长；按长度跳过 skippable 载荷，产出每帧 Buffer，截断/非法 magic/无完整帧抛出不完整错误。 | skippable 载荷内的 zstd magic 不作为真实帧。 |
-| pe-test/_shared/zstd-frames.mjs | decodedJsonlLines | L85-105 | 以 fatal UTF-8 TextDecoder 跨帧累积并按物理换行 yield { lineNo, line }，保留 CR/空行/末行无换行；帧截断、非法 UTF-8 和无完整帧由调用方归类 INCOMPLETE。 |  |
+| pe-test/_shared/zstd-frames.mjs | frameEndAt | L9-37 | 在已验证 magic 的帧起点解析 FCS/字典/checksum 与 raw/RLE/compressed 块，只返回当前帧结束位置；不完整或非法块边界返回 null。 | 私有边界算法由 framesOf 与严格逐帧解码复用，不扫描后续帧。 |
+| pe-test/_shared/zstd-frames.mjs | framesOf | L39-58 | 容错扫描完整 zstd 普通帧边界，按声明长度整体跳过合法 skippable 帧，截断或不完整处停止；不返回 skippable 帧。 |  |
+| pe-test/_shared/zstd-frames.mjs | decompressedFrameBytes | L60-88 | 逐帧计算一次边界并解压，边界解析次数随帧数线性增长；按长度跳过 skippable 载荷，产出每帧的 { bytes, frameNo, byteOffset }，截断/非法 magic/无完整帧抛出不完整错误。 | skippable 载荷内的 zstd magic 不作为真实帧。 |
+| pe-test/_shared/zstd-frames.mjs | decodedJsonlLines | L90-126 | 以 fatal UTF-8 TextDecoder 跨帧累积并按物理换行 yield { lineNo, line }，保留 CR/空行/末行无换行；UTF-8 异常附帧序号、压缩字节偏移与行号，分行保留 searchFrom 避免重扫前缀。 |  |
 | scripts/generate-runtime-defaults.mjs | repositoryRootFromKnownLayout | L18-32 | 从脚本位置向上推导仓库根，package.json、index.js 与 cordis.patch.yml 缺任一或包名不符即返回 null 不抛错。 |  |
 | scripts/generate-runtime-defaults.mjs | roleDefinitionFile | L58-60 | 按角色 id 拼出角色 definition 产出文件名，只做路径拼接不校验目录是否存在。 |  |
 | scripts/generate-runtime-defaults.mjs | runtimeDefaultsFromTemplate | L62-67 | 按设置合同逐键调用模板 resolver 读取默认值；模板字段缺失、歧义或值不合法时报错。 |  |

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { getWorkspaceRoot } from './workspace-paths.mjs'
 import { createPathContext, prepareWriteTarget, resolveWorkspacePath, validateReadTarget } from '../../lib/path-policy.js'
 
@@ -25,7 +25,7 @@ function normalize(value, seen = new WeakSet()) {
   seen.add(value)
   try {
     if (Array.isArray(value)) return value.map((item) => normalize(item, seen))
-    const out = {}
+    const out = Object.create(null)
     for (const key of Object.keys(value).sort()) {
       const item = normalize(value[key], seen)
       if (item !== undefined) out[key] = item
@@ -42,21 +42,27 @@ export function stableStringify(value) {
   return text === undefined ? String(value) : text
 }
 
+// 参数口径：--output-mode（含 = 形式）至多出现一次且每个值都必须是 compact|verbose|full；
+// --full/--verbose 可重复出现并保持 full 优先于 verbose，也优先于显式值。
 export function parseOutputMode(argv = []) {
   const args = Array.isArray(argv) ? argv.map((item) => String(item)) : []
   let explicit
+  let explicitSeen = false
+  const setExplicit = (value) => {
+    if (value === undefined) throw new Error('test-output: --output-mode requires compact|verbose|full')
+    if (!Object.values(OUTPUT_MODES).includes(value)) throw new Error('test-output: invalid output mode: ' + value)
+    if (explicitSeen) throw new Error('test-output: duplicate output mode option')
+    explicitSeen = true
+    explicit = value
+  }
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (arg === '--output-mode') {
-      explicit = args[index + 1]
       index += 1
-      if (explicit === undefined) throw new Error('test-output: --output-mode requires compact|verbose|full')
+      setExplicit(args[index])
     } else if (arg.startsWith('--output-mode=')) {
-      explicit = arg.slice('--output-mode='.length)
+      setExplicit(arg.slice('--output-mode='.length))
     }
-  }
-  if (explicit !== undefined && !Object.values(OUTPUT_MODES).includes(explicit)) {
-    throw new Error('test-output: invalid output mode: ' + explicit)
   }
   if (args.includes('--full') || explicit === OUTPUT_MODES.FULL) return OUTPUT_MODES.FULL
   if (args.includes('--verbose') || explicit === OUTPUT_MODES.VERBOSE) return OUTPUT_MODES.VERBOSE
@@ -66,6 +72,7 @@ export function parseOutputMode(argv = []) {
 export function summarizeValue(value, options = {}) {
   const maxString = Number.isInteger(options.maxString) ? options.maxString : 160
   const maxKeys = Number.isInteger(options.maxKeys) ? options.maxKeys : 32
+  const maxKeyLength = Number.isInteger(options.maxKeyLength) ? options.maxKeyLength : 80
   if (typeof value === 'string') {
     if (value.length <= maxString) return value
     return { type: 'string', length: value.length, sha256: digest(value), preview: value.slice(0, maxString) }
@@ -73,7 +80,7 @@ export function summarizeValue(value, options = {}) {
   if (value === null || typeof value !== 'object') return value
   if (Array.isArray(value)) return { type: 'array', count: value.length }
   const keys = Object.keys(value).sort()
-  return { type: 'object', keyCount: keys.length, keys: keys.slice(0, maxKeys), truncatedKeys: Math.max(0, keys.length - maxKeys) }
+  return { type: 'object', keyCount: keys.length, keys: keys.slice(0, maxKeys).map((key) => key.length <= maxKeyLength ? key : key.slice(0, maxKeyLength) + '…(len=' + key.length + ',sha256=' + digest(key).slice(0, 12) + ')'), truncatedKeys: Math.max(0, keys.length - maxKeys) }
 }
 
 export function assertionLine(mode, ok, label, expected, actual) {
@@ -141,16 +148,15 @@ function prepareOutputFile(filePath, label) {
   return prepareWriteTarget(WORKSPACE_CONTEXT, target, { expectedType: 'file' })
 }
 
-export function fileEvidence(filePath, root = undefined) {
+function contentEvidence(content) {
+  return { bytes: Buffer.byteLength(content, 'utf8'), lines: content === '' ? 0 : content.split(/\r?\n/).length - (content.endsWith('\n') ? 1 : 0), sha256: digest(content) }
+}
+
+export function fileEvidence(filePath) {
   const safeFilePath = workspacePathOf(filePath, 'fileEvidence path')
   const readTarget = validateReadTarget(WORKSPACE_CONTEXT, safeFilePath, { kind: 'workspace', expectedType: 'file' })
   const content = readFileSync(readTarget.path, 'utf8')
-  let pathValue = filePath
-  if (root !== undefined) {
-    const rootTarget = prepareWriteTarget(WORKSPACE_CONTEXT, workspaceTarget(root, 'fileEvidence root'), { expectedType: 'directory' })
-    pathValue = relative(rootTarget.path, readTarget.path).replaceAll('\\', '/')
-  }
-  return { path: pathValue, bytes: Buffer.byteLength(content, 'utf8'), lines: content === '' ? 0 : content.split(/\r?\n/).length - (content.endsWith('\n') ? 1 : 0), sha256: digest(content) }
+  return { path: filePath, ...contentEvidence(content) }
 }
 
 export function writeRawEvidence(options) {
@@ -172,7 +178,7 @@ export function writeRawEvidence(options) {
     files.push({ channel, ...fileEvidence(filePath) })
   }
   const combined = entries.map((entry) => entry[1]).join('')
-  return { files, bytes: Buffer.byteLength(combined, 'utf8'), lines: combined === '' ? 0 : combined.split(/\r?\n/).length - (combined.endsWith('\n') ? 1 : 0), sha256: digest(combined) }
+  return { files, ...contentEvidence(combined) }
 }
 
 export function sha256Text(value) {

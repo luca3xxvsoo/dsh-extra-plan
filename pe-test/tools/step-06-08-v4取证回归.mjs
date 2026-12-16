@@ -7,7 +7,7 @@ import { makeFixtureDir, resolveEvidencePath } from '../_shared/workspace-paths.
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib'
-import { decodeText, decodedJsonlLines, framesOf } from '../_shared/zstd-frames.mjs'
+import { decodedJsonlLines, framesOf } from '../_shared/zstd-frames.mjs'
 import { createOutput, sha256Text, writeRawEvidence } from '../_shared/test-output.mjs'
 import { badIdentityResult, call, descriptor, g5MultiFrame, inboxResult, replayJsonl, result, session, skippable, syntheticFrame, writeSession } from '../_shared/session-fixture.mjs'
 import { shellMutationReason, childReadonlyGateReason } from '../../lib/gate-decisions.js'
@@ -31,7 +31,7 @@ const output = createOutput({ argv: process.argv.slice(2) })
 
 function check(label, condition, detail = '') {
   lastAssertionLabel = label
-  const actual = typeof detail === 'string' && detail !== '' ? detail : condition
+  const actual = detail !== undefined && detail !== '' ? detail : condition
   if (condition) {
     pass += 1
     output.assertion(true, label, true, true)
@@ -56,11 +56,18 @@ function checkFidelity(label, condition, detail = '') {
   }
 }
 
-// 异常中断时用于估计「未执行断言」规模：按本文件源码里 check/checkFidelity 的调用点数计
-// （循环展开与辅助函数内展开不计），只作未执行区间的上界估计，不参与任何规则判定。
-function declaredAssertionSites() {
-  const source = readFileSync(fileURLToPath(import.meta.url), 'utf8')
-  return (source.match(/^\s*(?:check|checkFidelity)\(/gm) || []).length
+const childDiagnostic = (child, limit = 400) => 'status=' + String(child.status) + '; signal=' + String(child.signal) + '; error=' + (child.error === undefined || child.error === null ? '无' : String(child.error.message ?? child.error)) + '; output=' + String(child.output ?? '').slice(0, limit)
+const replayDiagnostic = (replay) => JSON.stringify({ file: replay.file, frameCount: replay.frameCount, rowCount: replay.rowCount, invalid: replay.invalid, invalidRows: replay.invalidRows })
+const outputSectionLines = (text, marker) => {
+  const lines = String(text).split(/\r?\n/)
+  const start = lines.findIndex((line) => line.startsWith(marker))
+  if (start < 0) return null
+  const body = []
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (lines[index].startsWith('--- ') || lines[index].startsWith('INCOMPLETE ')) break
+    if (lines[index] !== '') body.push(lines[index])
+  }
+  return body
 }
 
 function checkSyntheticFrame(label, buf, expected) {
@@ -69,7 +76,8 @@ function checkSyntheticFrame(label, buf, expected) {
   if (frames.length !== 1) return
   const nativeText = zstdDecompressSync(buf.subarray(frames[0].start, frames[0].end)).toString('utf8')
   check(label + ' Node原生解压一致', nativeText === expected)
-  check(label + ' decodeText一致', decodeText(buf, frames[0]) === expected)
+  const streamed = Array.from(decodedJsonlLines(buf), (row) => row.line).join('\n')
+  check(label + ' 流式解码一致', streamed === expected)
 }
 
 // G5：内存 RLE、raw、compressed、混合块、多帧与截断 RLE 对照；不触碰真实日志。
@@ -89,7 +97,8 @@ checkSyntheticFrame('RLE+raw混合块', mixedFrame, 'aaabc')
 const multiFrame = Buffer.concat([rleFrame, compressedFrame])
 const multiFrames = framesOf(multiFrame)
 check('多帧边界恰两帧', multiFrames.length === 2)
-check('多帧逐帧解压一致', multiFrames.length === 2 && decodeText(multiFrame, multiFrames[0]) === 'a'.repeat(16) && decodeText(multiFrame, multiFrames[1]) === compressedExpected)
+const multiDecoded = Array.from(decodedJsonlLines(multiFrame), (row) => row.line).join('\n')
+check('多帧流式解码一致', multiFrames.length === 2 && multiDecoded === 'a'.repeat(16) + compressedExpected)
 const truncatedRle = rleFrame.subarray(0, rleFrame.length - 1)
 check('截断RLE不伪造完整帧', framesOf(truncatedRle).length === 0)
 
@@ -213,12 +222,7 @@ function runScript(script, args, extraEnv = {}) {
   }
   v4EvidenceRecords.push(evidence)
   writeFileSync(v4EvidenceIndexPath, JSON.stringify(v4EvidenceRecords, null, 2) + '\n')
-  console.log('V4_CHILD_EVIDENCE ' + JSON.stringify(evidence))
-  if ((child.status !== 0 || child.error !== undefined) && !firstChildFailureLogged) {
-    firstChildFailureLogged = true
-    console.error('CHILD_FIRST_FAIL status=' + String(child.status) + ' error=' + String(child.error || '') + ' argv=' + JSON.stringify(scriptArgv) + ' output=' + output.slice(0, 2400))
-  }
-  if (script === STEP07 && (child.status !== 0 || child.error !== undefined)) console.error('STEP07_CHILD_FAIL status=' + String(child.status) + ' argv=' + JSON.stringify(scriptArgv) + ' output=' + output.slice(0, 3200))
+  if (output.mode === 'full') console.log('V4_CHILD_EVIDENCE ' + JSON.stringify(evidence))
   rmSync(captureDir, { recursive: true, force: true })
   return { status: child.status, signal: child.signal, stdout, stderr, output, error: child.error, argv, scriptArgv, raw }
 }
@@ -249,7 +253,6 @@ const v4EvidenceRecords = []
 mkdirSync(v4EvidenceRoot, { recursive: true })
 console.log('V4_EVIDENCE_ROOT=' + v4EvidenceRoot)
 let captureSequence = 0
-let firstChildFailureLogged = false
 let cleaned = false
 try {
   const sessionsRoot = join(fixtureHome, 'sessions')
@@ -276,25 +279,25 @@ try {
     check('S04 有效前缀之后坏尾帧不可报告为完整 ' + (extra[0] ?? 'summary'), saved.status === 1 && saved.stderr.includes('INCOMPLETE incomplete zstd frame at byte ') && !saved.stdout.includes('SESSION_META') && !saved.stdout.includes('tools.names='))
   }
   const g5Step05Valid = runScript(STEP05, exactSessionArgs(g5ValidWorkspace, '--compact'))
-  check('G5 step05跨帧/skippable成功且物理行号准确', g5Step05Valid.status === 0 && g5Step05Valid.output.includes('L3 model=g5-model tools=0'), true)
+  check('G5 step05跨帧/skippable成功且物理行号准确', g5Step05Valid.status === 0 && g5Step05Valid.output.includes('L3 model=g5-model tools=0'), childDiagnostic(g5Step05Valid))
   const g5Step06Valid = runScript(STEP06, exactSessionArgs(g5ValidWorkspace))
-  check('G5 step06跨帧/skippable成功且物理行号准确', g5Step06Valid.status === 0 && g5Step06Valid.output.includes('L3 HEADER model=g5-model'), true)
+  check('G5 step06跨帧/skippable成功且物理行号准确', g5Step06Valid.status === 0 && g5Step06Valid.output.includes('L3 HEADER model=g5-model'), childDiagnostic(g5Step06Valid))
   for (const [label, script] of [['step05', STEP05], ['step06', STEP06]]) {
     const bad = runScript(script, exactSessionArgs(g5BadWorkspace))
-    check('G5 ' + label + '非空坏JSON退出非零且INCOMPLETE', bad.status !== 0 && bad.output.includes('INCOMPLETE'), true)
+    check('G5 ' + label + '非空坏JSON退出非零且INCOMPLETE', bad.status !== 0 && bad.output.includes('INCOMPLETE'), childDiagnostic(bad))
     const invalid = runScript(script, exactSessionArgs(g5InvalidUtf8Workspace))
-    check('G5 ' + label + '非法UTF8退出非零且INCOMPLETE', invalid.status !== 0 && invalid.output.includes('INCOMPLETE'), true)
+    check('G5 ' + label + '非法UTF8退出非零且INCOMPLETE', invalid.status !== 0 && invalid.output.includes('INCOMPLETE'), childDiagnostic(invalid))
     const truncated = runScript(script, exactSessionArgs(g5TruncatedWorkspace))
-    check('G5 ' + label + '截断普通帧退出非零且INCOMPLETE', truncated.status !== 0 && truncated.output.includes('INCOMPLETE'), true)
+    check('G5 ' + label + '截断普通帧退出非零且INCOMPLETE', truncated.status !== 0 && truncated.output.includes('INCOMPLETE'), childDiagnostic(truncated))
   }
   for (const [label, script] of [['step05', STEP05], ['step06', STEP06]]) {
     const empty = runScript(script, exactSessionArgs(g5EmptyWorkspace))
-    check('G5 ' + label + '无JSON记录不成功', empty.status !== 0 && empty.output.includes('INCOMPLETE'), true)
+    check('G5 ' + label + '无JSON记录不成功', empty.status !== 0 && empty.output.includes('INCOMPLETE'), childDiagnostic(empty))
     const noSave = runScript(script, exactSessionArgs(g5NoSaveWorkspace))
-    check('G5 ' + label + '有效无save_plan日志不失败', noSave.status === 0, true)
+    check('G5 ' + label + '有效无save_plan日志不失败', noSave.status === 0, childDiagnostic(noSave))
   }
   const noFrame = runScript(STEP06, exactSessionArgs(g5NoFrameWorkspace))
-  check('G5 step06无完整帧不成功', noFrame.status !== 0 && noFrame.output.includes('INCOMPLETE'), true)
+  check('G5 step06无完整帧不成功', noFrame.status !== 0 && noFrame.output.includes('INCOMPLETE'), childDiagnostic(noFrame))
 
   const v4Workspace = join(sessionsRoot, 'v4-workspace')
   const mainDir = join(v4Workspace, 'main-v4')
@@ -325,7 +328,7 @@ try {
 
   for (const file of [join(mainDir, SESSION_LOG_NAME), join(childDir, SESSION_LOG_NAME)]) {
     const replay = replayJsonl(file)
-    check('fixture 解压后 JSONL 全部可解析：' + file.split(/[\\/]/).slice(-2).join('/'), replay.frameCount > 0 && replay.rowCount > 0 && replay.invalid === 0)
+    check('fixture 解压后 JSONL 全部可解析：' + file.split(/[\\/]/).slice(-2).join('/'), replay.frameCount > 0 && replay.rowCount > 0 && replay.invalid === 0, replayDiagnostic(replay))
   }
   check('fixture W路径不继承调用者DSH_HOME授权', previousDshHome === undefined || fixtureHome !== previousDshHome)
   check('fixture W路径不在调用者DSH_HOME下', previousDshHome === undefined || !fixtureHome.startsWith(previousDshHome))
@@ -408,7 +411,27 @@ try {
   const step05FullArgs = exactSessionArgs(mainDir, '--output-mode', 'full')
   const step05 = runScript(STEP05, step05Args)
   const step05Full = runScript(STEP05, step05FullArgs)
-  check('step-05 compact/full统计一致且full保留data', step05.status === 0 && step05Full.status === 0 && step05.output.includes('事件类型计数：') && step05.output.includes('summary=') && step05Full.output.includes('--- agent-preset 相关事件 ---') && step05Full.output.includes('fixture-plan-data'))
+  const step05SectionsOf = (text) => {
+    const lines = String(text).split(/\r?\n/)
+    const firstLine = (predicate) => lines.find(predicate) ?? null
+    const presetHeader = firstLine((line) => line.startsWith('--- agent-preset 相关事件'))
+    const planHeader = firstLine((line) => line.startsWith('--- plan/mode 事件'))
+    const compactPresetCount = presetHeader === null ? NaN : Number(/^--- agent-preset 相关事件 count=(\d+) ---$/.exec(presetHeader)?.[1])
+    const compactPlanCount = planHeader === null ? NaN : Number(/^--- plan\/mode 事件 count=(\d+) ---$/.exec(planHeader)?.[1])
+    return {
+      types: firstLine((line) => line.startsWith('事件类型计数： ')),
+      presetCount: compactPresetCount,
+      planCount: compactPlanCount,
+      headers: outputSectionLines(text, '--- request/header 摘要 ---'),
+      presetLines: outputSectionLines(text, '--- agent-preset 相关事件'),
+      planLines: outputSectionLines(text, '--- plan/mode 事件'),
+    }
+  }
+  const step05CompactSections = step05SectionsOf(step05.output)
+  const step05FullSections = step05SectionsOf(step05Full.output)
+  const compactStats = { types: step05CompactSections.types, presetCount: step05CompactSections.presetCount, planCount: step05CompactSections.planCount, headers: step05CompactSections.headers }
+  const fullStats = { types: step05FullSections.types, presetCount: step05FullSections.presetLines?.length, planCount: step05FullSections.planLines?.length, headers: step05FullSections.headers }
+  check('step-05 compact/full统计一致且full保留data', step05.status === 0 && step05Full.status === 0 && step05.output.includes('事件类型计数：') && step05.output.includes('summary=') && step05Full.output.includes('--- agent-preset 相关事件 ---') && step05Full.output.includes('fixture-plan-data') && compactStats.types !== null && fullStats.types !== null && Number.isInteger(compactStats.presetCount) && Number.isInteger(fullStats.presetCount) && Number.isInteger(compactStats.planCount) && Number.isInteger(fullStats.planCount) && JSON.stringify(compactStats) === JSON.stringify(fullStats), JSON.stringify({ compact: compactStats, full: fullStats }))
   // S05 断言块（合成夹具）：S05-1/3/4/5。
   const s05Workspace = join(sessionsRoot, 's05-workspace')
   const s05MainDir = join(s05Workspace, 's05-main')
@@ -605,7 +628,9 @@ try {
   const s06PureNonEventReplay = replayJsonl(join(s06PureNonEventDir, SESSION_LOG_NAME))
   const s06PureNonEvent05 = runScript(STEP05, exactSessionArgs(s06PureNonEventDir))
   const s06PureNonEvent06 = runScript(STEP06, exactSessionArgs(s06PureNonEventDir))
-  check('S06 纯非事件JSON每行可JSON.parse且step05/06均INCOMPLETE', s06PureNonEventReplay.rowCount === s06PureNonEventValues.length && s06PureNonEventReplay.invalid === 0 && s06PureNonEvent05.status !== 0 && s06PureNonEvent06.status !== 0 && s06PureNonEvent05.output.includes('INCOMPLETE') && s06PureNonEvent06.output.includes('INCOMPLETE') && s06PureNonEvent05.output.includes('invalid event structure') && s06PureNonEvent06.output.includes('invalid event structure'))
+  check('S06 纯非事件JSON回放行数且全部可JSON.parse', s06PureNonEventReplay.rowCount === s06PureNonEventValues.length && s06PureNonEventReplay.invalid === 0, replayDiagnostic(s06PureNonEventReplay))
+  check('S06 纯非事件JSON step05 INCOMPLETE且报invalid event structure', s06PureNonEvent05.status !== 0 && s06PureNonEvent05.output.includes('INCOMPLETE') && s06PureNonEvent05.output.includes('invalid event structure'), childDiagnostic(s06PureNonEvent05))
+  check('S06 纯非事件JSON step06 INCOMPLETE且报invalid event structure', s06PureNonEvent06.status !== 0 && s06PureNonEvent06.output.includes('INCOMPLETE') && s06PureNonEvent06.output.includes('invalid event structure'), childDiagnostic(s06PureNonEvent06))
 
   const s06MixedDir = join(s06Workspace, 's06-mixed-bad-row')
   const s06MixedText = [
@@ -621,7 +646,9 @@ try {
   const s06MixedReplay = replayJsonl(join(s06MixedDir, SESSION_LOG_NAME))
   const s06Mixed05 = runScript(STEP05, exactSessionArgs(s06MixedDir))
   const s06Mixed06 = runScript(STEP06, exactSessionArgs(s06MixedDir))
-  check('S06 混合坏行step05/06均INCOMPLETE/非零、区分两种坏行并保留后续结果', s06MixedReplay.rowCount === 5 && s06MixedReplay.invalid === 1 && s06Mixed05.status !== 0 && s06Mixed06.status !== 0 && s06Mixed05.output.includes('INCOMPLETE') && s06Mixed06.output.includes('INCOMPLETE') && s06Mixed05.output.includes('invalid JSON') && s06Mixed06.output.includes('invalid JSON') && s06Mixed05.output.includes('invalid event structure') && s06Mixed06.output.includes('invalid event structure') && s06Mixed05.output.includes('L2 model=s06-mixed-model tools=1') && s06Mixed05.output.includes('\"tool/result\":1') && s06Mixed06.output.includes('L2 HEADER model=s06-mixed-model effort=- tools=1') && s06Mixed06.output.includes('L5 TOOL-ERROR s06-mixed-error') && countOf(s06Mixed06.output, 'TOOL-ERROR') === 1)
+  check('S06 混合坏行回放5行1坏JSON', s06MixedReplay.rowCount === 5 && s06MixedReplay.invalid === 1, replayDiagnostic(s06MixedReplay))
+  check('S06 混合坏行 step05 INCOMPLETE/非零、区分两种坏行并保留后续摘要', s06Mixed05.status !== 0 && s06Mixed05.output.includes('INCOMPLETE') && s06Mixed05.output.includes('invalid JSON') && s06Mixed05.output.includes('invalid event structure') && s06Mixed05.output.includes('L2 model=s06-mixed-model tools=1') && s06Mixed05.output.includes('"tool/result":1'), childDiagnostic(s06Mixed05))
+  check('S06 混合坏行 step06 INCOMPLETE/非零、区分两种坏行并保留后续结果', s06Mixed06.status !== 0 && s06Mixed06.output.includes('INCOMPLETE') && s06Mixed06.output.includes('invalid JSON') && s06Mixed06.output.includes('invalid event structure') && s06Mixed06.output.includes('L2 HEADER model=s06-mixed-model effort=- tools=1') && s06Mixed06.output.includes('L5 TOOL-ERROR s06-mixed-error') && countOf(s06Mixed06.output, 'TOOL-ERROR') === 1, childDiagnostic(s06Mixed06))
 
   const s06CompoundResult = (callId, isError, text, sourceCallId = callId) => ({
     type: ['tool/result', 'agent/inbox/spliced'],
@@ -671,7 +698,9 @@ try {
   const s06CompoundMixedBadReplay = replayJsonl(join(s06CompoundMixedBadDir, SESSION_LOG_NAME))
   const s06CompoundMixedBad05 = runScript(STEP05, exactSessionArgs(s06CompoundMixedBadDir))
   const s06CompoundMixedBad06 = runScript(STEP06, exactSessionArgs(s06CompoundMixedBadDir))
-  check('S06 复合混合坏行两CLI均非零并保留坏行后复合摘要/错误', s06CompoundMixedBadReplay.rowCount === 6 && s06CompoundMixedBadReplay.invalid === 1 && s06CompoundMixedBad05.status === 1 && s06CompoundMixedBad06.status === 1 && s06CompoundMixedBad05.signal === null && s06CompoundMixedBad06.signal === null && s06CompoundMixedBad05.error === undefined && s06CompoundMixedBad06.error === undefined && s06CompoundMixedBad05.output.includes('INCOMPLETE') && s06CompoundMixedBad06.output.includes('INCOMPLETE') && s06CompoundMixedBad05.output.includes('invalid JSON') && s06CompoundMixedBad06.output.includes('invalid JSON') && s06CompoundMixedBad05.output.includes('invalid event structure') && s06CompoundMixedBad06.output.includes('invalid event structure') && s06CompoundMixedBad05.output.includes('L5 model=s06-compound-mixed-model tools=1') && s06CompoundMixedBad06.output.includes('L5 HEADER model=s06-compound-mixed-model effort=- tools=1') && s06CompoundMixedBad06.output.includes('L6 TOOL-ERROR s06-compound-mixed-error') && countOf(s06CompoundMixedBad06.output, 'TOOL-ERROR') === 1)
+  check('S06 复合混合坏行回放6行1坏JSON', s06CompoundMixedBadReplay.rowCount === 6 && s06CompoundMixedBadReplay.invalid === 1, replayDiagnostic(s06CompoundMixedBadReplay))
+  check('S06 复合混合坏行 step05 exit1/INCOMPLETE并保留坏行后摘要', s06CompoundMixedBad05.status === 1 && s06CompoundMixedBad05.signal === null && s06CompoundMixedBad05.error === undefined && s06CompoundMixedBad05.output.includes('INCOMPLETE') && s06CompoundMixedBad05.output.includes('invalid JSON') && s06CompoundMixedBad05.output.includes('invalid event structure') && s06CompoundMixedBad05.output.includes('L5 model=s06-compound-mixed-model tools=1'), childDiagnostic(s06CompoundMixedBad05))
+  check('S06 复合混合坏行 step06 exit1/INCOMPLETE并保留坏行后复合错误', s06CompoundMixedBad06.status === 1 && s06CompoundMixedBad06.signal === null && s06CompoundMixedBad06.error === undefined && s06CompoundMixedBad06.output.includes('INCOMPLETE') && s06CompoundMixedBad06.output.includes('invalid JSON') && s06CompoundMixedBad06.output.includes('invalid event structure') && s06CompoundMixedBad06.output.includes('L5 HEADER model=s06-compound-mixed-model effort=- tools=1') && s06CompoundMixedBad06.output.includes('L6 TOOL-ERROR s06-compound-mixed-error') && countOf(s06CompoundMixedBad06.output, 'TOOL-ERROR') === 1, childDiagnostic(s06CompoundMixedBad06))
 
   const s06CompoundContrastDir = join(s06Workspace, 's06-compound-contrast')
   writeSession(s06CompoundContrastDir, SESSION_LOG_NAME, [
@@ -776,14 +805,14 @@ try {
     { label: 's06-mixed-bad-row-step06', script: STEP06, outcome: s06Mixed06 },
     { label: 's06-compound-results-step05', script: STEP05, outcome: s06Compound05 },
     { label: 's06-compound-results-step06', script: STEP06, outcome: s06Compound06 },
-    { label: 's06-compound-identity-step05', script: STEP05, outcome: s06CompoundIdentity05, input: s06InputSpec('s06-compound-identity', s06CompoundIdentityDir) },
-    { label: 's06-compound-identity-step06', script: STEP06, outcome: s06CompoundIdentity06, input: s06InputSpec('s06-compound-identity', s06CompoundIdentityDir) },
-    { label: 's06-compound-mixed-bad-row-step05', script: STEP05, outcome: s06CompoundMixedBad05, input: s06InputSpec('s06-compound-mixed-bad-row', s06CompoundMixedBadDir) },
-    { label: 's06-compound-mixed-bad-row-step06', script: STEP06, outcome: s06CompoundMixedBad06, input: s06InputSpec('s06-compound-mixed-bad-row', s06CompoundMixedBadDir) },
-    { label: 's06-compound-contrast-step05', script: STEP05, outcome: s06CompoundContrast05, input: s06InputSpec('s06-compound-contrast', s06CompoundContrastDir) },
-    { label: 's06-compound-contrast-step06', script: STEP06, outcome: s06CompoundContrast06, input: s06InputSpec('s06-compound-contrast', s06CompoundContrastDir) },
-    { label: 's06-compound-contrast-step05-full', script: STEP05, outcome: s06CompoundContrast05Full, input: s06InputSpec('s06-compound-contrast', s06CompoundContrastDir) },
-    { label: 's06-compound-call-contrast-step06', script: STEP06, outcome: s06CallContrast06, input: s06InputSpec('s06-compound-call-contrast', s06CallContrastDir) },
+    { label: 's06-compound-identity-step05', script: STEP05, outcome: s06CompoundIdentity05 },
+    { label: 's06-compound-identity-step06', script: STEP06, outcome: s06CompoundIdentity06 },
+    { label: 's06-compound-mixed-bad-row-step05', script: STEP05, outcome: s06CompoundMixedBad05 },
+    { label: 's06-compound-mixed-bad-row-step06', script: STEP06, outcome: s06CompoundMixedBad06 },
+    { label: 's06-compound-contrast-step05', script: STEP05, outcome: s06CompoundContrast05 },
+    { label: 's06-compound-contrast-step06', script: STEP06, outcome: s06CompoundContrast06 },
+    { label: 's06-compound-contrast-step05-full', script: STEP05, outcome: s06CompoundContrast05Full },
+    { label: 's06-compound-call-contrast-step06', script: STEP06, outcome: s06CallContrast06 },
   ])
   const s06WriteOkDir = join(s06Workspace, 's06-write-ok')
   writeSession(s06WriteOkDir, SESSION_LOG_NAME, [
@@ -974,7 +1003,9 @@ try {
   for (const ambiguityCase of wAmbiguityCases) writeWAmbiguityCase(ambiguityCase)
   const wSessionFiles = [wMainDir, ...wChildNames.map((name) => join(wWorkspace, name))].map((directory) => join(directory, SESSION_LOG_NAME))
   const wReplays = wSessionFiles.map((file) => replayJsonl(file))
-  check('W独立fixture解压 JSONL全部可解析', wReplays.every((replay) => replay.frameCount > 0 && replay.rowCount > 0 && replay.invalid === 0))
+  for (const replay of wReplays) {
+    check('W独立fixture解压 JSONL全部可解析：' + replay.file.split(String.fromCharCode(92)).join('/').split('/').slice(-2).join('/'), replay.frameCount > 0 && replay.rowCount > 0 && replay.invalid === 0, replayDiagnostic(replay))
+  }
   const wStep07Args = idSessionArgs('w-main-v4', wWorkspace, '--discover-children')
   const wStep07 = runScript(STEP07, wStep07Args, { PLANNER_PROMPT_SUFFIX: 'w-suffix' })
   const wStep07Full = runScript(STEP07, [...wStep07Args, '--full'], { PLANNER_PROMPT_SUFFIX: 'w-suffix' })
@@ -1155,7 +1186,7 @@ try {
   }
   v4EvidenceRecords.push(partialEvidence)
   writeFileSync(v4EvidenceIndexPath, JSON.stringify(v4EvidenceRecords, null, 2) + '\n')
-  console.log('V4_CHILD_EVIDENCE ' + JSON.stringify(partialEvidence))
+  if (output.mode === 'full') console.log('V4_CHILD_EVIDENCE ' + JSON.stringify(partialEvidence))
   const partialReportsDir = join(partialPeTest, 'reports')
   const partialReports = existsSync(partialReportsDir) ? readdirSync(partialReportsDir).filter((name) => name.endsWith('.md')).sort() : []
   const partialMainReport = partialReports.find((name) => readFileSync(join(partialReportsDir, name), 'utf8').includes('## 一、自动判定项'))
@@ -1188,9 +1219,9 @@ try {
 } catch (error) {
   const executedBeforeAbort = pass + fail + fidelity
   fail += 1
-  incompleteAssertions = Math.max(0, declaredAssertionSites() - executedBeforeAbort)
+  incompleteAssertions = 1
   output.error('FAIL  fixture harness exception：' + (error instanceof Error ? error.message : String(error)))
-  output.error('INCOMPLETE  夹具异常中断，S04-S07 断言区间未执行完毕：最后执行到「' + lastAssertionLabel + '」，已执行断言 ' + String(executedBeforeAbort) + ' 条（含保真），源码调用点 ' + String(declaredAssertionSites()) + ' 条，未执行上界 ' + String(incompleteAssertions) + ' 条')
+  output.error('INCOMPLETE  夹具异常中断，后续断言未执行完毕：最后执行到「' + lastAssertionLabel + '」，已执行断言 ' + String(executedBeforeAbort) + ' 条（含保真）；至少 1 条断言未完成（动态展开数量不作静态估算）')
 } finally {
   try {
     writeFileSync(v4EvidenceIndexPath, JSON.stringify(v4EvidenceRecords, null, 2) + '\n')

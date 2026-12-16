@@ -1,6 +1,10 @@
 // _shared/zstd-frames.mjs — 会话日志 zstd 帧解析，共享帧边界与严格文本解码。
 import { zstdDecompressSync } from 'node:zlib'
 
+const ZSTD_MAGIC = 0xfd2fb528
+const SKIPPABLE_MIN = 0x184d2a50
+const SKIPPABLE_MAX = 0x184d2a5f
+
 // 起点 magic 已由调用方验证；只解析这一帧，缺损/非法块边界返回 null。
 function frameEndAt(buf, start) {
   let q = start + 4
@@ -36,7 +40,15 @@ export function framesOf(buf) {
   const frames = []
   let pos = 0
   while (pos + 4 <= buf.length) {
-    if (buf.readUInt32LE(pos) !== ZSTD_MAGIC) { pos++; continue }
+    const magic = buf.readUInt32LE(pos)
+    if (magic >= SKIPPABLE_MIN && magic <= SKIPPABLE_MAX) {
+      if (pos + 8 > buf.length) break
+      const end = pos + 8 + buf.readUInt32LE(pos + 4)
+      if (end > buf.length) break
+      pos = end
+      continue
+    }
+    if (magic !== ZSTD_MAGIC) { pos++; continue }
     const end = frameEndAt(buf, pos)
     if (end === null) break
     frames.push({ start: pos, end })
@@ -45,38 +57,31 @@ export function framesOf(buf) {
   return frames
 }
 
-export function decodeText(buf, frame) {
-  return zstdDecompressSync(buf.subarray(frame.start, frame.end)).toString('utf8')
-}
-
-const ZSTD_MAGIC = 0xfd2fb528
-const SKIPPABLE_MIN = 0x184d2a50
-const SKIPPABLE_MAX = 0x184d2a5f
-
 function* decompressedFrameBytes(buf) {
   let cursor = 0
   let regularFrames = 0
   while (cursor < buf.length) {
-    if (buf.length - cursor < 4) throw new Error('truncated frame header at byte ' + cursor)
+    const frameNo = regularFrames + 1
+    if (buf.length - cursor < 4) throw new Error('truncated frame header at byte ' + cursor + ' (frame ' + frameNo + ')')
     const magic = buf.readUInt32LE(cursor)
     if (magic >= SKIPPABLE_MIN && magic <= SKIPPABLE_MAX) {
-      if (buf.length - cursor < 8) throw new Error('truncated skippable frame header at byte ' + cursor)
+      if (buf.length - cursor < 8) throw new Error('truncated skippable frame header at byte ' + cursor + ' (frame ' + frameNo + ')')
       const end = cursor + 8 + buf.readUInt32LE(cursor + 4)
-      if (end > buf.length) throw new Error('truncated skippable frame at byte ' + cursor)
+      if (end > buf.length) throw new Error('truncated skippable frame at byte ' + cursor + ' (frame ' + frameNo + ')')
       cursor = end
       continue
     }
-    if (magic !== ZSTD_MAGIC) throw new Error('unexpected bytes at byte ' + cursor)
+    if (magic !== ZSTD_MAGIC) throw new Error('unexpected bytes at byte ' + cursor + ' (frame ' + frameNo + ')')
     const end = frameEndAt(buf, cursor)
-    if (end === null) throw new Error('incomplete zstd frame at byte ' + cursor)
+    if (end === null) throw new Error('incomplete zstd frame at byte ' + cursor + ' (frame ' + frameNo + ')')
     let bytes
     try {
       bytes = zstdDecompressSync(buf.subarray(cursor, end))
     } catch (error) {
-      throw new Error('zstd frame decode failed at byte ' + cursor + ': ' + (error instanceof Error ? error.message : String(error)))
+      throw new Error('zstd frame decode failed at byte ' + cursor + ' (frame ' + frameNo + '): ' + (error instanceof Error ? error.message : String(error)))
     }
     regularFrames += 1
-    yield bytes
+    yield { bytes, frameNo: regularFrames, byteOffset: cursor }
     cursor = end
   }
   if (regularFrames === 0) throw new Error('no complete zstd frame')
@@ -87,17 +92,33 @@ export function* decodedJsonlLines(buf) {
   const decoder = new TextDecoder('utf-8', { fatal: true })
   let pending = ''
   let lineNo = 0
-  for (const bytes of decompressedFrameBytes(buf)) {
-    pending += decoder.decode(bytes, { stream: true })
+  let scanFrom = 0
+  let lastFrameNo = 0
+  let lastByteOffset = 0
+  for (const frame of decompressedFrameBytes(buf)) {
+    const { bytes, frameNo, byteOffset } = frame
+    lastFrameNo = frameNo
+    lastByteOffset = byteOffset
+    try {
+      pending += decoder.decode(bytes, { stream: true })
+    } catch (error) {
+      throw new Error('invalid UTF-8 at zstd frame ' + frameNo + ' (compressed byte ' + byteOffset + '), line ' + (lineNo + 1) + ': ' + (error instanceof Error ? error.message : String(error)))
+    }
     let newline
-    while ((newline = pending.indexOf(String.fromCharCode(10))) !== -1) {
+    while ((newline = pending.indexOf(String.fromCharCode(10), scanFrom)) !== -1) {
       const line = pending.slice(0, newline)
       pending = pending.slice(newline + 1)
+      scanFrom = 0
       lineNo += 1
       yield { lineNo, line }
     }
+    scanFrom = pending.length
   }
-  pending += decoder.decode()
+  try {
+    pending += decoder.decode()
+  } catch (error) {
+    throw new Error('invalid UTF-8 at end of zstd stream after frame ' + lastFrameNo + ' (compressed byte ' + lastByteOffset + '), line ' + (lineNo + 1) + ': ' + (error instanceof Error ? error.message : String(error)))
+  }
   if (pending !== '') {
     lineNo += 1
     yield { lineNo, line: pending }
