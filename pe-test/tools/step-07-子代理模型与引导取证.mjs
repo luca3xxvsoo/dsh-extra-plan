@@ -37,7 +37,8 @@ const plannerPromptSuffix = process.env.PLANNER_PROMPT_SUFFIX
 if (typeof plannerPromptSuffix !== 'string') failInput('PLANNER_PROMPT_SUFFIX 必须是字符串')
 
 const found = findSession(undefined, { maintenanceContext })
-if (found.kind === 'notfound') failInput('SESSION_ID 未找到：' + found.arg)
+if (found.kind === 'notfound') failInput('SESSION_ID 未找到：' + found.arg + (typeof found.reason === 'string' && found.reason !== '' ? '（' + found.reason + '）' : ''))
+if (found.kind === 'ambiguous') failInput('SESSION_ID 歧义：' + found.arg + '；' + found.reason + '；候选：' + found.candidates.join('，'))
 if (found.kind === 'incomplete') { console.error('INCOMPLETE ' + found.reason); process.exit(1) }
 if (found.kind !== 'explicit' || !Array.isArray(found.dirs) || found.dirs.length === 0 || typeof found.base !== 'string' || found.pathContext === undefined) {
   failInput('SESSION_ID 未定位到显式顶层主会话或可信读取上下文')

@@ -3,7 +3,7 @@
 // 无选择时在任何会话 FS 前返回 none，不探测 DSH_HOME、sessions、最新会话或 marker。
 import fs from 'node:fs'
 import path from 'node:path'
-import { framesOf, decodeText } from './zstd-frames.mjs'
+import { decodedJsonlLines } from './zstd-frames.mjs'
 import { createMaintenanceContext } from './workspace-paths.mjs'
 import { resolveHostPath, resolveWorkspacePath, validateReadTarget } from '../../lib/path-policy.js'
 
@@ -73,15 +73,6 @@ export function authorizedSessionLogPath(dir, pathContext, options = {}) {
   if (pathContext === undefined || pathContext === null) throw new Error('session log read requires pathContext')
   return authorizedLogPath(dir, pathContext, options)
 }
-export function authorizedSessionReadPath(value, pathContext, options = {}) {
-  if (pathContext === undefined || pathContext === null) throw new Error('session read requires pathContext')
-  const expectedType = options.expectedType === undefined ? 'file' : options.expectedType
-  const kind = options.kind === 'host' || options.kind === 'workspace' ? options.kind : undefined
-  if (kind !== undefined) return readTarget(pathContext, kind, value, expectedType).realPath
-  const target = authorizedAnyPath(value, pathContext, options)
-  if (expectedType === 'any') return target.realPath
-  return readTarget(pathContext, target.kind, value, expectedType).realPath
-}
 export function logPath(dir, pathContext, options = {}) {
   const found = authorizedSessionLogPath(dir, pathContext, options)
   return found === null ? null : found.realPath
@@ -110,67 +101,39 @@ function validatedView(context, view, expectedType = 'directory', purpose = SESS
   if (typeof view.path !== 'string' || (view.kind !== 'host' && view.kind !== 'workspace')) return null
   return readTarget(context.pathContext, view.kind, view.path, expectedType)
 }
-function readDiscoveryHead(dir, context, options = {}, maxBytes = MAX_DISCOVERY_BYTES) {
-  const found = authorizedLogPath(dir, context, options)
-  if (found === null) return null
-  const fd = fs.openSync(found.realPath, 'r')
+function readDiscoveryHead(log, dir, maxBytes = MAX_DISCOVERY_BYTES) {
+  const fd = fs.openSync(log.realPath, 'r')
   try {
     const total = fs.fstatSync(fd).size
     const budget = Math.min(total, maxBytes)
     const buf = Buffer.alloc(budget)
-    const chunkSize = Math.min(4096, maxBytes)
     let read = 0
-    let processedFrames = 0
-    let pending = ''
     const metaOf = (parsed) => {
       const types = Array.isArray(parsed?.type) ? parsed.type.map((type) => String(type)) : [String(parsed?.type)]
       if (!types.includes('session')) return null
       const data = parsed !== null && typeof parsed === 'object' && parsed.data !== null && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {}
       return { ...parsed, ...data }
     }
-    const processText = (text, final = false) => {
-      pending += text
-      const lines = pending.split('\n')
-      pending = lines.pop() || ''
-      for (const raw of lines) {
-        const line = raw.trim()
-        if (line === '') continue
+    while (read < budget) {
+      const n = fs.readSync(fd, buf, read, Math.min(4096, budget - read), read)
+      if (n <= 0) break
+      read += n
+    }
+    if (read === 0) throw incompleteError('会话头为空：' + dir)
+    try {
+      for (const { line } of decodedJsonlLines(buf.subarray(0, read))) {
+        const text = line.trim()
+        if (text === '') continue
         let parsed
-        try { parsed = JSON.parse(line) } catch (error) { throw incompleteError('会话头坏JSON：' + dir + '：' + errorMessageOf(error)) }
+        try { parsed = JSON.parse(text) } catch (error) { throw incompleteError('会话头坏JSON：' + dir + '：' + errorMessageOf(error)) }
         const meta = metaOf(parsed)
         if (meta !== null) return meta
       }
-      if (pending.trim() !== '') {
-        try {
-          const parsed = JSON.parse(pending)
-          pending = ''
-          return metaOf(parsed)
-        } catch (error) {
-          if (final) throw incompleteError('会话头不可判定：' + dir + '：' + errorMessageOf(error))
-        }
-      }
-      return null
+    } catch (error) {
+      if (errorCodeOf(error) === 'INCOMPLETE') throw error
+      if (total > maxBytes || read >= budget) throw incompleteError('会话头超过压缩字节上限 ' + maxBytes + ' 或不可判定：' + dir + '：' + errorMessageOf(error))
+      throw incompleteError('会话头不可判定：' + dir + '：' + errorMessageOf(error))
     }
-    while (read < budget) {
-      const n = fs.readSync(fd, buf, read, Math.min(chunkSize, budget - read), read)
-      if (n <= 0) break
-      read += n
-      let frames
-      try { frames = framesOf(buf.subarray(0, read)) } catch (error) {
-        if (read >= budget) throw incompleteError('会话头压缩帧不可判定：' + dir + '：' + errorMessageOf(error))
-        continue
-      }
-      while (processedFrames < frames.length) {
-        let text
-        try { text = decodeText(buf.subarray(0, read), frames[processedFrames]) } catch (error) { throw incompleteError('会话头解码不可判定：' + dir + '：' + errorMessageOf(error)) }
-        processedFrames += 1
-        const meta = processText(text)
-        if (meta !== null) return meta
-      }
-    }
-    if (read === 0) throw incompleteError('会话头为空：' + dir)
-    const finalMeta = processText('', true)
-    if (finalMeta !== null) return finalMeta
     if (total > maxBytes || read >= budget) throw incompleteError('会话头超过压缩字节上限 ' + maxBytes + ' 或不可判定：' + dir)
     throw incompleteError('会话头不可判定：' + dir)
   } finally { fs.closeSync(fd) }
@@ -195,7 +158,7 @@ function directChildren(workspacePath, mainName, context, kind, options = {}) {
     if (!insideRealRoot(workspace.realPath, entry.realPath)) throw incompleteError('直接子会话越出选定根：' + name)
     const log = authorizedLogPath(entry.realPath, context, { kind })
     if (log === null) continue
-    const meta = readDiscoveryHead(entry.realPath, context, { kind }, maxBytes)
+    const meta = readDiscoveryHead(log, entry.realPath, maxBytes)
     if (sameId(meta.parentSession, mainName)) children.push({ name, mtimeMs: fs.statSync(log.realPath).mtimeMs, parentSession: meta.parentSession })
   }
   return children.sort((a, b) => a.mtimeMs - b.mtimeMs || byName(a, b)).map((item) => item.name)
@@ -238,7 +201,7 @@ function exactIdResult(id, context) {
     if (log !== null && !hits.some((hit) => hit.path === target.realPath)) hits.push({ path: target.realPath, name })
   }
   if (hits.length === 0) return { kind: 'notfound', arg: id }
-  if (hits.length > 1) return { kind: 'notfound', arg: id, reason: 'ID变体在选定会话根中产生歧义', candidates: hits.map((hit) => hit.path) }
+  if (hits.length > 1) return { kind: 'ambiguous', arg: id, reason: 'ID变体在选定会话根中产生歧义', candidates: hits.map((hit) => hit.path) }
   return selectedGroup(sessions.realPath, hits[0].name, context, sessions.kind, true, {
     workspaceTarget: sessions,
     discoverChildren: session.discoverChildren === true,
@@ -268,7 +231,7 @@ export function findSession(explicit, options = {}) {
     if (requested === undefined) return contextSelectionResult(context)
     if (session !== null && typeof session === 'object' && session.mode !== undefined && session.mode !== 'none') {
       if (session.mode === 'id' && !looksLikePath(requested)) return exactIdResult(requested, context)
-      return { kind: 'unavailable', arg: requested, reason: '公共会话选项与位置参数冲突' }
+      return { kind: 'conflict', arg: requested, reason: '公共会话选项与位置参数冲突' }
     }
     if (looksLikePath(requested)) return explicitPathResult(requested, context, { kind: options.pathKind || options.kind })
     return { kind: 'unavailable', arg: requested, reason: 'ID选择必须显式使用--session与--sessions-dir' }

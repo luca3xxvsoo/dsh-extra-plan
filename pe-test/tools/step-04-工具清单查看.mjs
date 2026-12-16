@@ -210,6 +210,9 @@ function strictSessionDir(value, context) {
   const selected = findSession(value, { maintenanceContext: context })
   if (selected.kind === 'unavailable') throw new Error('单会话目录不可用：' + selected.reason)
   if (selected.kind === 'incomplete') throw new Error('INCOMPLETE ' + selected.reason)
+  if (selected.kind === 'ambiguous') throw new Error('单会话目录定位歧义：' + selected.arg + '；' + selected.reason + '；候选：' + selected.candidates.join('，'))
+  if (selected.kind === 'conflict') throw new Error(selected.reason + '：' + selected.arg)
+  if (selected.kind === 'notfound') throw new Error('单会话目录未找到：' + selected.arg + (typeof selected.reason === 'string' && selected.reason !== '' ? '（' + selected.reason + '）' : ''))
   if (selected.kind !== 'explicit' || selected.dirs.length !== 1) throw new Error('--messages必须显式传入单会话目录')
   const dir = path.join(selected.base, selected.dirs[0])
   const log = authorizedSessionLogPath(dir, selected.pathContext, { kind: selected.pathKind })
@@ -246,7 +249,9 @@ function defaultSummary(args, context) {
   if (found.kind === 'none') { console.log('NOT-RUN：未显式选择会话；未读取会话日志'); return }
   if (found.kind === 'unavailable') { console.log('NOT-RUN：会话 Host 根不可用；' + found.reason); return }
   if (found.kind === 'incomplete') { console.error('INCOMPLETE ' + found.reason); process.exitCode = 1; return }
-  if (found.kind === 'notfound') { console.error('未找到日志：', found.arg); process.exitCode = 1; return }
+  if (found.kind === 'ambiguous') { console.error('输入错误：会话 ID 歧义：' + found.arg + '；' + found.reason + '；候选：' + found.candidates.join('，')); process.exitCode = 1; return }
+  if (found.kind === 'conflict') { console.error('输入错误：' + found.reason + '：' + found.arg); process.exitCode = 1; return }
+  if (found.kind === 'notfound') { console.error('未找到日志：' + found.arg + (typeof found.reason === 'string' && found.reason !== '' ? '（' + found.reason + '）' : '')); process.exitCode = 1; return }
   for (const dir of found.dirs) {
     console.log(NL + '===== 会话 ' + dir + ' =====')
     const lp = authorizedSessionLogPath(path.join(found.base, dir), found.pathContext, { kind: found.pathKind })

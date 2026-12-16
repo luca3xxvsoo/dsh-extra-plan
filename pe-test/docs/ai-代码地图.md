@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-16 20:02:05（脚本自动更新时间戳行）
+> 上次同步：2026-12-16 20:36:37（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -166,7 +166,7 @@
 | pe-test/_shared/host-deps.mjs | 429 | 解析宿主依赖候选并注册隔离加载钩子 |
 | pe-test/_shared/host-preload.mjs | 49 | 测试侧预加载：从显式安装根环境变量解析真实宿主根并导出，缺失或非法即抛错、不回退 profile。 |
 | pe-test/_shared/plan-text.mjs | 27 | 测试侧：plan/checklist 渲染文本共享实现，step-00 与 step-06 共用同一份拼装逻辑。 |
-| pe-test/_shared/session-finder.mjs | 280 | 按会话ID或目录扫描定位日志并兼容三代命名 |
+| pe-test/_shared/session-finder.mjs | 243 | 按会话ID或目录扫描定位日志并兼容三代命名 |
 | pe-test/_shared/session-fixture.mjs | 109 | step-06-08-v4取证回归专用夹具：session/request-header/tool-call/tool-result 事件构造、session.v4.jsonl.zstd 落盘、zstd 帧与多帧/可跳过帧构造；11 项导出（canonicalResultMessage 私有未导出） |
 | pe-test/_shared/test-output.mjs | 180 | 统一compact、verbose、full输出合同与raw证据哈希 |
 | pe-test/_shared/v4-tool-result.mjs | 36 | 识别v4会话日志并提取tool result |
@@ -1233,27 +1233,25 @@
 | pe-test/_shared/session-finder.mjs | authorizedAnyPath | L45-58 | 按候选分类顺序尝试授权解析，目标缺失类错误依次降级，根逃逸类错误立即上抛，不越权兜底 |  |
 | pe-test/_shared/session-finder.mjs | authorizedLogPath | L59-71 | 在授权目录内按候选日志名逐个探测，命中即返回，全部缺席时返回 null 而不抛错，供上层判空 |  |
 | pe-test/_shared/session-finder.mjs | authorizedSessionLogPath | L72-75 | 对外导出的会话日志定位入口：缺少 pathContext 直接抛错，其余委托授权探测 |  |
-| pe-test/_shared/session-finder.mjs | authorizedSessionReadPath | L76-84 | 对外导出的会话读取路径校验：缺 pathContext 抛错，返回通过校验的真实路径 |  |
-| pe-test/_shared/session-finder.mjs | logPath | L85-88 | 在目录中按v4、v3、旧名顺序寻找会话日志 |  |
-| pe-test/_shared/session-finder.mjs | incompleteError | L92 | 构造带 INCOMPLETE 错误码的会话头不可判定异常，供上层归一为 incomplete 结果 |  |
-| pe-test/_shared/session-finder.mjs | insideRealRoot | L93-96 | 判断目标真实路径是否落在给定真实根内，相等或为其子路径为真，越根或跨盘为假，不抛错 |  |
-| pe-test/_shared/session-finder.mjs | isLinkPath | L97-106 | 三重判定路径是否为链接：真实路径不等、lstat 判符号链接、readlink 成功，异常吞掉 |  |
-| pe-test/_shared/session-finder.mjs | normalize | L100 | 按平台归一化路径：Windows 下转小写，其余只归一分隔符，供链接判定时逐对比较使用 |  |
-| pe-test/_shared/session-finder.mjs | validatedView | L107-112 | 把视图对象校验成可信读目标：策略目标直接校验，分类路径走授权解析，非法返回 null |  |
-| pe-test/_shared/session-finder.mjs | readDiscoveryHead | L113-177 | 在字节与候选上限内增量读取会话日志头帧，取出首个会话元数据，坏帧与超限归为不可判定 |  |
-| pe-test/_shared/session-finder.mjs | metaOf | L125-130 | 从已解析行提取会话元数据，仅当类型含 session 时返回，否则返回 null 不做猜测 |  |
-| pe-test/_shared/session-finder.mjs | processText | L131-153 | 把解压文本按行切分并保留未完成残片，逐行解析首个会话元数据，坏 JSON 归为不可判定 |  |
-| pe-test/_shared/session-finder.mjs | idVariants | L178 | 由会话 ID 派生带前缀、裸名与补前缀三种写法，返回集合供宽松匹配与去重时使用，不校验合法性 |  |
-| pe-test/_shared/session-finder.mjs | sameId | L179 | 判断两个 ID 字符串是否属同一会话，任一侧非字符串即为假，否则比较派生出的变体集合 |  |
-| pe-test/_shared/session-finder.mjs | byName | L180 | 按目录名或会话ID匹配候选 |  |
-| pe-test/_shared/session-finder.mjs | directChildren | L181-202 | 枚举主会话目录的直接子目录，按链接、越根、候选上限逐项拦截，并按父会话 ID 过滤 |  |
-| pe-test/_shared/session-finder.mjs | selectedGroup | L203-208 | 装配显式选择结果：以主会话目录为基，按开关追加直接子目录，并带上路径分类与根路径 |  |
-| pe-test/_shared/session-finder.mjs | explicitPathResult | L209-215 | 把显式路径参数转成选择结果，目录内无会话日志时返回未找到，且不从其子孙目录枚举会话 |  |
-| pe-test/_shared/session-finder.mjs | looksLikePath | L216-220 | 判断参数是否形似路径：绝对路径、分隔符、盘符、URL、环境变量与波浪号开头均算路径 |  |
-| pe-test/_shared/session-finder.mjs | sessionRootTarget | L221-224 | 取上下文里的会话根目标并校验为可读目录，不可用或类型不符时返回 null，不向上抛错 |  |
-| pe-test/_shared/session-finder.mjs | exactIdResult | L225-248 | 按 ID 模式在会话根内匹配变体目录，歧义、链接、越根或缺日志归为未找到或不可用 |  |
-| pe-test/_shared/session-finder.mjs | contextSelectionResult | L249-260 | 按上下文里的会话模式分发选择：none 直接返回不探测，id 精确匹配，dir 校验单目录 |  |
-| pe-test/_shared/session-finder.mjs | findSession | L261-280 | 返回显式或自动会话定位结果及关联子会话 |  |
+| pe-test/_shared/session-finder.mjs | logPath | L76-79 | 在目录中按v4、v3、旧名顺序寻找会话日志 |  |
+| pe-test/_shared/session-finder.mjs | incompleteError | L83 | 构造带 INCOMPLETE 错误码的会话头不可判定异常，供上层归一为 incomplete 结果 |  |
+| pe-test/_shared/session-finder.mjs | insideRealRoot | L84-87 | 判断目标真实路径是否落在给定真实根内，相等或为其子路径为真，越根或跨盘为假，不抛错 |  |
+| pe-test/_shared/session-finder.mjs | isLinkPath | L88-97 | 三重判定路径是否为链接：真实路径不等、lstat 判符号链接、readlink 成功，异常吞掉 |  |
+| pe-test/_shared/session-finder.mjs | normalize | L91 | 按平台归一化路径：Windows 下转小写，其余只归一分隔符，供链接判定时逐对比较使用 |  |
+| pe-test/_shared/session-finder.mjs | validatedView | L98-103 | 把视图对象校验成可信读目标：策略目标直接校验，分类路径走授权解析，非法返回 null |  |
+| pe-test/_shared/session-finder.mjs | readDiscoveryHead | L104-140 | 测试侧：只打开已定位的 log.realPath，在字节上限内一次读满日志头并用严格解码器从字节 0 起解帧，逐行取首个 type 含 session 的元数据；空文件、首帧前坏字节、坏帧、非法 UTF-8、坏 JSON、无元数据或超限均抛 INCOMPLETE。 |  |
+| pe-test/_shared/session-finder.mjs | metaOf | L111-116 | 从已解析行提取会话元数据，仅当类型含 session 时返回，否则返回 null 不做猜测 |  |
+| pe-test/_shared/session-finder.mjs | idVariants | L141 | 由会话 ID 派生带前缀、裸名与补前缀三种写法，返回集合供宽松匹配与去重时使用，不校验合法性 |  |
+| pe-test/_shared/session-finder.mjs | sameId | L142 | 判断两个 ID 字符串是否属同一会话，任一侧非字符串即为假，否则比较派生出的变体集合 |  |
+| pe-test/_shared/session-finder.mjs | byName | L143 | 按目录名或会话ID匹配候选 |  |
+| pe-test/_shared/session-finder.mjs | directChildren | L144-165 | 枚举主会话目录的直接子目录，按链接、越根、候选上限逐项拦截；每个候选只定位一次日志，同一 log 交给读头并按父会话 ID 过滤。 |  |
+| pe-test/_shared/session-finder.mjs | selectedGroup | L166-171 | 装配显式选择结果：以主会话目录为基，按开关追加直接子目录，并带上路径分类与根路径 |  |
+| pe-test/_shared/session-finder.mjs | explicitPathResult | L172-178 | 把显式路径参数转成选择结果，目录内无会话日志时返回未找到，且不从其子孙目录枚举会话 |  |
+| pe-test/_shared/session-finder.mjs | looksLikePath | L179-183 | 判断参数是否形似路径：绝对路径、分隔符、盘符、URL、环境变量与波浪号开头均算路径 |  |
+| pe-test/_shared/session-finder.mjs | sessionRootTarget | L184-187 | 取上下文里的会话根目标并校验为可读目录，不可用或类型不符时返回 null，不向上抛错 |  |
+| pe-test/_shared/session-finder.mjs | exactIdResult | L188-211 | 按 ID 模式在会话根内匹配变体目录并定位日志；多候选命中返回 ambiguous 及 candidates，链接、越根或缺日志归为 unavailable 或 notfound。 |  |
+| pe-test/_shared/session-finder.mjs | contextSelectionResult | L212-223 | 按上下文里的会话模式分发选择：none 直接返回不探测，id 精确匹配，dir 校验单目录 |  |
+| pe-test/_shared/session-finder.mjs | findSession | L224-243 | 返回显式或自动会话定位结果及关联子会话；公共会话选项与位置参数冲突返回 conflict，歧义由 exactIdResult 返回 ambiguous。 |  |
 | pe-test/_shared/session-fixture.mjs | hostTypeOf | L21-25 | 按 DTO kind 反查唯一宿主事件 type，映射缺失或非唯一即抛错，避免静默写出错形状的行。 |  |
 | pe-test/_shared/session-fixture.mjs | hostEvent | L41 | 宿主事件行信封，产出 { type, data }，键序固定，落盘字节依赖该顺序。 |  |
 | pe-test/_shared/session-fixture.mjs | session | L43 | 入参 id 与可选 fields，返回 session 事件对象 |  |

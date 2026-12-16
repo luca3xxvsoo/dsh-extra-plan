@@ -28,7 +28,9 @@ const found = findSession(positionalArgsOf(argv)[0], { maintenanceContext })
 if (found.kind === 'none') { console.log('NOT-RUN：未显式选择会话；未读取会话日志'); process.exitCode = 0 }
 else if (found.kind === 'unavailable') { console.log('NOT-RUN：会话 Host 根不可用；' + found.reason); process.exitCode = 0 }
 else if (found.kind === 'incomplete') { console.error('INCOMPLETE ' + found.reason); process.exit(1) }
-else if (found.kind === 'notfound') { console.error('未找到日志：', found.arg); process.exit(1) }
+else if (found.kind === 'ambiguous') { console.error('输入错误：会话 ID 歧义：' + found.arg + '；' + found.reason + '；候选：' + found.candidates.join('，')); process.exit(1) }
+else if (found.kind === 'conflict') { console.error('输入错误：' + found.reason + '：' + found.arg); process.exit(1) }
+else if (found.kind === 'notfound') { console.error('未找到日志：' + found.arg + (typeof found.reason === 'string' && found.reason !== '' ? '（' + found.reason + '）' : '')); process.exit(1) }
 if (found.kind === 'none' || found.kind === 'unavailable') process.exit(0)
 for (const dir of found.dirs) {
   console.log(`\n===== 会话 ${dir} =====`)

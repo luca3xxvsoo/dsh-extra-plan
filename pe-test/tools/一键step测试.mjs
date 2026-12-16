@@ -533,7 +533,11 @@ function runMain() {
   lines.push('')
   const sessionLocLines = []
   if (sessionLoc.kind === 'notfound') {
-    sessionLocLines.push(`- 指定会话未找到: ${sessionLoc.arg}（检查公共会话参数或明确位置参数）`)
+    sessionLocLines.push(`- 指定会话未找到: ${sessionLoc.arg}${typeof sessionLoc.reason === 'string' && sessionLoc.reason !== '' ? '（' + sessionLoc.reason + '）' : ''}（检查公共会话参数或明确位置参数）`)
+  } else if (sessionLoc.kind === 'ambiguous') {
+    sessionLocLines.push(`- 会话定位: 输入错误 — 会话 ID 歧义: ${sessionLoc.arg}（${sessionLoc.reason}；候选：${Array.isArray(sessionLoc.candidates) ? sessionLoc.candidates.join('，') : ''}）`)
+  } else if (sessionLoc.kind === 'conflict') {
+    sessionLocLines.push(`- 会话定位: 输入错误 — ${sessionLoc.reason}（${sessionLoc.arg}）`)
   } else if (sessionLoc.kind === 'incomplete') {
     sessionLocLines.push(`- 会话定位: INCOMPLETE — ${sessionLoc.reason}`)
   } else if (sessionLoc.kind === 'unavailable') {
