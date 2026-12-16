@@ -22,6 +22,6 @@ export function renderChecklistFile(lines, label, record) {
   for (const point of record.points || []) {
     lines.push('- 对应修改点：' + point.id)
     lines.push('- 验收定位：' + point.acceptance)
-    for (const expectation of point.expectations || ['结果可验证']) lines.push('- 期望：' + expectation)
+    for (const expectation of point.expectations || []) lines.push('- 期望：' + expectation)
   }
 }
