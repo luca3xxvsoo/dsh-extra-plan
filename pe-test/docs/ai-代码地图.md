@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-16 19:26:06（脚本自动更新时间戳行）
+> 上次同步：2026-12-16 20:02:05（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -164,7 +164,7 @@
 | lib/usage-ledger-worker.js | 92 | 真实 Worker 入口：重建 pathContext 并复用同步 startupArchive 完成扫描、解析与发布，传递小型终态结果，响应共享取消位；即使终态发送抛错也关闭端口。 |
 | lib/usage-ledger.js | 1126 | 账本唯一实现：默认 Host 目标为 `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，诊断按需写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`；扫描聚合 + 覆盖式更新 + 启动入口（常量与身份键 → 扫描 %DSH_HOME%/sessions 下 v4 会话日志并按九字段身份聚合 → 按日志 mtime 与账本 ts 判定 changed、只对变化文件按递进窗口读首帧并判白名单才解析 → 读现有 archive 后覆盖式更新、单调性保护、说明行、单 archive temp→rename 原子发布 → startupArchive 启动入口）；固定15键（rootSessionId/agentPreset 可空）、四桶口径、严格白名单、一次 `O_EXCL` 简易互斥（拿不到即跳过、不接管不删他人锁），失败按需留痕，可处理异常返回结构化状态，正常由 settings Worker 调用；直调 API 仍同步，真实启动及内存风险需另行验证；共享目录中的其他日志不由本模块接管。 |
 | pe-test/_shared/host-deps.mjs | 429 | 解析宿主依赖候选并注册隔离加载钩子 |
-| pe-test/_shared/host-preload.mjs | 52 | 测试侧预加载：从显式安装根环境变量解析真实宿主根并导出，缺失或非法即抛错、不回退 profile。 |
+| pe-test/_shared/host-preload.mjs | 49 | 测试侧预加载：从显式安装根环境变量解析真实宿主根并导出，缺失或非法即抛错、不回退 profile。 |
 | pe-test/_shared/plan-text.mjs | 27 | 测试侧：plan/checklist 渲染文本共享实现，step-00 与 step-06 共用同一份拼装逻辑。 |
 | pe-test/_shared/session-finder.mjs | 280 | 按会话ID或目录扫描定位日志并兼容三代命名 |
 | pe-test/_shared/session-fixture.mjs | 109 | step-06-08-v4取证回归专用夹具：session/request-header/tool-call/tool-result 事件构造、session.v4.jsonl.zstd 落盘、zstd 帧与多帧/可跳过帧构造；11 项导出（canonicalResultMessage 私有未导出） |
@@ -1216,9 +1216,9 @@
 | pe-test/_shared/host-deps.mjs | resolveScoped | L384-390 | 解析scoped宿主包候选路径 |  |
 | pe-test/_shared/host-deps.mjs | resolveBare | L391-397 | 解析非scoped宿主包候选路径 |  |
 | pe-test/_shared/host-deps.mjs | resolveOne | L399-411 | 按包名统一尝试scoped与bare解析 |  |
-| pe-test/_shared/host-preload.mjs | preloadError | L8-13 | 构造带 host-preload 前缀、错误码与冻结明细的错误对象，供预加载各失败分支统一抛出。 |  |
-| pe-test/_shared/host-preload.mjs | isAbsolute | L15-18 | 按当前平台判定绝对路径：win32 兼容盘符与 UNC 前缀，其它平台要求前导斜杠，不做存在性检查。 |  |
-| pe-test/_shared/host-preload.mjs | explicitInstallRoot | L20-47 | 测试侧：校验安装根环境变量，拒绝空值、变量、家目录缩写、URI 与盘符相对路径，再取真实目录。 |  |
+| pe-test/_shared/host-preload.mjs | preloadError | L6-11 | 构造带 host-preload 前缀、错误码与冻结明细的错误对象，供预加载各失败分支统一抛出。 |  |
+| pe-test/_shared/host-preload.mjs | isAbsolute | L13-16 | 按当前平台判定绝对路径：win32 兼容盘符与 UNC 前缀，其它平台要求前导斜杠，不做存在性检查。 |  |
+| pe-test/_shared/host-preload.mjs | explicitInstallRoot | L18-44 | 测试侧：校验安装根环境变量，拒绝空值、变量、家目录缩写、URI 与盘符相对路径，再取真实目录。 |  |
 | pe-test/_shared/plan-text.mjs | renderPlanFile | L3-17 | 测试侧：逐点拼装派遣方案正文（修改点、位置/锚点、生成来源命令产物、动作），只做 lines.push 拼接不改文案。 |  |
 | pe-test/_shared/plan-text.mjs | renderChecklistFile | L19-27 | 测试侧：逐点拼装验收清单正文（对应修改点、验收定位、期望），只做 lines.push 拼接不改文案。 |  |
 | pe-test/_shared/session-finder.mjs | errorCodeOf | L13 | 取出异常的 code 字符串，非对象或无 code 时返回空串，供上层按错误码分流处理 |  |
