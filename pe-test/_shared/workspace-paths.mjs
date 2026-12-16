@@ -49,7 +49,7 @@ function within(root, candidate) {
 
 function requireAbsoluteRoot(value, label) {
   lexical(value, label)
-  if (!isAbsolute(value) || (isWindows && !/^[A-Za-z]:[\\/]/.test(value) && !/^\\\\/.test(value))) {
+  if (!isAbsolute(value)) {
     throw factoryError('ROOT_REQUIRED', label + ' 必须是明确绝对路径')
   }
   return nativePath.normalize(value)
@@ -170,6 +170,27 @@ export function resolveEvidencePath(relativePath, options = {}) {
   const relative = lexical(relativePath, 'relative evidence path', false)
   const candidate = nativePath.normalize(nativePath.resolve(evidenceRoot, relative))
   if (!within(evidenceRoot, candidate)) throw factoryError('ROOT_ESCAPE', '证据路径超出证据根', { evidenceRoot, candidate })
+  let existing = candidate
+  while (true) {
+    try {
+      fs.lstatSync(existing)
+      break
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') {
+        throw factoryError('PATH_PROBE_FAILED', '无法探查证据路径', { path: existing, cause: error.code || String(error) })
+      }
+      const parent = nativePath.dirname(existing)
+      if (parent === existing) throw factoryError('ROOT_CHAIN_MISSING', '证据路径父链未到达工作区', { workspaceRoot, path: existing })
+      existing = parent
+    }
+  }
+  let realPath
+  try {
+    realPath = realpathSync(existing)
+  } catch (error) {
+    throw factoryError('REALPATH_FAILED', '无法验证证据路径真实路径', { path: existing, cause: error.code || String(error) })
+  }
+  if (!within(workspaceRoot, realPath)) throw factoryError('ROOT_ESCAPE', '证据路径真实链路越界', { workspaceRoot, path: candidate, realPath })
   return candidate
 }
 
@@ -302,6 +323,7 @@ export function parseMaintenanceArgs(argv = []) {
     for (const option of MAINTENANCE_VALUE_OPTIONS) {
       if (arg.startsWith(option + '=')) throw factoryError('OPTION_FORM', option + ' 必须使用独立的下一个参数')
     }
+    if (arg.startsWith('--discover-children=')) throw factoryError('OPTION_FORM', '--discover-children 是布尔开关，不接受 = 值')
     if (arg === '--discover-children') {
       markMaintenanceOption(seen, arg)
       discoverChildren = true
@@ -399,7 +421,6 @@ function rejectUnknownKeys(record, allowed, label) {
 }
 
 function contextOptionsOf(options) {
-  if (options === undefined) return {}
   if (!isRecord(options)) throw factoryError('OPTIONS_INVALID', 'createMaintenanceContext 参数必须是对象')
   if (options.workspaceRoot !== undefined) throw factoryError('WORKSPACE_ROOT_OVERRIDE', '维护根只能由getWorkspaceRoot结构锚定')
   if (options.hostDataRoot !== undefined) throw factoryError('HOST_ROOT_FIELD_INVALID', 'Host数据根必须使用显式 hostRoot')

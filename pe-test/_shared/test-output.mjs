@@ -83,6 +83,29 @@ export function summarizeValue(value, options = {}) {
   return { type: 'object', keyCount: keys.length, keys: keys.slice(0, maxKeys).map((key) => key.length <= maxKeyLength ? key : key.slice(0, maxKeyLength) + '…(len=' + key.length + ',sha256=' + digest(key).slice(0, 12) + ')'), truncatedKeys: Math.max(0, keys.length - maxKeys) }
 }
 
+// 有界输出：每个 emitter 独立计数，只在首次超行时提示一次；不修改全局状态。
+export function createBoundedEmitter(options = {}) {
+  const config = options !== null && typeof options === 'object' ? options : {}
+  const maxLines = Number.isInteger(config.maxLines) && config.maxLines > 0 ? config.maxLines : 200
+  const maxLineLength = Number.isInteger(config.maxLineLength) && config.maxLineLength > 0 ? config.maxLineLength : 1000
+  let lineCount = 0
+  let limitSignaled = false
+  return function emit(text, sink = console.log) {
+    if (lineCount < maxLines) {
+      lineCount += 1
+      const line = String(text)
+      sink(line.length > maxLineLength ? line.slice(0, maxLineLength) + '…' : line)
+      return true
+    }
+    if (!limitSignaled) {
+      limitSignaled = true
+      sink('OUTPUT-LIMIT: further lines suppressed after the ' + maxLines + '-line limit')
+      return false
+    }
+    return false
+  }
+}
+
 export function assertionLine(mode, ok, label, expected, actual) {
   const prefix = (ok ? 'PASS' : 'FAIL') + '  ' + label
   if (ok && mode === OUTPUT_MODES.COMPACT) return ''

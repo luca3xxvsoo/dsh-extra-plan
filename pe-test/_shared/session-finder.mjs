@@ -187,20 +187,22 @@ function sessionRootTarget(context) {
 }
 function exactIdResult(id, context) {
   const session = context.session
-  if (session === null || typeof session !== 'object' || session.mode !== 'id' || typeof session.id !== 'string' || session.id === '') return { kind: 'unavailable', arg: id, reason: 'ID模式必须显式提供--session与--sessions-dir' }
+  if (session === null || typeof session !== 'object' || session.mode !== 'id' || typeof session.id !== 'string' || session.id === '') return { kind: 'unavailable', arg: id, reason: 'ID模式必须显式提供--session与--sessions-dir', inputError: true }
   if (!sameId(id, session.id)) return { kind: 'notfound', arg: id, reason: '位置参数与公共--session不一致' }
   const sessions = sessionRootTarget(context)
   if (sessions === null) return { kind: 'unavailable', arg: id, reason: '会话根不可用' }
   const hits = []
+  const matchedDirs = []
   for (const name of idVariants(session.id)) {
     const candidate = path.join(sessions.realPath, name)
-    if (isLinkPath(candidate)) return { kind: 'unavailable', arg: id, reason: 'ID目标链接被拒绝：' + name }
+    if (isLinkPath(candidate)) return { kind: 'unavailable', arg: id, reason: 'ID目标链接被拒绝：' + name, inputError: true }
     const target = tryReadTarget(context.pathContext, sessions.kind, candidate, 'directory')
     if (target === null || !insideRealRoot(sessions.realPath, target.realPath)) continue
+    if (!matchedDirs.includes(target.realPath)) matchedDirs.push(target.realPath)
     const log = authorizedLogPath(target.realPath, context.pathContext, { kind: sessions.kind })
     if (log !== null && !hits.some((hit) => hit.path === target.realPath)) hits.push({ path: target.realPath, name })
   }
-  if (hits.length === 0) return { kind: 'notfound', arg: id }
+  if (hits.length === 0) return { kind: 'notfound', arg: id, reason: matchedDirs.length === 0 ? '未找到匹配会话 ID 的目录' : '匹配的会话目录缺少可读取的会话日志' }
   if (hits.length > 1) return { kind: 'ambiguous', arg: id, reason: 'ID变体在选定会话根中产生歧义', candidates: hits.map((hit) => hit.path) }
   return selectedGroup(sessions.realPath, hits[0].name, context, sessions.kind, true, {
     workspaceTarget: sessions,
@@ -213,7 +215,7 @@ function contextSelectionResult(context) {
   const session = context.session
   if (session === null || typeof session !== 'object' || session.mode === 'none') return { kind: 'none', selected: false, reason: '未显式选择会话；未执行会话磁盘探测' }
   if (session.mode === 'id') return exactIdResult(session.id, context)
-  if (session.mode !== 'dir') return { kind: 'unavailable', reason: '会话选择模式无效' }
+  if (session.mode !== 'dir') return { kind: 'unavailable', reason: '会话选择模式无效', inputError: true }
   const target = validatedView(context, session.target || session.rootTarget, 'directory', 'session-read')
   if (target === null) return { kind: 'unavailable', reason: '单会话目标不可用' }
   const log = authorizedLogPath(target.realPath, context.pathContext, { kind: target.kind })
@@ -225,7 +227,7 @@ export function findSession(explicit, options = {}) {
   const rawExplicit = explicit === undefined || explicit === null ? '' : String(explicit).trim()
   const requested = rawExplicit !== '' && !rawExplicit.startsWith('--') ? rawExplicit : undefined
   let context
-  try { context = contextOf(options) } catch (error) { return { kind: 'unavailable', arg: requested, reason: errorMessageOf(error) } }
+  try { context = contextOf(options) } catch (error) { return { kind: 'unavailable', arg: requested, reason: errorMessageOf(error), inputError: true } }
   try {
     const session = context.session
     if (requested === undefined) return contextSelectionResult(context)
@@ -234,10 +236,10 @@ export function findSession(explicit, options = {}) {
       return { kind: 'conflict', arg: requested, reason: '公共会话选项与位置参数冲突' }
     }
     if (looksLikePath(requested)) return explicitPathResult(requested, context, { kind: options.pathKind || options.kind })
-    return { kind: 'unavailable', arg: requested, reason: 'ID选择必须显式使用--session与--sessions-dir' }
+    return { kind: 'unavailable', arg: requested, reason: 'ID选择必须显式使用--session与--sessions-dir', inputError: true }
   } catch (error) {
     if (errorCodeOf(error) === 'INCOMPLETE') return { kind: 'incomplete', arg: requested, reason: errorMessageOf(error) }
     if (isMissingTarget(error)) return { kind: 'notfound', arg: requested, reason: errorMessageOf(error) }
-    return { kind: 'unavailable', arg: requested, reason: errorMessageOf(error) }
+    return { kind: 'unavailable', arg: requested, reason: errorMessageOf(error), inputError: true }
   }
 }

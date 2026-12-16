@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-16 21:03:00（脚本自动更新时间戳行）
+> 上次同步：2026-12-16 22:07:31（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -166,11 +166,11 @@
 | pe-test/_shared/host-deps.mjs | 429 | 解析宿主依赖候选并注册隔离加载钩子 |
 | pe-test/_shared/host-preload.mjs | 49 | 测试侧预加载：从显式安装根环境变量解析真实宿主根并导出，缺失或非法即抛错、不回退 profile。 |
 | pe-test/_shared/plan-text.mjs | 27 | 测试侧：plan/checklist 渲染文本共享实现，step-00 与 step-06 共用同一份拼装逻辑。 |
-| pe-test/_shared/session-finder.mjs | 243 | 按会话ID或目录扫描定位日志并兼容三代命名 |
+| pe-test/_shared/session-finder.mjs | 245 | 按会话ID或目录扫描定位日志并兼容三代命名 |
 | pe-test/_shared/session-fixture.mjs | 117 | step-06-08-v4取证回归专用夹具：session/request-header/tool-call/tool-result 事件构造、session.v4.jsonl.zstd 落盘、zstd 帧与多帧/可跳过帧构造；11 项导出（canonicalResultMessage 私有未导出） |
-| pe-test/_shared/test-output.mjs | 186 | 统一compact、verbose、full输出合同与raw证据哈希 |
+| pe-test/_shared/test-output.mjs | 209 | 统一compact、verbose、full输出合同与raw证据哈希 |
 | pe-test/_shared/v4-tool-result.mjs | 22 | 从 v4 事件提取 tool result（纯解析，无文件定位） |
-| pe-test/_shared/workspace-paths.mjs | 667 | 测试侧工作区路径合同：结构锚定维护根、夹具与隔离环境构造、维护参数解析与目标授权视图。 |
+| pe-test/_shared/workspace-paths.mjs | 688 | 测试侧工作区路径合同：结构锚定维护根、夹具与隔离环境构造、维护参数解析与目标授权视图。 |
 | pe-test/_shared/zstd-frames.mjs | 126 | 解析zstd帧并解码会话文本 |
 | scripts/generate-runtime-defaults.mjs | 796 | 从 agent.cordis.yml 校验并生成 runtime 默认常量、纯主/角色 definition 与 client 标记区块（顶层结构逐字平移并保留 group/isolate/!!js）；默认仓库七输出，自定义 client 默认关闭；支持 --check 且坏源不覆盖 last-known-good（上次已知良好版本） |
 
@@ -1249,9 +1249,9 @@
 | pe-test/_shared/session-finder.mjs | explicitPathResult | L172-178 | 把显式路径参数转成选择结果，目录内无会话日志时返回未找到，且不从其子孙目录枚举会话 |  |
 | pe-test/_shared/session-finder.mjs | looksLikePath | L179-183 | 判断参数是否形似路径：绝对路径、分隔符、盘符、URL、环境变量与波浪号开头均算路径 |  |
 | pe-test/_shared/session-finder.mjs | sessionRootTarget | L184-187 | 取上下文里的会话根目标并校验为可读目录，不可用或类型不符时返回 null，不向上抛错 |  |
-| pe-test/_shared/session-finder.mjs | exactIdResult | L188-211 | 按 ID 模式在会话根内匹配变体目录并定位日志；多候选命中返回 ambiguous 及 candidates，链接、越根或缺日志归为 unavailable 或 notfound。 |  |
-| pe-test/_shared/session-finder.mjs | contextSelectionResult | L212-223 | 按上下文里的会话模式分发选择：none 直接返回不探测，id 精确匹配，dir 校验单目录 |  |
-| pe-test/_shared/session-finder.mjs | findSession | L224-243 | 返回显式或自动会话定位结果及关联子会话；公共会话选项与位置参数冲突返回 conflict，歧义由 exactIdResult 返回 ambiguous。 |  |
+| pe-test/_shared/session-finder.mjs | exactIdResult | L188-213 | 按 ID 模式在会话根内匹配变体目录并定位日志；多候选命中返回 ambiguous 及 candidates。缺 ID 模式所需显式选项等无效选择、ID 目标为链接时返回带 `inputError: true` 的 unavailable，真实会话根不可用则不带该标记；未命中返回 notfound 并区分“未找到匹配会话 ID 的目录”与“匹配的会话目录缺少可读取的会话日志”，位置参数与公共 `--session` 不一致也返回 notfound 并注明原因。 |  |
+| pe-test/_shared/session-finder.mjs | contextSelectionResult | L214-225 | 按上下文里的会话模式分发选择：none 直接返回不探测，id 精确匹配，dir 校验单目录 |  |
+| pe-test/_shared/session-finder.mjs | findSession | L226-245 | 返回显式或自动会话定位结果及关联子会话；公共会话选项与位置参数冲突返回 conflict，歧义由 exactIdResult 返回 ambiguous。裸 ID 未显式配 `--session`/`--sessions-dir`、上下文或参数解析异常等无效显式选择返回带 `inputError: true` 的 unavailable，真实根/目标不可用不带该标记；notfound 保留定位器的区分原因（显式目标不是会话目录、显式单会话目录缺少会话日志、未找到匹配 ID 的目录、匹配目录缺少可读日志、位置参数与公共 `--session` 不一致），INCOMPLETE 单列，缺失目标异常按错误消息归 notfound。 |  |
 | pe-test/_shared/session-fixture.mjs | hostTypeOf | L21-25 | 按 DTO kind 反查唯一宿主事件 type，映射缺失或非唯一即抛错，避免静默写出错形状的行。 |  |
 | pe-test/_shared/session-fixture.mjs | hostEvent | L41 | 宿主事件行信封，产出 { type, data }，键序固定，落盘字节依赖该顺序。 |  |
 | pe-test/_shared/session-fixture.mjs | session | L43 | 入参 id 与可选 fields，返回 session 事件对象 |  |
@@ -1272,22 +1272,23 @@
 | pe-test/_shared/test-output.mjs | parseOutputMode | L47-70 | 解析 compact、verbose、full 模式及优先级；--output-mode 至多出现一次，每个值逐次校验。 |  |
 | pe-test/_shared/test-output.mjs | setExplicit | L51-57 | parseOutputMode 内部辅助：逐项校验显式输出模式值、拒绝重复并记录最终显式值。 |  |
 | pe-test/_shared/test-output.mjs | summarizeValue | L72-84 | 将成功大对象压缩为类型、键数和预览摘要，超长键名截断并附长度与摘要。 |  |
-| pe-test/_shared/test-output.mjs | assertionLine | L86-91 | 按模式渲染断言并始终保留失败差异 |  |
-| pe-test/_shared/test-output.mjs | createOutput | L93-123 | 创建统一断言、结构化输出与统计接口 |  |
-| pe-test/_shared/test-output.mjs | emit | L97-100 | 将普通行或错误行写入对应通道 |  |
-| pe-test/_shared/test-output.mjs | assertion | L101-104 | 输出断言行并返回布尔结果 |  |
-| pe-test/_shared/test-output.mjs | structured | L105-110 | 按模式输出完整值或稳定摘要 |  |
-| pe-test/_shared/test-output.mjs | detail | L111-113 | 仅在full或强制条件下输出细节 |  |
-| pe-test/_shared/test-output.mjs | marker | L114 | 输出SKIP、HUMAN等结构化状态标记 |  |
-| pe-test/_shared/test-output.mjs | summary | L115-121 | 输出统一通过失败及扩展状态统计 |  |
-| pe-test/_shared/test-output.mjs | workspaceTarget | L127-130 | 测试侧：把输出相对路径按工作区策略解析为受控目标，空串或非字符串直接抛错，不做兜底。 |  |
-| pe-test/_shared/test-output.mjs | workspacePathOf | L132-134 | 测试侧：返回工作区受控目标的绝对路径字符串，供证据读取与写盘复用，越界时直接抛错。 |  |
-| pe-test/_shared/test-output.mjs | prepareOutputDirectory | L136-144 | 测试侧：准备输出目录，目标缺失时按文件语义重试准备，仅吞目标缺失一类错误，其余抛出。 |  |
-| pe-test/_shared/test-output.mjs | prepareOutputFile | L146-149 | 测试侧：在工作区策略下准备输出文件目标，路径越界或非法即抛错，不做静默回退或兜底。 |  |
-| pe-test/_shared/test-output.mjs | contentEvidence | L151-153 | 统计文本 UTF-8 字节数、CRLF/LF 行数与 SHA-256，供 fileEvidence 与合并 raw 证据共用。 |  |
-| pe-test/_shared/test-output.mjs | fileEvidence | L155-160 | 读取文件并计算 bytes、lines、SHA-256，只接收单参路径。 |  |
-| pe-test/_shared/test-output.mjs | writeRawEvidence | L162-182 | 保存 stdout、stderr 并返回合并证据统计，与 fileEvidence 共用 contentEvidence。 |  |
-| pe-test/_shared/test-output.mjs | sha256Text | L184-186 | 对文本返回SHA-256用于raw复核 |  |
+| pe-test/_shared/test-output.mjs | createBoundedEmitter | L87-107 | 创建有界诊断输出 emitter：每个实例独立计数，默认（或非法上限回落）单次最多输出 200 条普通行、单行最多 1000 字符，超长截断并加省略号；普通行经 sink 输出并返回 true，超过行数上限后首次再调用仅向该 sink 输出一条 OUTPUT-LIMIT 提示，后续静默并返回 false，不改全局状态或退出码。 |  |
+| pe-test/_shared/test-output.mjs | assertionLine | L109-114 | 按模式渲染断言并始终保留失败差异 |  |
+| pe-test/_shared/test-output.mjs | createOutput | L116-146 | 创建统一断言、结构化输出与统计接口 |  |
+| pe-test/_shared/test-output.mjs | emit | L120-123 | 将普通行或错误行写入对应通道 |  |
+| pe-test/_shared/test-output.mjs | assertion | L124-127 | 输出断言行并返回布尔结果 |  |
+| pe-test/_shared/test-output.mjs | structured | L128-133 | 按模式输出完整值或稳定摘要 |  |
+| pe-test/_shared/test-output.mjs | detail | L134-136 | 仅在full或强制条件下输出细节 |  |
+| pe-test/_shared/test-output.mjs | marker | L137 | 输出SKIP、HUMAN等结构化状态标记 |  |
+| pe-test/_shared/test-output.mjs | summary | L138-144 | 输出统一通过失败及扩展状态统计 |  |
+| pe-test/_shared/test-output.mjs | workspaceTarget | L150-153 | 测试侧：把输出相对路径按工作区策略解析为受控目标，空串或非字符串直接抛错，不做兜底。 |  |
+| pe-test/_shared/test-output.mjs | workspacePathOf | L155-157 | 测试侧：返回工作区受控目标的绝对路径字符串，供证据读取与写盘复用，越界时直接抛错。 |  |
+| pe-test/_shared/test-output.mjs | prepareOutputDirectory | L159-167 | 测试侧：准备输出目录，目标缺失时按文件语义重试准备，仅吞目标缺失一类错误，其余抛出。 |  |
+| pe-test/_shared/test-output.mjs | prepareOutputFile | L169-172 | 测试侧：在工作区策略下准备输出文件目标，路径越界或非法即抛错，不做静默回退或兜底。 |  |
+| pe-test/_shared/test-output.mjs | contentEvidence | L174-176 | 统计文本 UTF-8 字节数、CRLF/LF 行数与 SHA-256，供 fileEvidence 与合并 raw 证据共用。 |  |
+| pe-test/_shared/test-output.mjs | fileEvidence | L178-183 | 读取文件并计算 bytes、lines、SHA-256，只接收单参路径。 |  |
+| pe-test/_shared/test-output.mjs | writeRawEvidence | L185-205 | 保存 stdout、stderr 并返回合并证据统计，与 fileEvidence 共用 contentEvidence。 |  |
+| pe-test/_shared/test-output.mjs | sha256Text | L207-209 | 对文本返回SHA-256用于raw复核 |  |
 | pe-test/_shared/v4-tool-result.mjs | isObject | L2 | 判定非空普通对象 |  |
 | pe-test/_shared/v4-tool-result.mjs | isToolResultType | L4-6 | 判定事件是否为tool/result类型 |  |
 | pe-test/_shared/v4-tool-result.mjs | toolResultOf | L8-22 | 从v4事件提取调用ID、错误标记和文本 |  |
@@ -1303,30 +1304,30 @@
 | pe-test/_shared/workspace-paths.mjs | getWorkspaceRoot | L118-120 | 返回由结构锚定的工作区根，它同时也是维护根的唯一定义来源，也不读取任何环境变量。 |  |
 | pe-test/_shared/workspace-paths.mjs | makeFixtureDir | L122-161 | 在 test-tmp 下创建唯一夹具目录树并返回冻结句柄，目录重名时自动重试，最多五次。 |  |
 | pe-test/_shared/workspace-paths.mjs | cleanup | L150-153 | 夹具句柄上的清理闭包，先复验父链再递归删除整个夹具根，绝不触碰夹具以外的任何路径。 |  |
-| pe-test/_shared/workspace-paths.mjs | resolveEvidencePath | L163-174 | 把相对证据路径解析到证据根内，根越界或最终路径越界都抛错，相对路径还须过词法审查。 |  |
-| pe-test/_shared/workspace-paths.mjs | fixtureRootOf | L176-183 | 校验 fixture 句柄并取出工作区根与夹具根，非对象、缺字段或越界一律抛错。 |  |
-| pe-test/_shared/workspace-paths.mjs | createIsolatedEnv | L185-221 | 由夹具句柄构造冻结的隔离环境变量，家目录、临时目录与各类缓存目录都指向夹具内部。 |  |
-| pe-test/_shared/workspace-paths.mjs | isRecord | L234-236 | 判断入参是否为非空且非数组的普通对象，只用于选项形状校验，不检查具体的键名与值。 |  |
-| pe-test/_shared/workspace-paths.mjs | strictMaintenancePath | L238-242 | 维护类路径串校验：必须是非空字符串且没有首尾空白，通过后再交给严苛的词法审查流程。 |  |
-| pe-test/_shared/workspace-paths.mjs | strictAbsoluteMaintenancePath | L244-247 | 在严格路径校验之上再要求显式绝对路径，通过时返回归一化后的绝对结果，不满足即抛错。 |  |
-| pe-test/_shared/workspace-paths.mjs | strictMaintenanceSegment | L249-255 | 要求单段名称：拒绝点、路径分隔符与空白字符，专门用于 profile 与会话标识。 |  |
-| pe-test/_shared/workspace-paths.mjs | strictSessionScopePath | L257-261 | 会话作用域路径校验，会在严格路径校验之上额外拒绝当前目录与父目录这两类相对写法。 |  |
-| pe-test/_shared/workspace-paths.mjs | nextMaintenanceValue | L263-269 | 取选项之后的紧邻下一个参数作为该选项的值，值缺失或误以双横线开头都会抛出缺值错误。 |  |
-| pe-test/_shared/workspace-paths.mjs | markMaintenanceOption | L271-274 | 登记已经出现过的选项，同一选项重复出现时立即抛错，防止后者静默覆盖前一次给出的值。 |  |
-| pe-test/_shared/workspace-paths.mjs | sameStringArray | L276-278 | 逐项比较两个字符串数组是否等长而且顺序一致，任何一侧不是数组的情形都直接返回假。 |  |
-| pe-test/_shared/workspace-paths.mjs | parseMaintenanceArgs | L280-386 | 把维护命令行参数解析为冻结结构，校验会话与账本的互斥组合，其余参数留存为域参数。 |  |
-| pe-test/_shared/workspace-paths.mjs | rejectOtherCategory | L388-390 | 拒绝保留类别 Other，只做与大小写无关的字符串比较，不做其它类型或语义校验。 |  |
-| pe-test/_shared/workspace-paths.mjs | rejectUnknownKeys | L392-399 | 检查记录中是否存在白名单之外的键，先判定该值是否保留类别，再抛出未知选项的错误。 |  |
-| pe-test/_shared/workspace-paths.mjs | contextOptionsOf | L401-422 | 校验维护上下文的选项：禁止覆盖工作区根与宿主数据根，出现任何未知键一律予以拒绝。 |  |
-| pe-test/_shared/workspace-paths.mjs | chooseContextValue | L424-429 | 在嵌套值与顶层值之间取值，若两者同时出现而且彼此并不相等，就立即抛出冲突错误而不取其一。 |  |
-| pe-test/_shared/workspace-paths.mjs | normalizeSessionOptions | L431-460 | 归一化会话选项并校验互斥与必配的搭配关系，模式与实际字段不一致时立即抛出明确错误。 |  |
-| pe-test/_shared/workspace-paths.mjs | normalizeLedgerOptions | L462-483 | 把账本选项归一化为活动路径与模式两项，模式非法或与路径不一致时就会立即抛出错误。 |  |
-| pe-test/_shared/workspace-paths.mjs | normalizeRequestTrace | L485-491 | 归一化请求追踪路径，接受字符串或带 path 字段的对象，空值返回 null 而不抛错。 |  |
-| pe-test/_shared/workspace-paths.mjs | normalizeDomainArgv | L493-504 | 归一化领域参数数组，argv 与 domainArgv 不一致即抛错，每项都须为字符串，通过后返回冻结副本。 |  |
-| pe-test/_shared/workspace-paths.mjs | policyTargetFor | L506-515 | 按目标类别走路径策略解析目标，并把策略异常转成夹具错误码、保留原始原因后再抛出。 |  |
-| pe-test/_shared/workspace-paths.mjs | targetView | L517-534 | 把策略目标封装为只读视图，标注可写性与物理证明方式，其中写权限只授予工作区目标。 |  |
-| pe-test/_shared/workspace-paths.mjs | targetForInput | L536-555 | 按绝对性与根归属选择工作区或宿主目标，越界、缺宿主根或落在双根之外时都抛出错误。 |  |
-| pe-test/_shared/workspace-paths.mjs | createMaintenanceContext | L557-667 | 组装维护上下文：归一全部选项、定位会话与账本目标，最后输出授权矩阵与各用途能力表。 |  |
+| pe-test/_shared/workspace-paths.mjs | resolveEvidencePath | L163-195 | 把相对证据路径解析到证据根内并返回候选路径；证据根默认在工作区内，非法路径、词法越界或最终路径越界均抛错。随后从候选路径上溯到最近存在项（候选本身或其父级）做真实路径核验：探查失败、父链未到达工作区、真实路径解析失败或真实链路越出工作区均抛错。 |  |
+| pe-test/_shared/workspace-paths.mjs | fixtureRootOf | L197-204 | 校验 fixture 句柄并取出工作区根与夹具根，非对象、缺字段或越界一律抛错。 |  |
+| pe-test/_shared/workspace-paths.mjs | createIsolatedEnv | L206-242 | 由夹具句柄构造冻结的隔离环境变量，家目录、临时目录与各类缓存目录都指向夹具内部。 |  |
+| pe-test/_shared/workspace-paths.mjs | isRecord | L255-257 | 判断入参是否为非空且非数组的普通对象，只用于选项形状校验，不检查具体的键名与值。 |  |
+| pe-test/_shared/workspace-paths.mjs | strictMaintenancePath | L259-263 | 维护类路径串校验：必须是非空字符串且没有首尾空白，通过后再交给严苛的词法审查流程。 |  |
+| pe-test/_shared/workspace-paths.mjs | strictAbsoluteMaintenancePath | L265-268 | 在严格路径校验之上再要求显式绝对路径，通过时返回归一化后的绝对结果，不满足即抛错。 |  |
+| pe-test/_shared/workspace-paths.mjs | strictMaintenanceSegment | L270-276 | 要求单段名称：拒绝点、路径分隔符与空白字符，专门用于 profile 与会话标识。 |  |
+| pe-test/_shared/workspace-paths.mjs | strictSessionScopePath | L278-282 | 会话作用域路径校验，会在严格路径校验之上额外拒绝当前目录与父目录这两类相对写法。 |  |
+| pe-test/_shared/workspace-paths.mjs | nextMaintenanceValue | L284-290 | 取选项之后的紧邻下一个参数作为该选项的值，值缺失或误以双横线开头都会抛出缺值错误。 |  |
+| pe-test/_shared/workspace-paths.mjs | markMaintenanceOption | L292-295 | 登记已经出现过的选项，同一选项重复出现时立即抛错，防止后者静默覆盖前一次给出的值。 |  |
+| pe-test/_shared/workspace-paths.mjs | sameStringArray | L297-299 | 逐项比较两个字符串数组是否等长而且顺序一致，任何一侧不是数组的情形都直接返回假。 |  |
+| pe-test/_shared/workspace-paths.mjs | parseMaintenanceArgs | L301-408 | 把维护命令行参数解析为冻结结构，校验会话与账本的互斥组合，其余参数留存为域参数。 |  |
+| pe-test/_shared/workspace-paths.mjs | rejectOtherCategory | L410-412 | 拒绝保留类别 Other，只做与大小写无关的字符串比较，不做其它类型或语义校验。 |  |
+| pe-test/_shared/workspace-paths.mjs | rejectUnknownKeys | L414-421 | 检查记录中是否存在白名单之外的键，先判定该值是否保留类别，再抛出未知选项的错误。 |  |
+| pe-test/_shared/workspace-paths.mjs | contextOptionsOf | L423-443 | 校验维护上下文的选项：禁止覆盖工作区根与宿主数据根，出现任何未知键一律予以拒绝。 |  |
+| pe-test/_shared/workspace-paths.mjs | chooseContextValue | L445-450 | 在嵌套值与顶层值之间取值，若两者同时出现而且彼此并不相等，就立即抛出冲突错误而不取其一。 |  |
+| pe-test/_shared/workspace-paths.mjs | normalizeSessionOptions | L452-481 | 归一化会话选项并校验互斥与必配的搭配关系，模式与实际字段不一致时立即抛出明确错误。 |  |
+| pe-test/_shared/workspace-paths.mjs | normalizeLedgerOptions | L483-504 | 把账本选项归一化为活动路径与模式两项，模式非法或与路径不一致时就会立即抛出错误。 |  |
+| pe-test/_shared/workspace-paths.mjs | normalizeRequestTrace | L506-512 | 归一化请求追踪路径，接受字符串或带 path 字段的对象，空值返回 null 而不抛错。 |  |
+| pe-test/_shared/workspace-paths.mjs | normalizeDomainArgv | L514-525 | 归一化领域参数数组，argv 与 domainArgv 不一致即抛错，每项都须为字符串，通过后返回冻结副本。 |  |
+| pe-test/_shared/workspace-paths.mjs | policyTargetFor | L527-536 | 按目标类别走路径策略解析目标，并把策略异常转成夹具错误码、保留原始原因后再抛出。 |  |
+| pe-test/_shared/workspace-paths.mjs | targetView | L538-555 | 把策略目标封装为只读视图，标注可写性与物理证明方式，其中写权限只授予工作区目标。 |  |
+| pe-test/_shared/workspace-paths.mjs | targetForInput | L557-576 | 按绝对性与根归属选择工作区或宿主目标，越界、缺宿主根或落在双根之外时都抛出错误。 |  |
+| pe-test/_shared/workspace-paths.mjs | createMaintenanceContext | L578-688 | 组装维护上下文：归一全部选项、定位会话与账本目标，最后输出授权矩阵与各用途能力表。 |  |
 | pe-test/_shared/zstd-frames.mjs | frameEndAt | L9-37 | 在已验证 magic 的帧起点解析 FCS/字典/checksum 与 raw/RLE/compressed 块，只返回当前帧结束位置；不完整或非法块边界返回 null。 | 私有边界算法由 framesOf 与严格逐帧解码复用，不扫描后续帧。 |
 | pe-test/_shared/zstd-frames.mjs | framesOf | L39-58 | 容错扫描完整 zstd 普通帧边界，按声明长度整体跳过合法 skippable 帧，截断或不完整处停止；不返回 skippable 帧。 |  |
 | pe-test/_shared/zstd-frames.mjs | decompressedFrameBytes | L60-88 | 逐帧计算一次边界并解压，边界解析次数随帧数线性增长；按长度跳过 skippable 载荷，产出每帧的 { bytes, frameNo, byteOffset }，截断/非法 magic/无完整帧抛出不完整错误。 | skippable 载荷内的 zstd magic 不作为真实帧。 |
