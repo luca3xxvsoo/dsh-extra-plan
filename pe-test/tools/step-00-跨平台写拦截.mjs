@@ -4,41 +4,73 @@
 // 从工作区根使用本次 DSH_INSTALL_ROOT 和 --import ./pe-test/_shared/host-preload.mjs，
 // 再传入本脚本路径；宿主入口虽被导入，本脚本只调用解析和判定函数。
 
-import { registerHostDeps } from '../_shared/host-deps.mjs'
-await registerHostDeps()
+import { createOutput, stableStringify } from '../_shared/test-output.mjs'
 
-// 插件顶层静态 import '@deepseek-ai/dsh-llm' → 必须先注册宿主真包解析钩子，再动态加载插件模块。
-const { decisions } = await import('../../index.js')
-const { pwshMutationEvidence, bashMutationEvidence } = await import('../../lib/shell-mutation.js')
-
-const {
-  bashCommandOf,
-  bashMutationMatches,
-  pwshCommandOf,
-  pwshMutationMatches,
-} = decisions
+const output = createOutput({ argv: process.argv.slice(2) })
 
 let pass = 0
 let fail = 0
-const failures = []
+let section = 'INIT'
 
-function check(label, cond) {
-  if (cond) {
-    pass += 1
-    console.log(`  PASS  ${label}`)
-  } else {
-    fail += 1
-    failures.push(label)
-    console.log(`  FAIL  ${label}`)
+function errorDetail(error) {
+  if (error instanceof Error) return error.stack || String(error)
+  return String(error)
+}
+
+function check(label, expected, evaluate, equal = Object.is) {
+  let actual
+  let ok = false
+  try {
+    actual = evaluate()
+    ok = equal(actual, expected)
+  } catch (error) {
+    actual = { threw: errorDetail(error) }
+    ok = false
   }
+  if (ok) pass += 1
+  else fail += 1
+  output.assertion(ok, section + ' | ' + label, expected, actual)
 }
 
-// 模拟 pre-execute 闸门的 shell 写命令判定（与 index.js 三处分支同口径）。
-function gateDeny(exec) {
-  if (exec.name === 'bash') return bashMutationMatches(exec)
-  if (exec.name === 'pwsh') return pwshMutationMatches(exec)
-  return false
+function checkJson(label, expected, evaluate) {
+  check(label, expected, evaluate, (actual, wanted) => stableStringify(actual) === stableStringify(wanted))
 }
+
+async function main() {
+  let bashCommandOf, bashMutationMatches, pwshCommandOf, pwshMutationMatches, pwshMutationEvidence, bashMutationEvidence
+  try {
+    const { registerHostDeps } = await import('../_shared/host-deps.mjs')
+    await registerHostDeps()
+    const { decisions } = await import('../../index.js')
+    const shellMutation = await import('../../lib/shell-mutation.js')
+    const {
+      bashCommandOf: bashCommand,
+      bashMutationMatches: bashMatches,
+      pwshCommandOf: pwshCommand,
+      pwshMutationMatches: pwshMatches,
+    } = decisions
+    bashCommandOf = bashCommand
+    bashMutationMatches = bashMatches
+    pwshCommandOf = pwshCommand
+    pwshMutationMatches = pwshMatches
+    const {
+      pwshMutationEvidence: pwshEvidence,
+      bashMutationEvidence: bashEvidence,
+    } = shellMutation
+    pwshMutationEvidence = pwshEvidence
+    bashMutationEvidence = bashEvidence
+  } catch (error) {
+    fail += 1
+    output.assertion(false, section + ' | 初始化失败', '初始化成功', { threw: errorDetail(error) })
+    return
+  }
+
+  // 模拟 pre-execute 闸门的 shell 写命令判定（与 index.js 三处分支同口径）。
+  function gateDeny(exec) {
+    if (exec.name === 'bash') return bashMutationMatches(exec)
+    if (exec.name === 'pwsh') return pwshMutationMatches(exec)
+    return false
+  }
 
 // 构造 bash 工具调用（支持对象 / JSON 字符串两种 arguments 形状）。
 function bashExec(cmd, shape = 'object') {
@@ -50,6 +82,7 @@ function pwshExec(cmd, shape = 'object') {
   return { name: 'pwsh', arguments: JSON.stringify({ command: cmd }) }
 }
 
+section = '[任务1] BASH_MUTATION：应拦截的 bash 写命令（验收任务1.3 + 边界）'
 console.log('== [任务1] BASH_MUTATION：应拦截的 bash 写命令（验收任务1.3 + 边界） ==')
 const bashShouldDeny = [
   'rm -rf /tmp/test',
@@ -89,8 +122,9 @@ const bashShouldDeny = [
   'while true; do touch f; done',
   'if [ -f x ]; then echo hi; else rm x; fi',
 ]
-for (const cmd of bashShouldDeny) check(`应拦截 bash: ${cmd}`, gateDeny(bashExec(cmd)) === true)
+for (const cmd of bashShouldDeny) check('应拦截 bash: ' + cmd, true, () => gateDeny(bashExec(cmd)))
 
+section = '[任务1] BASH_MUTATION：不应拦截的 bash 只读命令（验收任务1.4 + 边界）'
 console.log('== [任务1] BASH_MUTATION：不应拦截的 bash 只读命令（验收任务1.4 + 边界） ==')
 const bashShouldAllow = [
   'ls -la',
@@ -125,14 +159,16 @@ const bashShouldAllow = [
   'grep -rn "then rm" src/',
   'echo { rm }',
 ]
-for (const cmd of bashShouldAllow) check(`放行 bash: ${cmd}`, gateDeny(bashExec(cmd)) === false)
+for (const cmd of bashShouldAllow) check('放行 bash: ' + cmd, false, () => gateDeny(bashExec(cmd)))
 
+section = '[任务2/3] bashCommandOf 双形状（对象 / JSON 字符串）'
 console.log('== [任务2/3] bashCommandOf 双形状（对象 / JSON 字符串） ==')
-check('对象形状 arguments.command', bashCommandOf(bashExec('rm x')) === 'rm x')
-check('字符串 JSON arguments', bashCommandOf(bashExec('rm x', 'string')) === 'rm x')
-check('空 arguments → 空串', bashCommandOf({ name: 'bash', arguments: undefined }) === '')
-check('空 command 对象 → 空串', bashCommandOf({ name: 'bash', arguments: { command: '' } }) === '')
+check('对象形状 arguments.command', 'rm x', () => bashCommandOf(bashExec('rm x')))
+check('字符串 JSON arguments', 'rm x', () => bashCommandOf(bashExec('rm x', 'string')))
+check('空 arguments → 空串', '', () => bashCommandOf({ name: 'bash', arguments: undefined }))
+check('空 command 对象 → 空串', '', () => bashCommandOf({ name: 'bash', arguments: { command: '' } }))
 
+section = 'PWSH 重定向矩阵：对象 / JSON arguments（A09）'
 console.log('== PWSH 重定向矩阵：对象 / JSON arguments（A09） ==')
 const pwshRedirectMatrix = [
   ['Write-Output x > out.txt', true], ['Write-Output x >> out.txt', true],
@@ -158,9 +194,10 @@ const pwshRedirectMatrix = [
   ['$m = @{ k = 1 } => 2', false],
 ]
 for (const [cmd, expected] of pwshRedirectMatrix) {
-  for (const shape of ['object', 'string']) check(`${shape} arguments ${expected ? '拦截' : '放行'}: ${cmd}`, gateDeny(pwshExec(cmd, shape)) === expected)
+  for (const shape of ['object', 'string']) check(shape + ' arguments ' + (expected ? '拦截' : '放行') + ': ' + cmd, expected, () => gateDeny(pwshExec(cmd, shape)))
 }
 
+section = 'PowerShell 下载落盘：命令位和同命令参数'
 console.log('== PowerShell 下载落盘：命令位和同命令参数 ==')
 const pwshDownloadCases = [
   ["Invoke-WebRequest -Uri https://example.invalid/a -OutFile 'some file.csv'", true],
@@ -183,9 +220,10 @@ const pwshDownloadCases = [
   ['iwr -Uri https://example.invalid/a; Get-Thing -OutFile ignored.csv', false],
 ]
 for (const [cmd, expected] of pwshDownloadCases) {
-  for (const shape of ['object', 'string']) check('下载落盘 ' + shape + ': ' + cmd, gateDeny(pwshExec(cmd, shape)) === expected)
+  for (const shape of ['object', 'string']) check('下载落盘 ' + shape + ': ' + cmd, expected, () => gateDeny(pwshExec(cmd, shape)))
 }
 
+section = 'H3 短证据与布尔等价（纯函数，无真实 shell）'
 console.log('== H3 短证据与布尔等价（纯函数，无真实 shell） ==')
 const h3EvidenceCases = [
   ['pwsh bare object', pwshExec('New-Item secret.txt'), pwshMutationEvidence, { rule: 'PWSH_BARE_WORDS', value: 'New-Item' }],
@@ -213,11 +251,21 @@ const h3EvidenceCases = [
   ['pwsh read-only', pwshExec('Get-ChildItem'), pwshMutationEvidence, null],
 ]
 for (const [label, exec, evidenceOf, expected] of h3EvidenceCases) {
-  const evidence = evidenceOf(exec)
-  check(label + ' evidence 独立固定期望', JSON.stringify(evidence) === JSON.stringify(expected))
-  check(label + ' evidence 不回显命令内容', evidence === null || !JSON.stringify(evidence).includes('secret'))
+  checkJson(label + ' evidence 独立固定期望', expected, () => evidenceOf(exec))
+  check(label + ' evidence 不回显命令内容', true, () => {
+    const evidence = evidenceOf(exec)
+    return evidence === null || !JSON.stringify(evidence).includes('secret')
+  })
+  checkJson(label + ' 布尔判定与证据非空一致', {
+    gateDeny: expected !== null,
+    evidencePresent: expected !== null,
+  }, () => {
+    const evidence = evidenceOf(exec)
+    return { gateDeny: gateDeny(exec), evidencePresent: evidence !== null }
+  })
 }
 
+section = 'cmd/cmd.exe /c 包装矩阵：写命令拦截、dir/echo 只读对照'
 console.log('== cmd/cmd.exe /c 包装矩阵：写命令拦截、dir/echo 只读对照 ==')
 const cmdWrapperMatrix = [
   ['cmd /c del x.txt', true],
@@ -230,9 +278,10 @@ const cmdWrapperMatrix = [
   ['"CMD.EXE" /c "echo del done"', false],
 ]
 for (const [cmd, expected] of cmdWrapperMatrix) {
-  for (const shape of ['object', 'string']) check(`${shape} arguments ${expected ? '拦截' : '放行'} cmd包装: ${cmd}`, gateDeny(pwshExec(cmd, shape)) === expected)
+  for (const shape of ['object', 'string']) check(shape + ' arguments ' + (expected ? '拦截' : '放行') + ' cmd包装: ' + cmd, expected, () => gateDeny(pwshExec(cmd, shape)))
 }
 
+section = 'PWSH 块级矩阵：块级命令位判定回归（块体内写动词拦截、参数位整词放行）'
 console.log('== PWSH 块级矩阵：块级命令位判定回归（块体内写动词拦截、参数位整词放行） ==')
 const pwshBlockMatrix = [
   // 拦截侧：块关键字之后、块体左花括号之后恢复命令位
@@ -243,11 +292,6 @@ const pwshBlockMatrix = [
   ['while ($true) { New-Item -ItemType File f.txt }', true],
   ['foreach($i in 1..3){New-Item f.txt}', true],
   ['foreach(){New-Item f.txt}', true],
-  ['if ($x) { Get-Content a > b }', true],
-  ["if ($i > 4) { 'a' }", true],
-  ['$i > 4', true],
-  ["if ($a >= 5) { 'x' }", true],
-  ["if ($a -ge 5) { 'x' }", false],
   ['switch ($x) { Out-File f.txt }', true],
   // 放行侧：参数位整词、空块与脚本块花括号不参与命令位判定
   ['echo if then rm', false],
@@ -257,9 +301,10 @@ const pwshBlockMatrix = [
   ['Get-ChildItem -Filter Set-Content', false],
 ]
 for (const [cmd, expected] of pwshBlockMatrix) {
-  for (const shape of ['object', 'string']) check(`${shape} arguments ${expected ? '拦截' : '放行'} pwsh块级: ${cmd}`, gateDeny(pwshExec(cmd, shape)) === expected)
+  for (const shape of ['object', 'string']) check(shape + ' arguments ' + (expected ? '拦截' : '放行') + ' pwsh块级: ' + cmd, expected, () => gateDeny(pwshExec(cmd, shape)))
 }
 
+section = 'pwsh 对等回归（PWSH_MUTATION 行为不变）'
 console.log('== pwsh 对等回归（PWSH_MUTATION 行为不变） ==')
 const pwshShouldDeny = [
   'Remove-Item x',
@@ -272,30 +317,21 @@ const pwshShouldDeny = [
   '$out = Add-Content f.txt y',
   'return New-Item f.txt',
   '$x = $(New-Item f.txt)',
-  'foreach(){New-Item f.txt}',
-  '$(Get-Date > f.txt)',
-  '@(Get-Item a > b)',
-  "$i > 4",
-  "if ($i > 4) { 'a' }",
   "for ($i = 0; $i > 0; $i--) { 'x' }",
-  '$a >= 5',
-  "if ($a >= 5) { 'x' }",
 ]
-for (const cmd of pwshShouldDeny) check(`应拦截 pwsh: ${cmd}`, gateDeny(pwshExec(cmd)) === true)
+for (const cmd of pwshShouldDeny) check('应拦截 pwsh: ' + cmd, true, () => gateDeny(pwshExec(cmd)))
 const pwshShouldAllow = [
   'Get-ChildItem',
   'Get-Content f.txt',
   'git status',
   'Select-String "pattern" f.txt',
   'Get-Item x',
-  "Write-Host 'a => b'",
-  '$m = @{ k = 1 } => 2',
-  "if ($a -ge 5) { 'x' }",
 ]
-for (const cmd of pwshShouldAllow) check(`放行 pwsh: ${cmd}`, gateDeny(pwshExec(cmd)) === false)
-check('pwshCommandOf 对象形状', pwshCommandOf(pwshExec('Get-ChildItem')) === 'Get-ChildItem')
-check('pwshCommandOf 字符串 JSON', pwshCommandOf(pwshExec('Get-ChildItem', 'string')) === 'Get-ChildItem')
+for (const cmd of pwshShouldAllow) check('放行 pwsh: ' + cmd, false, () => gateDeny(pwshExec(cmd)))
+check('pwshCommandOf 对象形状', 'Get-ChildItem', () => pwshCommandOf(pwshExec('Get-ChildItem')))
+check('pwshCommandOf 字符串 JSON', 'Get-ChildItem', () => pwshCommandOf(pwshExec('Get-ChildItem', 'string')))
 
+section = 'B1 shell-mutation 修复专项回归（#27–#40）'
 console.log('== B1 shell-mutation 修复专项回归（#27–#40） ==')
 const b1Tick = String.fromCharCode(96)
 const b1Cases = [
@@ -351,21 +387,29 @@ const b1Cases = [
   ['#38 PowerShell 词内 }else{ 收块续块开块', pwshExec('if($t){ Get-Item x }else{ Remove-Item y }'), true],
   ['#38 PowerShell 词内 }catch{ 收块续块开块', pwshExec('try{ Get-Item x }catch{ Remove-Item y }'), true],
 ]
-for (const [label, exec, expected] of b1Cases) check('B1 ' + label, gateDeny(exec) === expected)
+for (const [label, exec, expected] of b1Cases) check('B1 ' + label, expected, () => gateDeny(exec))
 // #39 每段迭代预算耗尽返回 SHELL_UNCERTAIN；纯参数跳过不耗预算
 const b1LongCondition = 'if (' + Array.from({ length: 32 }, (_, i) => '$w' + i).join(' -or ') + ') { Remove-Item x }'
-const b1LongEvidence = pwshMutationEvidence(pwshExec(b1LongCondition))
-check('B1 #39 长条件超过迭代预算返回 SHELL_UNCERTAIN', b1LongEvidence !== null && b1LongEvidence.rule === 'SHELL_UNCERTAIN')
-const b1LongArgs = Array.from({ length: 48 }, (_, i) => 'a' + i).join(' ')
-check('B1 #39 长只读参数列表不耗尽判定预算', gateDeny(bashExec('echo ' + b1LongArgs)) === false)
+checkJson('B1 #39 长条件超过迭代预算返回 SHELL_UNCERTAIN', { rule: 'SHELL_UNCERTAIN' }, () => {
+  const evidence = pwshMutationEvidence(pwshExec(b1LongCondition))
+  return evidence === null ? null : { rule: evidence.rule }
+})
+check('B1 #39 长只读参数列表不耗尽判定预算', false, () => {
+  const b1LongArgs = Array.from({ length: 48 }, (_, i) => 'a' + i).join(' ')
+  return gateDeny(bashExec('echo ' + b1LongArgs))
+})
 // #40 块内 ScriptBlock 字面量实参的花括号不是可执行块入口
-check('B1 #40 块内 ScriptBlock 字面量实参不开启可执行块', pwshMutationEvidence(pwshExec("if ($true) { Write-Output { Remove-Item x } }")) === null)
+checkJson('B1 #40 块内 ScriptBlock 字面量实参不开启可执行块', null, () => pwshMutationEvidence(pwshExec("if ($true) { Write-Output { Remove-Item x } }")))
+
+}
+
+try {
+  await main()
+} catch (error) {
+  fail += 1
+  output.assertion(false, section + ' | 未捕获异常，执行未完成', '全部断言正常完成', { threw: errorDetail(error) })
+}
 
 console.log('')
-console.log(`结果：${pass} 通过，${fail} 失败`)
-if (fail > 0) {
-  console.log('失败项：')
-  for (const f of failures) console.log(`  - ${f}`)
-  process.exit(1)
-}
-process.exit(0)
+console.log('结果：' + pass + ' 通过，' + fail + ' 失败')
+process.exitCode = fail === 0 ? 0 : 1

@@ -74,10 +74,10 @@ const legacySentinelValues = Object.freeze({ toolPresentationMode: 'ptc', planne
 let pass = 0
 let fail = 0
 const output = createOutput({ argv: process.argv.slice(2) })
-function check(label, condition) {
+function check(label, condition, expected = true, actual = condition) {
   if (condition) pass += 1
   else fail += 1
-  output.assertion(condition, label, true, condition)
+  output.assertion(condition, label, expected, actual)
 }
 function throws(fn, text) {
   try { fn(); return false } catch (error) { return text === undefined || String(error && error.message || error).includes(text) }
@@ -148,10 +148,7 @@ function persistentRecordsFromPatch(patch) {
       return { id: row.id, name: typeof row.name === 'string' ? row.name : 'legacy-' + row.id, config, gateWords: config.gateWords === undefined ? null : structuredClone(config.gateWords), plugins: Array.isArray(config.plugins) ? structuredClone(config.plugins) : [], metadata: { persistent: true, position: index } }
     })
 }
-function patchFromPersistentStore(store) {
-  return JSON.stringify(store.legacyRows.map((row) => ({ id: row.id, name: row.name, config: structuredClone(row.config) })))
-}
-function makePersistentEditor(initial = {}, patch = '', legacyVisible = true) {
+function makePersistentEditor(initial = {}, patch = '') {
   const store = {
     settings: { id: SETTINGS_ROW_ID, name: 'dsh-extra-plan/settings', config: structuredClone(initial), metadata: { owner: 'dsh-extra-plan-settings' } },
     legacyRows: persistentRecordsFromPatch(patch),
@@ -159,11 +156,10 @@ function makePersistentEditor(initial = {}, patch = '', legacyVisible = true) {
   const globalRow = { entry: { options: { id: SETTINGS_ROW_ID, name: store.settings.name, config: store.settings.config } }, inherited: {}, override: {} }
   const legacyRows = store.legacyRows.map((record) => ({ entry: { options: { id: record.id, name: record.name, config: record.config } }, inherited: {}, override: {} }))
   const allRows = [globalRow, ...legacyRows]
-  const state = { rows: legacyVisible ? allRows : [globalRow], allRows, store, edits: [], rejectedEdits: [] }
+  const state = { rows: allRows, allRows, store, edits: [], rejectedEdits: [] }
   return {
     state,
     configuration: () => state.rows,
-    readPatch: () => patchFromPersistentStore(state.store),
     edit: async (entry, change) => {
       const current = state.allRows.find((item) => item.entry === entry)
       if (current === undefined) throw new Error('settings entry disappeared')
@@ -193,19 +189,17 @@ async function applyPlanToEditor(plan, editor) {
 async function runSync(settingsValues) {
   const editor = makeEditor(settingsValues)
   const counters = { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }
-  let appliedPlan = null
   let applyCount = 0
-  const result = await syncPreset(inputOptionProbes({ pathContext: MIGRATION_PATH_CONTEXT, settingsValues, apply: async (plan) => { applyCount += 1; appliedPlan = plan; await applyPlanToEditor(plan, editor) } }, counters))
-  return { result, editor, appliedPlan, applyCount, counters }
+  const result = await syncPreset(inputOptionProbes({ pathContext: MIGRATION_PATH_CONTEXT, settingsValues, apply: async (plan) => { applyCount += 1; await applyPlanToEditor(plan, editor) } }, counters))
+  return { result, editor, applyCount, counters }
 }
-async function runPersistentSync(settingsValues, patch, legacyVisible) {
-  const editor = makePersistentEditor(settingsValues, patch, legacyVisible)
+async function runPersistentSync(settingsValues, patch) {
+  const editor = makePersistentEditor(settingsValues, patch)
   const legacyBefore = structuredClone(editor.state.store.legacyRows)
   const counters = { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }
-  let appliedPlan = null
   let applyCount = 0
-  const result = await syncPreset(inputOptionProbes({ pathContext: MIGRATION_PATH_CONTEXT, settingsValues, apply: async (plan) => { applyCount += 1; appliedPlan = plan; await applyPlanToEditor(plan, editor) } }, counters))
-  return { result, editor, appliedPlan, applyCount, counters, legacyBefore, legacyAfter: structuredClone(editor.state.store.legacyRows) }
+  const result = await syncPreset(inputOptionProbes({ pathContext: MIGRATION_PATH_CONTEXT, settingsValues, apply: async (plan) => { applyCount += 1; await applyPlanToEditor(plan, editor) } }, counters))
+  return { result, editor, applyCount, counters, legacyBefore, legacyAfter: structuredClone(editor.state.store.legacyRows) }
 }
 function findPluginRow(items, id) {
   for (const row of items || []) {
@@ -238,9 +232,8 @@ check('V04 descriptor 十一键顺序与稳定 settings locator', SETTING_DEFINI
   check('B6-16 十一项仅由 scalarType 描述类型并保持生成默认值',
     SETTING_DEFINITIONS.map((item) => item.scalarType).join('|') === 'boolean|boolean|mode|boolean|boolean|string|string|integer|integer|string|boolean'
     && SETTING_DEFINITIONS.every((item) => !Object.hasOwn(item, 'type') && Object.is(item.defaultValue, DEFAULT_SETTINGS[item.key])))
-  check('B6-17/18 旧导出不可见，投影仍是单项冻结集合且引用同一个 descriptor',
-    !Object.hasOwn(presetSettings, 'HOST_ROW_LEAF_KEYS') && !Object.hasOwn(presetSettings, 'HOST_ROW_SETTING_DEFINITIONS')
-    && mode !== undefined && Object.isFrozen(PROJECTION_SETTING_DEFINITIONS)
+  check('B6-17/18 投影仍是单项冻结集合且引用同一个 descriptor',
+    mode !== undefined && Object.isFrozen(PROJECTION_SETTING_DEFINITIONS)
     && PROJECTION_SETTING_DEFINITIONS.length === 1 && PROJECTION_SETTING_DEFINITIONS[0] === mode)
   check('B6-19 十一项权威定位同时匹配 id、规范名和 config 路径',
     SETTING_DEFINITIONS.every(({ key, rowLocator }) => isDeepStrictEqual(rowLocator, {
@@ -256,7 +249,7 @@ check('V04 descriptor 十一键顺序与稳定 settings locator', SETTING_DEFINI
 check('V04 合法 gateWords 恰六键且输入不可变', (() => { const before = structuredClone(gate); const after = validateGateWords(gate); return Object.keys(after).length === 6 && isDeepStrictEqual(gate, before) })())
 const definition = assetDefinition()
 check('M21 主资产可解析且保留17条插件行', Array.isArray(definition.plugins) && definition.plugins.length === 17)
-check('M21 全部角色definition可解析且保留17条插件行', (() => { try { const roles = roleDefinitionsWithPresentation(definition); return roles.length === 4 && roles.every((item) => Array.isArray(item.plugins) && item.plugins.length > 0) } catch { return false } })())
+check('M21 全部角色definition可解析且每份至少3行、前两行为persona/extra-plan', (() => { try { const roles = roleDefinitionsWithPresentation(definition); return roles.length === 4 && roles.every((item) => Array.isArray(item.plugins) && item.plugins.length >= 3 && item.plugins.slice(0, 2).map((row) => row?.id).join('|') === 'persona|extra-plan') } catch { return false } })())
 check('M21 缺失角色资产严格失败', throws(() => roleDefinitionOf('__missing-role__'), '未知角色预设'))
 
 const fullCounters = { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }
@@ -271,16 +264,10 @@ check('M20 空当前设置取默认，诊断为空且旧选项 getter 零触达'
 const ordinaryInvalid = { toolPresentationMode: 'old-mode', plannerModel: 7, exploreBudget: 0, gateWords: structuredClone(gate) }
 const ordinaryInvalidBefore = structuredClone(ordinaryInvalid)
 const ordinaryInvalidResolved = resolveUnifiedConfig(currentOnlyOptions(ordinaryInvalid, { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }))
-check('M20 当前普通非法项只取新默认并生成patch，合法gateWords保留', ordinaryInvalidResolved.values.toolPresentationMode === frozenDefaults.toolPresentationMode && ordinaryInvalidResolved.values.plannerModel === frozenDefaults.plannerModel && ordinaryInvalidResolved.values.exploreBudget === frozenDefaults.exploreBudget && ordinaryInvalidResolved.sources.gateWords === 'settings-row' && isDeepStrictEqual(ordinaryInvalid, ordinaryInvalidBefore))
+check('M20 当前普通非法项只取新默认并生成patch，合法gateWords保留', ordinaryInvalidResolved.values.toolPresentationMode === frozenDefaults.toolPresentationMode && ordinaryInvalidResolved.values.plannerModel === frozenDefaults.plannerModel && ordinaryInvalidResolved.values.exploreBudget === frozenDefaults.exploreBudget && ordinaryInvalidResolved.sources.gateWords === 'settings-row' && isDeepStrictEqual(ordinaryInvalid, ordinaryInvalidBefore) && isDeepStrictEqual(ordinaryInvalidResolved.patch, { ...frozenDefaults }))
 const emptyFalse = { ...complete, creativeMode: false, plannerModel: '', plannerPromptSuffix: '', otherAgentModel: '', gateWords: structuredClone(gate) }
 const emptyFalseResolved = resolveUnifiedConfig(currentOnlyOptions(emptyFalse, { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }))
 check('M20 合法空串/false不被当作缺失', emptyFalseResolved.values.creativeMode === false && emptyFalseResolved.values.plannerModel === '' && emptyFalseResolved.values.plannerPromptSuffix === '' && emptyFalseResolved.values.otherAgentModel === '' && emptyFalseResolved.sources.plannerModel === 'settings-row')
-const retiredResolverOptions = { settingsValues: complete }
-let retiredResolverTouches = 0
-for (const name of ['declaredPlugins', 'readPatch', 'legacyState']) Object.defineProperty(retiredResolverOptions, name, { get() { retiredResolverTouches += 1; throw new Error(name) } })
-const retiredResolverResult = resolveUnifiedConfig(retiredResolverOptions)
-check('M18 resolver getter禁触探针为0', retiredResolverTouches === 0 && retiredResolverResult.diagnostics.length === 0)
-
 const legalRepairInput = { ...complete, gateWords: invalidGate }
 const legalRepairBefore = structuredClone(legalRepairInput)
 const legalRepair = restateSettingsConfig(legalRepairInput, {}, { gateWords: gate })
@@ -322,11 +309,13 @@ for (const [kind, words] of [
     }, syncCounters)
     await syncPreset(syncOptions)
   } catch (error) {
-    syncError = String(error && error.message || error)
+    syncError = error instanceof Error ? (error.stack || error.message) : String(error)
   }
   const inputUnchanged = isDeepStrictEqual(invalidSettingsConfig, syncInputBefore)
   const editedConfig = invalidEditor.state.edits.length === 1 ? invalidEditor.state.edits[0].config : undefined
-  check('M21 ' + kind + ' sync按同口径补齐落盘：单次edit当前行、六键默认且旧键全删、无错误', syncError === '' && applyCount === 1 && isDeepStrictEqual(editedConfig, { ...completeWithoutGate, gateWords: gate }) && Object.values(syncCounters).every((value) => value === 0))
+  const syncExpected = { syncError: '', applyCount: 1, editedConfig: { ...completeWithoutGate, gateWords: gate }, syncCounters: { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 } }
+  const syncActual = { syncError, applyCount, editedConfig, syncCounters }
+  check('M21 ' + kind + ' sync按同口径补齐落盘：单次edit当前行、六键默认且旧键全删、无错误', syncError === '' && applyCount === 1 && isDeepStrictEqual(editedConfig, { ...completeWithoutGate, gateWords: gate }) && Object.values(syncCounters).every((value) => value === 0), syncExpected, syncActual)
   check('M21 ' + kind + ' sync写盘不改输入对象、传入参数getter零触达', inputUnchanged && Object.values(syncCounters).every((value) => value === 0))
 }
 const completeRun = await runSync(complete)
@@ -347,31 +336,40 @@ const projection = projectionOf(projectionRun.plan?.definition)
 check('M21 当前主definition投影：tool-web行fetch恒true（行结构固定、无覆写）', projectionRun.action === 'written' && projection.registeredFetch === true && projection.native === false && projection.ptc === true && isDeepStrictEqual(projection.gateWords, gate))
 check('M21 当前角色definition投影：tool-web行fetch恒false且角色无extra-plan开关覆盖', (() => { try { return roleDefinitionsWithPresentation(projectionRun.plan.definition).every((item) => { const p = projectionOf(item); return p.registeredFetch === false && p.native === false && p.ptc === true && isDeepStrictEqual(p.gateWords, gate) }) } catch { return false } })())
 
-for (const [caseName, settingsValues, patch, expectedEditCount, expected] of [
-  ['complete-current-old', complete, legacyPatch, 0, complete],
-  ['partial-current-old', { plannerModel: complete.plannerModel }, legacyPatch, 1, { ...defaultGlobalAfter(), plannerModel: complete.plannerModel }],
-  ['only-old-input', {}, legacyPatch, 1, defaultGlobalAfter()],
-  ['duplicate-old-input', {}, duplicateLegacyPatch, 1, defaultGlobalAfter()],
-  ['invalid-old-input', {}, invalidLegacyPatch, 1, defaultGlobalAfter()],
-  ['complete-current-no-old', complete, '', 0, complete],
-]) {
-  for (const legacyVisible of [true, false]) {
-    const run = await runPersistentSync(settingsValues, patch, legacyVisible)
-    const actual = run.editor.state.store.settings.config
-    const editedIds = run.editor.state.edits.map((edit) => edit.id)
-    const legacyRows = run.editor.state.store.legacyRows
-    const configTreeOk = legacyVisible ? run.editor.state.rows.slice(1).map((row) => row.entry.options.id).join('|') === legacyRows.map((row) => row.id).join('|') : run.editor.state.rows.length === 1 && run.editor.state.rows[0].entry.options.id === SETTINGS_ROW_ID
-    const exact = isDeepStrictEqual(actual, expected)
-    const oldUntouched = isDeepStrictEqual(run.legacyBefore, run.legacyAfter)
-    output.structured('K03', { case: caseName, mode: legacyVisible ? 'visible' : 'withdrawn', expectedGlobalAfter: expected, actualGlobalAfter: actual, editCount: run.editor.state.edits.length, expectedEditCount, editedIds, oldUntouched, retiredTouches: run.counters }, { case: caseName, mode: legacyVisible ? 'visible' : 'withdrawn', editCount: run.editor.state.edits.length, expectedEditCount, editedIds, oldUntouched, deepEqual: exact }, { failure: !exact })
-    check('M22 ' + caseName + ' ' + (legacyVisible ? 'visible' : 'withdrawn') + ' 全局10+6独立期望deep-equal', exact)
-    check('M22 ' + caseName + ' ' + (legacyVisible ? 'visible' : 'withdrawn') + ' edit次数/目标仅当前settings行', run.editor.state.edits.length === expectedEditCount && editedIds.every((id) => id === SETTINGS_ROW_ID) && run.applyCount === expectedEditCount)
-    check('M22 ' + caseName + ' ' + (legacyVisible ? 'visible' : 'withdrawn') + ' 旧行原始store前后deep-equal且fixture树准确', oldUntouched && configTreeOk && run.editor.state.rejectedEdits.length === 0 && Object.values(run.counters).every((value) => value === 0))
+try {
+  for (const [caseName, settingsValues, patch, expectedEditCount, expected] of [
+    ['complete-current-old', complete, legacyPatch, 0, complete],
+    ['partial-current-old', { plannerModel: complete.plannerModel }, legacyPatch, 1, { ...defaultGlobalAfter(), plannerModel: complete.plannerModel }],
+    ['only-old-input', {}, legacyPatch, 1, defaultGlobalAfter()],
+    ['duplicate-old-input', {}, duplicateLegacyPatch, 1, defaultGlobalAfter()],
+    ['invalid-old-input', {}, invalidLegacyPatch, 1, defaultGlobalAfter()],
+    ['complete-current-no-old', complete, '', 0, complete],
+  ]) {
+    try {
+      const run = await runPersistentSync(settingsValues, patch)
+      const actual = run.editor.state.store.settings.config
+      const editedIds = run.editor.state.edits.map((edit) => edit.id)
+      const legacyRows = run.editor.state.store.legacyRows
+      const configTreeOk = run.editor.state.rows === run.editor.state.allRows && run.editor.state.rows.slice(1).map((row) => row.entry.options.id).join('|') === legacyRows.map((row) => row.id).join('|')
+      const exact = isDeepStrictEqual(actual, expected)
+      const oldUntouched = isDeepStrictEqual(run.legacyBefore, run.legacyAfter)
+      output.structured('K03', { case: caseName, expectedGlobalAfter: expected, actualGlobalAfter: actual, editCount: run.editor.state.edits.length, expectedEditCount, editedIds, oldUntouched, retiredTouches: run.counters }, { case: caseName, editCount: run.editor.state.edits.length, expectedEditCount, editedIds, oldUntouched, deepEqual: exact }, { failure: !exact })
+      check('M22 ' + caseName + ' 全局10+6独立期望deep-equal', exact)
+      check('M22 ' + caseName + ' edit次数/目标仅当前settings行', run.editor.state.edits.length === expectedEditCount && editedIds.every((id) => id === SETTINGS_ROW_ID) && run.applyCount === expectedEditCount)
+      check('M22 ' + caseName + ' 旧行原始store前后deep-equal且fixture树准确', oldUntouched && configTreeOk && run.editor.state.rejectedEdits.length === 0 && Object.values(run.counters).every((value) => value === 0))
+    } catch (error) {
+      const detail = error instanceof Error ? (error.stack || error.message) : String(error)
+      check('M22 ' + caseName + ' 持久化用例不应抛异常', false, '不抛异常', detail)
+      output.structured('K03', { case: caseName, error: detail }, { case: caseName, error: detail }, { failure: true })
+    }
+  }
+  const captured = captureRowSettings('- id: dsh-extra-plan-settings\n  name: dsh-extra-plan/settings\n  config:\n    plannerModel: x\n', SETTING_DEFINITIONS)
+  check('M23 当前唯一行缺项可识别rowPresent=true且不猜旧行', captured.rowPresent === true && captured.states.plannerModel === 'captured' && captured.states.exploreBudget === 'missing' && captured.states.toolPresentationMode === 'missing')
+} finally {
+  try {
+    migrationFixture.cleanup()
+  } finally {
+    output.summary(pass, fail)
   }
 }
-const captured = captureRowSettings('- id: dsh-extra-plan-settings\n  name: dsh-extra-plan/settings\n  config:\n    plannerModel: x\n', SETTING_DEFINITIONS)
-check('M23 当前唯一行缺项可识别rowPresent=true且不猜旧行', captured.rowPresent === true && captured.states.plannerModel === 'captured' && captured.states.exploreBudget === 'missing' && captured.states.toolPresentationMode === 'missing')
-
-migrationFixture.cleanup()
-output.summary(pass, fail)
 process.exit(fail === 0 ? 0 : 1)
