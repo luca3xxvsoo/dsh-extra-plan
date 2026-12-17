@@ -503,6 +503,28 @@ try {
   try { generatorDefaults({ ...sevenOptions, check: true }) } catch (error) { missingClientError = error }
   check('G3 client --check 缺失非零且不写回', missingClientError !== null && !existsSync(clientOutputPath))
   generatorDefaults(sevenOptions)
+  const missingOutputs = [sevenPaths[0], sevenPaths[3]]
+  const staleOutputs = [sevenPaths[1], sevenPaths[6]]
+  for (const path of missingOutputs) rmSync(path)
+  for (const [index, path] of staleOutputs.entries()) writeFileSync(path, 'G3-STALE-' + index)
+  const checkSnapshot = () => [
+    ...sevenPaths.map((path) => existsSync(path) ? snapshot([path])[0] : { path, missing: true }),
+    ...[outputDir, roleDefinitionDir].map((path) => ({ path, children: readdirSync(path).sort(), mtimeMs: statSync(path).mtimeMs })),
+  ]
+  const mixedBefore = JSON.stringify(checkSnapshot())
+  let mixedError = null
+  try { generatorDefaults({ ...sevenOptions, check: true }) } catch (error) { mixedError = error }
+  const mixedExpected = [
+    ['missing', 'generated output', sevenPaths[0]],
+    ['out-of-date', 'generated preset definition', sevenPaths[1]],
+    ['missing', 'generated role definition ' + ROLE_IDS[1], sevenPaths[3]],
+    ['out-of-date', 'generated client', sevenPaths[6]],
+  ]
+  check('G3 两缺失两过期同轮按路径/标签汇总且源错误保留', mixedError instanceof AggregateError
+    && mixedError.cause?.code === 'TARGET_MISSING'
+    && JSON.stringify(mixedError.problems.map(({ kind, label, path }) => [kind, label, path])) === JSON.stringify(mixedExpected))
+  check('G3 混合缺件/过期检查不写文件、目录或 mtime', mixedBefore === JSON.stringify(checkSnapshot()))
+  generatorDefaults(sevenOptions)
   const repoClientPath = join(REPO_ROOT, 'lib/client.js')
   const repoClientBefore = snapshot([repoClientPath])
   const customNoClientSource = join(g3ClientFixture, 'custom-source.yml')
@@ -561,6 +583,40 @@ try {
     renameSync(...args) { if (resolve(args[1]) === resolve(recoveryRenameTarget)) throw new Error('seven-rename-recovery'); return renameSync(...args) },
   } }) } catch (error) { recoveryError = error }
   check('G3 七产物恢复失败保留首错/恢复错/备份路径', recoveryError !== null && recoveryError.message.includes('seven-rename-recovery') && recoveryError.message.includes('seven-restore-copy') && recoveryError.message.includes('恢复失败') && recoveryError.message.includes('残留/备份路径') && publishAuxiliaryForTest(g3ClientFixture).some((path) => path.includes('.bak-')))
+  check('G3 恢复失败未提交且残留列表等于独立目录枚举', recoveryError?.committed === false
+    && JSON.stringify(recoveryError.remainingPaths.slice().sort()) === JSON.stringify(publishAuxiliaryForTest(g3ClientFixture).sort()))
+
+  const cleanupDir = join(g3ClientFixture, 'committed-cleanup')
+  const cleanupRoles = join(cleanupDir, 'roles')
+  const cleanupPaths = [join(cleanupDir, 'defaults.js'), join(cleanupDir, 'definition.yml'),
+    ...ROLE_IDS.map((roleId) => roleDefinitionFile(roleId, cleanupRoles)), join(cleanupDir, 'client.js')]
+  const cleanupOptions = { ...sevenOptions, outputPath: cleanupPaths[0], definitionOutputPath: cleanupPaths[1],
+    roleDefinitionDir: cleanupRoles, clientOutputPath: cleanupPaths[6] }
+  generatorDefaults(cleanupOptions)
+  const committedBytes = snapshot(cleanupPaths, false)
+  for (const path of cleanupPaths) writeFileSync(path, 'G3-OLD-COMMIT')
+  const cleanupCause = new Error('g3-only-backup-unlink')
+  let cleanupError = null
+  let retained
+  let restoreAttempts = 0
+  try { generatorDefaults({ ...cleanupOptions, fsOps: {
+    copyFileSync(from, ...args) {
+      if (from.includes('.bak-')) restoreAttempts += 1
+      return copyFileSync(from, ...args)
+    },
+    unlinkSync(path) {
+      if (path.startsWith(cleanupPaths[1] + '.bak-')) { retained = path; throw cleanupCause }
+      return rmSync(path)
+    },
+  } }) } catch (error) { cleanupError = error }
+  check('G3 已提交清理异常保留七份新字节且不执行回滚', cleanupError?.committed === true && cleanupError.stage === '清理'
+    && cleanupError.rollbackErrors.length === 0 && restoreAttempts === 0
+    && JSON.stringify(committedBytes) === JSON.stringify(snapshot(cleanupPaths, false)))
+  check('G3 清理首错不重复且仅报告确实残留的备份', cleanupError?.cause === cleanupCause
+    && cleanupError.message.split(cleanupCause.message).length === 2 && !/发布失败|恢复失败/.test(cleanupError.message)
+    && cleanupError.cleanupErrors.length === 1 && cleanupError.unverifiedPaths.length === 0
+    && JSON.stringify(cleanupError.remainingPaths) === JSON.stringify([retained])
+    && JSON.stringify(publishAuxiliaryForTest(cleanupDir)) === JSON.stringify([retained]))
 } finally {
   rmSync(g3ClientFixture, { recursive: true, force: true })
 }

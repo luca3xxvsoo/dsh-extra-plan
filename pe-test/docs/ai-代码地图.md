@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-16 22:07:31（脚本自动更新时间戳行）
+> 上次同步：2026-12-17 09:41:56（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -172,7 +172,7 @@
 | pe-test/_shared/v4-tool-result.mjs | 22 | 从 v4 事件提取 tool result（纯解析，无文件定位） |
 | pe-test/_shared/workspace-paths.mjs | 688 | 测试侧工作区路径合同：结构锚定维护根、夹具与隔离环境构造、维护参数解析与目标授权视图。 |
 | pe-test/_shared/zstd-frames.mjs | 126 | 解析zstd帧并解码会话文本 |
-| scripts/generate-runtime-defaults.mjs | 796 | 从 agent.cordis.yml 校验并生成 runtime 默认常量、纯主/角色 definition 与 client 标记区块（顶层结构逐字平移并保留 group/isolate/!!js）；默认仓库七输出，自定义 client 默认关闭；支持 --check 且坏源不覆盖 last-known-good（上次已知良好版本） |
+| scripts/generate-runtime-defaults.mjs | 826 | 从 agent.cordis.yml 校验并生成 runtime 默认常量、纯主/角色 definition 与 client 标记区块（顶层结构逐字平移并保留 group/isolate/!!js）；默认仓库七输出，自定义 client 默认关闭；支持 --check 且坏源不覆盖 last-known-good（上次已知良好版本） |
 
 ## 函数索引
 
@@ -287,10 +287,8 @@
 | lib/client.js | onInputKeyDown | L304-331 | 普通 Enter 收起、失焦并保留手填；Tab 和 Shift+Tab 同样保留且不拦截原生导航；Esc 撤销手填。三种确认均不选择或保存，输入法合成和方向键不变。 |  |
 | lib/client.js | onChange | L344-352 | 标记并登记未确认手填，原样回传草稿；关闭态触发展开，已展开时只按 ID 忽略大小写过滤。 |  |
 | lib/client.js | onClick | L353 | 鼠标点文本区在关闭时展开完整目录；已展开时不再请求或关闭。 |  |
-| lib/client.js | el | L356-359 | 绘制下拉箭头并关联菜单及字段标签。 |  |
 | lib/client.js | onMouseDown | L360 | 箭头鼠标按下时防止夺走可编辑输入的焦点。 |  |
 | lib/client.js | onClick | L361 | 箭头聚焦输入并开关下拉、打开时显示完整候选。 |  |
-| lib/client.js | el | L365-368 | 列表容器与空串、模型 ID 选项的渲染。 |  |
 | lib/client.js | onMouseDown | L369 | 选择项鼠标按下保持输入焦点，随后点击再显式提交该选项。 |  |
 | lib/client.js | renderControl | L378-405 | 按字段控件类型分派渲染受控控件：多行文本域、数字框、下拉框与单行文本框，互斥只渲染其一 |  |
 | lib/client.js | onChange | L383 | 文本域输入回调：直接回传当前文本给草稿。 |  |
@@ -1351,35 +1349,42 @@
 | scripts/generate-runtime-defaults.mjs | rawBlockFrom | L196-207 | 从起始行起取其下更深缩进的连续行组成整块，遇同级行即结束，尾部空行一律剔除干净。 |  |
 | scripts/generate-runtime-defaults.mjs | quoteYamlSingle | L209-211 | 用单引号包裹 YAML 标量并转义内部单引号，不做双引号或其它引号形态的判断与回退。 |  |
 | scripts/generate-runtime-defaults.mjs | assertDefinition | L213-229 | 校验主 definition 结构：id、名称、插件恰 17 条且 delegation 组 5 子行，不符即抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | renderPresetDefinition | L231-250 | 渲染纯 preset definition 文本并回读自校验，元数据缺名称或描述即抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | mainExtraPlanRowBlock | L253-264 | 从主 definition 取出 extra-plan 子行的原文块与 config 块，缺行或缺 config 抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | personaPrefixBlock | L267-293 | 在角色源里找解析值逐字相等的 personaPrefix 折叠块，多个候选逐个试，找不到抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | roleToolsBlock | L296-307 | 按角色序号取出对应 tools 列表的原文行，tools 行数与角色数不符即抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | findRowById | L310-321 | 深度优先递归查行 id，含 group 行的子行数组，未命中返回 null 而不抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | mainToolPresentationMode | L328-339 | 由主 definition 的 executor 行判定 native 或 ptc，缺行、多行或解析异常回落合同默认。 |  |
-| scripts/generate-runtime-defaults.mjs | assertRoleSource | L341-365 | 校验角色源的行数与顺序、必填字段，手写 gateWords 或 executor 行一律抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | assertRoleDefinition | L367-387 | 校验生成的角色 definition：首两行固定，末行恰一行 executor 且不带 config，不符即抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | renderRoleDefinitions | L394-439 | 渲染全部角色 definition，逐字复制主预设 extra-plan 行 config 并回读逐条比对。 |  |
-| scripts/generate-runtime-defaults.mjs | assertParses | L441-449 | 解析 YAML 并带上对象标签，失败时把原始错误包装成解析失败错误再抛出，不改入参。 |  |
-| scripts/generate-runtime-defaults.mjs | checkOutput | L451-455 | 只读比对产物与渲染结果，缺失或字节不一致即抛错，全程不写文件，也不创建任何目录。 |  |
-| scripts/generate-runtime-defaults.mjs | publishFsOpsOf | L460-463 | 用调用方传入的覆盖项逐键覆盖默认文件操作集合，覆盖项非对象时整体退回默认集合，不抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | uniquePaths | L465-467 | 按出现顺序对路径列表去重，既不解析也不校验路径合法性，且不改变元素的原始字符串。 |  |
-| scripts/generate-runtime-defaults.mjs | cleanupPublishFiles | L469-479 | 逐个删除发布残留的临时与备份文件，单条删除失败只记录而不中断，最终返回失败描述清单。 |  |
-| scripts/generate-runtime-defaults.mjs | restorePublishedEntry | L481-494 | 按备份还原单条已发布产物，原本无文件则删除目标文件，失败只返回描述字符串而不抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | publishFailure | L496-508 | 构造含阶段、回滚与清理明细的发布失败错误，把原始错误挂为 cause 属性以便追溯。 |  |
-| scripts/generate-runtime-defaults.mjs | normalizedOutputEntries | L510-519 | 把各产出条目的路径解析为绝对路径并查重，重复目标即抛错，并报出冲突的两个来源标签。 |  |
-| scripts/generate-runtime-defaults.mjs | publishGeneratedOutputs | L521-583 | 暂存产物后依次改名发布；异常时尝试逆序恢复，恢复失败留存并报告路径，清理失败也作为阶段错误报告。 |  |
-| scripts/generate-runtime-defaults.mjs | generatorPathContext | L586-593 | 复用显式路径上下文；未传时由 createPathContext 校验并创建，只默认仓库工作区，H 与能力须明示。 |  |
-| scripts/generate-runtime-defaults.mjs | inputPathSpec | L595-602 | 归一化输入类别与权限选项，类别非 workspace 或 host 即抛错，缺省按 workspace。 |  |
-| scripts/generate-runtime-defaults.mjs | readGeneratorInput | L604-610 | 按输入类别解析路径并做只读文件校验，返回校验后的规范路径，不读取也不返回文件内容。 |  |
-| scripts/generate-runtime-defaults.mjs | pathEntryExists | L612-620 | 判断路径是否存在，ENOENT 与 ENOTDIR 视为不存在，其余错误照原样抛错。 |  |
-| scripts/generate-runtime-defaults.mjs | ensureWorkspaceOutputParent | L622-636 | 逐级补建缺失父目录，创建后复验类型；失败抛错，不回滚之前已创建的目录。 |  |
-| scripts/generate-runtime-defaults.mjs | generatorOutputTarget | L638-646 | 解析生成输出目标，非 check 模式强制工作区类，缺省用途为 generator-output。 |  |
-| scripts/generate-runtime-defaults.mjs | outputEntryTarget | L648-658 | 按条目类别与用途解析单条产出目标路径，补齐缺省值后再走宿主或工作区的路径解析分支。 |  |
-| scripts/generate-runtime-defaults.mjs | authorizeOutputEntries | L660-673 | 逐条授权产出目标：check 只做只读校验，否则强制工作区并预建父目录后再次复验。 |  |
-| scripts/generate-runtime-defaults.mjs | outputMetadata | L675-683 | 汇总产出目标的类别、能力与用途三项元数据，空目标返回空对象而不抛错，也不补默认值。 |  |
-| scripts/generate-runtime-defaults.mjs | generateRuntimeDefaults | L694-777 | 读模板渲染全部产物：check 只比对不写，否则原子发布；坏模板或缺失输入不触碰产物。 |  |
-| scripts/generate-runtime-defaults.mjs | invokedAsMain | L779-782 | 判断本脚本是否被直接执行，进程参数缺失时返回假，只做路径比较，不去改变进程状态。 |  |
+| scripts/generate-runtime-defaults.mjs | renderPresetDefinition | L231-233 | 渲染并校验主预设 definition；公开入口仅返回文本。 |  |
+| scripts/generate-runtime-defaults.mjs | renderMainDefinition | L235-255 | 单次解析 preset.yml 与生成的主 definition，校验结构后返回文本及已解析对象。 |  |
+| scripts/generate-runtime-defaults.mjs | mainExtraPlanRowBlock | L258-269 | 从主 definition 取出 extra-plan 子行的原文块与 config 块，缺行或缺 config 抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | personaPrefixBlock | L272-298 | 在角色源里找解析值逐字相等的 personaPrefix 折叠块，多个候选逐个试，找不到抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | roleToolsBlock | L301-312 | 按角色序号取出对应 tools 列表的原文行，tools 行数与角色数不符即抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | findRowById | L315-326 | 深度优先递归查行 id，含 group 行的子行数组，未命中返回 null 而不抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | presentationModeFromDefinition | L333-339 | 根据已解析主 definition 的 executor 行判定 native/ptc，缺失或冲突回落设置合同默认。 |  |
+| scripts/generate-runtime-defaults.mjs | mainToolPresentationMode | L341-344 | 由主 definition 的 executor 行判定 native 或 ptc，缺行、多行或解析异常回落合同默认。 |  |
+| scripts/generate-runtime-defaults.mjs | assertRoleSource | L346-370 | 校验角色源的行数与顺序、必填字段，手写 gateWords 或 executor 行一律抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | assertRoleDefinition | L372-392 | 校验生成的角色 definition：首两行固定，末行恰一行 executor 且不带 config，不符即抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | renderRoleDefinitions | L399-401 | 渲染全部角色 definition，逐字复制主预设 extra-plan 行 config 并回读逐条比对。 |  |
+| scripts/generate-runtime-defaults.mjs | renderRoleDefinitionsWithMode | L403-447 | 按已解析主 definition 所选执行模式渲染角色产物，逐条验证字段和复制的配置。 |  |
+| scripts/generate-runtime-defaults.mjs | parseGeneratorYaml | L449-452 | 解析带标签的 YAML，失败时保留原始 cause。 |  |
+| scripts/generate-runtime-defaults.mjs | checkOutput | L454-470 | 授权只读路径后比对产物字节；分别返回缺失与过期，授权和内容读取错误保留原始 cause。 |  |
+| scripts/generate-runtime-defaults.mjs | assertOutputsCurrent | L472-480 | 按目标顺序汇总只读检查中的缺件和过期，抛出带逐目标问题和 cause 的聚合错误。 |  |
+| scripts/generate-runtime-defaults.mjs | publishFsOpsOf | L485-488 | 用调用方传入的覆盖项逐键覆盖默认文件操作集合，覆盖项非对象时整体退回默认集合，不抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | uniquePaths | L490-492 | 按出现顺序对路径列表去重，既不解析也不校验路径合法性，且不改变元素的原始字符串。 |  |
+| scripts/generate-runtime-defaults.mjs | cleanupPublishFiles | L494-502 | 按路径去重清理本次拥有的辅助文件；不存在不算失败，单条失败保留原始异常并继续清理。 |  |
+| scripts/generate-runtime-defaults.mjs | inspectPublishResidue | L504-513 | 核验本次辅助文件，分别列出确实存在与无法核验的路径。 |  |
+| scripts/generate-runtime-defaults.mjs | restorePublishedEntry | L515-528 | 按备份还原单条已发布产物，原本无文件则删除目标文件，失败只返回描述字符串而不抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | publishFailure | L530-542 | 构造区分未提交和已提交清理异常的错误，保留阶段、原始原因、恢复与残留明细。 |  |
+| scripts/generate-runtime-defaults.mjs | describe | L533-534 | 格式化本次清理失败记录：保留目标路径与原始错误摘要。 |  |
+| scripts/generate-runtime-defaults.mjs | normalizedOutputEntries | L544-553 | 把各产出条目的路径解析为绝对路径并查重，重复目标即抛错，并报出冲突的两个来源标签。 |  |
+| scripts/generate-runtime-defaults.mjs | publishGeneratedOutputs | L555-605 | 七产物替换并确认就位后提交；提交前出错尝试逆序恢复，提交后清理异常不回滚。 |  |
+| scripts/generate-runtime-defaults.mjs | registerPublishPath | L607-614 | 登记本事务的辅助文件；独占创建发生重名冲突时不把他方路径纳入清理。 |  |
+| scripts/generate-runtime-defaults.mjs | generatorPathContext | L617-624 | 复用显式路径上下文；未传时由 createPathContext 校验并创建，只默认仓库工作区，H 与能力须明示。 |  |
+| scripts/generate-runtime-defaults.mjs | inputPathSpec | L626-633 | 归一化输入类别与权限选项，类别非 workspace 或 host 即抛错，缺省按 workspace。 |  |
+| scripts/generate-runtime-defaults.mjs | readGeneratorInput | L635-641 | 按输入类别解析路径并做只读文件校验，返回校验后的规范路径，不读取也不返回文件内容。 |  |
+| scripts/generate-runtime-defaults.mjs | pathEntryExists | L643-651 | 判断路径是否存在，ENOENT 与 ENOTDIR 视为不存在，其余错误照原样抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | ensureWorkspaceOutputParent | L653-667 | 逐级补建缺失父目录，创建后复验类型；失败抛错，不回滚之前已创建的目录。 |  |
+| scripts/generate-runtime-defaults.mjs | generatorOutputTarget | L669-677 | 解析生成输出目标，非 check 模式强制工作区类，缺省用途为 generator-output。 |  |
+| scripts/generate-runtime-defaults.mjs | outputEntryTarget | L679-689 | 按条目类别与用途解析单条产出目标路径，补齐缺省值后再走宿主或工作区的路径解析分支。 |  |
+| scripts/generate-runtime-defaults.mjs | authorizeOutputEntries | L691-700 | 发布模式仅授权工作区目标，并预建缺失父目录后复验；只读检查另行授权。 |  |
+| scripts/generate-runtime-defaults.mjs | outputMetadata | L702-709 | 提取已启用产出目标的类别、能力与用途元数据。 |  |
+| scripts/generate-runtime-defaults.mjs | generateRuntimeDefaults | L720-805 | 渲染并校验产物；检查模式只读汇总缺件与过期，发布模式区分提交前故障和提交后清理异常。 |  |
+| scripts/generate-runtime-defaults.mjs | invokedAsMain | L807-810 | 判断本脚本是否被直接执行，进程参数缺失时返回假，只做路径比较，不去改变进程状态。 |  |
 
 ---
 

@@ -1,18 +1,16 @@
 // 一键step测试.mjs — 运行工作区回归矩阵，并分类 AUTO/SKIP/HUMAN 结果。
 // 用法: node 一键step测试.mjs；报告在 W，子进程 capture/home/temp/cache 均在 W fixture；依赖缺失不伪装为通过。
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, dirname, relative } from 'node:path'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 let findSession
-let createMaintenanceContext
-let parseMaintenanceArgs
 let createIsolatedEnv
 let makeFixtureDir
 let writeRawEvidence
-let maintenanceArgs
 let maintenanceContext
-let commonForwardArgs = []
+let runnerSelection
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_PLUGIN = join(HERE, '..', '..', 'index.js')
@@ -28,37 +26,36 @@ async function loadRuntimeHelpers() {
     import('../_shared/workspace-paths.mjs'),
     import('../_shared/test-output.mjs'),
   ])
-  parseMaintenanceArgs = pathHelpers.parseMaintenanceArgs
-  createMaintenanceContext = pathHelpers.createMaintenanceContext
-  maintenanceArgs = parseMaintenanceArgs(process.argv.slice(2))
-  maintenanceContext = createMaintenanceContext(maintenanceArgs)
-  commonForwardArgs = maintenanceForwardArgsOf(process.argv.slice(2))
+  const { parseMaintenanceArgs, createMaintenanceContext } = pathHelpers
+  const argv = process.argv.slice(2)
+  const parsed = parseMaintenanceArgs(argv)
+  maintenanceContext = createMaintenanceContext(parsed)
+  runnerSelection = runnerSelectionOf(parsed, argv)
   createIsolatedEnv = pathHelpers.createIsolatedEnv
   makeFixtureDir = pathHelpers.makeFixtureDir
-  output = outputHelpers.createOutput({ argv: maintenanceArgs.domainArgv })
+  output = outputHelpers.createOutput({ argv: parsed.domainArgv })
   writeRawEvidence = outputHelpers.writeRawEvidence
-  const sessionArg = selectedSessionValueOf()
-  if (selectedSessionOf(sessionArg) !== undefined) {
+  if (runnerSelection.value !== undefined) {
     const finderHelpers = await import('../_shared/session-finder.mjs')
     findSession = finderHelpers.findSession
   }
 }
 
-// 自动判定项: [文件, 依赖仓库, 已知预存问题说明]
+// 自动判定项: [文件, 已知预存问题说明, 专用参数]
 const AUTO = [
-  ['step-00-宿主耦合边界围栏.mjs', true, ''],
-  ['step-00-全流程回归.mjs', true, ''],
-  ['step-06-08-v4取证回归.mjs', true, ''],
-  ['step-00-跨平台写拦截.mjs', true, ''],
-  ['step-01-设置迁移.mjs', true, ''],
-  ['step-01-预设完整性.mjs', true, ''],
-  ['step-01-设置页配置.mjs', true, ''],
-  ['step-04-路由与写闸门.mjs', true, ''],
-  ['step-04-context-gate宿主回归.mjs', true, '受控adapter/工作区JSONL集成；真实provider与HUMAN另列NOT-RUN'],
-  ['step-06-线索落盘.mjs', true, ''],
-  ['step-05-角色预设宿主回归.mjs', true, ''],
+  ['step-00-宿主耦合边界围栏.mjs', ''],
+  ['step-00-全流程回归.mjs', ''],
+  ['step-06-08-v4取证回归.mjs', ''],
+  ['step-00-跨平台写拦截.mjs', ''],
+  ['step-01-设置迁移.mjs', ''],
+  ['step-01-预设完整性.mjs', ''],
+  ['step-01-设置页配置.mjs', ''],
+  ['step-04-路由与写闸门.mjs', ''],
+  ['step-04-context-gate宿主回归.mjs', '受控adapter/工作区JSONL集成；真实provider与HUMAN另列NOT-RUN'],
+  ['step-06-线索落盘.mjs', ''],
+  ['step-05-角色预设宿主回归.mjs', ''],
   // 代码地图一致性（--check：不写盘；地图过期/漏检/导航失效 → 退出码 1）
-  ['代码地图生成.mjs', true, '', ['--check']],
+  ['代码地图生成.mjs', '', ['--check', '--full']],
 ]
 
 // 人眼项: [文件, 参数说明] — 本表只保留参数说明与逐项取证摘要，不再承担断言口径：
@@ -77,79 +74,67 @@ const MODE_FORENSIC_FILES = new Set([
 ])
 const STEP07_FILE = 'step-07-子代理模型与引导取证.mjs'
 const STEP04_FILE = 'step-04-工具清单查看.mjs'
-const COMMON_VALUE_OPTIONS = new Set(['--host-root', '--profile', '--session-dir', '--session', '--sessions-dir', '--request-trace'])
-
-function maintenanceForwardArgsOf(args = []) {
-  const forwarded = []
+function selectedPositionValueOf(args) {
   for (let index = 0; index < args.length; index += 1) {
-    const arg = String(args[index])
-    if (arg === '--discover-children') { forwarded.push(arg); continue }
-    if (!COMMON_VALUE_OPTIONS.has(arg)) continue
-    const value = args[index + 1]
-    if (value === undefined) continue
-    forwarded.push(arg, String(value))
-    index += 1
-  }
-  return forwarded
-}
-function selectedPositionValueOf(args = []) {
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = String(args[index])
-    if (arg === '--compact' || arg === '--verbose' || arg === '--full') continue
+    const arg = args[index]
     if (arg === '--output-mode') { index += 1; continue }
-    if (arg.startsWith('--output-mode=')) continue
-    if (arg.startsWith('--')) continue
-    return arg
+    if (!arg.startsWith('-') && arg.trim() !== '') return arg
   }
   return undefined
 }
 
-function selectedSessionValueOf() {
-  const session = maintenanceContext === undefined || maintenanceContext === null ? null : maintenanceContext.session
-  if (session !== null && typeof session === 'object') {
-    if (session.mode === 'id' && typeof session.id === 'string') return session.id
-    if (session.mode === 'dir' && typeof (session.dir || session.sessionDir) === 'string') return session.dir || session.sessionDir
-  }
-  const domainArgv = maintenanceArgs === undefined || maintenanceArgs === null ? [] : maintenanceArgs.domainArgv
-  return selectedPositionValueOf(domainArgv)
+export function runnerSelectionOf(parsed, argv) {
+  // 共享 parser 把 -- 后的 token 原样放入 domainArgv；不从这段再解析开关。
+  const delimiter = argv.indexOf('--')
+  const tailSize = delimiter === -1 ? 0 : argv.length - delimiter - 1
+  const domain = parsed.domainArgv.slice(0, parsed.domainArgv.length - tailSize)
+  const literal = delimiter === -1 ? undefined : argv[delimiter + 1]
+  const position = selectedPositionValueOf(domain)
+    ?? (literal && !literal.startsWith('-') && literal.trim() !== '' ? literal : undefined)
+  const { session, hostRoot, profile, requestTrace } = parsed
+  const value = session.mode === 'id' ? session.id : session.mode === 'dir' ? session.dir : position
+  return { session, value, hostRoot, profile, requestTrace }
 }
-function commonArgsFor(file) {
+
+export function forensicArgs(file, selection) {
+  const { session, value, hostRoot, profile, requestTrace } = selection
   const args = []
-  for (let index = 0; index < commonForwardArgs.length; index += 1) {
-    const arg = commonForwardArgs[index]
-    if (arg === '--request-trace' && file !== STEP04_FILE) { index += 1; continue }
-    args.push(arg)
-    if (COMMON_VALUE_OPTIONS.has(arg)) { args.push(commonForwardArgs[index + 1]); index += 1 }
+  if (hostRoot !== null) args.push('--host-root', hostRoot)
+  if (profile !== null) args.push('--profile', profile)
+  if (session.mode === 'id') {
+    args.push('--session', session.id, '--sessions-dir', session.sessionsDir)
+    if (session.discoverChildren) args.push('--discover-children')
+  } else if (file !== STEP07_FILE && session.mode === 'dir') {
+    args.push('--session-dir', session.dir)
   }
-  return args
-}
-export function forensicArgs(file, sessionArg, extraCommonArgs = []) {
-  const args = []
-  const commonArgs = extraCommonArgs.length > 0 ? extraCommonArgs : commonArgsFor(file)
-  args.push(...commonArgs)
-  const hasPublicSelection = commonArgs.includes('--session') || commonArgs.includes('--session-dir')
-  if (sessionArg !== undefined && !hasPublicSelection) {
-    if (file === STEP07_FILE) args.push('--session', String(sessionArg))
-    else args.push(String(sessionArg))
-  }
+  if (file === STEP04_FILE && requestTrace !== null) args.push('--request-trace', requestTrace)
   if (MODE_FORENSIC_FILES.has(file)) args.push('--full')
+  if (file !== STEP07_FILE && session.mode === 'none' && value !== undefined) args.push(value)
   return args
 }
 
-function selectedSessionOf(sessionArg) {
-  if (sessionArg !== undefined && String(sessionArg).trim() !== '') return String(sessionArg)
-  return undefined
-}
-
-export function forensicNotRunReason(file, sessionArg, env = process.env) {
+export function forensicNotRunReason(file, selection, env = process.env) {
   const reasons = []
-  if (selectedSessionOf(sessionArg) === undefined) reasons.push('缺少显式会话选择（--session/--session-dir或明确位置参数）')
-  if (file === STEP07_FILE && !Object.prototype.hasOwnProperty.call(env, 'PLANNER_PROMPT_SUFFIX')) reasons.push('调用环境未显式提供 PLANNER_PROMPT_SUFFIX')
+  if (file === STEP07_FILE) {
+    const { mode, id, sessionsDir } = selection.session
+    if (mode !== 'id' || !id || !sessionsDir) reasons.push('需要明确的 --session ID 和配套 --sessions-dir')
+    if (!Object.hasOwn(env, 'PLANNER_PROMPT_SUFFIX')) reasons.push('调用环境未显式提供 PLANNER_PROMPT_SUFFIX')
+  } else if (selection.value === undefined) {
+    reasons.push('缺少显式会话选择（--session/--session-dir或明确位置参数）')
+  }
   return reasons.length === 0 ? null : 'NOT-RUN: ' + file + ' ' + reasons.join('；')
 }
 
+function commandText(values) {
+  return values.map((value) => /[\s"']/u.test(String(value)) ? JSON.stringify(String(value)) : String(value)).join(' ')
+}
+
 export function forensicCommand(file, args = []) {
-  return ['node', file, ...args].map((value) => /[\s"']/u.test(String(value)) ? JSON.stringify(String(value)) : String(value)).join(' ')
+  return commandText(['node', file, ...args])
+}
+
+function processCommand(argv = []) {
+  return commandText([process.execPath, ...argv])
 }
 
 // 需参数项
@@ -167,7 +152,7 @@ function reportIncompleteDirectory() {
     '| 自动项 | 状态 | 退出码 | 统计 | 诊断/备注 |',
     '|:--|:--|--:|:--|:--|',
   ]
-  for (const [file, , known] of AUTO) {
+  for (const [file, known] of AUTO) {
     lines.push('| ' + escapeCell(file) + ' | 未执行 | — | — | 需完整目录；未加载业务/插件依赖' + (known ? '；' + escapeCell(known) : '') + ' |')
   }
   lines.push('')
@@ -181,7 +166,7 @@ function reportIncompleteDirectory() {
   lines.push('## 四、结论')
   lines.push('- AUTO: 全部未执行（' + AUTO.length + '/' + AUTO.length + '）；HUMAN: 全部 NOT-RUN（' + HUMAN.length + '/' + HUMAN.length + '）')
   lines.push('- 未加载任何业务/插件helper；未定位会话、未读取Host、未spawn自动suite；退出码: 0')
-  console.log(lines.join('\n'))
+  printTerminal(lines)
 }
 
 // R解析合同：仅接受完整已知统计行（行首尾锚定），说明句前后缀或内嵌示例不算统计；主统计取末条。
@@ -294,10 +279,7 @@ function childEnv(extra = {}, clearSession = false) {
   delete env.DSH_HOME
   delete env.DSH_PROFILE
   delete env.SESSION_ID
-  if (clearSession) {
-    delete env.SESSION_ID
-    delete env.PLANNER_PROMPT_SUFFIX
-  }
+  if (clearSession) delete env.PLANNER_PROMPT_SUFFIX
   return env
 }
 
@@ -313,46 +295,34 @@ function timedOutOf(result) {
   return error !== undefined && error !== null && String(error.code || '') === 'ETIMEDOUT'
 }
 
-function runOne(file, extraArgs) {
-  // Windows 沙箱禁止子进程 stdout/stderr 管道；用 W fixture 文件保留原有取证语义。
-  const captureDir = captureDirOf('auto-')
+function captureChild(file, args, auto) {
+  // 用 W 文件描述符而非子进程管道；保留原始字节供 raw 证据使用。
+  const captureDir = captureDirOf(auto ? 'auto-' : 'human-')
   const stdoutPath = join(captureDir, 'stdout.log')
   const stderrPath = join(captureDir, 'stderr.log')
-  const stdoutFd = openSync(stdoutPath, 'w')
-  const stderrFd = openSync(stderrPath, 'w')
-  let r
+  const env = childEnv({}, auto)
+  const argv = nodeArgsForChild(join(HERE, file), args, env)
+  let stdoutFd, stderrFd, r
   try {
-    const env = childEnv({}, true)
-    const argv = nodeArgsForChild(join(HERE, file), extraArgs, env)
-    r = spawnSync(process.execPath, argv, {
-      timeout: 120000,
-      stdio: ['ignore', stdoutFd, stderrFd],
-      env,
-    })
+    stdoutFd = openSync(stdoutPath, 'w')
+    stderrFd = openSync(stderrPath, 'w')
+    r = spawnSync(process.execPath, argv, { timeout: 120000, stdio: ['ignore', stdoutFd, stderrFd], env })
+    const stdout = readFileSync(stdoutPath)
+    const stderr = readFileSync(stderrPath)
+    // 解析时分隔两个通道，避免前一通道缺尾 LF 吞掉下一通道行首标记。
+    return { status: r.status, signal: r.signal, error: r.error, timedOut: timedOutOf(r),
+      started: Boolean(r.pid), argv, stdout, stderr, out: stdout.toString('utf8') + '\n' + stderr.toString('utf8') }
   } finally {
-    closeSync(stdoutFd)
-    closeSync(stderrFd)
+    if (stdoutFd !== undefined) closeSync(stdoutFd)
+    if (stderrFd !== undefined) closeSync(stderrFd)
+    rmSync(captureDir, { recursive: true, force: true })
   }
-  const out = readFileSync(stdoutPath, 'utf8') + readFileSync(stderrPath, 'utf8')
-  rmSync(captureDir, { recursive: true, force: true })
-  const parsed = parseAutoOutput(out)
-  const timedOut = timedOutOf(r)
-  const failLines = String(out).split('\n').filter((l) => l.includes('FAIL') || l.includes('Error:') || l.includes('地图与代码不一致') || l.includes('疑似漏检') || l.includes('导航失效'))
-  return {
-    status: r.status,
-    stats: parsed.stats,
-    failLines,
-    skipLines: parsed.skipLines,
-    humanLines: parsed.humanLines,
-    notRunLines: parsed.notRunLines,
-    incompleteLines: parsed.incompleteLines,
-    notRunCount: parsed.notRunCount,
-    humanSummaryCount: parsed.humanSummaryCount,
-    incompleteCount: parsed.incompleteCount,
-    error: r.error,
-    timedOut,
-    out,
-  }
+}
+
+function runOne(file, args) {
+  const result = captureChild(file, args, true)
+  const detail = /FAIL|Error:|地图与代码不一致|疑似漏检|导航失效|^\s*- \[规则 |^\s*\[(?:文件新增|文件删除|文件行数|文件总览|新增|删除|行号|未入表|禁止|违规|越界)[^\]]*\]/u
+  return { ...result, ...parseAutoOutput(result.out), failLines: result.out.split(/\r?\n/).filter((line) => detail.test(line)) }
 }
 function escapeCell(value) {
   return String(value === undefined || value === null ? '' : value).replace(/\r?\n/g, '<br>').replace(/\|/g, '\\|')
@@ -392,6 +362,7 @@ export function classifyAuto(result) {
   const stats = result.stats
   if (result.timedOut === true) return '失败'
   if (result.error !== undefined) return '未执行'
+  if (result.signal || result.status == null) return '失败'
   if (stats !== null && stats !== undefined && positiveCount(stats.fail) > 0) return '失败'
   if (effectiveIncompleteCount(result) > 0) return '部分执行'
   if (result.status !== 0) return '失败'
@@ -444,37 +415,16 @@ export function structuredMarkerSummary(result) {
   return parts.join('；')
 }
 
-// 人眼项取证: 运行取证工具，stdout+stderr 全量拼接（无任何截断/过滤/摘要）
-function runForensic(file, sessionArg) {
-  const argv = forensicArgs(file, sessionArg, commonArgsFor(file))
-  const notRunReason = forensicNotRunReason(file, sessionArg)
+// 预检未通过不启动子进程；命令仅作为拟执行参数保存在报告。
+function runForensic(file, selection) {
+  const args = forensicArgs(file, selection)
+  const notRunReason = forensicNotRunReason(file, selection)
   if (notRunReason !== null) {
-    return { status: null, out: notRunReason + '\n', stdout: '', stderr: notRunReason + '\n', error: undefined, argv, notRunReason, timedOut: false, signal: null }
+    const argv = nodeArgsForChild(join(HERE, file), args, childEnv({}, false))
+    return { status: null, signal: null, started: false, argv, notRunReason, timedOut: false,
+      error: undefined, out: notRunReason + '\n', stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }
   }
-  const env = childEnv({}, false)
-  // 与自动项相同，使用 W fixture 文件描述符避免受限 Windows 环境下 stdout/stderr 管道 EPERM；
-  // 读取两个临时文件后再原样拼接，保留完整 stdout/stderr。
-  const captureDir = captureDirOf('human-')
-  const stdoutPath = join(captureDir, 'stdout.log')
-  const stderrPath = join(captureDir, 'stderr.log')
-  const stdoutFd = openSync(stdoutPath, 'w')
-  const stderrFd = openSync(stderrPath, 'w')
-  let r
-  try {
-    // 仅支持输出模式的查看器以 --full 取证；step-06-真实会话查看保持原参数合同。
-    const nodeArgs = nodeArgsForChild(join(HERE, file), argv, env)
-    r = spawnSync(process.execPath, nodeArgs, {
-      timeout: 120000, stdio: ['ignore', stdoutFd, stderrFd], env,
-    })
-  } finally {
-    closeSync(stdoutFd)
-    closeSync(stderrFd)
-  }
-  const stdout = readFileSync(stdoutPath, 'utf8')
-  const stderr = readFileSync(stderrPath, 'utf8')
-  const out = stdout + stderr
-  rmSync(captureDir, { recursive: true, force: true })
-  return { status: r.status, out, stdout, stderr, error: r.error, argv, notRunReason: null, timedOut: timedOutOf(r), signal: r.signal }
+  return { ...captureChild(file, args, false), notRunReason: null }
 }
 
 function ts() {
@@ -508,6 +458,7 @@ export function classifyForensic(result) {
   // signal kill（status 为 null、无 error、未超时）落 HUMAN 是既有行为：被外部信号终止的取证子进程没有
   // 可判定的失败证据（fail 统计行为空），保留人工判读，不在此处改判失败；超时则由上面的 timedOut 分支拦下。
   if (result.status !== 0 && result.status !== null) return '失败'
+  if (result.status === 0 && /^NOT-RUN(?:[:：]|[ \t]+(?!0(?:[ \t]|$))\S)/mu.test(result.out ?? '')) return 'NOT-RUN'
   return 'HUMAN'
 }
 
@@ -515,21 +466,62 @@ function evidenceRelative(filePath) {
   return relative(HERE, filePath).replaceAll('\\', '/')
 }
 
+function printTerminal(lines) {
+  const physical = lines.join('\n').split(/\r?\n/)
+  const clipped = physical.slice(0, 60).map((line) => line.length > 500 ? line.slice(0, 499) + '…' : line)
+  if (physical.length > 60 || physical.some((line) => line.length > 500)) clipped.push('[OUTPUT-LIMIT] 终端摘要已省略；完整证据见报告（如有）。')
+  console.log(clipped.join('\n'))
+}
+
+function byteEvidence(buffer) {
+  const text = buffer.toString('utf8')
+  return { bytes: buffer.length, lines: text === '' ? 0 : text.split(/\r?\n/).length - (text.endsWith('\n') ? 1 : 0),
+    sha256: createHash('sha256').update(buffer).digest('hex') }
+}
+
+function persistCapture(baseName, result) {
+  const { stdout, stderr } = result
+  const raw = writeRawEvidence({ directory: REPORTS_DIR, baseName, stdout: stdout.toString('utf8'), stderr: stderr.toString('utf8') })
+  // 共享 writer 面向文本。遇非 UTF-8 时，在已校验的同一路径恢复确切字节。
+  const combined = Buffer.concat([stdout, stderr])
+  for (const item of raw.files) {
+    const bytes = result[item.channel]
+    const exact = byteEvidence(bytes)
+    if (exact.sha256 !== item.sha256) writeFileSync(item.path, bytes)
+    Object.assign(item, exact)
+  }
+  Object.assign(raw, byteEvidence(combined))
+  const metadataPath = join(REPORTS_DIR, baseName + '.meta.json')
+  const { argv, started, status, signal, timedOut, error, notRunReason } = result
+  writeFileSync(metadataPath, JSON.stringify({ command: process.execPath, argv, started, status, signal, timedOut,
+    error: error ? { name: error.name, code: error.code, message: error.message } : null, notRunReason: notRunReason ?? null, raw }, null, 2) + '\n')
+  return { ...raw, metadataPath }
+}
+
+function childStateNote(result) {
+  if (result.timedOut) return '执行超时（ETIMEDOUT）' + (result.signal ? '；signal=' + result.signal : '')
+  if (result.error) return '运行环境受限（spawn 失败: ' + (result.error.code || result.error.message) + ')'
+  if (result.signal) return '被信号中断：signal=' + result.signal
+  return ''
+}
+
+export function autoExitCode(failures) {
+  return failures === 0 ? 0 : 1
+}
+
 function runMain() {
   const stamp = ts()
-  const sessionArg = selectedSessionValueOf()
-  const sessionSelection = selectedSessionOf(sessionArg)
+  const sessionSelection = runnerSelection.value
   // 未选 session 时不调用定位器、不探测 Host sessions，也不启动任何 HUMAN 子进程。
   const sessionLoc = sessionSelection === undefined
     ? { kind: 'none', selected: false, reason: '未显式选择会话；未执行会话磁盘探测' }
-    : findSession(maintenanceContext.session.mode === 'none' ? sessionArg : undefined, { maintenanceContext })
+    : findSession(maintenanceContext.session.mode === 'none' ? sessionSelection : undefined, { maintenanceContext })
   const lines = []
   lines.push(`# pe-test 体检报告 ${stamp}`)
   lines.push(`- 输出模式: ${output.mode}（--full 优先于 --verbose；失败与raw证据不压缩）`)
   lines.push('')
   lines.push(`- 运行目录: ${HERE}`)
-  lines.push(`- 完整目录检测（仓库根含 index.js 与 pe-test）: ${FULL_DIR ? '完整' : '非完整'}`)
-  if (!FULL_DIR) lines.push('- 提示: 当前目录缺少 index.js，仓库依赖项未执行；请到仓库根（含 index.js 与 pe-test）运行以获得完整结果')
+  lines.push('- 完整目录检测（仓库根含 index.js 与 pe-test）: 完整')
   lines.push('')
   const sessionLocLines = []
   if (sessionLoc.kind === 'notfound') {
@@ -558,39 +550,27 @@ function runMain() {
   let autoPartial = 0
   let autoSkip = 0
   let autoFail = 0
+  mkdirSync(REPORTS_DIR, { recursive: true })
+  const reportFile = join(REPORTS_DIR, '测试报告-' + stamp + '.md')
+  const autoRecords = []
   lines.push('## 一、自动判定项')
   lines.push('| 自动项 | 状态 | 退出码 | 统计 | 诊断/备注 |')
   lines.push('|:--|:--|--:|:--|:--|')
-  for (const [file, needRepo, known, extraArgs] of AUTO) {
-    if (needRepo && !FULL_DIR) {
-      autoSkip += 1
-      lines.push('| ' + escapeCell(file) + ' | 未执行 | — | — | 需完整目录' + (known ? '；' + escapeCell(known) : '') + ' |')
-      continue
-    }
-    const r = runOne(file, (Array.isArray(extraArgs) ? extraArgs : []).concat(modeArg(output.mode)))
-    let state
-    let diagnostic = structuredMarkerSummary(r)
-    if (r.timedOut === true) {
-      state = '失败'
-      autoFail += 1
-      diagnostic = '执行超时（ETIMEDOUT）' + (known ? '；' + known : '')
-    } else if (r.error !== undefined) {
-      state = '未执行'
-      autoSkip += 1
-      diagnostic = '运行环境受限（spawn 失败: ' + String(r.error.code || r.error.message).slice(0, 80) + ')' + (known ? '；' + known : '')
-    } else {
-      state = classifyAuto(r)
-      if (state === '通过') autoPass += 1
-      else if (state === '部分执行') autoPartial += 1
-      else if (state === '未执行') autoSkip += 1
-      else autoFail += 1
-      if (diagnostic === '' && known) diagnostic = known
-      if (diagnostic === '' && state === '失败' && r.failLines.length > 0) diagnostic = r.failLines[0].trim()
-    }
-    lines.push('| ' + escapeCell(file) + ' | ' + state + ' | ' + (r.status === null ? 'null' : String(r.status)) + ' | ' + escapeCell(statsSummary(r)) + ' | ' + escapeCell(diagnostic || '—') + ' |')
-    if (state === '失败' && r.failLines.length > 0) {
-      for (const l of r.failLines) lines.push('  - ' + escapeCell(file) + ': ' + escapeCell(l.trim().slice(0, 160)))
-    }
+  for (const [file, known, extraArgs] of AUTO) {
+    const r = runOne(file, extraArgs ?? [modeArg(output.mode)])
+    const state = classifyAuto(r)
+    if (state === '通过') autoPass += 1
+    else if (state === '部分执行') autoPartial += 1
+    else if (state === '未执行') autoSkip += 1
+    else autoFail += 1
+    const issue = state === '失败' || r.error !== undefined
+    const raw = issue ? persistCapture('测试报告-AUTO-' + file.replace(/\.mjs$/, '') + '-' + stamp, r) : null
+    const diagnostic = [childStateNote(r), structuredMarkerSummary(r), issue ? r.failLines[0]?.trim() : '', known]
+      .filter(Boolean).join('；')
+    const index = raw ? '证据=' + evidenceRelative(raw.metadataPath) : ''
+    autoRecords.push({ file, state, raw, index, diagnostic })
+    lines.push('| ' + escapeCell(file) + ' | ' + state + ' | ' + (r.status ?? 'null') + ' | '
+      + escapeCell(statsSummary(r)) + ' | ' + escapeCell([index, diagnostic].filter(Boolean).join('；') || '—') + ' |')
   }
   lines.push('')
   lines.push('## 二、人眼项（无自动判定，请人工运行判读）')
@@ -608,19 +588,12 @@ function runMain() {
   lines.push('- 说明：部分执行/未执行不计失败；INCOMPLETE 单列为部分执行，不计 AUTO PASS；结构化 SKIP/HUMAN 会分别保留在统计与诊断，真实宿主重启与人工交互仍属 HUMAN')
   if (autoFail > 0) lines.push('- 说明：失败项含「已知预存问题」（见自动判定项表格备注列），其余失败需排查')
 
-  mkdirSync(REPORTS_DIR, { recursive: true })
-  const reportFile = join(REPORTS_DIR, `测试报告-${stamp}.md`)
   const humanRecords = []
   // 人眼项独立摘要 + 双通道raw；主报告只建立索引，不嵌入r.out。
   for (const [file, note] of HUMAN) {
     const tool = file.replace(/\.mjs$/, '')
-    const r = runForensic(file, sessionArg)
-    const raw = writeRawEvidence({
-      directory: REPORTS_DIR,
-      baseName: `测试报告-${tool}-${stamp}`,
-      stdout: r.stdout || '',
-      stderr: r.stderr || '',
-    })
+    const r = runForensic(file, runnerSelection)
+    const raw = persistCapture('测试报告-' + tool + '-' + stamp, r)
     const state = classifyForensic(r)
     const keyLines = forensicKeyLines(r.out)
     const body = []
@@ -628,14 +601,16 @@ function runMain() {
     body.push('')
     body.push(`- 工具用途: ${note}`)
     body.push(...sessionLocLines)
-    body.push(`- 运行命令: ${forensicCommand(file, r.argv)}`)
+    body.push('- 运行命令: ' + processCommand(r.argv))
     if (file === STEP07_FILE) {
       body.push(`- 调用环境: 会话选择=${sessionSelection === undefined ? '缺失' : '显式'}；PLANNER_PROMPT_SUFFIX=${Object.prototype.hasOwnProperty.call(process.env, 'PLANNER_PROMPT_SUFFIX') ? '显式' : '缺失'}`)
     }
     body.push(`- 状态: ${state}`)
     body.push(`- 退出码: ${r.status === null ? 'null' : r.status}`)
-    if (r.error !== undefined) body.push(`- 运行环境受限（spawn 失败: ${String(r.error.code || r.error.message)}）`)
-    if (r.notRunReason !== null && r.notRunReason !== undefined) body.push(`- 原因: ${r.notRunReason}`)
+    body.push('- 子进程已启动: ' + (r.started ? '是' : '否'))
+    const stateNote = childStateNote(r)
+    if (stateNote) body.push('- 进程诊断: ' + stateNote)
+    if (r.notRunReason !== null) body.push('- 原因: ' + r.notRunReason)
     if (r.out === '') body.push('- 备注: （无输出）')
     body.push('')
     body.push('## 关键结构化行（有限摘要）')
@@ -643,22 +618,31 @@ function runMain() {
     else for (const line of keyLines) body.push('- ' + line.replaceAll('\n', ' '))
     body.push('')
     body.push('## raw证据')
+    body.push('- 进程元数据: ' + evidenceRelative(raw.metadataPath))
     for (const item of raw.files) body.push(`- ${item.channel}: ${evidenceRelative(item.path)}；bytes=${item.bytes}；lines=${item.lines}；sha256=${item.sha256}`)
     body.push(`- combined: bytes=${raw.bytes}；lines=${raw.lines}；sha256=${raw.sha256}`)
     body.push('')
     const summaryPath = join(REPORTS_DIR, `测试报告-${tool}-${stamp}.md`)
     writeFileSync(summaryPath, body.join('\n') + '\n')
-    humanRecords.push({ tool, file, state, exitCode: r.status, summaryPath, raw, keyLines })
+    humanRecords.push({ file, state, summaryPath, raw, stateNote })
   }
-  lines.push('')
-  lines.push('## 五、人眼取证raw索引（不计AUTO PASS）')
-  for (const record of humanRecords) {
-    lines.push(`- ${record.file}: ${record.state}；摘要=${evidenceRelative(record.summaryPath)}；raw=${record.raw.files.map((item) => evidenceRelative(item.path)).join(', ')}`)
+  lines.push('', '## 五、人眼取证raw索引（不计AUTO PASS）')
+  const humanIndex = humanRecords.map(({ file, state, summaryPath, raw, stateNote }) =>
+    '- ' + file + ': ' + state + '；摘要=' + evidenceRelative(summaryPath) + '；元数据=' + evidenceRelative(raw.metadataPath)
+    + '；raw=' + raw.files.map((item) => evidenceRelative(item.path)).join(', ') + (stateNote ? '；' + stateNote : ''))
+  lines.push(...humanIndex, '', '## 六、AUTO 异常原始证据')
+  for (const { file, state, raw, index } of autoRecords) {
+    if (!raw) continue
+    lines.push('- ' + file + ': ' + state + '；' + index)
+    for (const item of raw.files) lines.push('  - ' + item.channel + ': ' + evidenceRelative(item.path)
+      + '；bytes=' + item.bytes + '；lines=' + item.lines + '；sha256=' + item.sha256)
   }
   writeFileSync(reportFile, lines.join('\n') + '\n')
-  console.log(lines.join('\n'))
-  console.log(`\n报告已保存: ${relative(HERE, reportFile).replaceAll('\\', '/')}（即 ${REPORTS_DIR} 下）`)
-  process.exitCode = autoFail === 0 ? 0 : 1
+  printTerminal([lines[0], '报告已保存: ' + evidenceRelative(reportFile),
+    '- 自动判定项结论：通过 ' + autoPass + ' / 部分执行 ' + autoPartial + ' / 未执行 ' + autoSkip + ' / 失败 ' + autoFail + '，共 ' + AUTO.length + ' 项',
+    ...autoRecords.map(({ file, state, index, diagnostic }) => '- ' + file + ': ' + state + (index ? '；' + index : '') + (diagnostic ? '；' + diagnostic : '')),
+    ...humanIndex])
+  process.exitCode = autoExitCode(autoFail)
 }
 
 async function main() {

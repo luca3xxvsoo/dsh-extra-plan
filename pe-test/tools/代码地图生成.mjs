@@ -20,13 +20,29 @@ const STATEMENT_START_RE = /^(?:const|let|var|return|console|await|if|for|while|
 // 不得被 findEndLine 的 lastOpen 吞入本定义区间（如单行箭头函数后紧跟裸调用语句）。
 const CALL_START_RE = /^([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*\(/
 const CONTINUATION_CHARS = '&|+-*/%.,=?:<>('
-const args = process.argv.slice(2)
-const STRICT = args.indexOf('--strict') !== -1
-const CHECK = args.indexOf('--check') !== -1
-const parseArg = (name, fallback) => {
-  const i = args.indexOf(name)
-  return i !== -1 && i + 1 < args.length ? args[i + 1] : fallback
+function parseArgs(argv) {
+  const options = new Map()
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = argv[i]
+    if (!['--check', '--strict', '--full', '--roots', '--map'].includes(flag)) throw new Error('未知参数：' + flag)
+    if (options.has(flag)) throw new Error('重复参数：' + flag)
+    if (flag === '--roots' || flag === '--map') {
+      const value = argv[++i]
+      if (!value || !value.trim() || value.startsWith('-')) throw new Error(flag + ' 缺少有效值')
+      if (flag === '--roots' && value.split(',').some((root) => !root.trim() || root.trim().startsWith('-'))) throw new Error('--roots 含空根或选项')
+      options.set(flag, value)
+    } else options.set(flag, true)
+  }
+  return options
 }
+let options
+try { options = parseArgs(process.argv.slice(2)) } catch (error) {
+  console.error('[参数错误] ' + error.message)
+  process.exit(1)
+}
+const STRICT = options.has('--strict')
+const CHECK = options.has('--check')
+const FULL = options.has('--full')
 // W 由共享结构锚定确定，不受启动 cwd 或脚本外部目录影响。
 const PROJECT_ROOT = resolve(getWorkspaceRoot())
 
@@ -103,13 +119,17 @@ function assertWorkspaceLayout() {
 }
 
 assertWorkspaceLayout()
-const ROOTS = (parseArg('--roots', 'index.js,lib,scripts,pe-test/_shared') || 'index.js,lib,scripts,pe-test/_shared').split(',').map((s) => s.trim()).filter(Boolean).map((value) => validateWorkspaceInput(value, '--roots'))
-const MAP_PATH = validateWorkspaceInput(parseArg('--map', 'pe-test/docs/ai-代码地图.md') || 'pe-test/docs/ai-代码地图.md', '--map')
+const ROOTS = (options.get('--roots') ?? 'index.js,lib,scripts,pe-test/_shared').split(',').map((value) => validateWorkspaceInput(value, '--roots'))
+const MAP_PATH = validateWorkspaceInput(options.get('--map') ?? 'pe-test/docs/ai-代码地图.md', '--map')
 
 // ---------- 源码文件收集 ----------
 const SKIP_DIRS = new Set(['node_modules', '.git', '.extra-plan'])
-function collectJsFiles(dir, out) {
+const pathKey = (path) => process.platform === 'win32' ? path.toLowerCase() : path
+function collectJsFiles(dir, out, seenDirs) {
   assertWorkspaceChain(dir, '源码根')
+  const key = pathKey(realpathNativeSync(dir))
+  if (seenDirs.has(key)) return
+  seenDirs.add(key)
   let names
   try { names = readdirSync(dir, { withFileTypes: true }) } catch (error) { throw new Error('源码根不可读：' + dir + '；' + (error.code || String(error))) }
   for (const entry of names) {
@@ -121,39 +141,69 @@ function collectJsFiles(dir, out) {
     try { real = realpathNativeSync(p) } catch (error) { throw new Error('源码路径真实路径不可解析：' + p + '；' + (error.code || String(error))) }
     if (st.isSymbolicLink() || !samePath(real, p)) throw new Error('源码扫描拒绝链接：' + p)
     if (st.isDirectory()) {
-      if (!SKIP_DIRS.has(name) && !name.startsWith('backup-')) collectJsFiles(p, out)
+      if (!SKIP_DIRS.has(name) && !name.startsWith('backup-')) collectJsFiles(p, out, seenDirs)
     } else if (st.isFile() && (name.endsWith('.js') || name.endsWith('.mjs'))) {
-      out.push(p)
+      out.set(pathKey(real), real)
     }
   }
-  return out
 }
-const srcFiles = []
+const sourcePaths = new Map()
+const seenDirs = new Set()
 for (const r of ROOTS) {
   let stat
   try { stat = lstatSync(r) } catch (error) { throw new Error('源码根不存在：' + r + '；' + (error.code || String(error))) }
   if (stat.isFile()) {
-    srcFiles.push(r)
+    const real = realpathNativeSync(r)
+    sourcePaths.set(pathKey(real), real)
     continue
   }
   if (!stat.isDirectory()) throw new Error('源码根必须是目录：' + r)
-  collectJsFiles(r, srcFiles)
+  collectJsFiles(r, sourcePaths, seenDirs)
 }
-srcFiles.sort()
+const sourceRows = [...sourcePaths.values()].map((file) => ({ file, rel: relative(PROJECT_ROOT, file).split(BS).join('/') }))
+sourceRows.sort((a, b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)
 
 // ---------- 括号配对（遮罩字符串与注释后） ----------
 function maskCode(text) {
   const chars = text.split('')
   const n = chars.length
+  const templateQuote = String.fromCharCode(96)
+  const frames = [{ template: false, depth: 0 }]
   let i = 0
+  let literalEnd = -1
   const blank = (a, b) => { for (let k = a; k <= b && k < n; k += 1) if (chars[k] !== NL && chars[k] !== CR) chars[k] = ' ' }
   while (i < n) {
-    const ch = chars[i]
-    if (ch === '"' || ch === "'" || ch === String.fromCharCode(96)) {
-      const q = ch; let j = i + 1
-      while (j < n) { if (chars[j] === BS) { j += 2; continue } if (chars[j] === q) break; j += 1 }
-      blank(i, j < n ? j : n - 1)
-      i = j < n ? j + 1 : n
+    const ch = text[i]
+    const frame = frames.at(-1)
+    if (frame.template) {
+      if (ch === BS) { blank(i, i + 1); i += 2; continue }
+      if (ch === templateQuote) { chars[i++] = ')'; frames.pop(); continue }
+      if (ch === '$' && text[i + 1] === '{') {
+        blank(i, i)
+        frames.push({ template: false, depth: 1 })
+        i += 2
+        continue
+      }
+      blank(i, i)
+      i += 1
+      continue
+    }
+    if (ch === templateQuote) {
+      // 两端保留表达式配平标记，插值花括号及其中的代码留在原位。
+      chars[i++] = '('
+      frames.push({ template: true, depth: 0 })
+      continue
+    }
+    if (frame.depth > 0) {
+      if (ch === '{') frame.depth += 1
+      else if (ch === '}' && --frame.depth === 0) { frames.pop(); i += 1; continue }
+    }
+    if (ch === '"' || ch === "'") {
+      let j = i + 1
+      while (j < n) { if (text[j] === BS) { j += 2; continue } if (text[j] === ch) break; j += 1 }
+      blank(i, j)
+      literalEnd = j
+      i = j + 1
       continue
     }
     if (ch === '/' && i + 1 < n && chars[i + 1] === '/') {
@@ -165,8 +215,6 @@ function maskCode(text) {
       while (j + 1 < n && !(chars[j] === '*' && chars[j + 1] === '/')) j += 1
       blank(i, j + 1 < n ? j + 1 : n - 1); i = j + 2; continue
     }
-    // 正则字面量：不识别时，正则里的引号（如 /'/g）会被当成字符串起始，一路吞到文件末尾，
-    // 把其后所有 { } 遮蔽掉 → 区间判定整体失效（实测 preset-settings.js 自 L307 起、heal.js 自某行起全被误遮蔽）。
     if (ch === '/') {
       let k = i - 1
       while (k >= 0 && (chars[k] === ' ' || chars[k] === '\t' || chars[k] === NL || chars[k] === CR)) k -= 1
@@ -180,7 +228,7 @@ function maskCode(text) {
           regexOk = REGEX_BEFORE_WORDS.has(chars.slice(k + 1, e + 1).join(''))
         }
       }
-      if (regexOk) {
+      if (regexOk && k >= literalEnd) {
         let j = i + 1
         let inClass = false
         while (j < n) {
@@ -192,7 +240,13 @@ function maskCode(text) {
           else if (c === '/') break
           j += 1
         }
-        if (j < n && text[j] === '/') { blank(i, j); i = j + 1; continue }
+        if (j < n && text[j] === '/') {
+          while (/[a-z]/i.test(text[j + 1] ?? '')) j += 1
+          blank(i, j)
+          literalEnd = j
+          i = j + 1
+          continue
+        }
       }
     }
     i += 1
@@ -268,7 +322,7 @@ function findEndLine(lines, masked, startIdx, limitIdx) {
     prevCont = orig !== '' && line.trim() !== '' && CONTINUATION_CHARS.indexOf(orig[orig.length - 1]) !== -1
     if (braceStart !== -1 || semiLine !== -1) break
   }
-  if (braceStart !== -1 && (semiLine === -1 || braceStart < semiLine)) return braceEndLine(lines, masked, braceStart, braceCol)
+  if (braceStart !== -1) return braceEndLine(lines, masked, braceStart, braceCol)
   if (semiLine !== -1) return semiLine + 1
   if (lastOpen !== -1) return lastOpen + 1
   return startIdx + 1
@@ -280,77 +334,77 @@ const WS = ' \t'
 const RE_SETS = [
   // 口径 = 「一切名字绑定到函数体的定义」，任意缩进（与反向计数器同口径，不再需要任何例外清单）。
   // function 形态：补 default，支持 export default function NAME 与具名生成器；普通声明要求空白，生成器允许星号两侧空白。
-  { kind: 'function', re: new RegExp('^[' + WS + ']*(?:export[' + WS + ']+)?(?:default[' + WS + ']+)?(?:async[' + WS + ']+)?function(?:[' + WS + ']+|[' + WS + ']*\\*[' + WS + ']*)([A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*\\(', 'gm') },
+  { kind: 'function', re: new RegExp('^[' + WS + ']*(?:export[' + WS + ']+)?(?:default[' + WS + ']+)?(?:async[' + WS + ']+)?function(?:[' + WS + ']+|[' + WS + ']*\\*[' + WS + ']*)([A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*\\(', 'd') },
   // 形态收紧：RHS 必须是 function / (…) => / name =>（原先只看 '=' 后是不是 '('，会把 const base = (a?b:c)+d 误当函数）
-  { kind: 'const', re: new RegExp('^[' + WS + ']*(?:export[' + WS + ']+)?(?:const|let|var)[' + WS + ']+([A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*=[' + WS + ']*(?:async[' + WS + ']+)?(?:function[' + WS + '(]|\\(.*\\)[' + WS + ']*=>|[A-Za-z_$][A-Za-z0-9_$]*[' + WS + ']*=>)', 'gm') },
+  { kind: 'const', re: new RegExp('^[' + WS + ']*(?:export[' + WS + ']+)?(?:const|let|var)[' + WS + ']+([A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*=[' + WS + ']*(?:async[' + WS + ']+)?(?:function[' + WS + '(]|\\(.*\\)[' + WS + ']*=>|[A-Za-z_$][A-Za-z0-9_$]*[' + WS + ']*=>)', 'd') },
   // class 缩进容差：原写死 (?:  )?（仅 0/2 空格），tab 与 1/3/4 空格缩进的 class 漏收 → 改用 [ \t]*。
-  { kind: 'class', re: new RegExp('^[' + WS + ']*(?:export[' + WS + ']+)?class[' + WS + ']+([A-Za-z_$][A-Za-z0-9_$]*)', 'gm') },
+  { kind: 'class', re: new RegExp('^[' + WS + ']*(?:export[' + WS + ']+)?class[' + WS + ']+([A-Za-z_$][A-Za-z0-9_$]*)', 'd') },
   // method 形态：去掉列 0 限制并加 async/get/set 前缀容差，覆盖对象方法、类方法、缩进方法。
   // 实参表收紧：括号内出现 function / => 说明是「调用点把函数字面量当实参」
   // （如 `setDraft(function (prev) {…})`、`renderControl(a, b, function (next) {…})`），
   // 其后的 `{` 属于回调体而非方法体，`\([^)]*\)` 会把整段实参贪婪吃进来冒充方法定义 → 必须排除。
   // 真定义（`render(args, value) {` / `get plannerModel() {`）实参表内不含函数字面量，不受影响。
-  { kind: 'method', re: new RegExp('^[' + WS + ']*(?:async[' + WS + ']+)?(?:get[' + WS + ']+|set[' + WS + ']+)?([A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*\\((?!.*(?:function|=>))[^)]*\\)[' + WS + ']*\\{', 'gm') },
+  { kind: 'method', re: new RegExp('^[' + WS + ']*(?:async[' + WS + ']+)?(?:get[' + WS + ']+|set[' + WS + ']+)?([A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*\\((?!.*(?:function|=>))[^)]*\\)[' + WS + ']*\\{', 'd') },
   // property 形态：对象属性绑定函数（`key: (…) =>` / `key: name =>` / `key: async (…) =>` / `key: function (…)`），
   // 不误收 `foo: 1`（要求 `:` 后必须是箭头函数或 function）。
-  { kind: 'property', re: new RegExp('^[' + WS + ']*([A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*:[' + WS + ']*(?:async[' + WS + ']+)?(?:(?:\\([^)]*\\)|[A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*=>|function[' + WS + '(])', 'gm') },
+  { kind: 'property', re: new RegExp('^[' + WS + ']*([A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*:[' + WS + ']*(?:async[' + WS + ']+)?(?:(?:\\([^)]*\\)|[A-Za-z_$][A-Za-z0-9_$]*)[' + WS + ']*=>|function[' + WS + '(])', 'd') },
 ]
-function extractFunctions(text) {
-  const lines = text.split(NL)
-  const maskedLines = maskCode(text).split(NL)
+function extractFunctions(lines, maskedLines) {
   const hits = []
-  const addHit = (name, lineIdx, kind) => {
-    if (name === undefined || name === '') return
-    if (kind === 'method' && KEYWORDS.has(name)) return
-    hits.push({ name, line: lineIdx + 1, kind })
-  }
-  for (const { kind, re } of RE_SETS) {
-    re.lastIndex = 0
-    let m
-    while ((m = re.exec(text)) !== null) {
-      const lineNo = text.slice(0, m.index).split(NL).length
-      addHit(m[1], lineNo - 1, kind)
+  for (const [index, masked] of maskedLines.entries()) {
+    const seen = new Set()
+    for (const { kind, re } of RE_SETS) {
+      const m = re.exec(masked)
+      if (!m || (kind === 'method' && KEYWORDS.has(m[1]))) continue
+      const col = m.indices[1][0] + 1
+      const key = col + '|' + m[1]
+      if (seen.has(key)) continue
+      seen.add(key)
+      hits.push({ name: m[1], line: index + 1, col })
     }
   }
-  const seen = new Set()
-  hits.sort((a, b) => a.line - b.line)
-  const uniq = []
-  for (const h of hits) {
-    const key = h.line + '|' + h.name
-    if (seen.has(key)) continue
-    seen.add(key)
-    uniq.push(h)
+  hits.sort((a, b) => a.line - b.line || a.col - b.col)
+  for (const [i, hit] of hits.entries()) {
+    hit.endLine = findEndLine(lines, maskedLines, hit.line - 1, (hits[i + 1]?.line ?? lines.length + 1) - 1)
   }
-  for (let i = 0; i < uniq.length; i += 1) {
-    const h = uniq[i]
-    const next = uniq[i + 1]
-    h.endLine = findEndLine(lines, maskedLines, h.line - 1, next !== undefined ? next.line - 1 : lines.length)
-  }
-  return uniq
+  return hits
 }
 
 // ---------- 反向计数校验（宽特征独立数一遍，抓「静默漏检」） ----------
 // 与抽取器不同：任意缩进都算、只认「名字绑定」形态（function NAME / function* NAME / const|let|var NAME = (…)=> | = function），
 // 因此调用回调（.map((x) => …)）与括号表达式（const x = (a ? b : c) + d）不会误报。
-const DEF_FN_LINE = /^[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?function(?:[ \t]+|[ \t]*\*[ \t]*)([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*\(/
-const DEF_CONST_LINE = /^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*=[ \t]*(?:async[ \t]+)?(?:(?:\(.*\)|[A-Za-z_$][A-Za-z0-9_$]*)[ \t]*=>|function[ \t(])/
+const DEF_FN_LINE = /^[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?function(?:[ \t]+|[ \t]*\*[ \t]*)([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*\(/d
+const DEF_CONST_LINE = /^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*=[ \t]*(?:async[ \t]+)?(?:(?:\(.*\)|[A-Za-z_$][A-Za-z0-9_$]*)[ \t]*=>|function[ \t(])/d
 // 与 RE_SETS 的 property/method 形态一一对应（硬性要求：进抽取器的形态必须同步进计数器，
 // 否则「抽取器已收录、计数器数不出」的形态不会触发 [疑似漏检]，漏检依然静默）。
-const DEF_PROPERTY_LINE = /^[ \t]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*:[ \t]*(?:async[ \t]+)?(?:(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)[ \t]*=>|function[ \t(])/
+const DEF_PROPERTY_LINE = /^[ \t]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*:[ \t]*(?:async[ \t]+)?(?:(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)[ \t]*=>|function[ \t(])/d
 // method 计数器同步收紧（与 RE_SETS.method 逐字同口径）：实参表含 function / => 的是调用点，不算定义。
 // 只收紧抽取器不收紧计数器，会让这 5 条调用点被数成「计入数不出」→ 反而新增假 [疑似漏检]。
-const DEF_METHOD_LINE = /^[ \t]*(?:async[ \t]+)?(?:get[ \t]+|set[ \t]+)?([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*\((?!.*(?:function|=>))[^)]*\)[ \t]*\{/
-function collectDefCandidates(text) {
+const DEF_METHOD_LINE = /^[ \t]*(?:async[ \t]+)?(?:get[ \t]+|set[ \t]+)?([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*\((?!.*(?:function|=>))[^)]*\)[ \t]*\{/d
+function collectDefCandidates(lines) {
   const found = []
-  const lines = maskCode(text).split(NL)
-  for (let i = 0; i < lines.length; i += 1) {
-    const m = DEF_FN_LINE.exec(lines[i]) || DEF_CONST_LINE.exec(lines[i]) ||
-      DEF_PROPERTY_LINE.exec(lines[i]) || DEF_METHOD_LINE.exec(lines[i])
-    // 与抽取器的 addHit 同口径：KEYWORDS（含 async/get/set 控制流起始）一律不算定义，
-    // 否则 `if (`/`for (`/`while (`/`catch (` 会被方法宽特征误数，产生成百条假 [疑似漏检]。
-    if (m !== null && !KEYWORDS.has(m[1])) found.push({ name: m[1], line: i + 1 })
+  for (const [index, line] of lines.entries()) {
+    const m = DEF_FN_LINE.exec(line) || DEF_CONST_LINE.exec(line)
+      || DEF_PROPERTY_LINE.exec(line) || DEF_METHOD_LINE.exec(line)
+    if (m && !KEYWORDS.has(m[1])) found.push({ name: m[1], line: index + 1, col: m.indices[1][0] + 1 })
   }
   return found
+}
+
+function unmatchedCandidates(extracted, candidates) {
+  const keyOf = ({ line, col, name }) => line + ':' + col + ':' + name
+  const remaining = new Map()
+  for (const hit of extracted) {
+    const key = keyOf(hit)
+    remaining.set(key, (remaining.get(key) ?? 0) + 1)
+  }
+  return candidates.filter((candidate) => {
+    const key = keyOf(candidate)
+    const n = remaining.get(key) ?? 0
+    if (n === 0) return true
+    remaining.set(key, n - 1)
+    return false
+  })
 }
 
 // ---------- 读取/解析已有地图 ----------
@@ -484,21 +538,20 @@ const old = parseOldMap(oldText)
 const keepLines = extractKeepSection(oldText)
 const report = [] // 结构变化 + 未接受漏检（影响 --strict、影响 [无结构变化] 判定）
 const notices = [] // 每次可见的常驻提示（同名配对、已接受漏检）：不影响 --strict
-const missed = [] // 未接受的疑似漏检（--strict 下导致退出码 1）
+let missed = 0
 const funcs = []
 const consumed = new Map() // key -> 已与旧行配对的次数（同名函数按出现顺序逐个配对）
 const sameNameReported = new Set()
-for (const file of srcFiles) {
-  const rel = relative(PROJECT_ROOT, file).split(BS).join('/')
+const fileRows = []
+for (const { file, rel } of sourceRows) {
   const text = readFileSync(file, 'utf8')
-  const extracted = extractFunctions(text)
-  // 反向计数校验：命中定义特征却没进索引的，报 [疑似漏检]（静默漏检 → 显式报告）
-  const extractedNames = new Set()
-  for (const e of extracted) extractedNames.add(e.name)
-  for (const c of collectDefCandidates(text)) {
-    if (extractedNames.has(c.name)) continue
-    missed.push({ rel, name: c.name, line: c.line })
-    report.push('[疑似漏检] ' + rel + ' ' + c.name + ' L' + c.line + '（与抽取器同口径仍漏 → 抽取器实现层问题：查遮罩/配平/去重）')
+  const lines = text.split(NL)
+  const maskedLines = maskCode(text).split(NL)
+  fileRows.push({ path: rel, lines: lines.length - (text.endsWith(NL) ? 1 : 0), desc: old.fileDesc.get(rel) || '' })
+  const extracted = extractFunctions(lines, maskedLines)
+  for (const c of unmatchedCandidates(extracted, collectDefCandidates(maskedLines))) {
+    missed += 1
+    report.push('[疑似漏检] ' + rel + ' ' + c.name + ' L' + c.line + ':' + c.col)
   }
   const nameCount = new Map()
   for (const e of extracted) nameCount.set(e.name, (nameCount.get(e.name) || 0) + 1)
@@ -531,19 +584,9 @@ for (const [key, list] of old.byKey) {
   for (let i = 0; i < list.length; i += 1) {
     if (i < usedCount) continue
     const v = list[i]
-    report.push('[删除] ' + path + ' ' + name + '（旧 ' + v.oldRange + (v.desc ? '，旧描述：' + v.desc.slice(0, 60) : '') + '）')
+    report.push('[删除] ' + path + ' ' + name + '（旧 ' + v.oldRange + (v.desc ? '，旧描述：' + v.desc : '') + '）')
   }
 }
-const fileRows = []
-for (const file of srcFiles) {
-  const rel = relative(PROJECT_ROOT, file).split(BS).join('/')
-  // 行数 = 真实行数：以换行结尾的文件 split(NL) 会多出一个空尾项，需去掉；不以换行结尾的按 split 计数即为真实行数。
-  const raw = readFileSync(file, 'utf8')
-  const lines = raw.endsWith(NL) ? raw.split(NL).length - 1 : raw.split(NL).length
-  fileRows.push({ path: rel, lines, desc: old.fileDesc.get(rel) || '' })
-}
-funcs.sort((a, b) => a.path === b.path ? a.startLine - b.startLine : (a.path < b.path ? -1 : 1))
-fileRows.sort((a, b) => a.path < b.path ? -1 : 1)
 if (CHECK) {
   for (const issue of old.fileIssues) report.push(issue)
   const currentFiles = new Set()
@@ -563,35 +606,35 @@ if (CHECK) {
 
 // 导航校验：「意图速查」节引用的函数名必须真实存在于索引（函数改名/删除后必须同步该节，否则报 [导航失效]）
 const knownNames = new Set(funcs.map((f) => f.name))
-for (const name of extractNavRefs(keepLines)) {
-  if (!knownNames.has(name)) report.push('[导航失效] 意图速查节引用的函数不在索引里：' + name + '（函数改名/删除后请同步该节）')
+let invalidNav = 0
+for (const name of new Set(extractNavRefs(keepLines))) {
+  if (knownNames.has(name)) continue
+  invalidNav += 1
+  report.push('[导航失效] 意图速查节引用的函数不在索引里：' + name + '（函数改名/删除后请同步该节）')
 }
 
-const out = renderMd({ funcs, fileRows, keepLines })
-if (CHECK) {
-  console.log('[检查模式] 不写盘（--check）：仅比对地图与代码')
-} else {
+const blocked = invalidNav > 0 || (STRICT && missed > 0)
+if (CHECK) console.log('[检查模式] 不写盘（--check）：仅比对地图与代码')
+else if (blocked) console.log('[阻断] 未写入地图：导航失效 ' + invalidNav + ' 条；疑似漏检 ' + missed + ' 条')
+else {
+  const out = renderMd({ funcs, fileRows, keepLines })
   mkdirSync(dirname(MAP_PATH), { recursive: true })
   writeFileSync(MAP_PATH, out, 'utf8')
-  console.log('[OK] ' + MAP_PATH)
+  console.log('[OK] 已写入 ' + MAP_PATH)
 }
-console.log('文件 ' + srcFiles.length + ' 个；函数条目 ' + funcs.length + ' 个')
+console.log('文件 ' + sourceRows.length + ' 个；函数条目 ' + funcs.length + ' 个')
 if (report.length === 0) console.log('[无结构变化]')
-for (const r of report) console.log(r)
-for (const n of notices) console.log(n)
-if (missed.length > 0) {
-  console.log('[疑似漏检合计] ' + missed.length + ' 条：' + missed.map((m) => m.rel + ' ' + m.name + ' L' + m.line).join('；'))
+const details = [...report, ...notices]
+const visible = FULL ? details : details.slice(0, 40)
+let shortened = 0
+for (const detail of visible) {
+  if (!FULL && detail.length > 500) { console.log(detail.slice(0, 499) + '…'); shortened += 1 }
+  else console.log(detail)
 }
+console.log('[详情合计] ' + details.length + ' 条；省略 ' + (details.length - visible.length) + ' 条；截短 ' + shortened + ' 条'
+  + (!FULL && (visible.length < details.length || shortened > 0) ? '；可用 --full 查看完整详情' : ''))
 if (CHECK) {
-  if (report.length > 0 || missed.length > 0) {
-    console.log('[检查模式] 地图与代码不一致或存在问题（见上）→ 退出码 1；请运行 node pe-test/tools/代码地图生成.mjs 同步，并按提示处理漏检/导航失效')
-    process.exitCode = 1
-  } else {
-    console.log('[检查模式] 地图与代码一致，文件总览、函数索引与导航无异常')
-  }
-} else if (missed.length > 0 && STRICT) {
-  console.log('[严格模式] 未接受的疑似漏检 ' + missed.length + ' 条 → 退出码 1')
-  process.exitCode = 1
-} else if (missed.length > 0) {
-  console.log('[提示] 未接受的疑似漏检 ' + missed.length + ' 条在 --strict 下会导致退出码 1')
-}
+  if (report.length > 0) console.log('[检查模式] 地图与代码不一致或存在问题（见上）→ 退出码 1')
+  else console.log('[检查模式] 地图与代码一致，文件总览、函数索引与导航无异常')
+} else if (!blocked && missed > 0) console.log('[提示] 未解决的疑似漏检 ' + missed + ' 条在 --strict 下会导致退出码 1')
+process.exitCode = CHECK ? Number(report.length > 0) : Number(blocked)

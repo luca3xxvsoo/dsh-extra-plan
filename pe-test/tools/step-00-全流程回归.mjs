@@ -245,15 +245,29 @@ const runnerReportsBefore = runnerReportSnapshot()
 const runnerModule = await import('./一键step测试.mjs')
 const runnerReportsAfter = runnerReportSnapshot()
 checkTrue('RUNNER0 导入不自动执行main或写reports', JSON.stringify(runnerReportsAfter) === JSON.stringify(runnerReportsBefore) && typeof runnerModule.parseResult === 'function' && typeof runnerModule.classifyAuto === 'function')
+const { parseMaintenanceArgs: parseRunnerMaintenanceArgs } = await import('../_shared/workspace-paths.mjs')
+const runnerSelectionFixture = (...argv) => runnerModule.runnerSelectionOf(parseRunnerMaintenanceArgs(argv), argv)
+const runnerStep07 = 'step-07-子代理模型与引导取证.mjs'
+const runnerStep04 = 'step-04-工具清单查看.mjs'
+const runnerPosition = runnerSelectionFixture('--full', './fixture-session')
+const runnerDir = runnerSelectionFixture('--session-dir', './fixture-session')
+const runnerId = runnerSelectionFixture('--session', 'fixture-session', '--sessions-dir', './sessions', '--discover-children', '--request-trace', './fixture.jsonl', '--', '--session-dir', './decoy')
+const runnerIdArgs = ['--session', 'fixture-session', '--sessions-dir', './sessions', '--discover-children']
 const forensicArgCases = [
-  ['step-04-工具清单查看.mjs', ['fixture-session', '--full']],
-  ['step-05-会话解码.mjs', ['fixture-session', '--full']],
-  ['step-06-真实会话查看.mjs', ['fixture-session']],
-  ['step-07-子代理模型与引导取证.mjs', ['--session', 'fixture-session', '--full']],
+  [runnerStep04, runnerPosition, ['--full', './fixture-session']],
+  ['step-05-会话解码.mjs', runnerPosition, ['--full', './fixture-session']],
+  ['step-06-真实会话查看.mjs', runnerPosition, ['./fixture-session']],
+  [runnerStep07, runnerPosition, ['--full']],
+  [runnerStep04, runnerDir, ['--session-dir', './fixture-session', '--full']],
+  [runnerStep04, runnerId, [...runnerIdArgs, '--request-trace', './fixture.jsonl', '--full']],
+  [runnerStep07, runnerId, [...runnerIdArgs, '--full']],
 ]
-for (const [file, expected] of forensicArgCases) check('RUNNER15 ' + file + '真实argv合同', runnerModule.forensicArgs(file, 'fixture-session'), expected)
-check('RUNNER16 step-07缺显式前置为NOT-RUN', runnerModule.forensicNotRunReason('step-07-子代理模型与引导取证.mjs', undefined, {}).startsWith('NOT-RUN:'), true)
-check('RUNNER17 step-07显式前置齐全不NOT-RUN', runnerModule.forensicNotRunReason('step-07-子代理模型与引导取证.mjs', 'fixture-session', { PLANNER_PROMPT_SUFFIX: 'fixture' }), null)
+for (const [file, selection, expected] of forensicArgCases) check('RUNNER15 ' + file + '真实argv合同', runnerModule.forensicArgs(file, selection), expected)
+check('RUNNER16 --后伪维护开关与值不会构成会话选择', runnerSelectionFixture('--', '--session', 'decoy', '--sessions-dir', './decoy').value, undefined)
+for (const selection of [runnerPosition, runnerDir, runnerSelectionFixture()]) checkTrue('RUNNER16 step-07 禁止非 ID 模式', runnerModule.forensicNotRunReason(runnerStep07, selection, { PLANNER_PROMPT_SUFFIX: '' }).startsWith('NOT-RUN:'))
+checkTrue('RUNNER17 step-07 缺少显式 suffix 禁止启动', runnerModule.forensicNotRunReason(runnerStep07, runnerId, {}).startsWith('NOT-RUN:'))
+check('RUNNER17 step-07 已配对 ID 和空 suffix 合法', runnerModule.forensicNotRunReason(runnerStep07, runnerId, { PLANNER_PROMPT_SUFFIX: '' }), null)
+checkTrue('RUNNER17 公共 parser 拒绝未配对 ID', (() => { try { runnerSelectionFixture('--session', 'fixture-session'); return false } catch (error) { return error.code === 'SESSION_ROOT_REQUIRED' } })())
 check('RUNNER18 取证项实际非零判为失败', runnerModule.classifyForensic({ status: 1, error: undefined, notRunReason: null }), '失败')
 checkTrue('RUNNER19 INCOMPLETE/NOT-RUN进入有限摘要', runnerModule.forensicKeyLines('INCOMPLETE reason\nNOT-RUN reason\n').join('\n').includes('INCOMPLETE reason') && runnerModule.forensicKeyLines('INCOMPLETE reason\nNOT-RUN reason\n').join('\n').includes('NOT-RUN reason'))
 const rawFixtureDir = makeWTemp('dsh-runner-raw-fixture')
@@ -378,6 +392,12 @@ checkTrue('RUNNER33 负数/非数值汇总不计、0不算一条未执行', (() 
   return parsed.stats === null && parsed.notRunCount === 0 && parsed.humanSummaryCount === 0 && parsed.incompleteCount === 0
 })())
 checkTrue('RUNNER34 INCOMPLETE+exit1先于非零退出、正HUMAN/NOT-RUN有PASS部分执行', runnerModule.classifyAuto({ timedOut: false, error: undefined, stats: { pass: 1, fail: 0, skip: 0, incomplete: 2 }, status: 1 }) === '部分执行' && runnerModule.classifyAuto({ timedOut: false, error: undefined, stats: { pass: 2, fail: 0, skip: 0, incomplete: 0 }, status: 0, humanLines: ['人工核验'], notRunLines: ['环境不可用'] }) === '部分执行')
+const runnerInterrupted = { status: null, signal: 'SIGTERM', incompleteCount: 1, out: 'NOT-RUN：未完成' }
+check('RUNNER35 AUTO信号优先于部分标记', runnerModule.classifyAuto(runnerInterrupted), '失败')
+check('RUNNER36 HUMAN信号保留人工判读', runnerModule.classifyForensic(runnerInterrupted), 'HUMAN')
+check('RUNNER37 HUMAN超时与启动错误分流', [runnerModule.classifyForensic({ ...runnerInterrupted, timedOut: true, error: { code: 'ETIMEDOUT' } }), runnerModule.classifyForensic({ ...runnerInterrupted, error: { code: 'ENOENT' } })], ['失败', 'NOT-RUN'])
+check('RUNNER38 顶层普通/结构化NOT-RUN不混为S07-3局部', ['NOT-RUN：根不可用', 'NOT-RUN  取证未启动', 'S07-3 样本 NOT-RUN（原因=无样本）'].map(out => runnerModule.classifyForensic({ status: 0, out })), ['NOT-RUN', 'NOT-RUN', 'HUMAN'])
+check('RUNNER39 主退出只由AUTO失败数决定', [runnerModule.autoExitCode(0), runnerModule.autoExitCode(1)], [0, 1])
 
 const scannerKeys = ['collectRunCodeSites', 'hasDynamicRunCodeAccess', 'maskCodeLiteralsAndComments', 'readRunCodeBracketLiteral', 'skipRunCodeTrivia', 'sliceBalancedArgs']
 checkTrue('SC1 run-code-scanner 保留四项并仅增加两项共享助手，facade 复用三项', JSON.stringify(Object.keys(runCodeScanner).sort()) === JSON.stringify(scannerKeys) && scannerKeys.every((name) => typeof runCodeScanner[name] === 'function') && maskCodeLiteralsAndComments === runCodeScanner.maskCodeLiteralsAndComments && sliceBalancedArgs === runCodeScanner.sliceBalancedArgs && staticRunCode.collectRunCodeSites === runCodeScanner.collectRunCodeSites && !Object.hasOwn(staticRunCode, 'readRunCodeBracketLiteral') && !Object.hasOwn(staticRunCode, 'skipRunCodeTrivia'))

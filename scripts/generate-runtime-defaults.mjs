@@ -229,8 +229,12 @@ function assertDefinition(definition, label) {
 }
 
 export function renderPresetDefinition(defaultText, metaText) {
+  return renderMainDefinition(defaultText, metaText).text
+}
+
+function renderMainDefinition(defaultText, metaText) {
   const rows = topLevelRowsOf(defaultText)
-  const meta = parsePresetYaml(metaText)
+  const meta = parseGeneratorYaml(metaText, 'preset.yml')
   if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('preset.yml 解析结果不是对象')
   if (typeof meta.name !== 'string' || meta.name === '') throw new Error('preset.yml 缺少 name')
   if (typeof meta.description !== 'string' || meta.description === '') throw new Error('preset.yml 缺少 description')
@@ -245,8 +249,9 @@ export function renderPresetDefinition(defaultText, metaText) {
     'order: ' + String(PRESET_ORDER),
     'plugins:',
   ].concat(indentBlock(rows)).join('\n') + '\n'
-  assertDefinition(parsePresetYaml(rendered), '生成 definition')
-  return rendered
+  const parsed = parseGeneratorYaml(rendered, 'preset-definition.generated.yml')
+  assertDefinition(parsed, '生成 definition')
+  return { text: rendered, parsed }
 }
 
 /** extra-plan 行（主 definition 内 group 子行）的 raw 块：id 行 + name 行 + 整段 config。 */
@@ -325,17 +330,17 @@ function findRowById(rows, rowId) {
  * 只出现 tool-executor-native → native、只出现 tool-executor-ptc → ptc；
  * 两种都出现、都缺失或解析异常时回落设置合同默认值，不抛错。
  */
+function presentationModeFromDefinition(parsed) {
+  const plugins = parsed !== null && typeof parsed === 'object' && Array.isArray(parsed.plugins) ? parsed.plugins : []
+  const nativeRow = findRowById(plugins, HOST_ROW_IDS.toolPresentationMode.native)
+  const ptcRow = findRowById(plugins, HOST_ROW_IDS.toolPresentationMode.ptc)
+  if ((nativeRow !== null) === (ptcRow !== null)) return DEFAULT_TOOL_PRESENTATION_MODE
+  return nativeRow !== null ? 'native' : 'ptc'
+}
+
 export function mainToolPresentationMode(definitionText) {
-  try {
-    const parsed = parsePresetYaml(definitionText)
-    const plugins = parsed !== null && typeof parsed === 'object' && Array.isArray(parsed.plugins) ? parsed.plugins : []
-    const nativeRow = findRowById(plugins, HOST_ROW_IDS.toolPresentationMode.native)
-    const ptcRow = findRowById(plugins, HOST_ROW_IDS.toolPresentationMode.ptc)
-    if ((nativeRow !== null) === (ptcRow !== null)) return DEFAULT_TOOL_PRESENTATION_MODE
-    return nativeRow !== null ? 'native' : 'ptc'
-  } catch {
-    return DEFAULT_TOOL_PRESENTATION_MODE
-  }
+  try { return presentationModeFromDefinition(parsePresetYaml(definitionText)) }
+  catch { return DEFAULT_TOOL_PRESENTATION_MODE }
 }
 
 function assertRoleSource(roles, label = '角色源') {
@@ -392,6 +397,10 @@ function assertRoleDefinition(definition, role, label, presentationMode) {
  * executor(恰一行、无 config，id/name 按主 definition 的 executor 行 id 派生：native→tool-executor-native、ptc→tool-executor-ptc)]。
  */
 export function renderRoleDefinitions(roleText, definitionText) {
+  return renderRoleDefinitionsWithMode(roleText, definitionText, mainToolPresentationMode(definitionText))
+}
+
+function renderRoleDefinitionsWithMode(roleText, definitionText, presentationMode) {
   const roles = assertRoleSource(parsePresetYaml(roleText))
   const mainExtra = mainExtraPlanRowBlock(definitionText)
   const mainParsed = parsePresetYaml(mainExtra.block.join('\n'))
@@ -399,7 +408,6 @@ export function renderRoleDefinitions(roleText, definitionText) {
   const mainConfigJson = JSON.stringify(mainRow !== null && typeof mainRow === 'object' && mainRow.config !== undefined ? mainRow.config : undefined)
   if (mainConfigJson === undefined) throw new Error('主 definition 的 extra-plan 行缺少 config')
   const configBlock = shiftBlock(mainExtra.configBlock, -4)
-  const presentationMode = mainToolPresentationMode(definitionText)
   const lastRow = ROLE_LAST_ROW_BY_MODE[presentationMode]
   const presentationBlock = [
     '  - id: ' + lastRow.id,
@@ -438,23 +446,40 @@ export function renderRoleDefinitions(roleText, definitionText) {
   })
 }
 
-function assertParses(text, what) {
+function parseGeneratorYaml(text, label) {
+  try { return parsePresetYaml(text) }
+  catch (error) { throw new Error(label + ' YAML parse failed: ' + errorText(error), { cause: error }) }
+}
+
+function checkOutput(context, entry) {
+  let path = entry.path
   try {
-    const parsed = parsePresetYaml(text)
-    if (what === 'preset-definition.generated.yml') assertDefinition(parsed, what)
-    return parsed
+    const target = outputEntryTarget(context, entry)
+    path = target.path
+    validateReadTarget(context, target, { expectedType: 'file', purpose: 'generator-output' })
   } catch (error) {
-    throw new Error(what + ' YAML parse failed: ' + (error instanceof Error ? error.message : String(error)))
+    if (error?.code === 'TARGET_MISSING') return { kind: 'missing', label: entry.label, path, cause: error }
+    throw new Error(entry.label + ' check authorization failed: ' + path + '；' + errorText(error), { cause: error })
+  }
+  try {
+    return entry.content !== null && readFileSync(path).equals(Buffer.from(entry.content, 'utf8')) ? null
+      : { kind: 'out-of-date', label: entry.label, path }
+  } catch (error) {
+    throw new Error(entry.label + ' check read failed: ' + path + '；' + errorText(error), { cause: error })
   }
 }
 
-function checkOutput(output, rendered, label) {
-  if (!existsSync(output)) throw new Error(label + ' missing: ' + output)
-  const existing = readFileSync(output, 'utf8')
-  if (existing !== rendered) throw new Error(label + ' out of date: ' + output)
+function assertOutputsCurrent(context, entries) {
+  const problems = entries.map((entry) => checkOutput(context, entry)).filter(Boolean)
+  if (problems.length === 0) return
+  const errors = problems.map(({ kind, label, path, cause }) =>
+    new Error(label + (kind === 'missing' ? ' missing: ' : ' out of date: ') + path, { cause }))
+  const failure = new AggregateError(errors, errors.map((error) => error.message).join('\n'), { cause: problems[0].cause ?? errors[0] })
+  failure.problems = problems
+  throw failure
 }
 
-const DEFAULT_PUBLISH_FS_OPS = Object.freeze({ copyFileSync, existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync })
+const DEFAULT_PUBLISH_FS_OPS = Object.freeze({ copyFileSync, existsSync, lstatSync, mkdirSync, renameSync, unlinkSync, writeFileSync })
 let publishSequence = 0
 
 function publishFsOpsOf(overrides) {
@@ -469,13 +494,22 @@ function uniquePaths(paths) {
 function cleanupPublishFiles(paths, ops) {
   const failures = []
   for (const path of uniquePaths(paths)) {
-    try {
-      if (ops.existsSync(path)) ops.unlinkSync(path)
-    } catch (error) {
-      failures.push(path + '（' + errorText(error) + '）')
+    try { ops.unlinkSync(path) } catch (error) {
+      if (error?.code !== 'ENOENT') failures.push({ path, error })
     }
   }
   return failures
+}
+
+function inspectPublishResidue(paths, ops) {
+  const remainingPaths = []
+  const unverifiedPaths = []
+  for (const path of uniquePaths(paths)) {
+    try { ops.lstatSync(path); remainingPaths.push(path) } catch (error) {
+      if (error?.code !== 'ENOENT') unverifiedPaths.push({ path, error })
+    }
+  }
+  return { remainingPaths, unverifiedPaths }
 }
 
 function restorePublishedEntry(entry, ops) {
@@ -493,18 +527,18 @@ function restorePublishedEntry(entry, ops) {
   }
 }
 
-function publishFailure(stage, original, rollbackErrors, cleanupErrors, remainingPaths) {
-  const details = []
+function publishFailure(stage, original, rollbackErrors, cleanupErrors, residue, committed = false) {
+  const { remainingPaths, unverifiedPaths } = residue
+  const details = [committed ? '生成链已提交，清理异常' : '生成链发布失败', 'committed=' + committed, '阶段=' + stage]
+  const describe = ({ path, error }) => path + '（' + errorText(error) + '）'
+  details.push(committed ? '清理异常=' + describe(cleanupErrors[0]) : '原始失败=' + errorText(original))
   if (rollbackErrors.length > 0) details.push('恢复失败：' + rollbackErrors.join('；'))
-  if (cleanupErrors.length > 0) details.push('清理失败：' + cleanupErrors.join('；'))
+  const otherCleanup = committed ? cleanupErrors.slice(1) : cleanupErrors
+  if (otherCleanup.length > 0) details.push('清理失败：' + otherCleanup.map(describe).join('；'))
   if (remainingPaths.length > 0) details.push('残留/备份路径：' + remainingPaths.join('；'))
-  const failure = new Error('生成链发布失败；阶段=' + stage + '；原始失败=' + errorText(original) + (details.length === 0 ? '' : '；' + details.join('；')))
-  failure.cause = original
-  failure.stage = stage
-  failure.rollbackErrors = rollbackErrors
-  failure.cleanupErrors = cleanupErrors
-  failure.remainingPaths = remainingPaths
-  return failure
+  if (unverifiedPaths.length > 0) details.push('无法核验路径：' + unverifiedPaths.map(describe).join('；'))
+  return Object.assign(new Error(details.join('；'), { cause: original }),
+    { committed, stage, rollbackErrors, cleanupErrors, remainingPaths, unverifiedPaths })
 }
 
 function normalizedOutputEntries(entries) {
@@ -527,10 +561,7 @@ function publishGeneratedOutputs(entries, fsOps) {
     pathBackup: entry.path + '.bak-' + suffix + '-' + String(index),
     originalExists: false,
   }))
-  const tempPaths = prepared.map((entry) => entry.tempPath)
-  const backupPaths = []
-  const createdTempPaths = []
-  const createdBackupPaths = []
+  const ownedPaths = []
   const publishAttempts = []
   const ops = publishFsOpsOf(fsOps)
   let stage = '准备'
@@ -542,14 +573,11 @@ function publishGeneratedOutputs(entries, fsOps) {
       ops.mkdirSync(dirname(entry.path), { recursive: true })
       entry.originalExists = ops.existsSync(entry.path)
       if (entry.originalExists) {
-        backupPaths.push(entry.pathBackup)
         if (ops.existsSync(entry.pathBackup)) throw new Error('备份文件已存在：' + entry.pathBackup)
-        createdBackupPaths.push(entry.pathBackup)
-        ops.copyFileSync(entry.path, entry.pathBackup, fsConstants.COPYFILE_EXCL)
+        registerPublishPath(ownedPaths, entry.pathBackup, () => ops.copyFileSync(entry.path, entry.pathBackup, fsConstants.COPYFILE_EXCL))
       }
       if (ops.existsSync(entry.tempPath)) throw new Error('临时文件已存在：' + entry.tempPath)
-      createdTempPaths.push(entry.tempPath)
-      ops.writeFileSync(entry.tempPath, entry.content, { encoding: 'utf8', flag: 'wx' })
+      registerPublishPath(ownedPaths, entry.tempPath, () => ops.writeFileSync(entry.tempPath, entry.content, { encoding: 'utf8', flag: 'wx' }))
     }
     stage = '发布'
     for (let index = 0; index < prepared.length; index += 1) {
@@ -566,19 +594,22 @@ function publishGeneratedOutputs(entries, fsOps) {
       const rollbackError = restorePublishedEntry(publishAttempts[index], ops)
       if (rollbackError !== null) rollbackErrors.push(rollbackError)
     }
-    if (rollbackErrors.length > 0) {
-      throw publishFailure(stage, original, rollbackErrors, [], uniquePaths([...tempPaths, ...backupPaths]))
-    }
-    const cleanupErrors = cleanupPublishFiles([...createdTempPaths, ...createdBackupPaths], ops)
-    if (cleanupErrors.length > 0) {
-      throw publishFailure(stage, original, [], cleanupErrors, uniquePaths([...tempPaths, ...backupPaths]))
-    }
-    throw publishFailure(stage, original, [], [], [])
+    const cleanupErrors = rollbackErrors.length === 0 ? cleanupPublishFiles(ownedPaths, ops) : []
+    throw publishFailure(stage, original, rollbackErrors, cleanupErrors, inspectPublishResidue(ownedPaths, ops))
   }
-  const cleanupErrors = cleanupPublishFiles([...createdTempPaths, ...createdBackupPaths], ops)
+  // 所有目标替换且确认就位；之后的异常不再触发回滚。
+  const cleanupErrors = cleanupPublishFiles(ownedPaths, ops)
   if (cleanupErrors.length > 0) {
-    const cleanupError = new Error(cleanupErrors.join('；'))
-    throw publishFailure('清理', cleanupError, [], cleanupErrors, uniquePaths([...tempPaths, ...backupPaths]))
+    throw publishFailure('清理', cleanupErrors[0].error, [], cleanupErrors, inspectPublishResidue(ownedPaths, ops), true)
+  }
+}
+
+function registerPublishPath(ownedPaths, path, create) {
+  ownedPaths.push(path)
+  try { create() } catch (error) {
+    // 独占创建冲突时不拥有该路径；其余故障仍可能留下部分写入。
+    if (error?.code === 'EEXIST') ownedPaths.pop()
+    throw error
   }
 }
 
@@ -657,23 +688,18 @@ function outputEntryTarget(context, entry) {
   return { ...target, kind }
 }
 
-function authorizeOutputEntries(context, entries, check) {
+function authorizeOutputEntries(context, entries) {
   return entries.map((entry) => {
     const target = outputEntryTarget(context, entry)
-    if (check) {
-      validateReadTarget(context, target, { expectedType: 'file', purpose: 'generator-output' })
-    } else {
-      if (target.kind !== 'workspace') throw new Error('生成器非check输出必须为 workspace')
-      prepareWriteTarget(context, target, { expectedType: 'file', purpose: 'generator-output' })
-      ensureWorkspaceOutputParent(context, target)
-      prepareWriteTarget(context, target, { expectedType: 'file', purpose: 'generator-output' })
-    }
+    if (target.kind !== 'workspace') throw new Error('生成器非check输出必须为 workspace')
+    prepareWriteTarget(context, target, { expectedType: 'file', purpose: 'generator-output' })
+    ensureWorkspaceOutputParent(context, target)
+    prepareWriteTarget(context, target, { expectedType: 'file', purpose: 'generator-output' })
     return { ...entry, path: target.path }
   })
 }
 
 function outputMetadata(target) {
-  if (target === null) return {}
   const capability = target.outputCapability === null || target.outputCapability === undefined ? target.capability : target.outputCapability
   return {
     kind: target.kind,
@@ -729,7 +755,10 @@ export function generateRuntimeDefaults(options = {}) {
       ? (usesRepositoryDefaults && !clientOptionSelected ? DEFAULT_CLIENT_OUTPUT : null)
       : options.clientSourcePath
     if (clientSourcePath === null) throw new Error('客户端输出已启用但未提供 clientSourcePath')
-    clientSource = readGeneratorInput(pathContext, clientSourcePath, options, 'clientSource')
+    try { clientSource = readGeneratorInput(pathContext, clientSourcePath, options, 'clientSource') } catch (error) {
+      // 默认客户端同时是输入/输出；缺件由输出检查统一报告。自定义输入仍按输入故障处理。
+      if (!check || clientOptionSelected || !usesRepositoryDefaults || error?.code !== 'TARGET_MISSING') throw error
+    }
   }
   // 角色作者源与主预设同文件：第二文档由同一份 sourceText 切分，不再读独立文件。
   const roleSource = roleDir === null ? null : source
@@ -739,25 +768,24 @@ export function generateRuntimeDefaults(options = {}) {
   let metaSource = null
   let renderedDefinition = null
   let renderedRoles = []
+  let mainDefinition = null
   if (definitionOutput !== null) {
     metaSource = readGeneratorInput(pathContext, metaSourcePath, options, 'metaSource')
-    const metaText = readFileSync(metaSource, 'utf8')
-    assertParses(metaText, 'preset.yml')
-    renderedDefinition = renderPresetDefinition(sourceText, metaText)
-    assertParses(renderedDefinition, 'preset-definition.generated.yml')
+    mainDefinition = renderMainDefinition(sourceText, readFileSync(metaSource, 'utf8'))
+    renderedDefinition = mainDefinition.text
   }
-  if (roleDir !== null && renderedDefinition !== null) {
+  if (roleDir !== null && mainDefinition !== null) {
     const roleText = secondDocumentOf(sourceText)
-    renderedRoles = renderRoleDefinitions(roleText, renderedDefinition)
+    renderedRoles = renderRoleDefinitionsWithMode(roleText, renderedDefinition, presentationModeFromDefinition(mainDefinition.parsed))
   }
   let renderedClient = null
-  if (clientOutput !== null) {
+  if (clientSource !== null) {
     const clientText = readFileSync(clientSource, 'utf8')
     renderedClient = renderClientFields(clientText, SETTING_DEFINITIONS)
     new Script(renderedClient, { filename: clientSource })
   }
   const roleOutputs = renderedRoles.map((role) => roleDefinitionFile(role.roleId, roleDir))
-  const outputEntries = authorizeOutputEntries(pathContext, normalizedOutputEntries([
+  const outputEntries = normalizedOutputEntries([
     { path: output, content: rendered, label: 'generated output', ...outputMetadata(outputTarget) },
     ...(definitionOutputTarget === null ? [] : [{ path: definitionOutput, content: renderedDefinition, label: 'generated preset definition', ...outputMetadata(definitionOutputTarget) }]),
     ...renderedRoles.map((role, index) => ({
@@ -767,12 +795,12 @@ export function generateRuntimeDefaults(options = {}) {
       ...outputMetadata(roleDirTarget),
     })),
     ...(clientOutputTarget === null ? [] : [{ path: clientOutput, content: renderedClient, label: 'generated client', ...outputMetadata(clientOutputTarget) }]),
-  ]), check)
+  ])
   if (check) {
-    for (const entry of outputEntries) checkOutput(entry.path, entry.content, entry.label)
+    assertOutputsCurrent(pathContext, outputEntries)
     return { source, output, metaSource, definitionOutput, roleSource, roleOutputs, clientSource, clientOutput, rendered, renderedDefinition, renderedRoles, renderedClient, changed: false }
   }
-  publishGeneratedOutputs(outputEntries, options.fsOps)
+  publishGeneratedOutputs(authorizeOutputEntries(pathContext, outputEntries), options.fsOps)
   return { source, output, metaSource, definitionOutput, roleSource, roleOutputs, clientSource, clientOutput, rendered, renderedDefinition, renderedRoles, renderedClient, changed: true }
 }
 
@@ -783,7 +811,9 @@ function invokedAsMain() {
 
 if (invokedAsMain()) {
   try {
-    const check = process.argv.includes('--check')
+    const args = process.argv.slice(2)
+    const check = args.length === 1 && args[0] === '--check'
+    if (!check && args.length > 0) throw new Error('仅接受无参或单一 --check；收到 ' + JSON.stringify(args))
     const result = generateRuntimeDefaults({ check })
     process.stdout.write((check ? '[check] ' : '[generated] ') + result.output + '\n')
     if (result.definitionOutput !== null) process.stdout.write((check ? '[check] ' : '[generated] ') + result.definitionOutput + '\n')
@@ -791,6 +821,6 @@ if (invokedAsMain()) {
     if (result.clientOutput !== null) process.stdout.write((check ? '[check] ' : '[generated] ') + result.clientOutput + '\n')
   } catch (error) {
     process.stderr.write('[generate-runtime-defaults] ' + (error instanceof Error ? error.message : String(error)) + '\n')
-    process.exitCode = 1
+    process.exitCode = error?.committed === true ? 2 : 1
   }
 }
