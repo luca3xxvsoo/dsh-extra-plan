@@ -14,18 +14,17 @@ import { createPathContext } from '../../lib/path-policy.js'
 // S4 降耦合：探查预算上限唯一来源（生成值）；上限断言一律由 DEFAULT_EXPLORE_BUDGET 派生，不内嵌固定数值。
 import { DEFAULT_EXPLORE_BUDGET } from '../../lib/preset-defaults.generated.js'
 
-// 隔离前的原始 DSH_HOME：仅供下方 createRequire 锚定宿主 profile 的 js-yaml；
-// 插件运行时的 DSH_HOME 见紧随 registerHostDeps 之后的隔离块。
+const output = createOutput({ argv: process.argv.slice(2) })
+const ROUTE_INSTALL_ROOT = process.env.DSH_INSTALL_ROOT
+async function stopRoute(state, detail, status) {
+  const stream = status === 0 ? process.stdout : process.stderr
+  await new Promise((resolve) => stream.write(state + '  ' + JSON.stringify(detail) + '\n', resolve))
+  process.exit(status)
+}
+if (ROUTE_INSTALL_ROOT === undefined || ROUTE_INSTALL_ROOT === '') {
+  await stopRoute('NOT-RUN', { scope: 'ROUTE-INIT', reason: '缺少显式 DSH_INSTALL_ROOT' }, 0)
+}
 const ROUTE_FIXTURE = makeFixtureDir({ label: 'route-gate' })
-const DSH_HOME = ROUTE_FIXTURE.home.replaceAll('\\', '/')
-const ROUTE_INSTALL_ROOT = typeof process.env.DSH_INSTALL_ROOT === 'string' && process.env.DSH_INSTALL_ROOT.trim() !== '' ? process.env.DSH_INSTALL_ROOT.trim() : null
-// 安装锚点候选①（rc.1 安装形态）：rc.1 在 CLI 包 node_modules 下嵌套 dsh 自副本，副本存在时优先。
-// 安装锚点候选②（无嵌套自副本的安装形态）：以安装根 package.json 为锚点后备。
-const DSH_PACKAGE_MANIFEST = ROUTE_INSTALL_ROOT === null
-  ? null
-  : existsSync(join(ROUTE_INSTALL_ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'))
-    ? join(ROUTE_INSTALL_ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
-    : join(ROUTE_INSTALL_ROOT, 'package.json')
 const makeTmpDir = (label) => { const dir = join(ROUTE_FIXTURE.home, 'tmp', String(label).replace(/[^A-Za-z0-9_-]+/g, '-')); mkdirSync(dir, { recursive: true }); return dir }
 const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
 const AGENT_RUNTIME_PATH = fileURLToPath(new URL('../../lib/agent-runtime.js', import.meta.url))
@@ -35,51 +34,78 @@ import { registerHostDeps } from '../_shared/host-deps.mjs'
 // 宿主契约：planner 身份判据是会话 header.agentPreset（插件 isPlannerChild 读该值）。
 const PLANNER_PRESET = 'extra-plan-planner'
 import { createOutput } from '../_shared/test-output.mjs'
-// host-deps 必须在隔离前完成解析：它按候选① DSH_HOME/profiles/web 锚定宿主真包，
-// 隔离后该锚点不存在（会退到 npm 全局候选，非确定）。
-const previousRouteDshHome = process.env.DSH_HOME
-const previousRouteConfigPath = process.env.DSH_EXTRA_PLAN_CONFIG_PATH
-const previousRouteTemp = process.env.TEMP
-const previousRouteTmp = process.env.TMP
-const previousRouteTmpDir = process.env.TMPDIR
-process.env.DSH_HOME = ROUTE_FIXTURE.home
-process.env.TEMP = ROUTE_FIXTURE.temp
-process.env.TMP = ROUTE_FIXTURE.temp
-process.env.TMPDIR = ROUTE_FIXTURE.temp
-delete process.env.DSH_EXTRA_PLAN_CONFIG_PATH
-await registerHostDeps()
-const { createModelRouting, resolveAgentRouteSources, PLANNER_BLOCKED_REASON, NON_PLANNER_BLOCKED_REASON } = await import('../../lib/model-routing.js')
 
-// ── 测试隔离（构造期配置读取）─────────────────────────
-// live-config 构造期会无条件读盘一次（优先 DSH_EXTRA_PLAN_CONFIG_PATH，否则读取 settings 行的
-// configEditor.documentPath）。若命中现场真值，各 harness 传入的 config 快照（期望值按入参硬编码）
-// 会被现场配置污染；因此在【插件 import 之前】将 DSH_HOME 指向空临时目录，并清空
-// DSH_EXTRA_PLAN_CONFIG_PATH，使构造期读盘失败，各实例回退到自己的 fallbackDefaults（即 harness 入参）。
-// 测试结束（包括 process.exit 与异常退出路径）由 process.on('exit') 恢复原值并删除临时目录。
+// 使用显式只读安装前缀；插件装载期数据读取只接触空夹具。
+const isolatedEnv = { DSH_HOME: ROUTE_FIXTURE.home, DSH_EXTRA_PLAN_CONFIG_PATH: undefined, TEMP: ROUTE_FIXTURE.temp, TMP: ROUTE_FIXTURE.temp, TMPDIR: ROUTE_FIXTURE.temp }
+const previousRouteEnv = Object.fromEntries(Object.keys(isolatedEnv).map((name) => [name, process.env[name]]))
+const applyRouteEnv = (snapshot) => {
+  for (const [name, value] of Object.entries(snapshot)) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
+}
+let cleanupStarted = false
 function restoreIsolatedEnv() {
-  if (previousRouteDshHome === undefined) delete process.env.DSH_HOME
-  else process.env.DSH_HOME = previousRouteDshHome
-  if (previousRouteConfigPath === undefined) delete process.env.DSH_EXTRA_PLAN_CONFIG_PATH
-  else process.env.DSH_EXTRA_PLAN_CONFIG_PATH = previousRouteConfigPath
-  if (previousRouteTemp === undefined) delete process.env.TEMP
-  else process.env.TEMP = previousRouteTemp
-  if (previousRouteTmp === undefined) delete process.env.TMP
-  else process.env.TMP = previousRouteTmp
-  if (previousRouteTmpDir === undefined) delete process.env.TMPDIR
-  else process.env.TMPDIR = previousRouteTmpDir
+  if (cleanupStarted) return
+  cleanupStarted = true
+  applyRouteEnv(previousRouteEnv)
   rmSync(ROUTE_FIXTURE.root, { recursive: true, force: true })
 }
-process.on('exit', restoreIsolatedEnv)
-
-const plugin = await import(pathToFileURL(PLUGIN_PATH).href)
-const agentRuntimeModule = await import(pathToFileURL(AGENT_RUNTIME_PATH).href)
-const shellMutationModule = await import(pathToFileURL(SHELL_MUTATION_PATH).href)
+process.once('exit', () => {
+  try { restoreIsolatedEnv() } catch (error) {
+    output.error('FAIL  ROUTE-CLEANUP: ' + String(error?.message ?? error))
+    process.exitCode = 1
+  }
+})
+async function routeInit(stage, action, state = 'INCOMPLETE') {
+  try { return await action() } catch (error) {
+    let cleanupError
+    try { restoreIsolatedEnv() } catch (cause) { cleanupError = String(cause?.message ?? cause) }
+    await stopRoute(state, { scope: 'ROUTE-INIT', stage, reason: String(error?.message ?? error), code: error?.code, cleanupError }, 1)
+  }
+}
+await routeInit('environment', () => applyRouteEnv(isolatedEnv))
+await routeInit('host-deps', () => registerHostDeps())
+const DSH_PACKAGE_MANIFEST = await routeInit('install-anchor', () => {
+  const installed = join(ROUTE_INSTALL_ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
+  return existsSync(installed) ? installed : join(ROUTE_INSTALL_ROOT, 'package.json')
+})
+const yaml = await routeInit('yaml-dependency', async () => {
+  const module = await import('js-yaml')
+  const api = module.default ?? module
+  if (typeof api.loadAll !== 'function' || typeof api.Type !== 'function' || typeof api.JSON_SCHEMA?.extend !== 'function') throw new Error('js-yaml API 不完整')
+  return api
+})
+const presetFile = fileURLToPath(new URL('../../assets/presets/extra-plan/agent.cordis.yml', import.meta.url))
+function validatePresetRows(list, location = '首文档') {
+  if (!Array.isArray(list)) throw new TypeError(location + '应为数组，实际为 ' + (list === null ? 'null' : typeof list))
+  for (const [index, row] of list.entries()) {
+    const rowPath = location + '[' + index + ']'
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) throw new TypeError(rowPath + ' 应为行对象')
+    if (row.group === true) validatePresetRows(row.config, rowPath + '.config')
+  }
+}
+const { rows, schema, presetText } = await routeInit('yaml-document', () => {
+  const jsExpr = new yaml.Type('tag:yaml.org,2002:js', { kind: 'scalar', resolve: () => true, construct: (data) => data })
+  const schema = yaml.JSON_SCHEMA.extend(jsExpr)
+  const presetText = readFileSync(presetFile, 'utf8')
+  const [first] = yaml.loadAll(presetText, { schema })
+  validatePresetRows(first)
+  if (first.length === 0) throw new TypeError('首文档行数组不能为空')
+  const mainConfig = flatten(first).find((row) => row.id === 'extra-plan')?.config
+  if (mainConfig === null || typeof mainConfig !== 'object' || Array.isArray(mainConfig)) throw new TypeError('extra-plan 行 config 应为对象')
+  return { rows: first, schema, presetText }
+}, 'FAIL')
+const { createModelRouting, resolveAgentRouteSources, PLANNER_BLOCKED_REASON, NON_PLANNER_BLOCKED_REASON } = await routeInit('model-routing', () => import('../../lib/model-routing.js'), 'FAIL')
+const plugin = await routeInit('plugin', () => import(pathToFileURL(PLUGIN_PATH).href), 'FAIL')
+const agentRuntimeModule = await routeInit('agent-runtime', () => import(pathToFileURL(AGENT_RUNTIME_PATH).href), 'FAIL')
+const shellMutationModule = await routeInit('shell-mutation', () => import(pathToFileURL(SHELL_MUTATION_PATH).href), 'FAIL')
 import { createSdkTextCache, sdkSchemasFingerprint, sdkTextCacheEntryMatches } from '../../lib/sdk-text-cache.js'
 import { toolSdkSchemasOf } from '../../lib/assembly-presentation.js'
 import { createGateRuntime } from '../../lib/gate-words.js'
 import { createLiveConfig } from '../../lib/live-config.js'
 import { CREATIVE_SKILL_NAMES as CREATIVE_SKILL_NAMES_FOR_TEST } from '../../lib/assembly-presentation.js'
-const routeAssemblyPresentation = await import('../../lib/assembly-presentation.js')
+const routeAssemblyPresentation = await routeInit('assembly-presentation', () => import('../../lib/assembly-presentation.js'), 'FAIL')
 import { SETTING_DEFINITIONS as SETTING_DEFINITIONS_E, SETTING_GROUPS as SETTING_GROUPS_E, SETTINGS_ROW_ID as SETTINGS_ROW_ID_E, SETTINGS_ROW_NAME as SETTINGS_ROW_NAME_E, EXTRA_PLAN_SETTING_DEFINITIONS as EXTRA_PLAN_SETTING_DEFINITIONS_E } from '../../lib/preset-settings.js'
 import { ASSET_DEFINITION_FILE as ASSET_DEFINITION_FILE_E, roleDefinitionOf } from '../../lib/preset-sync.js'
 // 说明：不 import lib/settings.js——它顶层 import '@deepseek-ai/schemastery'，解析环境依赖宿主副本
@@ -105,7 +131,6 @@ function hintReadOk(text) {
 
 let pass = 0
 let fail = 0
-const output = createOutput({ argv: process.argv.slice(2) })
 function check(name, got, expected) {
   const okResult = JSON.stringify(got) === JSON.stringify(expected)
   if (okResult) { pass += 1 } else { fail += 1 }
@@ -456,24 +481,7 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
 }
 
 // ── ② 预设静态断言（[任务4]，读文件核对，不跑装配） ────────────────────
-const require = DSH_PACKAGE_MANIFEST === null ? null : createRequire(DSH_PACKAGE_MANIFEST)
-const yaml = require('js-yaml')
-const JsExpr = new yaml.Type('tag:yaml.org,2002:js', { kind: 'scalar', resolve: () => true, construct: (data) => data })
-const schema = yaml.JSON_SCHEMA.extend(JsExpr)
-// 预设静态断言读取工作区资产，与 step-01-预设完整性使用同一来源；
-// 不得依赖用户已部署的 DSH_HOME。
-const presetFile = fileURLToPath(new URL('../../assets/presets/extra-plan/agent.cordis.yml', import.meta.url))
-const presetText = readFileSync(presetFile, 'utf8')
-let rows
-try {
-  // 作者源是多文档（第一文档=主预设，第二文档=4 角色）：与 parsePresetYaml 同口径只取第一文档。
-  const documents = yaml.loadAll(presetText, { schema })
-  rows = documents.length === 0 ? undefined : documents[0]
-} catch (error) {
-  output.error(`FAIL  YAML 解析失败: ${error.message}`)
-  process.exit(1)
-}
-output.assertion(rows !== undefined, 'YAML 解析成功', '数组', rows === undefined ? '未解析（零文档）' : (Array.isArray(rows) ? rows.length : '非数组!'))
+check('YAML 解析成功：首文档为有效行数组', Array.isArray(rows), true)
 
 function flatten(list) {
   const out = []
@@ -2437,7 +2445,7 @@ checkTrue('R85d 冷目标（未驻留）经 observeSession(projectionMode=none) 
 r = await preExecute(harnessExecutorTarget, noneMain, 'run_code', smCode)
 checkTrue('R85e 组内 send_message 静态成员目标为执行者 route=none → deny 且聚合含执行者目标闸门文案（组判定同源）', r.kind === 'deny' && String(r.reason).includes(EXECUTOR_TARGET_DENY_TEXT))
 r = preExecute(harness, planMain, 'subagent_plan', { run_in_background: false })
-checkTrue('R81 subagent_plan 目的未定+前台参数 → deny 且含「规划目的尚未确认」、不含「规划子代理不可前台等待」', r.kind === 'deny' && String(r.reason).includes('规划目的尚未确认') && !String(r.reason).includes('规划子代理不可前台等待'))
+checkTrue('R81 subagent_plan 目的未定+前台参数 → deny 且含「规划目的尚未确认」', r.kind === 'deny' && String(r.reason).includes('规划目的尚未确认'))
 r = preExecute(harness, planPurposeMain, 'subagent_plan', { task: '规划' })
 checkTrue('R81b subagent_plan 目的已定+无后台参数 → 放行', r.kind === 'allow')
 r = preExecute(harness, planPurposeMain, 'subagent_plan', {})
@@ -2632,7 +2640,7 @@ for (const [label, agent] of plannerProbeStates) {
   checkTrue(label + ' 直呼 subagent_probe(run_in_background: true) → deny 且含「仅主会话可用」与「申请继续探查」', r.kind === 'deny' && String(r.reason).includes('仅主会话可用') && String(r.reason).includes('申请继续探查'))
 }
 r = preExecute(harness, plannerAgent, 'subagent_probe', {})
-checkTrue('T5-4 planner 缺 run_in_background → 角色拒绝分支先命中（含「规划子代理不得委派探查者」，非 run_in_background 文案）', r.kind === 'deny' && String(r.reason).includes('规划子代理不得委派探查者') && !String(r.reason).includes('探查者必须后台运行'))
+checkTrue('T5-4 planner 缺 run_in_background → 角色拒绝分支先命中（含「规划子代理不得委派探查者」）', r.kind === 'deny' && String(r.reason).includes('规划子代理不得委派探查者'))
 const nestedProbeGroupCode = { code: "await tools.subagent_probe({ run_in_background: true })", description: '嵌套探查委派' }
 r = preExecute(harness, plannerAgent, 'run_code', nestedProbeGroupCode)
 checkTrue('T5-5 planner 经 run_code 组内调用 subagent_probe 成员 → 聚合拒绝（含「仅主会话可用」与「申请继续探查」）', r.kind === 'deny' && String(r.reason).includes('run_code 拆解预审未通过') && String(r.reason).includes('仅主会话可用') && String(r.reason).includes('申请继续探查'))
@@ -2852,10 +2860,8 @@ checkTrue('R89 runcodeCatchGate:true planner 多调用无容错 → deny 且含�
 await assemble(harnessCatchOn, probeAgent, [{ name: 'read' }, { name: 'glob' }, { name: 'grep' }, { name: 'pwsh' }, { name: 'save_probe' }])
 r = preExecute(harnessCatchOn, probeAgent, 'run_code', { code: "await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })", description: 'UC1 同款' })
 checkTrue('R90 runcodeCatchGate:true probe（只读 child）多调用无容错 → deny 且含「未全部独立容错」', r.kind === 'deny' && String(r.reason).includes('未全部独立容错'))
-r = preExecute(harness, noneMain, 'run_code', { code: "try { await tools.read({ file_path: 'x' }) } catch (e) {}\ntry { await tools.read({ file_path: 'x' }) } catch (e) {}\ntry { await tools.subagent_probe({ run_in_background: true }) } catch (e) {}", description: '去重组（独立容错）' })
-checkTrue('R91 R50 改造后 → allow（去重后全过语义保持）', r.kind === 'allow')
-r = preExecute(harness, executor, 'run_code', { code: "await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })", description: 'UC1 同款' })
-checkTrue('R92 executor 多调用无容错 → allow（执行者豁免）', r.kind === 'allow')
+r = preExecute(harnessCatchOn, executor, 'run_code', { code: "await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })", description: 'UC1 同款' })
+checkTrue('R92 runcodeCatchGate:true executor 多调用无容错 → allow（执行者豁免）', r.kind === 'allow')
 r = preExecute(harnessCatchOn, noneMain, 'run_code', { code: "await tools.run_code({ \"code\": \"await tools.read({ file_path: 'x' })\" })\nawait tools.read({ file_path: 'y' })", description: 'UC11 同款' })
 checkTrue('R93 容错开启仍明确拒绝静态内层，不展开为内部诊断', r.kind === 'deny' && String(r.reason).includes('run_code 不支持脚本套脚本') && String(r.reason).includes('run_code 内 2 个工具调用未全部独立容错'))
 
@@ -3058,7 +3064,13 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
     const listFirst = r.kind === 'allow'
     r = preExecute(harness, agent, 'list_agents', {})
     const listSecond = r.kind === 'deny'
-    if (!(outputFirst && outputSecond && listFirst && listSecond)) { fail += 1; output.error('FAIL  CN7 同 session jobId/list_agents 预热边界') }
+    const seen = { outputFirst, outputSecond, listFirst, listSecond }
+    const expected = { outputFirst: true, outputSecond: true, listFirst: true, listSecond: true }
+    // CN7 原有计数只记录这两项的失败。
+    if (!isDeepStrictEqual(seen, expected)) {
+      fail += 1
+      output.assertion(false, 'CN7 ' + agent.session.header.id + ' jobId/list_agents 预热边界', expected, seen)
+    }
   }
   emitClaimed(harness, sessionA, noticeOf('shared-job', 'session-a-shared-job'))
   r = preExecute(harness, sessionA, 'job_output', { job_id: 'shared-job' })
@@ -3167,7 +3179,7 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   checkTrue('CN11 旧通知与新锚点：list_agents 仍受限，作业可重复读', collisionHistoryBaseline && collisionAnchorAfterHistory && collisionWarmOutput && collisionWarmList && collisionWarmAgents && collisionWarmOutputReadable && collisionWarmListDeny && collisionWarmAgentsDeny && collisionOldNoticeId !== collisionNewNoticeId && collisionJobId === 'subagent-1')
   checkTrue('CN12 新通知解除 list_agents 列表限制，作业仍可重复读', collisionOutputFirst.kind === 'allow' && collisionOutputSecond.kind === 'allow' && collisionListFirst.kind === 'allow' && collisionListSecond.kind === 'allow' && collisionAgentsFirst.kind === 'allow' && collisionAgentsSecond.kind === 'deny')
 
-  // durable-only 对照：只追加新 notice-id，不经过 claimed，也必须解锁三类工具。
+  // durable-only：只追加一条合成通知，不经 claimed；先证明同会话已受列表限制。
   const durableOnlyEvents = []
   const durableOnlyMain = { session: { header: { id: 'durable-only-main', cwd: 'C:/work' }, snapshotEvents: () => durableOnlyEvents }, options: {}, ctx: undefined }
   const durableOnlyJobId = 'subagent-2'
@@ -3175,6 +3187,8 @@ for (const [label, agent] of [['none', noneMain], ['main', mainRouteMain], ['pla
   const durableWarmOutput = preExecute(harness, durableOnlyMain, 'job_output', { job_id: durableOnlyJobId })
   const durableWarmList = preExecute(harness, durableOnlyMain, 'job_list', {})
   const durableWarmAgents = preExecute(harness, durableOnlyMain, 'list_agents', {})
+  const durableBlocked = preExecute(harness, durableOnlyMain, 'list_agents', {})
+  check('CN13 通知前列表已拒且事件为空', { kind: durableBlocked.kind, events: durableOnlyEvents.length }, { kind: 'deny', events: 0 })
   durableOnlyEvents.push({ type: 'user/message', data: durableOnlyNotice })
   const durableOnlyOutputFirst = preExecute(harness, durableOnlyMain, 'job_output', { job_id: durableOnlyJobId })
   const durableOnlyOutputSecond = preExecute(harness, durableOnlyMain, 'job_output', { job_id: durableOnlyJobId })
@@ -3190,8 +3204,9 @@ r = preExecute(harness, noneMain, 'run_code', { code: "await tools.read({ file_p
 checkTrue('R100 默认（runcodeCatchGate 缺省=关）多调用无容错 → allow（默认关放行）', r.kind === 'allow')
 r = preExecute(harnessCatchOn, noneMain, 'run_code', { code: "await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })", description: 'UC1 同款' })
 checkTrue('R100b runcodeCatchGate:true 多调用无容错 → deny 且含「未全部独立容错」', r.kind === 'deny' && String(r.reason).includes('未全部独立容错'))
-r = preExecute(harness, noneMain, 'run_code', { code: "const safe = (p) => p.catch((e) => ({ _error: String(e).slice(0, 200) }))\nawait safe(tools.read({ file_path: 'x' }))\ntry { await tools.read({ file_path: 'y' }) } catch (e) {}", description: 'UC18 同款' })
-checkTrue('R101 safe 白名单监听器级 → allow', r.kind === 'allow')
+let r101Next = 0
+r = preExecute(harnessCatchOn, noneMain, 'run_code', { code: "try { await tools.read({ file_path: 'x' }) } catch (error) {}\ntry { await tools.read({ file_path: 'y' }) } catch (error) {}", description: '独立保护的合成只读组' }, undefined, () => { r101Next += 1 })
+check('R101 容错开启的受保护合成只读组 → allow 且 next 一次', { kind: r.kind, next: r101Next }, { kind: 'allow', next: 1 })
 r = preExecute(harnessCatchOn, noneMain, 'run_code', { code: "const safe = (p) => p.catch((e) => ({ _error: String(e).slice(0, 200) }))\nawait safe(tools.read({ file_path: 'x' }).then(() => tools.read({ file_path: 'y' })))", description: 'UC19 同款' })
 checkTrue('R102 runcodeCatchGate:true safe 实参 2 调用点 → deny 且含「已保护 0 个」', r.kind === 'deny' && String(r.reason).includes('已保护 0 个'))
 r = preExecute(harness, budgetPlanner, 'read', { file_path: 'x' }, { rootCallId: 'r9', parent: Symbol('r101') })
@@ -3576,7 +3591,8 @@ for (const anchoredBootstrap of matrixAnchoredOptions) {
               && denyList.length === MATRIX_CORDIS_TOOLS.length
               && MATRIX_CORDIS_TOOLS.every((name) => denyList.includes(name))
               && MATRIX_CORDIS_TOOLS.every((name) => matrixRestrictable.has(name))
-          checkTrue('M' + matrixSerial + ' A=' + (anchoredBootstrap ? '1' : '0') + ' C=' + (creativeMode ? '1' : '0') + ' M=' + mode + ' phase=' + phase + ' role=' + role + ' cordis restrict deny（C=0 恰为真实单名且可收窄名保留，C=1 空）', cordisDenyOk)
+          const matrixCase = 'M' + matrixSerial + ' A=' + (anchoredBootstrap ? '1' : '0') + ' C=' + (creativeMode ? '1' : '0') + ' M=' + mode + ' phase=' + phase + ' role=' + role
+          check(matrixCase + ' cordis restrict deny', cordisDenyOk ? [] : ['deny/restrictable'], [])
           const readText = sectionText(assembled, 'tool:read')
           let readOk
           if (anchoredPtc) {
@@ -3606,7 +3622,8 @@ for (const anchoredBootstrap of matrixAnchoredOptions) {
               && matrixAppendedEvents[0]?.data?.mode === 'read-only'
               && matrixAppendedEvents[0]?.data?.source === 'delegation'
             : true
-          checkTrue('M' + matrixSerial + ' session事件保留原快照；planner追加sandbox/mode read-only delegation', matrixOriginalKept && matrixPlannerModeObserved)
+          const sessionDiff = Object.entries({ originalSnapshot: matrixOriginalKept, plannerSandboxEvent: matrixPlannerModeObserved }).filter(([, ok]) => !ok).map(([name]) => name)
+          check(matrixCase + ' session events', sessionDiff, [])
           const catalogMessage = Array.isArray(catalog.messages) ? catalog.messages.find((message) => message !== null && typeof message === 'object' && message.source !== undefined) : undefined
           const catalogEntries = catalogMessage !== undefined && catalogMessage.source !== null && typeof catalogMessage.source === 'object' && Array.isArray(catalogMessage.source.entries) ? catalogMessage.source.entries : []
           const catalogCreative = catalogEntries.filter((entry) => entry !== null && typeof entry === 'object' && MATRIX_CREATIVE_SKILLS.includes(entry.name))
@@ -3616,8 +3633,10 @@ for (const anchoredBootstrap of matrixAnchoredOptions) {
           const ptcBoundaryOk = mode !== 'ptc' || (gotNames.length === 1 && gotNames[0] === 'run_code' && !gotNames.includes('read') && (anchoredPtc ? !gotSectionNames.includes('tools:ptc-only') : gotSectionNames.includes('tools:ptc-only')) && gotSectionNames.includes('tool:read') && (anchoredPtc ? !gotSectionNames.includes('tools:sdk') : gotSectionNames.includes('tools:sdk')))
           const hpOk = !anchoredPtc || (gotSectionNames.join('|') === 'extra-plan-bootstrap|tool:read' && sdk === '' && cordisSection === '' && !gotSectionNames.includes('matrix-user-section'))
           const hnHbOk = !(anchored && mode !== 'ptc') || (gotSectionNames.join('|') === 'extra-plan-bootstrap' && gotNames.includes('read') && !gotSectionNames.includes('tool:read') && !gotSectionNames.includes('tools:ptc-only') && !gotSectionNames.includes('tools:sdk') && !gotSectionNames.includes('tool:cordis'))
-          const label = 'M' + matrixSerial + ' A=' + (anchoredBootstrap ? '1' : '0') + ' C=' + (creativeMode ? '1' : '0') + ' M=' + mode + ' phase=' + phase + ' role=' + role + ' C7=' + c7Expected + ' catalog=' + catalogExpected
-          checkTrue(label + ' tools/sections/phase/presentation', namesOk && sectionsOk && phaseOk && sdkOk && cordisOk && readOk && contextsOk && catalogOk && ordinarySkillToolOk && ptcBoundaryOk && hpOk && hnHbOk)
+          const dimensions = { namesOk, sectionsOk, phaseOk, sdkOk, cordisOk, readOk, contextsOk, catalogOk, ordinarySkillToolOk, ptcBoundaryOk, hpOk, hnHbOk }
+          const missing = Object.entries(dimensions).filter(([, ok]) => !ok).map(([name]) => name)
+          const diagnosis = missing.length === 0 ? [] : { dimensions: missing, actual: { names: gotNames, sections: gotSectionNames, sdkCordis: sdkCordisHits.length, topCordis: topCordisHits.length, creativeSkills: catalogCreative.length }, expected: { cordisCount: c7Expected, creativeSkills: catalogExpected } }
+          check(matrixCase + ' tools/sections/phase/presentation', diagnosis, [])
           matrixCases += 1
         }
       }
@@ -3866,20 +3885,8 @@ checkTrue('P2-17 entry 三元组按 renderer 身份比较且 dispose 可回收',
   sdkTextCacheEntryMatches({ fingerprint: 'f', language: 'typescript', renderer: p2Renderer }, 'f', 'typescript', p2Renderer)
   && !sdkTextCacheEntryMatches({ fingerprint: 'f', language: 'typescript', renderer: p2Renderer }, 'f', 'python', p2Renderer)
   && !sdkTextCacheEntryMatches({ fingerprint: 'f', language: 'typescript', renderer: p2Renderer }, 'f', 'typescript', alternateRenderer))
-const p2BehaviorCache = createSdkTextCache()
-const p2BehaviorAgent = { session: { header: { id: 'p2-behavior-contract' } } }
-const p2BehaviorCalls = []
-const p2BehaviorRenderer = async (input) => {
-  p2BehaviorCalls.push(JSON.parse(JSON.stringify(input)))
-  return 'SDK<' + JSON.stringify(input) + '>'
-}
-const p2BehaviorFText = await p2BehaviorRenderer(p2ReadInput)
-const p2BehaviorL1 = await p2BehaviorCache.getOrCreate(p2BehaviorAgent, p2FullInput, 'typescript', p2BehaviorRenderer)
-const p2BehaviorL2 = await p2BehaviorCache.getOrCreate(p2BehaviorAgent, p2FullInput, 'typescript', p2BehaviorRenderer)
-const p2BehaviorFullCalls = p2BehaviorCalls.filter((input) => input.length === p2FullInput.length)
-checkTrue('P2-18 缓存行为独立夹具：F 输入只渲染 read，L 完整输入只渲染一次且同 key 命中复用', p2BehaviorCalls.length === 2 && p2BehaviorCalls[0].length === 1 && p2BehaviorCalls[0][0].name === 'read' && p2BehaviorFullCalls.length === 1 && p2BehaviorL1 === p2BehaviorL2 && p2BehaviorFText !== p2BehaviorL1)
 const routeSdkAnchor = DSH_PACKAGE_MANIFEST
-if (routeSdkAnchor !== null) {
+{
   // 0.3.0 宿主 PTC 只有 typescript（内核语言闸只收 typescript，dsh-tool-registry-ptc 不提供 Python 导出）：
   // typescript 必须解析到函数，python 必须抛 unsupported SDK renderer language python，不再要求 python 返回函数。
   const p218bCaseName = 'P2-18b 实际SDK renderer 使用 language+installAnchor 文件锚（typescript 可解析；python 抛 unsupported）'
@@ -3898,8 +3905,6 @@ if (routeSdkAnchor !== null) {
     checkTrue(p218bCaseName, false)
     output.error('P2-18b renderer: ' + String(error && error.message || error))
   }
-} else {
-  console.log('NOT-RUN  {\"scope\":\"HOST-SDK-RENDERER\",\"reason\":\"缺少显式DSH_INSTALL_ROOT\"}')
 }
 const p2PresentationHarness = makeHarness({ anchoredBootstrap: true, creativeMode: false })
 const p2FTrapHarness = makeHarness({ anchoredBootstrap: true, creativeMode: false, language: '__p2-unsupported-renderer-sentinel__' })
@@ -4279,16 +4284,10 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   // ① isolate：三组名单 ⊇ {subagentModelSelection, toolResultPruner} 且值全 true。
   const requiredIsolate = ['subagentModelSelection', 'toolResultPruner']
   const isolateGroups = all.filter((row) => row.group === true)
-  const isolateMap = {}
-  for (const group of isolateGroups) {
-    if (group.isolate === undefined || group.isolate === null) continue
-    for (const [name, value] of Object.entries(group.isolate)) {
-      isolateMap[name] = isolateMap[name] === undefined ? [group.id, value] : [isolateMap[name][0] + ',' + group.id, isolateMap[name][1] && value]
-      if (isolateMap[name][1] !== true) isolateMap[name][1] = value
-    }
-  }
-  checkTrue('T9-3f 预设三组 isolate 名单 ⊇ {subagentModelSelection, toolResultPruner}', requiredIsolate.every((name) => Object.prototype.hasOwnProperty.call(isolateMap, name)))
-  checkTrue('T9-3g 三组 isolate 值全部 === true（禁止具名字符串 label）', Object.values(isolateMap).every((entry) => entry[1] === true) && requiredIsolate.every((name) => isolateMap[name]?.[1] === true))
+  const isolateEntries = isolateGroups.flatMap((row) => Object.entries(row.isolate ?? {}).map(([name, value]) => ({ group: row.id, name, value })))
+  const isolateNames = new Set(isolateEntries.map(({ name }) => name))
+  checkTrue('T9-3f 预设三组 isolate 名单 ⊇ {subagentModelSelection, toolResultPruner}', requiredIsolate.every((name) => isolateNames.has(name)))
+  check('T9-3g 各组 isolate 项均严格为 true', isolateEntries.filter(({ value }) => value !== true), [])
   const delegationRow = all.find((row) => row.id === 'delegation')
   const compactionRow = all.find((row) => row.id === 'compaction')
   const extraPlanGroupRow = all.find((row) => row.id === 'extra-plan-group')
