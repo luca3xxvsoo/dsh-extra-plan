@@ -48,12 +48,12 @@
     "js-yaml": "^4.2.0"
   },
   "engines": {
-    "dsh": "0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1"
+    "dsh": "0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1",
-    "@deepseek-ai/dsh-agent-preset": "0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1",
+    "@deepseek-ai/dsh": "0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1",
+    "@deepseek-ai/dsh-agent-preset": "0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1",
     "@deepseek-ai/schemastery": "~3.20.0"
   }
 }
