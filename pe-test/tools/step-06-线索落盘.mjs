@@ -7,7 +7,6 @@
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, renameSync, unlinkSync, lstatSync, rmdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
-import { renderPlanFile as g3PlanFile, renderChecklistFile as g3ChecklistFile } from '../_shared/plan-text.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
 import { renderProbeMarkdown } from '../../lib/save-contract.js'
 // save_plan 新契约：spec 规范化/渲染/锚点反查/源核实均为公开实现，夹具按真实执行口径复用而不复制实现。
@@ -20,7 +19,7 @@ import { join } from 'node:path'
 
 const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
 import { registerHostDeps } from '../_shared/host-deps.mjs'
-import { createOutput } from '../_shared/test-output.mjs'
+import { createOutput, summarizeValue } from '../_shared/test-output.mjs'
 // host-deps 先于隔离完成解析（它按候选① DSH_HOME/profiles/web 锚定宿主真包）。
 const clueFixture = makeFixtureDir({ label: 'clue' })
 const isolatedDshHome = clueFixture.home
@@ -32,11 +31,6 @@ const previousConfigPath = process.env.DSH_EXTRA_PLAN_CONFIG_PATH
 const previousTemp = process.env.TEMP
 const previousTmp = process.env.TMP
 const previousTmpDir = process.env.TMPDIR
-process.env.DSH_HOME = isolatedDshHome
-process.env.TEMP = clueFixture.temp
-process.env.TMP = clueFixture.temp
-process.env.TMPDIR = clueFixture.temp
-await registerHostDeps()
 
 // ── 测试隔离（构造期配置读取）─────────────────────────
 // live-config 构造期会无条件读盘一次（优先 DSH_EXTRA_PLAN_CONFIG_PATH，否则读取 settings 行的
@@ -45,7 +39,6 @@ await registerHostDeps()
 // 【插件 import 之前】将 DSH_HOME 指向空临时目录并清空 DSH_EXTRA_PLAN_CONFIG_PATH，使
 // 构造期读盘失败，各实例回退到自己的 fallbackDefaults（即 apply 入参）。
 // 测试结束（包括 process.exit 与异常退出路径）由 process.on('exit') 恢复原值并删除临时目录。
-delete process.env.DSH_EXTRA_PLAN_CONFIG_PATH
 function restoreIsolatedEnv() {
   if (previousDshHome === undefined) delete process.env.DSH_HOME
   else process.env.DSH_HOME = previousDshHome
@@ -57,9 +50,15 @@ function restoreIsolatedEnv() {
   else process.env.TMP = previousTmp
   if (previousTmpDir === undefined) delete process.env.TMPDIR
   else process.env.TMPDIR = previousTmpDir
-  rmSync(clueFixture.root, { recursive: true, force: true })
+  try { clueFixture.cleanup() } catch (error) { console.error('FAIL  step-06 清理夹具 ' + clueFixture.root + ':', error); if (!process.exitCode) process.exitCode = 1 }
 }
 process.on('exit', restoreIsolatedEnv)
+process.env.DSH_HOME = isolatedDshHome
+process.env.TEMP = clueFixture.temp
+process.env.TMP = clueFixture.temp
+process.env.TMPDIR = clueFixture.temp
+await registerHostDeps()
+delete process.env.DSH_EXTRA_PLAN_CONFIG_PATH
 
 const plugin = await import(pathToFileURL(PLUGIN_PATH).href)
 const saveContractNamespace = await import(pathToFileURL(fileURLToPath(new URL('../../lib/save-contract.js', import.meta.url))).href)
@@ -105,6 +104,7 @@ function atomicCommit(dir, base, files, fsOps, policyOptions = {}) { return atom
 
 let pass = 0
 let fail = 0
+let skip = 0
 const output = createOutput({ argv: process.argv.slice(2) })
 checkTrue('T1 save-contract 提供 saveArtifactBase', typeof saveContractNamespace.saveArtifactBase === 'function')
 function check(name, got, expected) {
@@ -117,6 +117,10 @@ function checkTrue(name, got) {
   if (okResult) { pass += 1 } else { fail += 1 }
   output.assertion(okResult, name, true, got)
 }
+function checkBounded(name, got, expected, brief = summarizeValue) { const okResult = JSON.stringify(got) === JSON.stringify(expected); if (okResult) { pass += 1 } else { fail += 1 }; output.assertion(okResult, name, brief(expected), brief(got)); return okResult }
+const g3BriefText = (value) => summarizeValue(value, { maxString: 80 })
+const textListBrief = (values) => (Array.isArray(values) ? values.map(g3BriefText) : g3BriefText(values))
+const renderedBrief = (value) => value !== null && typeof value === 'object' ? { planText: g3BriefText(value.planText), checklistText: g3BriefText(value.checklistText), failures: summarizeValue(value.failures) } : g3BriefText(value)
 
 // ── 事件构造（同 step-00-全流程回归.mjs 真实形状） ─────────────────────
 const DESC = { type: 'subagent/descriptor', data: { mode: 'continuable' } }
@@ -352,22 +356,25 @@ checkTrue('S8gg 重选 plan 后目的→澄清完成的 subagent_plan → allow'
 // 口径：cancelled 清空状态（S8g 已断言），skipped 与 channel-error 不改动既有状态（S33/S34 与 S8hg 断言）。
 const ROUTE_GATE_ARGS = { plan: '路由闸门样例方案', checklist: '路由闸门样例验收' }
 const SAVE_PLAN_STATES = [
-  ['S28 主会话 route=main → save_plan allow', [um(), ...gateRoute('a1', 'main', W.routeMain)], 'allow'],
-  ['S29 主会话 route=none → save_plan allow（受限工件）', [um()], 'allow'],
-  ['S30 主会话 route=plan 未澄清 → save_plan allow（路由态不再拦截）', [um(), ...gateRoute('a1', 'plan', W.routePlan)], 'allow'],
-  ['S31 主会话 route=plan 未澄清（目的未定）→ save_plan allow（路由态不再拦截）', [um(), ...gateRoute('a1', 'plan', W.routePlan), ...gateClarify('a2')], 'allow'],
-  ['S32 主会话 route=executor → save_plan allow（路由态不再拦截）', [um(), ...gateRoute('a1', 'executor', W.routeExecutor)], 'allow'],
-  ['S33 主会话 route 闸门 skipped（未作答）→ save_plan allow（route 仍 none）', [um(), ...gateRouteSkipped('a1')], 'allow'],
-  ['S34 主会话 route 闸门通道故障 → save_plan allow（channel-error 不改动状态，与 cancelled 清空区分）', [um(), ...gateRouteChannelError('a1')], 'allow'],
+  ['S28 主会话 route=main → save_plan allow', [um(), ...gateRoute('a1', 'main', W.routeMain)]],
+  ['S29 主会话 route=none → save_plan allow（受限工件）', [um()]],
+  ['S30 主会话 route=plan 未澄清 → save_plan allow（路由态不再拦截）', [um(), ...gateRoute('a1', 'plan', W.routePlan)]],
+  ['S31 主会话 route=plan 未澄清（目的未定）→ save_plan allow（路由态不再拦截）', [um(), ...gateRoute('a1', 'plan', W.routePlan), ...gateClarify('a2')]],
+  ['S32 主会话 route=executor → save_plan allow（路由态不再拦截）', [um(), ...gateRoute('a1', 'executor', W.routeExecutor)]],
 ]
-for (const [name, events, expected] of SAVE_PLAN_STATES) {
+for (const [name, events] of SAVE_PLAN_STATES) {
   const agent = { session: { header: { id: 'main-1', cwd: 'C:/work' }, snapshotEvents: () => events }, options: {}, ctx: agentCtx }
-  const r = preExecute(harness, agent, 'save_plan', ROUTE_GATE_ARGS)
-  if (expected === 'deny') {
-    checkTrue(`${name}`, r.kind === 'deny')
-  } else {
-    checkTrue(`${name}`, r.kind === 'allow')
-  }
+  checkTrue(name, preExecute(harness, agent, 'save_plan', ROUTE_GATE_ARGS).kind === 'allow')
+}
+const routeSkippedAfterReadyEvents = planReadyEvents.concat(gateRouteSkipped('a4'))
+const routeChannelErrorAfterReadyEvents = planReadyEvents.concat(gateRouteChannelError('a4'))
+for (const [name, events] of [
+  ['S33 route 闸门 skipped（未作答）不改动既有状态：route/purpose/clarified 保持', routeSkippedAfterReadyEvents],
+  ['S34 route 闸门通道故障不改动既有状态：route/purpose/clarified 保持', routeChannelErrorAfterReadyEvents],
+]) {
+  const agent = { session: { header: { id: 'main-1', cwd: 'C:/work' }, snapshotEvents: () => events }, options: {}, ctx: agentCtx }
+  checkTrue(name + '（save_plan allow）', preExecute(harness, agent, 'save_plan', ROUTE_GATE_ARGS).kind === 'allow')
+  check(name + '（deriveFlowState）', deriveFlowState(events, gateRuntime), { route: 'plan', clarified: true, purpose: 'refine' })
 }
 
 // ── ③ planner 预算回归 ───────────────────
@@ -417,9 +424,7 @@ const saveProbeDef = toolSubset.get('save_probe', smokeProber)
 fireAgentCreated(harness, smokePlanner)
 const savePlanDef = toolSubset.get('save_plan', smokePlanner)
 const smokePlannerPlanDef = savePlanDef
-const g3EvidenceRoot = null
 const g3TmpRoot = makeWTemp('extra-plan-g3-fixture')
-rmSync(g3TmpRoot, { recursive: true, force: true })
 const work = join(g3TmpRoot, 'work')
 mkdirSync(join(work, 'fixtures'), { recursive: true })
 writeFileSync(join(work, 'a.txt'), 'hello', 'utf8')
@@ -653,24 +658,6 @@ function g3Point(id, path, operation = '修改') {
 function g3Record(path, role = 'main', operation = '修改', pointId = 'M1') {
   g3EnsureSource(path, 'fixture ' + path + '\n')
   return { path, role, operation, points: [g3Point(pointId, path, operation)] }
-}
-function g3PlanTask({ id, fileRecords, group, dependency, dependencyReason, groupReason, resource, selfChecks, pad }) {
-  const lines = ['[任务' + id + '] G3真实合同任务' + pad]
-  for (const record of fileRecords) g3PlanFile(lines, record.role === 'related' ? '关联文件' : '主文件', record)
-  lines.push('- 执行组：' + group)
-  lines.push('- 依赖：' + dependency)
-  lines.push('- 依赖理由：' + dependencyReason)
-  lines.push('- 分组理由：' + groupReason)
-  for (const selfCheck of selfChecks || ['运行有限结构与落盘断言']) lines.push('- 自检：' + selfCheck + pad)
-  lines.push('- 独占资源：' + resource)
-  return lines.join('\n')
-}
-function g3ChecklistTask({ id, fileRecords, checkRefs, pad }) {
-  const lines = ['[任务' + id + '] G3真实验收任务' + pad]
-  for (const record of fileRecords) g3ChecklistFile(lines, record.role === 'related' ? '关联文件' : '主文件', record)
-  lines.push('- 禁止：不得把任意占位正文当作合法成功输入' + pad)
-  lines.push('- 正式验收：' + checkRefs)
-  return lines.join('\n')
 }
 // 夹具唯一真源改成 spec：正文=normalize→锚点反查→渲染产物，结构/摘要/检查引用全部由插件派生。
 function g3SpecFiles(records) {
@@ -1043,12 +1030,12 @@ const invalidPairCheck = (label, pair, detail = '文件级任务合同校验不�
 const g3TwoTaskNegative = makeG3Fixture({ slug: 'two-task-negative', taskCount: 2 })
 invalidPairCheck('G3-I 双任务非连续任务ID拒绝', {
   plan: g3TwoTaskNegative.plan.replace('[任务2] G3真实合同任务', '[任务3] G3真实合同任务2'),
-  checklist: g3TwoTaskNegative.checklist.replace('[任务2] G3真实验收任务', '[任务3] G3真实验收任务2'),
-})
+  checklist: g3TwoTaskNegative.checklist.replace('[任务2] G3真实合同任务', '[任务3] G3真实合同任务2'),
+}, '任务 ID 必须从 1 连续递增且不重复')
 invalidPairCheck('G3-I 双任务重复任务ID拒绝', {
   plan: g3TwoTaskNegative.plan.replace('[任务2] G3真实合同任务', '[任务1] G3真实合同任务2'),
-  checklist: g3TwoTaskNegative.checklist.replace('[任务2] G3真实验收任务', '[任务1] G3真实验收任务2'),
-})
+  checklist: g3TwoTaskNegative.checklist.replace('[任务2] G3真实合同任务', '[任务1] G3真实合同任务2'),
+}, '任务 ID 不得重复')
 invalidPairCheck('G3-I 关联文件串到主文件拒绝', {
   plan: baseRelated.plan,
   checklist: baseRelated.checklist.replace('fixtures/one-task-related-helper-1.mjs', 'fixtures/one-task-related-task-1.mjs'),
@@ -1094,7 +1081,7 @@ invalidPairCheck('G3-I 生成缺来源拒绝', { plan: opGeneratePair.plan.repla
 invalidPairCheck('G3-I 生成缺命令拒绝', { plan: opGeneratePair.plan.replace('- 生成命令：node generator.mjs', ''), checklist: opGeneratePair.checklist })
 invalidPairCheck('G3-I 生成自源拒绝', { plan: opGeneratePair.plan.replace('fixtures/generator-source.txt', 'fixtures/op-generated.txt'), checklist: opGeneratePair.checklist })
 invalidPairCheck('G3-I 删除动作缺整文件/理由/引用清理拒绝', { plan: opDeletePair.plan.replace('整文件删除，理由是测试替换；清理全部引用和调用', '删除文件'), checklist: opDeletePair.checklist })
-invalidPairCheck('G3-I 新建伪填修改位置拒绝', { plan: opNewPair.plan.replace('- 修改：新建 fixtures/op-new.txt', '- 修改位置：L1\\n- 修改：新建 fixtures/op-new.txt'), checklist: opNewPair.checklist })
+invalidPairCheck('G3-I 新建伪填修改位置拒绝', { plan: opNewPair.plan.replace('- 修改：新建 fixtures/op-new.txt', '- 修改位置：L1\n- 修改：新建 fixtures/op-new.txt'), checklist: opNewPair.checklist }, '新建操作不得伪填修改位置或原文锚点')
 // 同文件多点正例：两个独立点都绑定同一文件，验收点集合精确对应。
 // 两点同文件：两行各带唯一锚点（range 内或全文件按命中行定位，同一行可重复）。
 g3EnsureSource('fixtures/multi-point.txt', ['fixture fixtures/multi-point.txt first', 'fixture fixtures/multi-point.txt second'].join(String.fromCharCode(10)) + String.fromCharCode(10))
@@ -1112,8 +1099,9 @@ multiRecord.points[1].location = 'L2'
 multiRecord.points[1].range = 'L2'
 multiRecord.points[1].anchor = 'fixture fixtures/multi-point.txt second'
 const multiPair = g3OperationPair(multiRecord)
-checkTrue('G3-I 同文件多点合法且summary保留两点', validateSavePlanContract(multiPair.plan, multiPair.checklist).ok === true)
-const summaryProbe = validateSavePlanContract(multiPair.plan, multiPair.checklist).summary
+const multiContract = validateSavePlanContract(multiPair.plan, multiPair.checklist)
+checkTrue('G3-I 同文件多点合法且summary保留两点', multiContract.ok === true)
+const summaryProbe = multiContract.summary
 autoSummaryCheck: {
   const records = summaryProbe.tasks[0].fileRecords
   checkTrue('G3-I summary逐文件记录操作/两修改点', records.length === 1 && records[0].operation === '修改' && records[0].points.length === 2)
@@ -1354,6 +1342,7 @@ try {
     const detail = aliasErrorInfo(aliasInsideCreateError, aliasInside, actualWorkspace)
     console.log('SKIP  ' + JSON.stringify({ scope: 'G3-K-alias-inside', reason: '平台能力探针失败，未进入factory断言', ...detail }))
     console.log('SKIP  ' + JSON.stringify({ scope: 'G3-K-alias-outside', reason: '平台能力探针失败，未进入真实边界断言', ...detail }))
+    skip += 2
   } else {
     const sameAliasPath = (actual, expected) => actual !== null && (process.platform === 'win32' ? String(actual).toLowerCase() === String(expected).toLowerCase() : String(actual) === String(expected))
     let nativeInside = null
@@ -1364,6 +1353,7 @@ try {
       const detail = nativeInsideError !== null ? aliasErrorInfo(nativeInsideError, aliasInside, actualWorkspace) : { code: nativeInside === null ? 'REALPATH_NATIVE_UNAVAILABLE' : 'REALPATH_TARGET_MISMATCH', errno: null, syscall: 'realpathSync.native', message: 'native realpath 未解析到actual workspace', platform: process.platform, linkType: aliasLinkType, link: aliasInside, target: actualWorkspace, observed: nativeInside }
       console.log('SKIP  ' + JSON.stringify({ scope: 'G3-K-alias-inside', reason: '别名创建后native realpath能力不足，未进入factory断言', ...detail }))
       console.log('SKIP  ' + JSON.stringify({ scope: 'G3-K-alias-outside', reason: '别名创建后native realpath能力不足，未进入真实边界断言', ...detail }))
+      skip += 2
     } else {
       const aliasRecord = { path: 'source.txt', role: 'main', operation: '修改', points: [{ id: 'M1', location: 'L1', anchor: 'shared source', action: '通过工作区内目录别名核实', acceptance: '目录别名内部源修改结构成立', expectations: ['真实路径仍在subject workspace/actual'] }] }
       const aliasPair = g3OperationPair(aliasRecord)
@@ -1494,7 +1484,7 @@ for (let index = 0; index < g3FixtureCases.length; index += 1) {
   const atomic = calls.find((item) => item[0] === 'atomic')
   const entries = atomic !== undefined && Array.isArray(atomic[1][2]) ? atomic[1][2] : []
   check('G3-H ' + label + ' 只调用一次atomic且双写两项', calls.map((item) => item[0]), ['atomic'])
-  check('G3-H ' + label + ' 两项正文逐字保持', entries.map((entry) => g3PromotedTextOf(entry.content)), [fixture.plan, fixture.checklist])
+  checkBounded('G3-H ' + label + ' 两项正文逐字保持', entries.map((entry) => g3PromotedTextOf(entry.content)), [fixture.plan, fixture.checklist], textListBrief)
   check('G3-H ' + label + ' structured output仅paths', result === null ? [] : Object.keys(result), ['paths'])
   checkTrue('G3-H ' + label + ' 返回两个路径', result !== null && Array.isArray(result.paths) && result.paths.length === 2 && result.paths.every((path) => typeof path === 'string'))
 }
@@ -1507,10 +1497,6 @@ check('G3-H render返回精确双路径', g3RenderText, '方案-g3-render.md\n�
 checkTrue('G3-H render不回流正文sentinel/结构/摘要', !g3RenderText.includes('PLAN_FIELD_SENTINEL') && !g3RenderText.includes('CHECKLIST_FIELD_SENTINEL') && !g3RenderText.includes('派遣摘要（') && !g3RenderText.includes('[任务'))
 
 const invalidStructurePlan = g3FixtureCases[0][1].plan + '\n- 期望：方案中不允许的错位字段\n【探查者已核实】证据：pe-test/g3-fixtures/missing-evidence-report.md'
-const invalidReference = {
-  plan: g3FixtureCases[0][1].plan,
-  checklist: g3FixtureCases[0][1].checklist.replace('- 正式验收：[检查1]', '- 正式验收：[检查9]'),
-}
 const invalidResource = makeG3Fixture({ slug: 'invalid-resource', taskCount: 2, resourceConflict: true })
 const closureFixture = makeG3Fixture({ slug: 'invalid-closure', closure: true })
 const closureStart = closureFixture.checklist.indexOf('\n[收尾]')
@@ -1566,9 +1552,9 @@ function includesG3DraftHint(message, files) {
   const skipped = preparePlanDocuments(normalizeG3Spec(g3LegalBaseSpec), { cwd: work, pathContext, verifyText: false })
   check('B4-12 不复核文本时只返回空失败数组', skipped, { failures: [] })
   const rendered = preparePlanDocuments(normalizeG3Spec(g3LegalBaseSpec), { cwd: work, pathContext })
-  check('B4-12 正常文本复核仍交付原正文与空失败数组', rendered, {
+  checkBounded('B4-12 正常文本复核仍交付原正文与空失败数组', rendered, {
     planText: g3FixtureCases[0][1].plan, checklistText: g3FixtureCases[0][1].checklist, failures: [],
-  })
+  }, renderedBrief)
 
   const rangePath = 'spec.tasks[0].files[0].points[0].range'
   const missing = 'b4-missing-range-proof-fixture.md'
@@ -1790,7 +1776,7 @@ try {
   const fallbackProbe = createSaveToolFactories({ savePlanDir: '.extra-plan', atomicCommit: (...args) => fallbackCommits.push(args), getPathContext: () => { fallbackProviderCalls += 1; return null } }).defineSaveProbe()
   await fallbackProbe.execute({ ...contextProbeArgs, fileMap: [{ path: 'a.txt', relation: '回落对照' }] }, execFake(work))
   checkTrue('T3 provider空值时仍正常回落且只取一次', fallbackProviderCalls === 1 && fallbackCommits.length === 1 && fallbackCommits[0][2].length === 1)
-  check('T3 合法单任务正文逐字交给atomicCommit', atomicCalls[0][1][2].map((entry) => g3PromotedTextOf(entry.content)), [contextOneTaskFixture.plan, contextOneTaskFixture.checklist])
+  checkBounded('T3 合法单任务正文逐字交给atomicCommit', atomicCalls[0][1][2].map((entry) => g3PromotedTextOf(entry.content)), [contextOneTaskFixture.plan, contextOneTaskFixture.checklist], textListBrief)
   check('T3 save_plan structured output仅paths', Object.keys(contextPlanResult), ['paths'])
   const probeRenderArgs = {
     taskName: 'smoke',
@@ -1804,7 +1790,7 @@ try {
   const probeFile = probeResult.path
   checkTrue('S17 线索文件位于 .extra-plan 且命名含 sessionTag/毫秒/pid/序号', typeof probeFile === 'string' && probeFile.includes(join(work, '.extra-plan')) && /线索-smoke-[A-Za-z0-9]+-\d{17}-\d+-\d+\.md$/.test(probeFile))
   checkTrue('S18 线索文件存在且与 renderProbeMarkdown 渲染期望逐字全等', existsSync(probeFile) && readFileSync(probeFile, 'utf8') === renderProbeMarkdown(probeRenderArgs))
-  checkTrue('S19 落盘后无残留 .tmp/.journal', readdirSync(join(work, '.extra-plan')).every((n) => !n.startsWith('.tmp-') && !n.startsWith('.journal-')))
+  checkTrue('S19 落盘后无残留 .tmp/.journal', readdirSync(join(work, '.extra-plan')).every((n) => !n.includes('.tmp-') && !n.startsWith('.journal-')))
   const rejectResult = await (async () => {
     try {
       await saveProbeDef.execute({ taskName: 'bad', fileMap: [{ path: '不存在.md', relation: 'r' }], focusAreas: [], exclusions: [], background: [] }, execFake(work, 'prober'))
@@ -1896,7 +1882,7 @@ try {
   const planResult = await savePlanDef.execute({ spec: productionFixture.spec, taskName: 'smoke2' }, execFake(work, 'planner'))
   const tsMatch = (p) => (String(p).match(/-[A-Za-z0-9]+-(\d{17})-\d+-\d+\.md$/) || [])[1]
   checkTrue('S21 save_plan 双文件落盘成功（同毫秒 artifact base）', Array.isArray(planResult.paths) && planResult.paths.length === 2 && existsSync(planResult.paths[0]) && existsSync(planResult.paths[1]) && tsMatch(planResult.paths[0]) === tsMatch(planResult.paths[1]))
-  check('S21a 合法双任务正文逐字双写', planResult.paths.map((path) => g3PromotedTextOf(readFileSync(path, 'utf8'))), [productionFixture.plan, productionFixture.checklist])
+  checkBounded('S21a 合法双任务正文逐字双写', planResult.paths.map((path) => g3PromotedTextOf(readFileSync(path, 'utf8'))), [productionFixture.plan, productionFixture.checklist], textListBrief)
   check('S21b save_plan structured output仅paths', Object.keys(planResult), ['paths'])
   checkTrue('S22 旧 journal/tmp 哨兵在 save_plan 后字节不变且不生成目标', !existsSync(stalePlan) && !existsSync(staleCheck) && stalePaths.every((path, index) => existsSync(path) && readFileSync(path).equals(staleBefore[index])))
 
@@ -1920,17 +1906,25 @@ try {
     }
   })()
   checkTrue('S26 空参数防护：execute({}) 抛错且文案含 save_plan', emptyArgsReject)
-  const shortArgsReject = await (async () => {
-    try {
-      await savePlanDef.execute({ plan: 'x', checklist: 'y' }, execFake(work))
-      return false
-    } catch (error) {
-      return String(error.message).includes('spec 参数缺失')
+  const specShapeRejects = await (async () => {
+    const results = []
+    for (const badSpec of [null, 'x', []]) {
+      try {
+        await savePlanDef.execute({ spec: badSpec }, execFake(work))
+        results.push(false)
+      } catch (error) {
+        results.push(String(error.message).includes('spec 参数缺失或非对象'))
+      }
     }
+    return results
   })()
-  checkTrue('S27 旧字符串入参防护：execute 抛错且文案含 spec 参数缺失（长度门槛已随字符串入参移除）', shortArgsReject)
+  checkTrue('S27 save_plan spec 形状防护：null/字符串/数组均按非对象拒绝', specShapeRejects.length === 3 && specShapeRejects.every((item) => item === true))
+  const undeclaredSpec = cloneG3Spec(g3FixtureCases[0][1].spec)
+  undeclaredSpec.plan = 'x'
+  const undeclaredModel = normalizeG3Spec(undeclaredSpec)
+  checkTrue('S27 spec 未声明字段由 normalize 层拒绝', undeclaredModel.diagnostics.some((item) => item.includes('未声明字段，删除或改名后重提')))
 } finally {
-  if (g3EvidenceRoot === null) rmSync(tmpRoot, { recursive: true, force: true })
+  rmSync(tmpRoot, { recursive: true, force: true })
 }
 
 // ── ⑤ 单次持久化逐阶段故障注入（无跨调用恢复） ─────────────────────────
@@ -2184,5 +2178,5 @@ for (const scenario of ['success', 'second-rename', 'first-missing', 'postcheck'
 }
 
 output.detail('证据范围：mock 注册与普通 Node atomicCommit 仅为本脚本夹具；真实 Host read-only save 及 OS shell/node 阻断均为 NOT-RUN，不计入 PASS。', { always: true })
-output.summary(pass, fail)
-process.exit(fail === 0 ? 0 : 1)
+output.summary(pass, fail, skip > 0 ? { skip } : {})
+process.exitCode = fail === 0 ? 0 : 1
