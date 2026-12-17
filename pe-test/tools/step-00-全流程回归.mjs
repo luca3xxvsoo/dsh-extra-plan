@@ -18,21 +18,6 @@ const previousConfigPath = process.env.DSH_EXTRA_PLAN_CONFIG_PATH
 const previousTemp = process.env.TEMP
 const previousTmp = process.env.TMP
 const previousTmpDir = process.env.TMPDIR
-delete process.env.DSH_HOME
-process.env.TEMP = step00Fixture.temp
-process.env.TMP = step00Fixture.temp
-process.env.TMPDIR = step00Fixture.temp
-await registerHostDeps()
-const { interpolate } = await import('@deepseek-ai/cordis-plugin-loader')
-
-// ── 测试隔离（方案 A 构造期读盘） ──────────────────────────────────────────
-// live-config 构造期路径依次为显式 configPath → DSH_EXTRA_PLAN_CONFIG_PATH → configEditor.documentPath；旧预设目录不回退。
-// 本脚本的 plugin.apply 均传入 config 快照（如 anchoredBootstrap: false），但 mock 无可用 documentPath，
-// 因此清空显式环境路径后不会读到现场真值，这些按入参硬编码的期望不会被现场配置污染。
-// 【插件 import 之前】清空 DSH_HOME 与 DSH_EXTRA_PLAN_CONFIG_PATH；W 临时文件只由 fixture 路径显式创建：
-// 构造期读盘失败 → 各实例回退到自己的 apply 快照（fallbackDefaults）。
-// 测试结束（含 process.exit 与异常退出路径）由 process.on('exit') 恢复原值并删临时目录。
-delete process.env.DSH_EXTRA_PLAN_CONFIG_PATH
 function restoreIsolatedEnv() {
   if (previousDshHome === undefined) delete process.env.DSH_HOME
   else process.env.DSH_HOME = previousDshHome
@@ -44,9 +29,23 @@ function restoreIsolatedEnv() {
   else process.env.TMP = previousTmp
   if (previousTmpDir === undefined) delete process.env.TMPDIR
   else process.env.TMPDIR = previousTmpDir
-  rmSync(step00Fixture.root, { recursive: true, force: true })
+  try {
+    step00Fixture.cleanup()
+  } catch (error) {
+    console.error('FAIL  step-00 清理夹具 ' + step00Fixture.root + ':', error)
+    if (!process.exitCode) process.exitCode = 1
+  }
 }
 process.on('exit', restoreIsolatedEnv)
+
+// 清理监听先于环境变更与宿主依赖初始化；构造期不读取现场配置。
+delete process.env.DSH_HOME
+delete process.env.DSH_EXTRA_PLAN_CONFIG_PATH
+process.env.TEMP = step00Fixture.temp
+process.env.TMP = step00Fixture.temp
+process.env.TMPDIR = step00Fixture.temp
+await registerHostDeps()
+const { interpolate } = await import('@deepseek-ai/cordis-plugin-loader')
 
 const plannerBudget = await import('../../lib/planner-budget.js')
 const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
@@ -68,7 +67,7 @@ const STEP00_ARCHIVE_FILE_NAME = 'extra-plan-usage-ledger.jsonl'
 import { DEFAULT_EXPLORE_BUDGET as GENERATED_DEFAULT_EXPLORE_BUDGET, DEFAULT_PLANNER_PROMPT_SUFFIX as GENERATED_DEFAULT_PLANNER_PROMPT_SUFFIX } from '../../lib/preset-defaults.generated.js'
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, mkdirSync, mkdtempSync, writeFileSync, renameSync, unlinkSync, statSync, utimesSync } from 'node:fs'
 import { zstdCompressSync } from 'node:zlib'
-import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
+import { makeFixtureDir, resolveEvidencePath } from '../_shared/workspace-paths.mjs'
 import { createPathContext, prepareWriteTarget as prepareDraftPolicyWrite, resolveWorkspacePath, validateReadTarget } from '../../lib/path-policy.js'
 import { atomicCommit as commitDraftPair } from '../../lib/save-persistence.js'
 import { dirname, join, parse, relative, sep } from 'node:path'
@@ -212,6 +211,7 @@ const ptcGateEvents = (sid, payload) => [ptcStart(sid, 'extra_plan_gate', nested
 
 let pass = 0
 let fail = 0
+let skip = 0
 const output = createOutput({ argv: process.argv.slice(2) })
 function check(name, got, expected) {
   const okResult = JSON.stringify(got) === JSON.stringify(expected)
@@ -240,7 +240,13 @@ checkTrue('OUTPUT6 非法模式按合同报错', outputInvalid)
 
 // 收尾共享 runner 纯入口矩阵：导入不执行 main、不写 reports；失败统计依赖结构化结果，不扫描普通文本。
 const runnerReportsDir = join(dirname(HERE), 'reports')
-const runnerReportSnapshot = () => existsSync(runnerReportsDir) ? readdirSync(runnerReportsDir).sort() : null
+const runnerReportSnapshot = () => {
+  try { return readdirSync(runnerReportsDir).sort() } catch (error) {
+    if (error?.code === 'ENOENT') return null
+    if (error?.code === 'ENOTDIR') return 'not-directory'
+    throw error
+  }
+}
 const runnerReportsBefore = runnerReportSnapshot()
 const runnerModule = await import('./一键step测试.mjs')
 const runnerReportsAfter = runnerReportSnapshot()
@@ -360,6 +366,7 @@ const runnerChainScenarios = [
   },
   {
     name: 'RUNNER25 INCOMPLETE独立行正数先于非零退出→部分执行',
+    status: 1,
     produce: (producer) => {
       producer.emit('INCOMPLETE 2')
       producer.summary(1, 0, {})
@@ -368,13 +375,22 @@ const runnerChainScenarios = [
       parsed.stats !== null && parsed.stats.incomplete === 2 && parsed.incompleteCount === 2
       && classification === '部分执行',
   },
+  {
+    name: 'RUNNER25-CONTROL 非零且无INCOMPLETE→失败',
+    status: 1,
+    produce: (producer) => producer.summary(1, 0),
+    verify: (parsed, classification) =>
+      parsed.stats?.pass === 1 && parsed.stats.fail === 0 && parsed.incompleteCount === 0
+      && classification === '失败',
+  },
 ]
 for (const mode of runnerProducerModes) {
   for (const scenario of runnerChainScenarios) {
     const text = runnerProduceText(mode, scenario.produce)
     const parsed = runnerModule.parseAutoOutput(text)
-    const classification = runnerModule.classifyAuto({ timedOut: false, error: undefined, status: 0, ...parsed })
-    checkTrue(scenario.name + '（' + mode + '）', scenario.verify(parsed, classification, runnerModule.statsSummary({ status: 0, ...parsed })))
+    const result = { timedOut: false, error: undefined, status: scenario.status ?? 0, ...parsed }
+    const classification = runnerModule.classifyAuto(result)
+    checkTrue(scenario.name + '（' + mode + '）', scenario.verify(parsed, classification, runnerModule.statsSummary(result)))
   }
 }
 checkTrue('RUNNER26 生产parseAutoOutput/parseResult导出可用', typeof runnerModule.parseAutoOutput === 'function' && typeof runnerModule.parseResult === 'function')
@@ -1229,12 +1245,13 @@ for (const role of CHILD_MODE_ORACLE) {
     snapshot,
   }
   noServiceEvidence.push(evidence)
-  console.log('MOCK AR-mode no-service ' + JSON.stringify(evidence))
+  const failuresBefore = fail
   checkTrue(
     'AR-mode 无service仍绑定 ' + role.role,
     childResult === true &&
       isDeepStrictEqual(snapshot, [['sandbox/mode', { mode: role.mode, source: 'delegation' }]]),
   )
+  if (output.mode === 'full' || fail > failuresBefore) console.log('MOCK AR-mode no-service ' + JSON.stringify(evidence))
 }
 
 const runModeRejectCase = (label, agent, registry, expectedChild, expectedRole, expectedWarnings) => {
@@ -1262,7 +1279,7 @@ const runModeRejectCase = (label, agent, registry, expectedChild, expectedRole, 
     counts: { firstChild: first, secondChild: second, overrideCalls, warnings: warnings.length },
     snapshot,
   }
-  console.log('MOCK AR-mode reject ' + JSON.stringify(evidence))
+  const failuresBefore = fail
   checkTrue(
     'AR-mode ' + label + ' 不写入且次数/child/warn保持',
     first === expectedChild &&
@@ -1271,6 +1288,7 @@ const runModeRejectCase = (label, agent, registry, expectedChild, expectedRole, 
       snapshot.length === 0 &&
       warnings.length === expectedWarnings,
   )
+  if (output.mode === 'full' || fail > failuresBefore) console.log('MOCK AR-mode reject ' + JSON.stringify(evidence))
 }
 
 const modeMain = arAgent({ id: 'mode-reject-main', preset: 'extra-plan-executor' })
@@ -2878,6 +2896,7 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
   }
   syncBuiltinESMExports()
   const targetBindingOriginalCwd = process.cwd()
+  const targetBindingFailuresBefore = fail
   try {
     mkdirSync(targetBindingHome, { recursive: true })
     targetBindingWriteSession('seed', { inputTokens: 1, cacheReadTokens: 2, cacheWriteTokens: 3, outputTokens: 4 }, Date.parse('2026-10-22T00:20:00.000Z'))
@@ -2942,9 +2961,9 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const targetBindingRejected = usageArchiveModule.startupArchive(targetBindingContext, { archivePath: targetBindingWArchive, budgetMs: 5000, fsOps: targetBindingFsOps })
     const targetBindingRejectedAfter = targetBindingSnapshotSet()
     const targetBindingDiagnosticAfterRows = targetBindingRejectedAfter.diagnostic.exists ? readFileSync(targetBindingDiagnostic, 'utf8').split(String.fromCharCode(10)).filter(Boolean).map((line) => JSON.parse(line)) : []
-    checkTrue('G1-M2 H外W目标拒绝且不读写目标、不创建W锁（仅允许标准诊断）', targetBindingRejected.status === 'failed' && targetBindingRejected.reason === 'ROOT_ESCAPE' && targetBindingRejectedAfter.hArchive.sha256 === targetBindingRejectedBefore.hArchive.sha256 && targetBindingRejectedAfter.cwdArchive.sha256 === targetBindingRejectedBefore.cwdArchive.sha256 && targetBindingRejectedAfter.cwdLock.sha256 === targetBindingRejectedBefore.cwdLock.sha256 && targetBindingIo.read.length === 0 && targetBindingIo.write.length === 0 && targetBindingIo.publish.length === 0 && targetBindingIo.release.length === 0 && targetBindingIo.mkdir.length === 2 && targetBindingIo.mkdir.every((path) => path === dirname(targetBindingArchive)) && targetBindingIo.append.length === 1 && targetBindingIo.append[0] === targetBindingDiagnostic && targetBindingNativeWx.length === 0 && targetBindingDiagnosticAfterRows.length === targetBindingDiagnosticBeforeRows.length + 1 && targetBindingDiagnosticAfterRows.at(-1)?.reason === 'ROOT_ESCAPE' && targetBindingIo.read.every((path) => path !== targetBindingWArchive) && targetBindingIo.write.every((path) => path !== targetBindingWArchive) && targetBindingIo.publish.every((paths) => paths[0] !== targetBindingWArchive && paths[1] !== targetBindingWArchive) && targetBindingIo.release.every((path) => path !== targetBindingWArchive + '.lock') && targetBindingNativeWx.length === 0 && readFileSync(targetBindingArchive).equals(targetBindingHBeforeReject) && readFileSync(targetBindingWArchive).equals(targetBindingWBeforeReject) && readFileSync(targetBindingWLock).equals(targetBindingWLockBeforeReject))
+    checkTrue('G1-M2 H外W目标拒绝且不读写目标、不创建W锁（仅允许标准诊断）', targetBindingRejected.status === 'failed' && targetBindingRejected.reason === 'ROOT_ESCAPE' && targetBindingRejectedAfter.hArchive.sha256 === targetBindingRejectedBefore.hArchive.sha256 && targetBindingRejectedAfter.cwdArchive.sha256 === targetBindingRejectedBefore.cwdArchive.sha256 && targetBindingRejectedAfter.cwdLock.sha256 === targetBindingRejectedBefore.cwdLock.sha256 && targetBindingIo.read.length === 0 && targetBindingIo.write.length === 0 && targetBindingIo.publish.length === 0 && targetBindingIo.release.length === 0 && targetBindingIo.mkdir.length === 2 && targetBindingIo.mkdir.every((path) => path === dirname(targetBindingArchive)) && targetBindingIo.append.length === 1 && targetBindingIo.append[0] === targetBindingDiagnostic && targetBindingNativeWx.length === 0 && targetBindingDiagnosticAfterRows.length === targetBindingDiagnosticBeforeRows.length + 1 && targetBindingDiagnosticAfterRows.at(-1)?.reason === 'ROOT_ESCAPE' && targetBindingIo.read.every((path) => path !== targetBindingWArchive) && targetBindingIo.write.every((path) => path !== targetBindingWArchive) && targetBindingIo.publish.every((paths) => paths[0] !== targetBindingWArchive && paths[1] !== targetBindingWArchive) && targetBindingIo.release.every((path) => path !== targetBindingWArchive + '.lock') && readFileSync(targetBindingArchive).equals(targetBindingHBeforeReject) && readFileSync(targetBindingWArchive).equals(targetBindingWBeforeReject) && readFileSync(targetBindingWLock).equals(targetBindingWLockBeforeReject))
     const targetBindingRejectedObserved = { reads: targetBindingIo.read.slice(), writes: targetBindingIo.write.slice(), publishes: targetBindingIo.publish.slice(), releases: targetBindingIo.release.slice(), nativeWx: targetBindingNativeWx.slice() }
-    console.log('G1_STARTUP_TARGET_BINDING=' + JSON.stringify({ requested: { relative: targetBindingRelative, absolute: targetBindingArchive, rejected: targetBindingWArchive }, seed: targetBindingSeed, relativeNoChange: targetBindingRelativeNoChange, absoluteNoChange: targetBindingAbsoluteNoChange, busy: targetBindingBusy, changed: targetBindingChanged, rejected: targetBindingRejected, observed: { relativeNoChange: targetBindingRelativeObserved, absoluteNoChange: targetBindingAbsoluteObserved, busy: targetBindingBusyObserved, changed: targetBindingChangedObserved, rejected: targetBindingRejectedObserved }, inputs: targetBindingLogInputs, snapshots: { relativeNoChange: { before: targetBindingRelativeBefore, after: targetBindingRelativeAfter }, absoluteNoChange: { before: targetBindingAbsoluteBefore, after: targetBindingAbsoluteAfter }, busy: { before: targetBindingBusyBefore, after: targetBindingBusyAfter, lockBeforeSha256: targetBindingDigest(targetBindingBusyLockBefore), lockAfterSha256: targetBindingDigest(targetBindingBusyLockAfter) }, changed: { before: targetBindingChangedBefore, after: targetBindingChangedAfter }, rejected: { before: targetBindingRejectedBefore, after: targetBindingRejectedAfter } }, diagnostic: { beforeRows: targetBindingDiagnosticBeforeRows.length, afterRows: targetBindingDiagnosticAfterRows.length, lastReason: targetBindingDiagnosticAfterRows.at(-1)?.reason || null }, artifacts: { hArchive: targetBindingArchive, cwdArchive: targetBindingWArchive, cwdLock: targetBindingWLock, hArchiveSha256: targetBindingDigest(readFileSync(targetBindingArchive)), cwdArchiveSha256: targetBindingDigest(readFileSync(targetBindingWArchive)), cwdLockSha256: targetBindingDigest(readFileSync(targetBindingWLock)) } }))
+    if (output.mode === 'full' || fail > targetBindingFailuresBefore) console.log('G1_STARTUP_TARGET_BINDING=' + JSON.stringify({ requested: { relative: targetBindingRelative, absolute: targetBindingArchive, rejected: targetBindingWArchive }, seed: targetBindingSeed, relativeNoChange: targetBindingRelativeNoChange, absoluteNoChange: targetBindingAbsoluteNoChange, busy: targetBindingBusy, changed: targetBindingChanged, rejected: targetBindingRejected, observed: { relativeNoChange: targetBindingRelativeObserved, absoluteNoChange: targetBindingAbsoluteObserved, busy: targetBindingBusyObserved, changed: targetBindingChangedObserved, rejected: targetBindingRejectedObserved }, inputs: targetBindingLogInputs, snapshots: { relativeNoChange: { before: targetBindingRelativeBefore, after: targetBindingRelativeAfter }, absoluteNoChange: { before: targetBindingAbsoluteBefore, after: targetBindingAbsoluteAfter }, busy: { before: targetBindingBusyBefore, after: targetBindingBusyAfter, lockBeforeSha256: targetBindingDigest(targetBindingBusyLockBefore), lockAfterSha256: targetBindingDigest(targetBindingBusyLockAfter) }, changed: { before: targetBindingChangedBefore, after: targetBindingChangedAfter }, rejected: { before: targetBindingRejectedBefore, after: targetBindingRejectedAfter } }, diagnostic: { beforeRows: targetBindingDiagnosticBeforeRows.length, afterRows: targetBindingDiagnosticAfterRows.length, lastReason: targetBindingDiagnosticAfterRows.at(-1)?.reason || null }, artifacts: { hArchive: targetBindingArchive, cwdArchive: targetBindingWArchive, cwdLock: targetBindingWLock, hArchiveSha256: targetBindingDigest(readFileSync(targetBindingArchive)), cwdArchiveSha256: targetBindingDigest(readFileSync(targetBindingWArchive)), cwdLockSha256: targetBindingDigest(readFileSync(targetBindingWLock)) } }))
   } finally {
     process.chdir(targetBindingOriginalCwd)
     targetBindingNativeFs.openSync = targetBindingOriginalOpenSync
@@ -4225,34 +4244,15 @@ check('G2-F 摘要恰上限24000字符通过', g2SummaryExactResult.ok && format
 check('G2-F 摘要上限加1字符拒绝', !g2SummaryOverResult.ok && g2SummaryOverResult.error.includes('派遣摘要'), true)
 
 const g2Recovered = validateRealSavePlanContract(g2SummaryPair.plan, g2SummaryPair.checklist)
-const g2RecoveredScope = g2Recovered.ok ? {
-  tasks: g2Recovered.summary.tasks.map((task) => ({ id: task.id, files: task.files, executionGroup: task.executionGroup })),
-  groups: g2Recovered.summary.groups.map((group) => ({ group: group.group, members: group.members, groupDependsOn: group.groupDependsOn, initialState: group.initialState })),
-  reviewGroups: g2Recovered.summary.reviewGroups.map((group) => ({ reviewGroup: group.reviewGroup, checks: group.checks })),
-  checks: g2Recovered.summary.checks.map((checkItem) => ({ id: checkItem.id, coverage: checkItem.coverage })),
-} : null
-check('G2-G 父会话仅凭两份合成正文恢复两执行组两验收组共享检查', g2RecoveredScope !== null && g2RecoveredScope.tasks[0].files.includes('g2-synthetic/related.js') && g2RecoveredScope.groups[1].groupDependsOn[0] === 'G1' && g2RecoveredScope.reviewGroups.length === 2 && g2RecoveredScope.checks[0].coverage.tasks.length === 2, true)
-check('G2-G 恢复证据不依赖planner render且不冒充真实代理执行', g2RecoveredScope !== null && g2RenderedSummary.length === 1 && g2RecoveredScope.realAgentExecution !== true, true)
-function g2HandoffStatus(expectedTasks, expectedChecks, reports, sourceChanged) {
-  if (sourceChanged) return '需复验'
-  if (reports.tasks.some((id) => !expectedTasks.includes(id)) || reports.checks.some((id) => !expectedChecks.includes(id))) return 'FAIL'
-  if (new Set(reports.tasks).size !== reports.tasks.length || new Set(reports.checks).size !== reports.checks.length) return 'FAIL'
-  if (reports.tasks.length !== expectedTasks.length || reports.checks.length !== expectedChecks.length) return 'INCOMPLETE'
-  return 'PASS'
-}
-check('G2-G 漏任务或漏检查回报分类为INCOMPLETE', g2HandoffStatus([1, 2], [1, 2], { tasks: [1], checks: [1, 2] }, false), 'INCOMPLETE')
-check('G2-G 错误ID回报分类为FAIL', g2HandoffStatus([1, 2], [1, 2], { tasks: [1, 3], checks: [1, 2] }, false), 'FAIL')
-check('G2-G 矛盾/重复回报分类为FAIL', g2HandoffStatus([1, 2], [1, 2], { tasks: [1, 2], checks: [1, 1] }, false), 'FAIL')
-function g2ContradictionStatus(reports) {
-  const statuses = new Map()
-  for (const report of reports) {
-    if (statuses.has(report.id) && statuses.get(report.id) !== report.status) return 'FAIL'
-    statuses.set(report.id, report.status)
-  }
-  return 'PASS'
-}
-check('G2-G 同ID矛盾结论分类为FAIL', g2ContradictionStatus([{ id: 1, status: 'PASS' }, { id: 1, status: 'FAIL' }]), 'FAIL')
-check('G2-G 源变更回报分类为需复验', g2HandoffStatus([1, 2], [1, 2], { tasks: [1, 2], checks: [1, 2] }, true), '需复验')
+check(
+  'G2-G 父会话仅凭两份合成正文恢复两执行组两验收组共享检查',
+  g2Recovered.ok &&
+    g2Recovered.summary.tasks[0].files.includes('g2-synthetic/related.js') &&
+    g2Recovered.summary.groups[1].groupDependsOn[0] === 'G1' &&
+    isDeepStrictEqual(g2Recovered.summary.reviewGroups.map((group) => group.reviewGroup), ['R1', 'R2']) &&
+    isDeepStrictEqual(g2Recovered.summary.checks[0].coverage.tasks, [1, 2]),
+  true,
+)
 
 const g2FactoryFixture = makeFixtureDir({ label: 'step00-factory' })
 const g2FactoryEvidenceRoot = g2FactoryFixture.root
@@ -5829,8 +5829,6 @@ for (const [name, got, expected] of AS) check(name, got, expected)
       atomicCommit: () => { throw new Error('旧格式草稿不得转正') },
       getPathContext: () => createPathContext({ workspaceRoot: root, hostDataRoot: isolatedDshHome }),
     }).defineEditPlanDraft()
-    const legacyLineOf = (part) => draftLinesOf(legacyPlan).findIndex((line) => line.includes(part)) + 1
-    const locText = legacyLineOf('- 修改位置：') > 0 ? draftLinesOf(legacyPlan)[legacyLineOf('- 修改位置：') - 1] : ''
     const edited = await tool.execute({ path: planPath, edits: [{ jsonPath: 'tasks', value: [] }] }, exec)
     checkTrue('DRAFT-L191 旧 Markdown 草稿被拒绝且零写回', legacyPlan.startsWith('- 派遣说明：') && edited.status === 'not-saved' && edited.error.includes('草稿不是 spec 待修区格式') && edited.error.includes('请重新调用 save_plan') && edited.error.includes('本次未写入任何字节') && readFileSync(planPath, 'utf8') === legacyPlan && readFileSync(checkPath, 'utf8') === legacyCheck && draftNamesOf(home).join('|') === 'draft')
   }
@@ -6114,9 +6112,6 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftPairMissingResult = await draftPairMissingTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftPairMissingName, edits: [{ jsonPath: 'tasks[0].expectations', value: ['配对卷缺失用例的任务级期望'] }] }, draftExecOf(draftPairMissingRoot))
   checkTrue('DRAFT23 配对草稿缺失 → not-saved 且错误含「封装损坏、缺卷」、方案草稿零写回、无正式工件', draftPairMissingResult !== null && typeof draftPairMissingResult === 'object' && draftPairMissingResult.status === 'not-saved' && String(draftPairMissingResult.error).includes('待修区封装损坏、缺卷或两卷不匹配') && readFileSync(join(draftPairMissingDir, draftPairMissingName), 'utf8') === draftPairMissingTexts.planText && !existsSync(join(draftPairMissingDir, draftPairMissingCheckName)) && draftPairMissingTools.io.length === 0 && draftNamesOf(join(draftPairMissingRoot, draftSavePlanDir)).join('|') === 'draft')
   // DRAFT24 源核实失败：草稿正文的修改点指向不存在的路径，合同校验仍通过 → 源核实失败（草稿已写回保留、不转正）。
-  const draftSourceFailPair = g2Pair({ tasks: [g2Task(1, { mainFile: 'g2-synthetic/draft-missing-source.js', fileOperation: '修改' })] })
-  const draftSourceFailPlan = g2Pad(draftSourceFailPair.plan)
-  const draftSourceFailChecklist = g2Pad(draftSourceFailPair.checklist)
   const draftSourceFailRoot = makeWTemp('dsh-plan-draft-source-fail')
   const draftSourceFailTools = draftToolsFor(draftSourceFailRoot, draftSavePlanDir)
   const draftSourceFailDir = join(draftSourceFailRoot, draftSavePlanDir, 'draft')
@@ -6600,6 +6595,9 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     let rejectCode = ''
     try { resolveWorkspacePath(uncContext, uncRoot.replace('fixture-share', 'other-share') + 'notes.md') } catch (error) { rejectCode = error.code }
     checkTrue('DRAFT38 UNC 共享根保持原意并拒绝不同共享（仅词法，不访问网络）', resolveWorkspacePath(uncContext, uncRoot).path === uncRoot && resolveWorkspacePath(uncContext, uncChild).path === uncChild && rejectCode === 'ROOT_ESCAPE')
+  } else {
+    skip += 1
+    output.marker('SKIP', { id: 'DRAFT38', reason: '仅 Windows 执行 UNC 词法检查' })
   }
   // ⑩ 清理本块临时根。
   const draftRoots = [...repairRoots, draftFailRoot, draftEscapeRoot, draftNullRoot, draftEditRoot, draftMarkerRoot, draftMarkerEditRoot, draftPairMissingRoot, draftSourceFailRoot, draftEvidenceRoot, draftPromoteFailRoot, draftCheckEditRoot, ...draftXorRoots, draftEmptyEditsRoot, draftDumpFailRoot, draftWriteBackFailRoot, closedLoopRoot]
@@ -6607,7 +6605,6 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   checkTrue('DRAFT22 测毕清理本块临时工作区根（makeWTemp 各场景目录不再存在）', draftRoots.every((root) => !existsSync(root)))
 }
 
-let dispatchSeriesChecks = 0
 function runDispatchSeries(ev) {
   const cdStart = (name, sid, argsObj) => ({ type: ev.start, data: { rootCallId: 'r1', parentCallId: 'pc1', subCallId: sid, name, arguments: argsObj } })
   const cdEnd = (sid, text, isError = false) => ({ type: ev.end, data: { rootCallId: 'r1', parentCallId: 'pc1', subCallId: sid, name: 'extra_plan_gate', arguments: {}, isError, content: [{ type: 'text', text }] } })
@@ -6724,7 +6721,6 @@ for (const [name, events, skip, expected] of CUCODE) {
   check(name, toolCallsSinceUser(events, skip), expected)
 }
 
-  dispatchSeriesChecks += FC.length + CC.length + CUCODE.length
 }
 runDispatchSeries({ start: 'tool/ptc-dispatch-start', end: 'tool/ptc-dispatch' })
 
@@ -7736,7 +7732,7 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
       m8RestoreScanObserver()
       const m8CliUnauthorizedAfterSnapshot = m8CliSnapshot()
       m8CliUnauthorizedRejectedTrace = m8CliRejectedTraceFor(m8CliUnauthorizedScanBefore, m8CliUnauthorizedIo, m8CliUnauthorized, m8CliUnauthorizedBeforeSnapshot, m8CliUnauthorizedAfterSnapshot)
-      checkTrue('M10 CLI --compare无授权目标拒绝且不读取W/H数据、不进入扫描', m8CliUnauthorized.exit === 1 && m8CliUnauthorized.lines.some((line) => line.includes('失败')) && m8CliUnauthorizedIo.read === 0 && m8CliUnauthorizedIo.stat === 0 && m8CliUnauthorizedIo.write === 0 && m8CliUnauthorizedScanIo.readdir === 0 && m8CliUnauthorizedScanIo.stat >= 0 && m8CliUnauthorizedScanIo.blocked === 0 && m8CliRejectedScanMatches(m8CliUnauthorizedRejectedTrace.scan, m8CliRejectedExpectedStats.unauthorized, m8CliRejectedScanExpectedReads) && m8CliSnapshotsStable(m8CliUnauthorizedRejectedTrace))
+      checkTrue('M10 CLI --compare无授权目标拒绝且不读取W/H数据、不进入扫描', m8CliUnauthorized.exit === 1 && m8CliUnauthorized.lines.some((line) => line.includes('失败')) && m8CliUnauthorizedIo.read === 0 && m8CliUnauthorizedIo.stat === 0 && m8CliUnauthorizedIo.write === 0 && m8CliUnauthorizedScanIo.readdir === 0 && m8CliUnauthorizedScanIo.blocked === 0 && m8CliRejectedScanMatches(m8CliUnauthorizedRejectedTrace.scan, m8CliRejectedExpectedStats.unauthorized, m8CliRejectedScanExpectedReads) && m8CliSnapshotsStable(m8CliUnauthorizedRejectedTrace))
       const m8CliRejectedLogStatCounterexample = { ...m8CliMissingTargetRejectedTrace.scan, stat: [...m8CliMissingTargetRejectedTrace.scan.stat, m8CliLog] }
       checkTrue('M10 拒绝窗口多一次夹具日志stat对照使允许谓词失效', !m8CliRejectedScanMatches(m8CliRejectedLogStatCounterexample, m8CliRejectedExpectedStats.missingTarget))
       m8CliRejectedScanTrace = {
@@ -7850,37 +7846,59 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
       && b5Text(outcome).includes('① 扫描两次输出逐字一致（确定性）: FAIL')), b5Determinism.map(({ outcome, reads }) => [outcome.exit, reads]))
     checkTrue('第五批 M10 两种输出、确定性失败均不改账本和合成日志', b5Before === JSON.stringify(b5Snapshot()) && m8CliIoDelta(b5IoBefore).write === 0 && !existsSync(m8CliLedger + '.lock'))
 
-    const m8CliEvidenceDir = mkdtempSync(join(runnerReportsDir, 'task3-g3-m10-cli-io-'))
-    const m8CliEvidencePath = join(m8CliEvidenceDir, 'io.json')
-    writeFileSync(m8CliEvidencePath, JSON.stringify({
-      command: 'DSH_INSTALL_ROOT=C:/Users/Administrator/AppData/Roaming/npm node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-00-全流程回归.mjs --output-mode=full',
-      target: fileURLToPath(new URL('./step-00-全流程回归.mjs', import.meta.url)),
-      evidencePath: m8CliEvidencePath,
-      targetSha256: sha256Text(readFileSync(fileURLToPath(new URL('./step-00-全流程回归.mjs', import.meta.url)), 'utf8')),
-      dshInstallRoot: process.env.DSH_INSTALL_ROOT || '',
-      io: {
-        authorizedH: { reads: m8AuthorizedHReads, stats: m8AuthorizedHStats, writes: m8AuthorizedHWrites },
-        authorizedWMain: { reads: m8WMainReads, stats: m8WMainStats, counts: m8WMainIo },
-        authorizedHMain: { reads: m8HostMainReads, stats: m8HostMainStats, counts: m8HostMainIo },
-        cliLedger: { reads: m8CliIo.reads, stats: m8CliIo.stats, writes: m8CliIo.writes },
-        overlapDirect: m8OverlapDirectEvidence,
-        equalScan: m8CliEqualScanTrace,
-        rejectedScan: m8CliRejectedScanTrace,
-      },
-      snapshots: {
-        cliEqualBefore: { sha256: sha256Text(m8CliLedgerBefore.toString('utf8')), bytes: m8CliLedgerBefore.length, mtimeMs: m8CliLedgerBeforeStat.mtimeMs, wEntries: m8CliWBeforeEntries, hEntries: m8CliHBeforeEntries },
-        cliEqualAfter: { sha256: sha256Text(m8CliEqualAfterText), bytes: Buffer.byteLength(m8CliEqualAfterText, 'utf8'), mtimeMs: m8CliEqualAfterStat.mtimeMs, wEntries: m8CliEqualAfterWEntries, hEntries: m8CliEqualAfterHEntries },
-        scanLogBefore: { sha256: sha256Text(m8CliLogBefore.toString('utf8')), bytes: m8CliLogBefore.length, mtimeMs: m8CliLogBeforeStat.mtimeMs, entries: m8CliLogBeforeEntries },
-        scanLogAfter: { sha256: sha256Text(m8CliLogAfter.toString('utf8')), bytes: m8CliLogAfter.length, mtimeMs: m8CliLogAfterStat.mtimeMs, entries: m8CliLogAfterEntries },
-      },
-      cliStatuses: { equal: m8CliEqual.exit, missingRoot: m8CliMissingRoot.exit, missingTarget: m8CliMissingTarget.exit, unauthorized: m8CliUnauthorized.exit, difference: m8CliDiff.exit, deterministicFailure: m8CliDeterministic.exit, clean: m8CliClean.exit, mixed: m8CliMixed.exit },
-      cliOutputs: { clean: m8CliClean.lines, mixed: m8CliMixed.lines, unauthorized: m8CliUnauthorized.lines },
-    }, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' })
-    console.log('M10 IO evidence: ' + m8CliEvidencePath)
+    let evidencePhase = '验证报告父目录'
+    let evidencePath = runnerReportsDir
+    let m8CliEvidenceDir
+    try {
+      const resolveReports = () => resolveEvidencePath('reports', { evidenceRoot: 'pe-test' })
+      const reportsDir = resolveReports()
+      evidencePhase = '创建报告父目录'
+      mkdirSync(reportsDir, { recursive: true })
+      evidencePhase = '创建本次采证目录'
+      m8CliEvidenceDir = mkdtempSync(join(resolveReports(), 'task3-g3-m10-cli-io-'))
+      const m8CliEvidencePath = join(m8CliEvidenceDir, 'io.json')
+      evidencePath = m8CliEvidencePath
+      evidencePhase = '写入 io.json'
+      writeFileSync(m8CliEvidencePath, JSON.stringify({
+        command: 'DSH_INSTALL_ROOT=C:/Users/Administrator/AppData/Roaming/npm node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-00-全流程回归.mjs --output-mode=full',
+        target: fileURLToPath(new URL('./step-00-全流程回归.mjs', import.meta.url)),
+        evidencePath: m8CliEvidencePath,
+        targetSha256: sha256Text(readFileSync(fileURLToPath(new URL('./step-00-全流程回归.mjs', import.meta.url)), 'utf8')),
+        dshInstallRoot: process.env.DSH_INSTALL_ROOT || '',
+        io: {
+          authorizedH: { reads: m8AuthorizedHReads, stats: m8AuthorizedHStats, writes: m8AuthorizedHWrites },
+          authorizedWMain: { reads: m8WMainReads, stats: m8WMainStats, counts: m8WMainIo },
+          authorizedHMain: { reads: m8HostMainReads, stats: m8HostMainStats, counts: m8HostMainIo },
+          cliLedger: { reads: m8CliIo.reads, stats: m8CliIo.stats, writes: m8CliIo.writes },
+          overlapDirect: m8OverlapDirectEvidence,
+          equalScan: m8CliEqualScanTrace,
+          rejectedScan: m8CliRejectedScanTrace,
+        },
+        snapshots: {
+          cliEqualBefore: { sha256: sha256Text(m8CliLedgerBefore.toString('utf8')), bytes: m8CliLedgerBefore.length, mtimeMs: m8CliLedgerBeforeStat.mtimeMs, wEntries: m8CliWBeforeEntries, hEntries: m8CliHBeforeEntries },
+          cliEqualAfter: { sha256: sha256Text(m8CliEqualAfterText), bytes: Buffer.byteLength(m8CliEqualAfterText, 'utf8'), mtimeMs: m8CliEqualAfterStat.mtimeMs, wEntries: m8CliEqualAfterWEntries, hEntries: m8CliEqualAfterHEntries },
+          scanLogBefore: { sha256: sha256Text(m8CliLogBefore.toString('utf8')), bytes: m8CliLogBefore.length, mtimeMs: m8CliLogBeforeStat.mtimeMs, entries: m8CliLogBeforeEntries },
+          scanLogAfter: { sha256: sha256Text(m8CliLogAfter.toString('utf8')), bytes: m8CliLogAfter.length, mtimeMs: m8CliLogAfterStat.mtimeMs, entries: m8CliLogAfterEntries },
+        },
+        cliStatuses: { equal: m8CliEqual.exit, missingRoot: m8CliMissingRoot.exit, missingTarget: m8CliMissingTarget.exit, unauthorized: m8CliUnauthorized.exit, difference: m8CliDiff.exit, deterministicFailure: m8CliDeterministic.exit, clean: m8CliClean.exit, mixed: m8CliMixed.exit },
+        cliOutputs: { clean: m8CliClean.lines, mixed: m8CliMixed.lines, unauthorized: m8CliUnauthorized.lines },
+      }, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' })
+      console.log('M10 IO evidence: ' + m8CliEvidencePath)
+    } catch (error) {
+      let cleanupFailure = null
+      if (m8CliEvidenceDir !== undefined) {
+        try {
+          rmSync(m8CliEvidenceDir, { recursive: true, force: true })
+        } catch (cleanupError) {
+          cleanupFailure = { path: m8CliEvidenceDir, error: cleanupError?.stack ?? String(cleanupError) }
+        }
+      }
+      check('M10 IO 证据落盘', { phase: evidencePhase, path: evidencePath, error: error?.stack ?? String(error), cleanupFailure }, '成功写入 io.json')
+    }
   } finally {
     rmSync(m8CliFixtureDir, { recursive: true, force: true })
   }
 }
 
-output.summary(pass, fail)
-process.exit(fail === 0 ? 0 : 1)
+output.summary(pass, fail, { skip })
+process.exitCode = fail === 0 ? 0 : 1

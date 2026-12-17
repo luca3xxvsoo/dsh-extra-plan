@@ -1,18 +1,14 @@
 #!/usr/bin/env node
-// step-00-宿主耦合边界围栏.mjs — 宿主耦合边界静态围栏（纯 W 静态能力：默认只读扫描 + 打印结论）
-// 硬约束：只 import 内置模块；不 import @deepseek-ai/*；不 spawn 子进程；默认路径不写盘；
-//         不依赖 DSH_INSTALL_ROOT / host-preload / preload 注入的环境；默认不解析选项，仅识别 --update 与 --print-doc。
-//         --update 是唯一写盘路径且只回写观测型基线字段（策略型只能人工改）；--print-doc 只打印台账 ⑯ 数值表。
-// 输出合同：默认路径末行严格匹配 ^通过 (\d+), 失败 (\d+)$；失败数 > 0 时退出码 1，否则 0。
-import { chmodSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+// 宿主边界静态围栏：仅使用 Node 内置模块，纯 W；扫描和 --print-doc 只读。
+// --update 只回写本脚本的观测型字段；默认失败详情有上限，--full 保留完整详情。
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
-// 扫描范围：index.js 与 lib 下全部 .js（递归）。lib/host/ 前缀（含 lib/host 文件本身）在 R1／R2／R3／R4／R6／R7／R8／R9 一律免检（A 阶段合法耦合目录；R7 的 lib/host 导出登记表是它自身的封闭约束，与免检不冲突）；
-// R5 不扫全量文件，只按零触点清单逐文件判定，lib/host/ 不得被该清单吸收。
-const HOST_SCOPE_FILE = 'lib/host'
+// 扫描 index.js 与 lib/**/*.js；宿主文件的导出登记仍由 R7 核对。
+// R5 只核对零触点清单，宿主文件不应进入该清单。
 const HOST_SCOPE_PREFIX = 'lib/host/'
 
 // R6 正则族：exec 对象接触守卫（对象级口径：覆盖成员访问/计算成员/解构/展开/遍历五类形态，只跑在剥离注释与字符串后的代码上）。
@@ -26,13 +22,7 @@ const R6_FORMS = [
   { form: 'iterate', re: /Object\.(?:keys|values|entries)\s*\(\s*exec\b|\b(?:in|of)\s+exec(?![\.\w$])/g },
 ]
 
-// R7：lib/host 导出封闭白名单——非 host 文件只能导入登记导出，lib/host 新增导出必须人工登记（策略型字段只能人工改，--update 永不回写）。
-// 导入提取跑在 stripNonCode 之后的整文上（注释与字符串已剥离、与原文等长等行）：语句起点由 R7_HOST_IMPORT_RE 定位，
-// 子句按括号深度走查到 from，说明符回读原文同一偏移；覆盖命名导入（含 as 别名、可跨行）、默认导入、命名空间导入、
-// 副作用导入与再导出五种形式；export * from 记为不可登记形态。说明符 './host/x.js' 与 '../host/x.js' 一律归一为 lib/host/x.js。
-const R7_HOST_IMPORT_RE = /(?:^|[\n;])[ \t]*(import|export)\b/g
-// 导出提取：覆盖 export const/let/var/class/function 声明，含 async function 与 function* 生成器两种函数形态。
-const R7_HOST_EXPORT_RE = /export\s+(?:async\s+)?(?:const|function\s*\*?|class|let|var)\s+([A-Za-z_$][\w$]*)/g
+// R7：导出须完整登记；非宿主引用还受内部独占及按名登记限制。
 
 // R3 观测正则族：ctx 成员访问 + inject 数组声明二元组计数（跑在剥离注释与字符串后的代码行上，与 R6 同口径）。
 // 注意：ctx 正则只产观测事实（r3Hits.ctx：供 --update 回写、R5 判红与位置对照），不参与 R3 的 ctx 判定——ctx 判据见 collectCtxSites 与 BASELINE.R3.allowedCtx；
@@ -50,8 +40,7 @@ const R3_RULES = [
 // BASELINE.R9.fdPositionMethods 必须与 FS_FD_METHODS 逐项同值。
 const FS_PATH_METHODS = ['readFileSync', 'writeFileSync', 'appendFileSync', 'readdirSync', 'mkdirSync', 'rmSync', 'unlinkSync', 'statSync', 'lstatSync', 'existsSync', 'openSync', 'copyFileSync', 'renameSync', 'createReadStream', 'createWriteStream', 'cpSync', 'realpathSync']
 const FS_FD_METHODS = ['closeSync', 'fchmodSync', 'fchownSync', 'fdatasyncSync', 'fstatSync', 'fsyncSync', 'ftruncateSync', 'futimesSync', 'readSync', 'writeSync']
-// fs 调用三形态：裸名 readFileSync( ／ fs.statSync( ／ ops.writeFileSync( ／ fsOps.readFileSync(（成员形态兼容 ?. 可选链）。
-// 只跑在剥码行上：字符串与注释里的同名文本不产生记录。第一实参区间同样在剥码行上定界、原文按等长偏移回读。
+// 在等长代码投影上定位 fs 调用，首实参从完整源码区间提取。
 const FS_CALL_RE = new RegExp('(?<![\\w$.])(?:(?:fs|ops|fsOps)\\s*\\??\\.\\s*)?(' + FS_PATH_METHODS.concat(FS_FD_METHODS).join('|') + ')\\s*\\(', 'g')
 // node:path 构造族：这几个 callee 的产物是「当场构造的路径」，不算授权函数产物，归 computed。
 const PATH_BUILDER_CALLEES = ['join', 'resolve', 'dirname', 'basename', 'normalize', 'relative', 'parse', 'format']
@@ -60,24 +49,22 @@ const ENV_DOT_RE = /process\.env\s*\.\s*([A-Za-z_$][\w$]*)/g
 const ENV_BRACKET_RE = /process\.env\s*\[/g
 // 宿主根标识符：裸引用判红，obj.dshHomePath 成员访问不产生（前置断言排除 . 与词字符）。
 const HOST_IDENTIFIER_RE = /(?<![\w$.])(dshHomePath|dshDataRoot)\b/g
-// pathContext 对象字面量：同一行内 pathContext 紧跟 = 或 : 与 {，且花括号内出现三个宿主根键之一才算。
-const PATH_CONTEXT_LITERAL_RE = /(?<![\w$.])pathContext\s*[=:]\s*\{([^{}]*)\}/g
+// pathContext 对象构造按对象键记事实。
+const PATH_CONTEXT_LITERAL_RE = /(?<![\w$.])pathContext\s*[=:]\s*\{/g
 const PATH_CONTEXT_KEYS = ['workspaceRoot', 'hostDataRoot', 'hostCapabilities']
 
-// 纯函数：从剥码文本第 start 个字符起切出第一实参区间（按括号深度走查到同级 , 或 )）。
+// 在剥码文本上按嵌套分隔到达首实参末尾；未闭合不作为授权形态。
 function firstArgRange(code, start) {
-  let depth = 0
-  let index = start
-  while (index < code.length) {
-    const char = code[index]
-    if (char === '(' || char === '[' || char === '{') depth += 1
-    else if (char === ')' || char === ']' || char === '}') {
-      if (depth === 0) return { start: start, end: index }
-      depth -= 1
-    } else if (char === ',' && depth === 0) return { start: start, end: index }
-    index += 1
+  const closing = []
+  for (let index = start; index < code.length; index += 1) {
+    const ch = code[index]
+    if (ch === '(' || ch === '[' || ch === '{') closing.push({ '(': ')', '[': ']', '{': '}' }[ch])
+    else if (ch === ')' || ch === ']' || ch === '}') {
+      if (closing.length === 0) return { end: index, complete: ch === ')' }
+      if (closing.pop() !== ch) return { end: index, complete: false }
+    } else if (ch === ',' && closing.length === 0) return { end: index, complete: true }
   }
-  return { start: start, end: code.length }
+  return { end: code.length, complete: false }
 }
 
 // 纯函数：从第 openIndex 个左花括号按深度走查到匹配的右花括号（跨行）；越界或未闭合一律返回到文本末尾。
@@ -179,43 +166,23 @@ function collectCtxSites(codeText, allowedMarks) {
   return sites
 }
 
-// 纯函数：原文引号串定界（process.env['NAME'] 形态：剥码后只剩骨架，名字按等长偏移回读原文）。
-function quotedNameAt(text, at) {
-  let index = at
-  while (index < text.length && (text[index] === ' ' || text[index] === '\t')) index += 1
-  const quote = text[index]
-  if (quote !== "'" && quote !== '"' && quote !== '`') return null
-  let name = ''
-  index += 1
-  while (index < text.length && text[index] !== quote) {
-    if (text[index] === '\\') {
-      name += text[index + 1] === undefined ? '' : text[index + 1]
-      index += 2
-      continue
-    }
-    name += text[index]
-    index += 1
-  }
-  if (index >= text.length) return null
-  return name
-}
 
-// 纯函数：第一实参五形态分类 —— literal（引号串／模板串）／member（裸标识符点链）／variable（裸标识符）／
-// call（裸标识符后紧跟 (，回读 callee 名；node:path 构造族归 computed）／computed（其余一切表达式）。
-// argCode 是剥码后的实参文本，argRaw 是原文同一偏移的实参文本（判字面量用，剥码后字符串已是空格）。
-function classifyPathArg(argCode, argRaw) {
-  const code = String(argCode).trim()
-  const raw = String(argRaw).trim()
-  if (raw.length === 0) return { form: 'literal', callee: '' }
-  if (raw.charAt(0) === "'" || raw.charAt(0) === '"' || raw.charAt(0) === '`') return { form: 'literal', callee: '' }
-  if (/^[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)+$/.test(code)) return { form: 'member', callee: '' }
-  if (/^[A-Za-z_$][\w$]*$/.test(code)) return { form: 'variable', callee: '' }
-  const call = /^([A-Za-z_$][\w$]*)\s*\(/.exec(code)
-  if (call !== null) {
-    if (PATH_BUILDER_CALLEES.indexOf(call[1]) >= 0) return { form: 'computed', callee: call[1] }
-    return { form: 'call', callee: call[1] }
+// 首实参必须整个表达式符合登记形态；注释及排版不改变分类。
+function classifyPathArg(argRaw, complete) {
+  const computed = { form: 'computed', callee: '' }
+  if (!complete) return computed
+  const lexed = lexSource(argRaw)
+  const tokens = tokensOf(lexed)
+  const at = (index) => tokens[index]?.text
+  if (tokens.length === 0) return computed
+  if (tokens.length === 1 && ['string', 'template'].includes(tokens[0].kind)) return { form: 'literal', callee: '' }
+  if (tokens.length === 1 && tokens[0].kind === 'word') return { form: 'variable', callee: '' }
+  if (tokens[0].kind === 'word' && tokens.length >= 3 && tokens.length % 2 === 1 &&
+      tokens.slice(1).every((token, index) => index % 2 === 0 ? ['.', '?.'].includes(token.text) : token.kind === 'word')) return { form: 'member', callee: '' }
+  if (tokens[0].kind === 'word' && at(1) === '(' && matchingToken(tokens, 1) === tokens.length - 1 && !PATH_BUILDER_CALLEES.includes(at(0))) {
+    return { form: 'call', callee: at(0) }
   }
-  return { form: 'computed', callee: '' }
+  return computed
 }
 
 const BASELINE = {
@@ -328,8 +295,9 @@ const BASELINE = {
     allowedFiles: [],
   },
   R7: {
-    // lib/host 导出封闭白名单：allowedExports 是策略型（16 文件导出名逐项现抽取后人工登记，--update 永不回写）；
-    // imports 是观测型（非 host 文件从 lib/host 导入的 hostFile:name 多重集，--update 从扫描事实回写）。
+    // allowedExports 统一登记声明；internalOnlyFiles 禁止非宿主引用，不增加对外许可。
+    // imports 是可回写的非宿主导入观测。
+    internalOnlyFiles: ['lib/host/scope-registry.js'],
     allowedExports: {
       'lib/host/paths.js': ['rootFact', 'documentFact', 'sameRoot', 'pathRootsOverlap', 'profileFacts', 'hostCapabilitiesOf', 'pathContextFor', 'settingsPathContext', 'installAnchorOf'],
       'lib/host/services.js': ['SERVICES', 'SERVICE_KEYS', 'SERVICE_COUNT', 'serviceGet', 'serviceGetUncaught', 'serviceGetOrProperty', 'probeService', 'hasService', 'configEditorOf', 'dshHomeProviderOf', 'appReadyOf', 'userQuestionsOf'],
@@ -347,6 +315,7 @@ const BASELINE = {
       'lib/host/agent-preset.js': ['loadAgentPresetAdapter'],
       'lib/host/agent-identity.js': ['targetAgentPresetOf'],
       'lib/host/prune-state.js': ['pruneStateOf'],
+      'lib/host/scope-registry.js': ['registerScope', 'rawScopeOf', 'rootTokenOf', 'rootOfToken'],
     },
     imports: {
       'lib/agent-runtime.js': ['lib/host/tools.js:toolSchemas', 'lib/host/tools.js:toolsServiceOf', 'lib/host/port.js:scopedPortOf'],
@@ -412,7 +381,7 @@ const BASELINE = {
       'lib/runtime-diagnostics.js': ['appendFileSync/variable', 'mkdirSync/member'],
       'lib/save-persistence.js': ['closeSync/variable', 'existsSync/member', 'existsSync/member', 'existsSync/member', 'existsSync/member', 'existsSync/member', 'existsSync/variable', 'fstatSync/variable', 'lstatSync/member', 'lstatSync/variable', 'mkdirSync/variable', 'mkdirSync/variable', 'openSync/variable', 'readFileSync/member', 'readFileSync/member', 'renameSync/member', 'renameSync/member', 'renameSync/variable', 'unlinkSync/member', 'unlinkSync/variable', 'unlinkSync/variable', 'writeFileSync/member', 'writeFileSync/member', 'writeFileSync/variable'],
       'lib/save-source-verification.js': ['readFileSync/member', 'statSync/variable', 'closeSync/variable', 'fstatSync/variable', 'openSync/variable', 'readSync/variable'],
-      'lib/usage-ledger.js': ['appendFileSync/member', 'closeSync/variable', 'closeSync/variable', 'fstatSync/variable', 'lstatSync/member', 'mkdirSync/member', 'openSync/variable', 'openSync/variable', 'readFileSync/call', 'readFileSync/variable', 'readFileSync/variable', 'readSync/variable', 'renameSync/variable', 'statSync/call', 'statSync/call', 'unlinkSync/member', 'unlinkSync/variable', 'writeFileSync/variable', 'writeSync/variable'],
+      'lib/usage-ledger.js': ['appendFileSync/member', 'closeSync/variable', 'closeSync/variable', 'fstatSync/variable', 'lstatSync/member', 'mkdirSync/member', 'openSync/variable', 'openSync/variable', 'readFileSync/call', 'readFileSync/variable', 'readFileSync/variable', 'readSync/variable', 'renameSync/variable', 'statSync/call', 'statSync/call', 'unlinkSync/member', 'unlinkSync/variable', 'writeFileSync/variable', 'writeSync/variable', 'renameSync/member'],
     },
   },
 }
@@ -438,6 +407,7 @@ const POLICY_FIELDS = [
   ['R5', 'zeroTouchFiles'],
   ['R6', 'allowedFiles'],
   ['R7', 'allowedExports'],
+  ['R7', 'internalOnlyFiles'],
   ['R8', 'forbiddenSpecifiers'],
   ['R8', 'forbiddenIdentifiers'],
   ['R8', 'allowedEnvReads'],
@@ -535,361 +505,364 @@ function isScannedPath(file) {
 }
 
 function isHostScoped(file) {
-  return file === HOST_SCOPE_FILE || file.startsWith(HOST_SCOPE_PREFIX)
+  return file.startsWith(HOST_SCOPE_PREFIX)
 }
 
-function isImportLine(line) {
-  return /^\s*import\b/.test(line) || /\bfrom\s*['"]/.test(line) || /\bimport\s*\(\s*['"]/.test(line)
-}
-
-// ── R6 扫描前置：剥离注释与字符串字面量 ─────────────────────────────────────────────────
-// exec 形状守卫必须只看代码：index.js 的错误文案字符串里含 "exec.signal"、注释里含 exec.arguments，
-// 这些都不是直读。剥离用空格占位（换行原样保留），因此行号与报错原文仍可直接对照源码。
-// 覆盖：行注释 //、块注释 /* */、单引号／双引号字符串、模板字符串（模板串内 ${} 表达式整体跳过）；
-// 另按「前一个有效字符/关键字」识别正则字面量，避免 /['"]/ 这类正则里的引号被误当字符串起点而吞掉后续代码。
+// 共用等长代码投影及字面量区间；只覆盖围栏使用的词法关系，不执行源码。
 const REGEX_START_CHARS = '(,=:[!&|?{};+-*%<>^~'
-const REGEX_START_WORDS = ['return', 'typeof', 'case', 'in', 'of', 'do', 'else', 'yield', 'await', 'void', 'delete', 'new', 'instanceof', 'default']
+const REGEX_START_WORDS = ['return', 'typeof', 'case', 'in', 'of', 'do', 'else', 'yield', 'await', 'void', 'delete', 'new', 'instanceof', 'default', 'throw']
 
-function isRegexStart(source, at) {
+function isRegexStart(code, at, literalEnds) {
   let index = at - 1
-  while (index >= 0 && (source[index] === ' ' || source[index] === '\t' || source[index] === '\r' || source[index] === '\n')) index -= 1
-  if (index < 0) return true
-  if (REGEX_START_CHARS.indexOf(source[index]) >= 0) return true
-  if (!/[A-Za-z0-9_$]/.test(source[index])) return false
-  const end = index + 1
-  while (index >= 0 && /[A-Za-z0-9_$]/.test(source[index])) index -= 1
-  return REGEX_START_WORDS.indexOf(source.slice(index + 1, end)) >= 0
-}
-
-// 纯函数：返回与入参等长等行数的「只剩代码」文本（注释、字符串、模板串、正则字面量全部换成空格）。
-function stripNonCode(text) {
-  const source = String(text === undefined || text === null ? '' : text)
-  const blank = (char) => (char === '\n' || char === '\r' ? char : ' ')
-  const out = []
-  let index = 0
-  while (index < source.length) {
-    const char = source[index]
-    const next = index + 1 < source.length ? source[index + 1] : ''
-    if (char === '/' && next === '/') {
-      while (index < source.length && source[index] !== '\n') {
-        out.push(' ')
-        index += 1
-      }
-      continue
-    }
-    if (char === '/' && next === '*') {
-      out.push(' ', ' ')
-      index += 2
-      while (index < source.length && !(source[index] === '*' && source[index + 1] === '/')) {
-        out.push(blank(source[index]))
-        index += 1
-      }
-      if (index < source.length) {
-        out.push(' ', ' ')
-        index += 2
-      }
-      continue
-    }
-    if (char === '/' && isRegexStart(source, index)) {
-      out.push(' ')
-      index += 1
-      let inClass = false
-      while (index < source.length) {
-        const cur = source[index]
-        if (cur === '\\') {
-          out.push(' ')
-          index += 1
-          if (index < source.length) {
-            out.push(blank(source[index]))
-            index += 1
-          }
-          continue
-        }
-        if (cur === '\n') break
-        if (cur === '[') inClass = true
-        if (cur === ']') inClass = false
-        out.push(' ')
-        index += 1
-        if (cur === '/' && !inClass) break
-      }
-      continue
-    }
-    if (char === "'" || char === '"' || char === '`') {
-      const quote = char
-      out.push(' ')
-      index += 1
-      while (index < source.length) {
-        const cur = source[index]
-        if (cur === '\\') {
-          out.push(' ')
-          index += 1
-          if (index < source.length) {
-            out.push(blank(source[index]))
-            index += 1
-          }
-          continue
-        }
-        if (cur === quote) {
-          out.push(' ')
-          index += 1
-          break
-        }
-        if (quote === '`' && cur === '$' && source[index + 1] === '{') {
-          let depth = 0
-          out.push(' ', ' ')
-          index += 2
-          while (index < source.length) {
-            const inner = source[index]
-            if (inner === '{') depth += 1
-            if (inner === '}') {
-              if (depth === 0) {
-                out.push(' ')
-                index += 1
-                break
-              }
-              depth -= 1
-            }
-            out.push(blank(inner))
-            index += 1
-          }
-          continue
-        }
-        out.push(blank(cur))
-        index += 1
-      }
-      continue
-    }
-    out.push(char)
-    index += 1
+  while (index >= 0 && /\s/.test(code[index])) {
+    if (literalEnds.has(index)) return false
+    index -= 1
   }
-  return out.join('')
-}
-// R7 说明符归一化：扫描范围含根目录与 lib 下文件，两种写法都识别 —— lib 下文件的 './host/x.js'／'../host/x.js'
-// 与根目录文件的 './lib/host/x.js' 一律归一为 'lib/host/x.js'。
-function r7HostFileOf(spec) {
-  const cleaned = String(spec).replace(/^(?:\.{1,2}\/)+/, '')
-  if (cleaned.slice(0, HOST_SCOPE_PREFIX.length) === HOST_SCOPE_PREFIX) return cleaned
-  if (cleaned.slice(0, 5) !== 'host/') return ''
-  return HOST_SCOPE_PREFIX + cleaned.slice(5)
+  if (code[index] === ')') {
+    let depth = 1
+    while (--index >= 0) {
+      if (code[index] === ')') depth += 1
+      if (code[index] === '(' && --depth === 0) break
+    }
+    return index >= 0 && /(?:^|[^\w$.])(?:if|while|for|with)\s*$/.test(code.slice(0, index).join(''))
+  }
+  if (index < 0 || REGEX_START_CHARS.includes(code[index])) return true
+  if (!/[\w$]/.test(code[index])) return false
+  const end = index + 1
+  while (index >= 0 && /[\w$]/.test(code[index])) index -= 1
+  return REGEX_START_WORDS.includes(code.slice(index + 1, end).join(''))
 }
 
-// R7 子句取导入名：'{ A as B, C }' 取导入侧名 A、C；'Def, { A }' 取 Def 与 A；'*' 与空子句返回空名单。
-function r7NamesOf(clause) {
-  const text = String(clause).replace(/\s+/g, ' ').trim()
-  if (text === '' || text.charAt(0) === '*') return []
-  const names = []
-  const brace = text.indexOf('{')
-  const headName = /^[A-Za-z_$][\w$]*/.exec((brace >= 0 ? text.slice(0, brace) : text).trim())
-  if (headName !== null) names.push(headName[0])
-  if (brace >= 0) {
-    const tail = text.slice(brace + 1)
-    const close = tail.indexOf('}')
-    for (const part of (close >= 0 ? tail.slice(0, close) : tail).split(',')) {
-      const name = /^\s*([A-Za-z_$][\w$]*)/.exec(part)
-      if (name !== null) names.push(name[1])
+function lexSource(text) {
+  const source = String(text ?? '')
+  const code = source.split('')
+  const literals = new Map()
+  const literalEnds = new Set()
+  const lines = source.split(/\r?\n/)
+  const ends = []
+  for (let index = source.indexOf('\n'); index >= 0; index = source.indexOf('\n', index + 1)) ends.push(index)
+  function site(offset) {
+    let low = 0, high = ends.length
+    while (low < high) {
+      const mid = (low + high) >>> 1
+      if (ends[mid] < offset) low = mid + 1; else high = mid
     }
+    return { line: low + 1, text: (lines[low] ?? '').trim() }
+  }
+  function hide(start, end) {
+    for (let i = start; i < end; i += 1) if (source[i] !== '\n' && source[i] !== '\r') code[i] = ' '
+  }
+  function scan(start, interpolation = false) {
+    let depth = 0
+    let i = start
+    while (i < source.length) {
+      const ch = source[i], next = source[i + 1]
+      if (ch === '}' && interpolation && depth === 0) return i + 1
+      if (ch === '{') depth += 1; else if (ch === '}') depth -= 1
+      if (ch === '/' && (next === '/' || next === '*')) {
+        const marker = next === '/' ? '\n' : '*/'
+        const ending = source.indexOf(marker, i + 2)
+        const end = ending < 0 ? source.length : ending + (next === '*' ? 2 : 0)
+        hide(i, end); i = end; continue
+      }
+      if (ch === '/' && isRegexStart(code, i, literalEnds)) {
+        let cursor = i + 1, inClass = false
+        while (cursor < source.length && !/[\r\n]/.test(source[cursor])) {
+          const c = source[cursor++]
+          if (c === '\\') { cursor += 1; continue }
+          if (c === '[') inClass = true; else if (c === ']') inClass = false
+          if (c === '/' && !inClass) {
+            while (/[A-Za-z]/.test(source[cursor] ?? '')) cursor += 1
+            literals.set(i, { kind: 'regex', start: i, end: cursor, text: '' })
+            literalEnds.add(cursor - 1)
+            hide(i, cursor); i = cursor; break
+          }
+        }
+        if (i === cursor) continue
+      }
+      if (ch === '"' || ch === "'" || ch === '`') {
+        const from = i++
+        hide(from, i)
+        let interpolated = false, closed = false
+        while (i < source.length) {
+          if (source[i] === '\\') { const end = Math.min(i + 2, source.length); hide(i, end); i = end; continue }
+          if (source[i] === ch) { hide(i, ++i); closed = true; break }
+          if (ch === '`' && source[i] === '$' && source[i + 1] === '{') {
+            interpolated = true
+            // 保留插值的花括号，使嵌套表达式仍可配对。
+            hide(i, i + 1); i = scan(i + 2, true); continue
+          }
+          hide(i, i + 1); i += 1
+        }
+        const kind = ch === '`' ? 'template' : 'string'
+        const raw = closed && !interpolated ? source.slice(from + 1, i - 1) : null
+        literals.set(from, { kind, start: from, end: i, text: '', raw })
+        if (closed) literalEnds.add(i - 1)
+        continue
+      }
+      i += 1
+    }
+    return i
+  }
+  scan(0)
+  return { code: code.join(''), literals, site, source }
+}
+
+// 模块语法与形态判定按 token 处理；位置来自原文而不是重新拼接的字符串。
+function tokensOf(lexed) {
+  const tokens = []
+  const word = /[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*/uy
+  for (let i = 0; i < lexed.code.length;) {
+    const literal = lexed.literals.get(i)
+    if (literal) { tokens.push(literal); i = literal.end; continue }
+    if (/\s/.test(lexed.code[i])) { i += 1; continue }
+    word.lastIndex = i
+    const hit = word.exec(lexed.code)
+    const text = hit?.[0] ?? (lexed.code.startsWith('...', i) ? '...' : lexed.code.startsWith('?.', i) ? '?.' : lexed.code[i])
+    tokens.push({ kind: hit === null ? 'punct' : 'word', text, start: i, end: i + text.length })
+    i += text.length
+  }
+  return tokens
+}
+
+const CLOSE = { '(': ')', '[': ']', '{': '}' }
+function matchingToken(tokens, start) {
+  const closing = []
+  for (let i = start; i < tokens.length; i += 1) {
+    const text = tokens[i].text
+    if (Object.hasOwn(CLOSE, text)) closing.push(CLOSE[text])
+    else if (text === ')' || text === ']' || text === '}') {
+      if (closing.pop() !== text) return -1
+      if (closing.length === 0) return i
+    }
+  }
+  return -1
+}
+// 静态模块说明符与导出名可使用字符串字面量；按值解码，不执行源码。
+function literalValue(token) {
+  if (token?.raw == null) return null
+  const simple = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', 0: '\0' }
+  return token.raw.replace(/\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f]{2})|(\r\n|[\s\S]))/gi, (_, wide, code, byte, escaped) => {
+    if (wide !== undefined) return String.fromCodePoint(parseInt(wide, 16))
+    if (code !== undefined || byte !== undefined) return String.fromCharCode(parseInt(code ?? byte, 16))
+    if (escaped === '\r\n' || escaped === '\r' || escaped === '\n') return ''
+    return Object.hasOwn(simple, escaped) ? simple[escaped] : escaped
+  })
+}
+
+function nextLiteral(lexed, start) {
+  for (let i = start; i < lexed.code.length; i += 1) {
+    if (lexed.literals.has(i)) return lexed.literals.get(i)
+    if (!/\s/.test(lexed.code[i])) break
+  }
+  return null
+}
+
+function tokenName(token) {
+  return token?.kind === 'word' ? token.text : token?.kind === 'string' ? literalValue(token) : null
+}
+
+function namedSpecifiers(tokens, start, end) {
+  const names = []
+  for (let i = start + 1; i < end;) {
+    const original = tokenName(tokens[i++])
+    let as = original
+    if (tokens[i]?.text === 'as') { as = tokenName(tokens[i + 1]); i += 2 }
+    if (original !== null && as !== null) names.push({ original, as })
+    while (i < end && tokens[i].text !== ',') i += 1
+    i += 1
   }
   return names
 }
 
-// R7 导入解析：语句起点由 R7_HOST_IMPORT_RE 在剥离后的整文上定位，子句按括号深度走查到 from（跨行命名导入不受影响），
-// 说明符与行号回读等长等行的原文；五种形态（命名/默认/命名空间/副作用/再导出）都进入事实表。
-function r7ImportFacts(codeText, originalText) {
-  const items = []
-  const sourceLines = String(originalText).split(/\r?\n/)
-  const lineAt = (offset) => codeText.slice(0, offset).split('\n').length
-  R7_HOST_IMPORT_RE.lastIndex = 0
-  let start = R7_HOST_IMPORT_RE.exec(codeText)
-  while (start !== null) {
-    const keyword = start[1]
-    const keywordEnd = start.index + start[0].length
-    const head = codeText.charAt(keywordEnd)
-    let fromAt = -1
-    if (head !== '.' && head !== '(') {
-      let depth = 0
-      let cursor = keywordEnd
-      while (cursor < codeText.length) {
-        const char = codeText.charAt(cursor)
-        if (char === '{' || char === '(' || char === '[') depth += 1
-        else if (char === '}' || char === ')' || char === ']') depth -= 1
-        else if (depth === 0 && (char === ';' || char === '\n' || char === '\r')) break
-        else if (depth === 0 && char === 'f' && codeText.slice(cursor, cursor + 4) === 'from' && !/[A-Za-z0-9_$]/.test(codeText.charAt(cursor - 1))) {
-          fromAt = cursor
-          break
-        }
-        cursor += 1
-      }
+// 变量声明中的绑定名（包括对象/数组模式）；初始化值及默认值不计为导出。
+function expressionEnd(tokens, start, lexed, stopAtLine) {
+  const continuation = /^[.+*?%<>&=!|^:\-/]$/
+  for (let i = start; i < tokens.length; i += 1) {
+    const token = tokens[i]
+    if ([',', ';', '}', ']', ')'].includes(token.text)) return i
+    if (stopAtLine && i > start && lexed.source.slice(tokens[i - 1].end, token.start).includes('\n') &&
+        !continuation.test(tokens[i - 1].text) && !continuation.test(token.text) &&
+        !['(', '[', '?.', 'in', 'instanceof'].includes(token.text) && token.kind !== 'template') return i
+    if (Object.hasOwn(CLOSE, token.text)) {
+      const close = matchingToken(tokens, i)
+      if (close < 0) return tokens.length
+      i = close
     }
-    const specHit = /^[ \t]*(['"])([^'"]+)\1/.exec(originalText.slice(fromAt >= 0 ? fromAt + 4 : keywordEnd))
-    if (specHit !== null) {
-      const hostFile = r7HostFileOf(specHit[2])
-      if (hostFile !== '') {
-        const clause = fromAt >= 0 ? codeText.slice(keywordEnd, fromAt) : ''
-        const line = lineAt(fromAt >= 0 ? fromAt : keywordEnd)
-        items.push({
-          hostFile: hostFile,
-          names: r7NamesOf(clause),
-          reexportAll: keyword === 'export' && clause.trim() === '*',
-          line: line,
-          text: (sourceLines[line - 1] === undefined ? '' : sourceLines[line - 1]).trim(),
-        })
-      }
-    }
-    start = R7_HOST_IMPORT_RE.exec(codeText)
   }
-  return items
+  return tokens.length
 }
 
-// R7 事实表展平：hostFile:name 多重集（按源码出现顺序；--update 回写的规范取值）。
+function bindingNames(tokens, start, names, lexed) {
+  let i = tokens[start]?.text === '...' ? start + 1 : start
+  const open = tokens[i]?.text
+  if (open !== '[' && open !== '{') {
+    if (tokens[i]?.kind === 'word') names.push(tokens[i].text)
+    return i + 1
+  }
+  const end = matchingToken(tokens, i)
+  if (end < 0) return tokens.length
+  for (i += 1; i < end;) {
+    if (tokens[i].text === ',') { i += 1; continue }
+    if (open === '{' && tokens[i].text === '[') {
+      const keyEnd = matchingToken(tokens, i)
+      if (keyEnd < 0) return end + 1
+      i = keyEnd + 2
+    } else if (open === '{' && tokens[i + 1]?.text === ':') i += 2
+    i = bindingNames(tokens, i, names, lexed)
+    if (tokens[i]?.text === '=') i = expressionEnd(tokens, i + 1, lexed, false)
+  }
+  return end + 1
+}
+
+function moduleRecords(lexed) {
+  const tokens = tokensOf(lexed)
+  const imports = [], exports = []
+  const word = (i) => tokens[i]?.text
+  function reference(i, start, names, reexportAll = false) {
+    if (tokens[i]?.kind !== 'string') return
+    const spec = literalValue(tokens[i])
+    if (spec !== null) imports.push({ spec, names, reexportAll, ...lexed.site(tokens[start].start) })
+  }
+  for (let i = 0; i < tokens.length; i += 1) {
+    const keyword = word(i)
+    if (Object.hasOwn(CLOSE, keyword)) {
+      const end = matchingToken(tokens, i)
+      if (end >= 0) i = end
+      continue
+    }
+    if ((keyword !== 'import' && keyword !== 'export') || ['.', '?.'].includes(word(i - 1))) continue
+    let j = i + 1
+    const names = []
+    if (keyword === 'import') {
+      if (tokens[j]?.kind === 'string') { reference(j, i, names); continue }
+      if (tokens[j]?.kind === 'word') { names.push('default'); j += 1; if (word(j) === ',') j += 1 }
+      if (word(j) === '*' && word(j + 1) === 'as') j += 3
+      if (word(j) === '{') {
+        const end = matchingToken(tokens, j)
+        if (end < 0) continue
+        names.push(...namedSpecifiers(tokens, j, end).map(name => name.original))
+        j = end + 1
+      }
+      if (word(j) === 'from') reference(j + 1, i, names)
+      continue
+    }
+    if (word(j) === 'default') names.push('default')
+    else if (word(j) === '*') {
+      const alias = word(j + 1) === 'as' ? tokenName(tokens[j + 2]) : null
+      const from = alias === null ? j + 1 : j + 3
+      names.push(alias)
+      if (word(from) === 'from') reference(from + 1, i, [], true)
+    } else if (word(j) === '{') {
+      const end = matchingToken(tokens, j)
+      if (end < 0) continue
+      const pairs = namedSpecifiers(tokens, j, end)
+      names.push(...pairs.map(name => name.as))
+      if (word(end + 1) === 'from') reference(end + 2, i, pairs.map(name => name.original))
+    } else {
+      if (word(j) === 'async' && word(j + 1) === 'function') j += 1
+      if (word(j) === 'function' || word(j) === 'class') {
+        const name = tokenName(tokens[j + (word(j + 1) === '*' ? 2 : 1)])
+        if (name !== null) names.push(name)
+      } else if (['let', 'const', 'var'].includes(word(j))) {
+        j += 1
+        do {
+          j = bindingNames(tokens, j, names, lexed)
+          if (word(j) === '=') j = expressionEnd(tokens, j + 1, lexed, true)
+          if (word(j) !== ',') break
+          j += 1
+        } while (j < tokens.length)
+      }
+    }
+    for (const name of names) exports.push({ name, ...lexed.site(tokens[i].start) })
+  }
+  // 仍采集具有静态字符串说明符的动态调用（含普通嵌套表达式）。
+  for (const hit of lexed.code.matchAll(/(?<![\w$.])import\s*\(/g)) {
+    if (lexed.code.slice(0, hit.index).trimEnd().endsWith('.')) continue
+    const token = nextLiteral(lexed, hit.index + hit[0].length)
+    if (token?.kind !== 'string' || !/^\s*[,)]/.test(lexed.code.slice(token.end))) continue
+    const spec = literalValue(token)
+    if (spec !== null) imports.push({ spec, names: [], reexportAll: false, ...lexed.site(hit.index) })
+  }
+  return { imports, exports }
+}
+
+function r7HostFileOf(file, spec) {
+  if (!spec.startsWith('./') && !spec.startsWith('../')) return ''
+  const candidate = posix.join(posix.dirname(file), spec)
+  return isHostScoped(candidate) ? candidate : ''
+}
+
 function r7FactsOf(r7Imports) {
-  const facts = []
-  for (const item of r7Imports) for (const name of item.names) facts.push(item.hostFile + ':' + name)
-  return facts
+  return r7Imports.flatMap(item => item.names.map(name => item.hostFile + ':' + name))
 }
 
-// 逐行扫描：只记录命中事实（行号 + 原文），不做断言、不读环境。
-// 事件口径（events／excludedHooks）一律由入参传入，不读全局 BASELINE —— 自测因此可注入合成基线。
-// allowedMarks 是该文件登记的 R3 ctx 位置标记（策略型 allowedCtx[file]），只在非 host 文件上采集站点。
 function scanOne(file, text, eventPolicy, allowedMarks) {
-  const lines = String(text).split(/\r?\n/)
-  const codeText = stripNonCode(text)
-  const codeLines = codeText.split(/\r?\n/)
-  const imports = []
-  const createRequires = []
-  const r3Hits = []
-  const r4Hits = []
-  const r6Hits = []
-  const bypassHits = []
-  const fsCalls = []
-  const pathContextHits = []
+  const lexed = lexSource(text)
+  const codeText = lexed.code
+  const { imports: references, exports: declared } = moduleRecords(lexed)
   const hostScoped = isHostScoped(file)
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]
-    const lineNo = index + 1
-    const code = index < codeLines.length ? codeLines[index] : ''
-    if (isImportLine(line)) {
-      // A1：只从 from '…' 与 import('…' 的位置抓说明符，行内注释里的引号串不会被误抓；require 口径本批不扩。
-      const specs = []
-      const grab = /(?:from\s*|import\s*\(\s*)(['"])([^'"]+)\1/g
-      let grabbed = grab.exec(line)
-      while (grabbed !== null) {
-        specs.push(grabbed[2])
-        grabbed = grab.exec(line)
-      }
-      // 补抓行首 import 'side-effect' 形式（该形式没有 from 子句）。
-      const sideEffect = /^[ \t]*import[ \t]*(['"])([^'"]+)\1/.exec(line)
-      if (sideEffect !== null) specs.push(sideEffect[2])
-      // 剔除非相对说明符以外的：以 . 开头的是相对路径，node: 开头的是内建（归宿主地盘侧规则），两者都不进 R1 登记表。
-      for (const spec of specs) {
-        // R8：node:os 说明符必须在 node: 被 continue 丢弃之前先记进宿主事实旁路（lib/host/ 前缀整块跳过）。
-        if (spec === 'node:os' && !hostScoped) bypassHits.push({ kind: 'specifier', value: 'node:os', line: lineNo, text: line.trim() })
-        if (spec.charAt(0) === '.' || spec.startsWith('node:')) continue
-        imports.push({ spec, line: lineNo, text: line.trim() })
-      }
-    }
-    if (line.indexOf('createRequire') >= 0) {
-      const count = (line.match(/createRequire\b/g) || []).length
-      for (let n = 0; n < count; n += 1) createRequires.push({ line: lineNo, text: line.trim() })
-    }
-    if (code.indexOf('ctx') >= 0 || code.indexOf('inject') >= 0) {
-      for (const rule of R3_RULES) {
-        const hits = code.match(rule.re)
-        if (hits === null) continue
-        for (let n = 0; n < hits.length; n += 1) r3Hits.push({ key: rule.key, label: rule.label, line: lineNo, text: line.trim() })
-      }
-    }
-    if (line.indexOf('/') >= 0) {
-      EVENT_TOKEN_RE.lastIndex = 0
-      let match = EVENT_TOKEN_RE.exec(line)
-      while (match !== null) {
-        const token = match[1]
-        if (eventPolicy.excludedHooks.indexOf(token) < 0 && eventPolicy.events.indexOf(token) >= 0) {
-          r4Hits.push({ event: token, line: lineNo, text: line.trim() })
-        }
-        match = EVENT_TOKEN_RE.exec(line)
-      }
-    }
-    // R6 只看剥离注释与字符串后的代码文本：错误文案里的 'exec.signal' 与注释里的 exec.name 都不算接触。
-    if (code.indexOf('exec') >= 0) {
-      for (const shape of R6_FORMS) {
-        shape.re.lastIndex = 0
-        let hit = shape.re.exec(code)
-        while (hit !== null) {
-          r6Hits.push({ form: shape.form, line: lineNo, text: line.trim() })
-          hit = shape.re.exec(code)
-        }
-      }
-    }
-
-    // R8／R9 采集：只跑非 host 文件（lib/host/ 前缀整块跳过），且一律在剥码行上定形态、原文按等长偏移回读。
-    if (!hostScoped) {
-      // R8：DSH_ 前缀环境变量直读。点访问在剥码行上取变量名；方括号访问按等长偏移回读原文的引号串。
-      ENV_DOT_RE.lastIndex = 0
-      let envHit = ENV_DOT_RE.exec(code)
-      while (envHit !== null) {
-        if (envHit[1].indexOf('DSH_') === 0) bypassHits.push({ kind: 'env', value: envHit[1], line: lineNo, text: line.trim() })
-        envHit = ENV_DOT_RE.exec(code)
-      }
-      ENV_BRACKET_RE.lastIndex = 0
-      let bracketHit = ENV_BRACKET_RE.exec(code)
-      while (bracketHit !== null) {
-        const envName = quotedNameAt(line, bracketHit.index + bracketHit[0].length)
-        if (envName !== null && envName.indexOf('DSH_') === 0) bypassHits.push({ kind: 'env', value: envName, line: lineNo, text: line.trim() })
-        bracketHit = ENV_BRACKET_RE.exec(code)
-      }
-      // R8：宿主根标识符裸引用（成员访问 obj.dshHomePath 由前置断言排除）。
-      HOST_IDENTIFIER_RE.lastIndex = 0
-      let identifierHit = HOST_IDENTIFIER_RE.exec(code)
-      while (identifierHit !== null) {
-        bypassHits.push({ kind: 'identifier', value: identifierHit[1], line: lineNo, text: line.trim() })
-        identifierHit = HOST_IDENTIFIER_RE.exec(code)
-      }
-      // R9：fs 调用三形态（方法名 + 第一实参形态；fd 位方法同样进事实表，豁免发生在 checkR9）。
-      FS_CALL_RE.lastIndex = 0
-      let fsHit = FS_CALL_RE.exec(code)
-      while (fsHit !== null) {
-        const argRange = firstArgRange(code, fsHit.index + fsHit[0].length)
-        const argShape = classifyPathArg(code.slice(argRange.start, argRange.end), line.slice(argRange.start, argRange.end))
-        fsCalls.push({ method: fsHit[1], argForm: argShape.form, argText: code.slice(argRange.start, argRange.end).trim(), callee: argShape.callee, line: lineNo, text: line.trim() })
-        fsHit = FS_CALL_RE.exec(code)
-      }
-      // R9：pathContext 对象字面量构造（花括号内含宿主根三键之一才记，空对象与三元默认值不记）。
-      PATH_CONTEXT_LITERAL_RE.lastIndex = 0
-      let contextHit = PATH_CONTEXT_LITERAL_RE.exec(code)
-      while (contextHit !== null) {
-        if (PATH_CONTEXT_KEYS.some((key) => contextHit[1].indexOf(key) >= 0)) pathContextHits.push({ line: lineNo, text: line.trim() })
-        contextHit = PATH_CONTEXT_LITERAL_RE.exec(code)
-      }
+  const imports = references.filter(item => !item.spec.startsWith('.') && !item.spec.startsWith('node:'))
+  const createRequires = Array.from(codeText.matchAll(/(?<![\w$])createRequire(?![\w$])/g), hit => lexed.site(hit.index))
+  const r3Hits = [], r4Hits = [], r6Hits = [], bypassHits = [], fsCalls = [], pathContextHits = []
+  for (const token of lexed.literals.values()) {
+    const event = token.raw
+    if (event != null && eventPolicy.events.includes(event) && !eventPolicy.excludedHooks.includes(event)) {
+      r4Hits.push({ event, ...lexed.site(token.start) })
     }
   }
-  // R7：host 文件抽导出名单（登记表比对用），非 host 文件抽 lib/host 导入事实。
-  const hostExports = []
-  let r7Imports = []
-  if (isHostScoped(file)) {
-    R7_HOST_EXPORT_RE.lastIndex = 0
-    let exported = R7_HOST_EXPORT_RE.exec(codeText)
-    while (exported !== null) {
-      const line = codeText.slice(0, exported.index).split('\n').length
-      hostExports.push({ name: exported[1], line: line, text: (lines[line - 1] === undefined ? '' : lines[line - 1]).trim() })
-      exported = R7_HOST_EXPORT_RE.exec(codeText)
+  const codeLines = codeText.split(/\r?\n/)
+  const rawLines = lexed.source.split(/\r?\n/)
+  for (const [index, code] of codeLines.entries()) {
+    const line = index + 1, raw = rawLines[index].trim()
+    for (const rule of R3_RULES) {
+      for (const hit of code.matchAll(rule.re)) r3Hits.push({ key: rule.key, label: rule.label, line, text: raw })
     }
-  } else {
-    r7Imports = r7ImportFacts(codeText, String(text))
+    for (const shape of R6_FORMS) {
+      for (const hit of code.matchAll(shape.re)) r6Hits.push({ form: shape.form, line, text: raw })
+    }
   }
-  // R3（位置白名单口径）：ctx 侧逐站点采集位置标记；lib/host 前缀零站点（免检），r3Hits 采集保持原样（checkR5 与自测依赖）。
-  const ctxSites = []
   if (!hostScoped) {
-    const marks = allowedMarks !== null && typeof allowedMarks === 'object' && Array.isArray(allowedMarks[file]) ? allowedMarks[file] : []
-    for (const site of collectCtxSites(codeText, marks)) {
-      const lineText = lines[site.line - 1] === undefined ? '' : lines[site.line - 1].trim()
-      ctxSites.push({ offset: site.offset, line: site.line, position: site.position, text: lineText })
+    for (const item of references) {
+      if (item.spec === 'node:os') bypassHits.push({ kind: 'specifier', value: item.spec, line: item.line, text: item.text })
+    }
+    for (const hit of codeText.matchAll(ENV_DOT_RE)) {
+      if (hit[1].startsWith('DSH_')) bypassHits.push({ kind: 'env', value: hit[1], ...lexed.site(hit.index) })
+    }
+    for (const hit of codeText.matchAll(ENV_BRACKET_RE)) {
+      const token = nextLiteral(lexed, hit.index + hit[0].length)
+      const value = literalValue(token)
+      if (value?.startsWith('DSH_') && /^\s*\]/.test(codeText.slice(token.end))) bypassHits.push({ kind: 'env', value, ...lexed.site(hit.index) })
+    }
+    for (const hit of codeText.matchAll(HOST_IDENTIFIER_RE)) bypassHits.push({ kind: 'identifier', value: hit[1], ...lexed.site(hit.index) })
+    for (const hit of codeText.matchAll(FS_CALL_RE)) {
+      const start = hit.index + hit[0].length
+      const { end, complete } = firstArgRange(codeText, start)
+      const shape = classifyPathArg(lexed.source.slice(start, end), complete)
+      fsCalls.push({ method: hit[1], argForm: shape.form, argText: codeText.slice(start, end).trim(), callee: shape.callee, ...lexed.site(hit.index) })
+    }
+    for (const hit of codeText.matchAll(PATH_CONTEXT_LITERAL_RE)) {
+      const start = hit.index + hit[0].length - 1
+      const { end } = braceRangeOf(codeText, start)
+      const part = tokensOf(lexSource(lexed.source.slice(start, end)))
+      // 只比较当前对象层级的属性键与简写键，不把嵌套值或说明文字当成属性。
+      for (let i = 1, key = true; i < part.length - 1; i += 1) {
+        const token = part[i]
+        if (key && PATH_CONTEXT_KEYS.includes(tokenName(token))) { pathContextHits.push(lexed.site(hit.index)); break }
+        key = token.text === ','
+        if (Object.hasOwn(CLOSE, token.text)) { const close = matchingToken(part, i); if (close >= 0) i = close }
+      }
     }
   }
+  const r7Imports = hostScoped ? [] : references.flatMap(item => {
+    const hostFile = r7HostFileOf(file, item.spec)
+    return hostFile === '' ? [] : [{ ...item, hostFile }]
+  })
+  const hostExports = hostScoped ? declared : []
+  const marks = Array.isArray(allowedMarks?.[file]) ? allowedMarks[file] : []
+  const ctxSites = hostScoped ? [] : collectCtxSites(codeText, marks).map(site => ({ ...site, text: rawLines[site.line - 1]?.trim() ?? '' }))
   return { file, imports, createRequires, r3Hits, ctxSites, r4Hits, r6Hits, r7Imports, hostExports, bypassHits, fsCalls, pathContextHits }
 }
-
-// 带引号精确 token（含反引号），避免 tool/ptc-dispatch 吸收 tool/ptc-dispatch-start。
-const EVENT_TOKEN_RE = /['"\u0060]([A-Za-z0-9_.\/-]+)['"\u0060]/g
 
 function multisetDiff(actual, expected) {
   const pool = expected.slice()
@@ -1041,15 +1014,23 @@ function checkR5(scanned, baseline) {
   return failures
 }
 
-// R7：lib/host 导出封闭白名单。两条封闭约束 —— 非 host 文件只能导入登记导出（导入侧），
-// lib/host 自身新增导出必须人工登记（导出侧，策略型 allowedExports 只能人工改，--update 永不回写）。
+// 发布侧登记与导入侧许可分别核对；陈旧的文件事实也必须显式可见。
+function staleFileFacts(scanned, facts, rule, field) {
+  return Object.keys(facts).filter(file => !scanned.has(file) && facts[file].length > 0).sort()
+    .map(file => failureOf(rule, file, 0, field + ' 观测基线文件不在扫描范围，需重跑 --update', ''))
+}
+
 function checkR7(scanned, baseline) {
-  const failures = []
-  const allowed = baseline.R7.allowedExports
-  const facts = baseline.R7.imports === undefined ? {} : baseline.R7.imports
+  const { allowedExports: allowed, internalOnlyFiles, imports: facts = {} } = baseline.R7
+  const internal = new Set(internalOnlyFiles)
+  const failures = staleFileFacts(scanned, facts, 'R7', 'R7.imports')
   for (const entry of scanned.values()) {
     if (isHostScoped(entry.file)) continue
     for (const item of entry.r7Imports) {
+      if (internal.has(item.hostFile)) {
+        failures.push(failureOf('R7', entry.file, item.line, '内部独占模块不得从非宿主引用：' + item.hostFile, item.text))
+        continue
+      }
       if (item.reexportAll) {
         failures.push(failureOf('R7', entry.file, item.line, 'lib/host 整模块再导出不可登记（export * from ' + item.hostFile + '）：lib/host 未登记导出导入', item.text))
         continue
@@ -1069,15 +1050,26 @@ function checkR7(scanned, baseline) {
     const drift = multisetDiff(r7FactsOf(entry.r7Imports), expected)
     for (const key of drift.missing) failures.push(failureOf('R7', entry.file, 0, 'R7.imports 观测基线已过期（源码已无此导入，需重跑 --update）：' + key, ''))
   }
-  for (const hostFile of Object.keys(allowed)) {
-    const entry = scanned.get(hostFile)
-    const declared = entry === undefined ? [] : entry.hostExports
-    const drift = multisetDiff(declared.map((item) => item.name), allowed[hostFile])
-    for (const name of drift.extra) {
-      const hit = declared.filter((item) => item.name === name)[0]
-      failures.push(failureOf('R7', hostFile, hit === undefined ? 0 : hit.line, 'lib/host 新增未登记导出：' + hostFile + ':' + name, hit === undefined ? '' : hit.text))
+  const files = new Set([...Object.keys(allowed), ...internal])
+  for (const entry of scanned.values()) if (entry.hostExports.length > 0) files.add(entry.file)
+  for (const file of files) {
+    const entry = scanned.get(file)
+    const expected = allowed[file] ?? []
+    if (!entry) {
+      failures.push(failureOf('R7', file, 0, '登记的宿主文件不在扫描范围，需人工复核', ''))
+      continue
     }
-    for (const name of drift.missing) failures.push(failureOf('R7', hostFile, 0, '登记导出已从源码删除，需人工清理登记表：' + hostFile + ':' + name, ''))
+    if (internal.has(file) && !Object.hasOwn(allowed, file)) failures.push(failureOf('R7', file, 0, '内部独占模块缺少导出登记', ''))
+    const declared = entry.hostExports.filter(item => item.name !== null)
+    for (const item of entry.hostExports) {
+      if (item.name === null) failures.push(failureOf('R7', file, item.line, '整组再导出无法逐名登记', item.text))
+    }
+    const { extra, missing } = multisetDiff(declared.map(item => item.name), expected)
+    for (const name of extra) {
+      const hit = declared.find(item => item.name === name)
+      failures.push(failureOf('R7', file, hit.line, 'lib/host 新增未登记导出：' + file + ':' + name, hit.text))
+    }
+    for (const name of missing) failures.push(failureOf('R7', file, 0, '登记导出已从源码删除，需人工清理登记表：' + file + ':' + name, ''))
   }
   return failures
 }
@@ -1128,7 +1120,7 @@ function checkR8(scanned, baseline) {
     const drift = multisetDiff(entry.bypassHits.map((hit) => hit.kind + ':' + hit.value), expected)
     for (const key of drift.missing) failures.push(failureOf('R8', entry.file, 0, 'R8.facts 观测基线已过期，需重跑 --update：' + key, ''))
   }
-  return failures
+  return failures.concat(staleFileFacts(scanned, facts, 'R8', 'R8.facts'))
 }
 
 // R9：路径授权链守卫。非 host 文件的 fs 调用按第一实参形态判：fd 位方法豁免 → member 放过 →
@@ -1167,7 +1159,7 @@ function checkR9(scanned, baseline) {
     const drift = multisetDiff(entry.fsCalls.map((hit) => hit.method + '/' + hit.argForm), expected)
     for (const key of drift.missing) failures.push(failureOf('R9', entry.file, 0, 'R9.callFacts 观测基线已过期，需重跑 --update：' + key, ''))
   }
-  return failures
+  return failures.concat(staleFileFacts(scanned, callFacts, 'R9', 'R9.callFacts'))
 }
 
 // 纯函数：入参是可注入的 [路径, 文本] 列表（路径用 / 分隔、相对仓库根）与可注入基线；不做 IO、不读环境、不写盘。
@@ -1186,13 +1178,7 @@ function analyze(sources, baseline = BASELINE) {
     { id: 'R9', title: '路径授权链守卫', failures: checkR9(scanned, baseline) },
   ]
   const checks = rules.map((rule) => ({ id: rule.id, title: rule.title, ok: rule.failures.length === 0, failures: rule.failures }))
-  const failures = []
-  for (const check of checks) {
-    for (const item of check.failures) {
-      failures.push({ rule: check.id, file: item.file, line: item.line, message: item.message, text: item.text })
-    }
-  }
-  return { rules: rules.map((rule) => rule.id), scanned: scanned.size, checks, failures }
+  return { rules: rules.map((rule) => rule.id), scanned: scanned.size, checks }
 }
 
 function collectSources(root) {
@@ -1284,8 +1270,8 @@ function selfTestBaseline() {
       allowedFiles: ['lib/host/synth-exec.js', 'lib/synth-exec-allowed.js'],
     },
     R7: {
-      // 合成导出登记表与合成导入事实：只登记 synth-tools 的两个导出，合成世界因此全绿。
-      allowedExports: { 'lib/host/synth-tools.js': ['synthAlpha', 'synthBeta'] },
+      internalOnlyFiles: ['lib/host/synth-internal.js'],
+      allowedExports: { 'lib/host/synth-tools.js': ['synthAlpha', 'synthBeta'], 'lib/host/synth-internal.js': ['synthInternal'] },
       imports: { 'lib/synth-host-import-ok.js': ['lib/host/synth-tools.js:synthAlpha'] },
     },
     R8: {
@@ -1329,6 +1315,7 @@ function synthWorld() {
   put('lib/synth-exec-allowed.js', ['const allowedName = exec.name'])
   // R7 合成：宿主导出登记表里的文件 + 一个只导入登记导出的非宿主文件（合成世界全绿的前提）。
   put('lib/host/synth-tools.js', ['export const synthAlpha = 1', 'export const synthBeta = 2'])
+  put('lib/host/synth-internal.js', ['export const synthInternal = 0'])
   put('lib/synth-host-import-ok.js', ["import { synthAlpha } from './host/synth-tools.js'"])
   for (const file of selfTestBaseline().R5.zeroTouchFiles) put(file, ['export const bound = "none"'])
   return world
@@ -1533,30 +1520,72 @@ function selfTestCases() {
   return cases.map((item) => ({ name: item.name, sources: item.sources, baseline, expect: item.expect }))
 }
 
-function runSelfTests() {
-  const cases = selfTestCases()
-  const items = []
-  for (const testCase of cases) {
-    let result
-    try {
-      result = analyze(testCase.sources, testCase.baseline)
-    } catch (error) {
-      items.push({ name: '自测：' + testCase.name, ok: false, failures: [failureOf('自测', testCase.name, 0, 'analyze 抛出异常：' + String(error && error.message ? error.message : error), '')] })
-      continue
-    }
-    const actualRules = result.checks.filter((check) => !check.ok).map((check) => check.id).sort()
-    const expectedRules = testCase.expect.slice().sort()
-    if (actualRules.join(',') === expectedRules.join(',')) {
-      items.push({ name: '自测：' + testCase.name, ok: true, failures: [] })
-      continue
-    }
-    items.push({
-      name: '自测：' + testCase.name,
-      ok: false,
-      failures: [failureOf('自测', testCase.name, 0, '期望失败规则 [' + expectedRules.join(',') + ']，实际 [' + actualRules.join(',') + ']', '')],
-    })
+function structuralCases() {
+  const cases = []
+ const sample = (name, actual, expected) => cases.push({ name, actual, expected })
+  const facts = text => scanOne('lib/deep/synth.js', text, { events: ['synth/event'], excludedHooks: [] }, [])
+  sample('R7 多行标准导入与真实相对位置', () => facts("import { synthAlpha as local }\nfrom /* note */\n '../host/synth-tools.js'").r7Imports.map(({ hostFile, names, line }) => [hostFile, names, line]), [['lib/host/synth-tools.js', ['synthAlpha'], 1]])
+  sample('R7 命名导出、模式声明及默认声明', () => moduleRecords(lexSource('export const one = 1, { two } = obj; export { one as alias }; export default class Sample {}')).exports.map(x => x.name), ['one', 'two', 'alias', 'default'])
+  sample('R7 普通生成器声明', () => moduleRecords(lexSource('export function* sample() {}')).exports.map(x => x.name), ['sample'])
+  sample('R1/R2/R4 跳过注释与无关字符串', () => {
+    const result = facts(["// import os from 'node:os'; createRequire(); 'synth/event'","const note = \"createRequire\"","const event = 'synth/event'"].join('\n'))
+    return [result.imports.length, result.bypassHits.length, result.createRequires.length, result.r4Hits.map(x => x.line)]
+  }, [0, 0, 0, [3]])
+  sample('词法投影保留嵌套模板的普通表达式', () => {
+    const text = 'const out = `label: ${format(`value: ${sample}`)}`'
+    const view = lexSource(text)
+    return [view.code.length === text.length, /format\s*\(/.test(view.code), /\bsample\b/.test(view.code), view.code.includes('label')]
+  }, [true, true, true, false])
+  const r6 = [
+    ['member', 'const name = exec.name'],
+    ['computed', 'const name = exec[name]'],
+    ['destructure', 'const { name } = exec'],
+    ['spread', 'const values = [...exec]'],
+    ['iterate', 'const names = Object.keys(exec)'],
+  ]
+  for (const [form, source] of r6) sample('R6 独立采集 ' + form, () => facts('// first\n' + source).r6Hits.map(x => [x.form, x.line]), [[form, 2]])
+  for (const [kind, source, value] of [
+    ['specifier', "import os from 'node:os'", 'node:os'],
+    ['env', 'const sample = process.env.DSH_SAMPLE', 'DSH_SAMPLE'],
+    ['identifier', 'const sample = dshHomePath', 'dshHomePath'],
+  ]) sample('R8 独立采集 ' + kind, () => facts(source).bypassHits.map(hit => [hit.kind, hit.value, hit.line]), [[kind, value, 1]])
+  for (const [form, argument] of [['member', 'target.path'], ['variable', 'target'], ['call', 'synthAuthorize(item)'], ['literal', "'local'"], ['computed', 'item + suffix']]) {
+    sample('R9 跨行首实参 ' + form, () => facts('readFileSync(\n  /* note */ ' + argument + ',\n  mode)')
+      .fsCalls.map(hit => [hit.method, hit.argForm, hit.line]), [['readFileSync', form, 1]])
   }
-  return items
+  sample('R9 完整表达式的普通形态', () => ['synthAuthorize(item)', 'synthAuthorize(item) + suffix', 'target.path', ''].map(x => classifyPathArg(x, true).form), ['call', 'computed', 'member', 'computed'])
+  sample('R9 fd 形态与 pathContext 键', () => {
+    const result = facts('closeSync(fd); const pathContext = {\n  workspaceRoot: local\n}')
+    return [result.fsCalls.map(hit => hit.method), result.pathContextHits.map(hit => hit.line)]
+  }, [['closeSync'], [1]])
+  function rejected(sources, baseline) {
+    return analyze(sources, baseline).checks.flatMap(check => check.failures.map(hit => [check.id, hit.file, hit.line]))
+  }
+  sample('R7 新宿主文件的声明须登记', () => rejected(injectLines(synthWorld(), 'lib/host/synth-new.js', ['export const sample = 1']), selfTestBaseline()), [['R7', 'lib/host/synth-new.js', 1]])
+  sample('R7 内部模块不对外', () => rejected(injectLines(synthWorld(), 'lib/synth-use.js', ["import { synthInternal } from './host/synth-internal.js'"]), selfTestBaseline()), [['R7', 'lib/synth-use.js', 1]])
+  sample('R7–R9 陈旧观测文件键', () => {
+    const baseline = selfTestBaseline()
+    baseline.R7.imports['lib/gone-import.js'] = ['observation']
+    baseline.R8.facts['lib/gone-env.js'] = ['observation']
+    baseline.R9.callFacts['lib/gone-call.js'] = ['observation']
+    return rejected(synthWorld(), baseline)
+  }, [['R7', 'lib/gone-import.js', 0], ['R8', 'lib/gone-env.js', 0], ['R9', 'lib/gone-call.js', 0]])
+  return cases
+}
+
+function runSelfTests() {
+  const checks = selfTestCases().map(test => ({
+    name: test.name, expected: test.expect.slice().sort(),
+    actual: () => analyze(test.sources, test.baseline).checks.filter(check => !check.ok).map(check => check.id).sort(),
+  })).concat(structuralCases())
+  return checks.map(test => {
+    let problem = ''
+    try {
+      const actual = test.actual()
+      if (canonicalJson(actual) !== canonicalJson(test.expected)) problem = '期望 ' + canonicalJson(test.expected) + '，实际 ' + canonicalJson(actual)
+    } catch (error) { problem = '检查抛错：' + messageOf(error) }
+    return { name: '自测：' + test.name, ok: problem === '', failures: problem ? [failureOf('自测', test.name, 0, problem, '')] : [] }
+  })
 }
 
 function formatFailure(item) {
@@ -1601,7 +1630,10 @@ function observeBaseline(scanned) {
 }
 
 function quoteCode(value) {
-  return "'" + String(value) + "'"
+  const text = String(value)
+  return /[\u0000-\u001f\u2028\u2029'\\]/.test(text)
+    ? JSON.stringify(text).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
+    : "'" + text + "'"
 }
 
 // 观测型字段渲染器：每个字段一种规范排版，回写结果与人工维护时的写法一致。
@@ -1724,8 +1756,15 @@ function fieldSpan(lines, section, field) {
   return null
 }
 
+function sourceEol(text) {
+  const hasCrlf = text.includes('\r\n')
+  const remaining = text.replace(/\r\n/g, '')
+  if (remaining.includes('\r') || (hasCrlf && remaining.includes('\n'))) throw new Error('源码换行混合或不受支持')
+  return hasCrlf ? '\r\n' : '\n'
+}
+
 function fieldText(sourceText, section, field) {
-  const eol = sourceText.indexOf('\r\n') >= 0 ? '\r\n' : '\n'
+  const eol = sourceEol(sourceText)
   const lines = sourceText.split(eol)
   const span = fieldSpan(lines, section, field)
   if (span === null) return null
@@ -1734,7 +1773,7 @@ function fieldText(sourceText, section, field) {
 
 // 只替换观测型字段的行区间：策略型字段与其余源码逐字不动。
 function spliceBaseline(sourceText, observed, baseline) {
-  const eol = sourceText.indexOf('\r\n') >= 0 ? '\r\n' : '\n'
+  const eol = sourceEol(sourceText)
   const lines = sourceText.split(eol)
   const edits = []
   for (const pair of OBSERVED_FIELDS) {
@@ -1743,7 +1782,12 @@ function spliceBaseline(sourceText, observed, baseline) {
     if (span === null) throw new Error('未能在源码中定位基线字段 ' + id)
     const renderer = OBSERVED_RENDERERS[id]
     if (renderer === undefined) throw new Error('观测型字段缺少渲染器：' + id)
-    edits.push({ start: span.start, end: span.end, lines: renderer(baseline[pair[0]][pair[1]], observed[pair[0]][pair[1]]) })
+    const oldValue = baseline[pair[0]][pair[1]]
+    const newValue = observed[pair[0]][pair[1]]
+    const multiset = MULTISET_OBSERVED_FIELDS.has(id)
+    if (canonicalJson(compareViewOf(oldValue, multiset)) !== canonicalJson(compareViewOf(newValue, multiset))) {
+      edits.push({ start: span.start, end: span.end, lines: renderer(oldValue, newValue) })
+    }
   }
   edits.sort((left, right) => right.start - left.start)
   const output = lines.slice()
@@ -1791,17 +1835,12 @@ function findBaselineLiteral(sourceText) {
   return null
 }
 
-// 回写后自检：重新解析自身语法（BASELINE 字面量必须可解析）、观测型等于事实、策略型逐字同值、入口与 shebang 在位。
-function verifyRewritten(selfPath, before, after, observed) {
-  let text = ''
-  try {
-    text = readFileSync(selfPath, 'utf8')
-  } catch (error) {
-    return '回写后无法读取自身：' + messageOf(error)
-  }
-  if (text !== after) return '回写后磁盘内容与预期不一致'
-  if (text.indexOf('#!/usr/bin/env node\n') !== 0) return '回写后 shebang 不在首行'
-  if (text.slice(-7) !== 'main()\n') return '回写后入口 main() 不在文件末尾'
+// 候选在发布之前验证；基线以外的 ESM 源必须逐字不变。
+function verifyCandidate(text, before, observed) {
+  const eol = sourceEol(before)
+  if (sourceEol(text) !== eol) return '候选换行风格变化'
+  if (!text.startsWith('#!/usr/bin/env node' + eol)) return '候选 shebang 不在首行'
+  if (!text.endsWith('main()' + eol)) return '候选入口 main() 不在文件末尾'
   const literal = findBaselineLiteral(text)
   if (literal === null) return '回写后未能定位 BASELINE 字面量'
   let parsed
@@ -1834,53 +1873,94 @@ function verifyRewritten(selfPath, before, after, observed) {
   return ''
 }
 
+function snapshotFile(path) {
+  const stat = lstatSync(path)
+  if (!stat.isFile()) throw new Error('目标不是普通文件：' + path)
+  return { bytes: readFileSync(path), mode: stat.mode & 0o7777, stat }
+}
+
+function sameSnapshot(actual, expected) {
+  return actual.mode === expected.mode && actual.bytes.equals(expected.bytes)
+}
+
+// 单次调用内发布：保留独占原镜像，失败只恢复归属明确的本轮产物。
+function publishBaseline(path, before, after, validate) {
+  let phase = '暂存目录', temp, staged, backup, owned, published = false, retain = false, firstError = null
+  const aftermath = []
+  try {
+    temp = mkdtempSync(join(dirname(path), '.fence-update-'))
+    staged = join(temp, 'candidate')
+    backup = join(temp, 'original')
+    phase = '暂存'
+    writeFileSync(backup, before.bytes, { mode: before.mode, flag: 'wx' })
+    writeFileSync(staged, after, { mode: before.mode, flag: 'wx' })
+    chmodSync(backup, before.mode)
+    chmodSync(staged, before.mode)
+    phase = '暂存自检'
+    owned = snapshotFile(staged)
+    if (!owned.bytes.equals(after) || owned.mode !== before.mode || !sameSnapshot(snapshotFile(backup), before)) throw new Error('暂存字节或 mode 不符')
+    validate(owned.bytes.toString('utf8'))
+    phase = '发布前核对'
+    if (!sameSnapshot(snapshotFile(path), before)) throw new Error('目标与原快照不同，拒绝覆盖')
+    phase = '发布'
+    renameSync(staged, path)
+    published = true
+    phase = '发布后自检'
+    const target = snapshotFile(path)
+    if (!sameSnapshot(target, owned)) throw new Error('发布后字节或 mode 不符')
+    validate(target.bytes.toString('utf8'))
+  } catch (error) {
+    firstError = new Error(phase + '：' + messageOf(error))
+    if (published) {
+      retain = true
+      try {
+        const target = snapshotFile(path)
+        const sameInode = owned.stat.ino !== 0 && owned.stat.ino === target.stat.ino && owned.stat.dev === target.stat.dev
+        if (!sameInode && !sameSnapshot(target, owned)) throw new Error('目标归属未知，不覆盖')
+        if (!sameSnapshot(snapshotFile(backup), before)) throw new Error('原镜像验证不通过')
+        renameSync(backup, path)
+        if (!sameSnapshot(snapshotFile(path), before)) throw new Error('恢复后未通过读回复核')
+        retain = false
+      } catch (restoreError) { aftermath.push('恢复失败：' + messageOf(restoreError) + '；检查本轮暂存目录 ' + temp) }
+    }
+  } finally {
+    if (temp && !retain) {
+      for (const file of [staged, backup]) {
+        try { unlinkSync(file) } catch (error) { if (error.code !== 'ENOENT') aftermath.push('清理失败 ' + file + '：' + messageOf(error)) }
+      }
+      try { rmdirSync(temp) } catch (error) { aftermath.push('清理失败 ' + temp + '：' + messageOf(error)) }
+    }
+  }
+  if (firstError || aftermath.length) throw new Error([firstError?.message ?? '发布已提交', ...aftermath].join('；'))
+}
+
 function runUpdate() {
   const selfPath = fileURLToPath(import.meta.url)
-  let sources
+  let stage = '观测扫描'
   try {
-    sources = collectSources(REPO_ROOT)
+    const observed = observeBaseline(scanSources(collectSources(REPO_ROOT)))
+    stage = '读取原文件'
+    const original = snapshotFile(selfPath)
+    const before = original.bytes.toString('utf8')
+    if (!Buffer.from(before).equals(original.bytes)) throw new Error('原文件不是无损 UTF-8')
+    stage = '生成并验证候选'
+    const after = spliceBaseline(before, observed, BASELINE)
+    const validate = text => {
+      const problem = verifyCandidate(text, before, observed)
+      if (problem) throw new Error(problem)
+    }
+    validate(after)
+    if (after === before) {
+      console.log('宿主耦合边界围栏：--update 无需回写，观测事实一致')
+      return
+    }
+    stage = '回写事务'
+    publishBaseline(selfPath, original, Buffer.from(after), validate)
+    console.log('宿主耦合边界围栏：观测型基线已发布并读回；请用 --print-doc 同步台账⑯生成段')
   } catch (error) {
-    console.log('宿主耦合边界围栏：--update 扫描范围读取失败：' + messageOf(error))
+    process.stderr.write('宿主耦合边界围栏：--update ' + stage + '失败：' + messageOf(error) + '\n')
     process.exitCode = 1
-    return
   }
-  const observed = observeBaseline(scanSources(sources))
-  let before = ''
-  let after = ''
-  try {
-    before = readFileSync(selfPath, 'utf8')
-    after = spliceBaseline(before, observed, BASELINE)
-  } catch (error) {
-    console.log('宿主耦合边界围栏：--update 回写前定位失败：' + messageOf(error))
-    process.exitCode = 1
-    return
-  }
-  const policyText = POLICY_FIELDS.map((pair) => pair[0] + '.' + pair[1]).join('/')
-  if (after === before) {
-    console.log('宿主耦合边界围栏：--update 无需回写：观测型基线与扫描事实一致（策略型 ' + policyText + ' 未触碰）')
-    process.exitCode = 0
-    return
-  }
-  let mode = 0
-  try {
-    mode = statSync(selfPath).mode
-    writeFileSync(selfPath, after)
-    chmodSync(selfPath, mode)
-  } catch (error) {
-    console.log('宿主耦合边界围栏：--update 写盘失败：' + messageOf(error))
-    process.exitCode = 1
-    return
-  }
-  const problem = verifyRewritten(selfPath, before, after, observed)
-  if (problem !== '') {
-    console.log('宿主耦合边界围栏：--update 回写后自检失败：' + problem)
-    process.exitCode = 1
-    return
-  }
-  console.log('宿主耦合边界围栏：--update 已回写观测型基线（' + OBSERVED_FIELDS.map((pair) => pair[0] + '.' + pair[1]).join('/') + '），策略型 ' + policyText + ' 未触碰')
-  console.log('宿主耦合边界围栏：回写后重新解析自身通过（BASELINE 可解析、观测型与扫描事实一致、策略型逐字同值、shebang 与 main() 入口在位）')
-  console.log('宿主耦合边界围栏：台账 ⑯ 数值表请用 node ' + 'pe-test/tools/step-00-宿主耦合边界围栏.mjs --print-doc 重新生成')
-  process.exitCode = 0
 }
 
 // ── B1-1 --print-doc：只打印台账 ⑯ 数值表，不写盘 ──────────────────────────────────
@@ -1899,13 +1979,6 @@ function countMarker(text, marker) {
   return count
 }
 
-function readDocText() {
-  try {
-    return readFileSync(join(REPO_ROOT, DOC_PATH), 'utf8')
-  } catch (error) {
-    return null
-  }
-}
 
 // R4 排除项里唯一属于「血缘行」的钩子名：在台账 ⑯ 中单独成句说明，其余排除项按清单列举。
 const LINEAGE_HOOK = 'agent-preset/selected'
@@ -1961,62 +2034,65 @@ function formatDocBlock(baseline) {
   lines.push('- R6 exec 形状直读守卫（策略型：exec 形状只允许宿主适配层读）：先剥离注释与字符串字面量，再按五类形态（任意成员 exec.x、计算成员 exec[x]、解构 const { x } = exec、展开 ...exec、遍历 Object.keys(exec) 与 for-of exec）判红；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检，' + r6AllowedText + '。')
   const r7Files = Object.keys(baseline.R7.allowedExports)
   const r7Count = r7Files.reduce((sum, file) => sum + baseline.R7.allowedExports[file].length, 0)
-  lines.push('- R7 lib/host 导出封闭白名单（策略型 allowedExports ' + r7Count + ' 项 + 观测型 imports）：非 host 文件只能导入登记导出，lib/host 新增导出必须人工登记；允许清单只能人工改，`--update` 不回写 allowedExports。')
+  const internal = baseline.R7.internalOnlyFiles.map(code).join('、') || '无'
+  lines.push('- R7 lib/host 导出封闭白名单（策略型 allowedExports ' + r7Count + ' 项 + internalOnlyFiles；观测型 imports）：内部独占＝' + internal + '，仅供宿主内使用；其他非 host 引用须满足登记。策略型字段只手工维护，--update 不回写。')
   lines.push('- R8 宿主事实旁路守卫（策略型 forbiddenSpecifiers／forbiddenIdentifiers／allowedEnvReads + 观测型 facts）：非 host 文件禁止 node:os 导入、禁止 DSH_ 前缀环境变量直读与宿主根标识符；允许清单只能人工改，`--update` 不回写策略型三字段；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检。')
   lines.push('- R9 路径授权链守卫（策略型 fdPositionMethods／allowedPathArgs／allowedCallees + 观测型 callFacts）：fs 路径实参必须来自授权函数产物（member 形态或已登记 callee 的 call 形态）或登记变量（variable 形态），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法豁免；pathContext 不得以含 workspaceRoot/hostDataRoot/hostCapabilities 键的对象字面量构造；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检。')
   return lines
 }
 
 function printDoc() {
-  const lines = formatDocBlock(BASELINE)
-  for (const line of lines) console.log(line)
-  // 「各恰一处」校验：台账标记缺失或重复只提示到 stderr，stdout 只留数值表本身。
-  const docText = readDocText()
-  if (docText === null) return
+  for (const line of formatDocBlock(BASELINE)) console.log(line)
+  let docText
+  try { docText = readFileSync(join(REPO_ROOT, DOC_PATH), 'utf8') } catch (error) {
+    process.stderr.write('INCOMPLETE  台账⑯生成标记未校验：' + DOC_PATH + '；' + messageOf(error) + '\n')
+    process.exitCode = 1
+    return
+  }
   const begin = countMarker(docText, DOC_BEGIN_MARKER)
   const end = countMarker(docText, DOC_END_MARKER)
-  if (begin === 1 && end === 1) return
-  process.stderr.write('台账 ⑯ 生成标记计数异常：BEGIN ' + begin + ' 处、END ' + end + ' 处（应各恰一处）\n')
+  if (begin === 1 && end === 1 && docText.indexOf(DOC_BEGIN_MARKER) < docText.indexOf(DOC_END_MARKER)) return
+  process.stderr.write('台账 ⑯ 生成标记异常：BEGIN ' + begin + ' 处、END ' + end + ' 处（应依次各一处）\n')
   process.exitCode = 1
 }
 
+function printFailures(items, full) {
+  const maxLines = 60, maxLength = 500
+  let count = 0, clipped = false
+  for (const item of items) {
+    for (const detail of item.failures) {
+      if (!full && count >= maxLines) { clipped = true; break }
+      let line = formatFailure(detail)
+      if (!full) line = line.replace(/[\r\n]+/g, ' ')
+      if (!full && line.length > maxLength) { line = line.slice(0, maxLength - 1) + '…'; clipped = true }
+      console.log(line)
+      count += 1
+    }
+    if (!full && count >= maxLines && clipped) break
+  }
+  if (clipped) console.log('[OUTPUT-LIMIT] 失败详情有省略；使用 --full 查看完整原文。')
+}
+
 function main() {
-  // 选项只做精确等值匹配：一键 runner 追加的 --compact/--verbose/--full 与 --import preload、以及任何未知参数一律忽略。
   const argv = process.argv.slice(2)
-  if (argv.indexOf('--update') >= 0) {
-    runUpdate()
-    return
-  }
-  if (argv.indexOf('--print-doc') >= 0) {
-    printDoc()
-    return
-  }
-  const note = '（纯 W 只读静态扫描：不 spawn、不写盘、不依赖 DSH_INSTALL_ROOT/host-preload）'
-  let sources
+  if (argv.includes('--update')) { runUpdate(); return }
+  if (argv.includes('--print-doc')) { printDoc(); return }
+  const full = argv.includes('--full') || argv.includes('--output-mode=full')
+  let result, selfTests
   try {
-    sources = collectSources(REPO_ROOT)
+    result = analyze(collectSources(REPO_ROOT))
+    selfTests = runSelfTests()
   } catch (error) {
-    console.log('宿主耦合边界围栏：扫描范围读取失败：' + String(error && error.message ? error.message : error))
+    printFailures([{ failures: [failureOf('扫描', REPO_ROOT, 0, messageOf(error), '')] }], full)
     console.log('通过 0, 失败 1')
     process.exitCode = 1
     return
   }
-  const result = analyze(sources)
-  const selfTests = runSelfTests()
-  const items = []
-  for (const check of result.checks) items.push({ name: '规则 ' + check.id + '（' + check.title + '）', ok: check.ok, failures: check.failures })
-  for (const test of selfTests) items.push({ name: test.name, ok: test.ok, failures: test.failures })
-  const pass = items.filter((item) => item.ok).length
-  const fail = items.length - pass
-  console.log('宿主耦合边界围栏：扫描 ' + result.scanned + ' 个文件（index.js + lib/**/*.js），规则 ' + result.rules.join('/') + '，自测 ' + selfTests.length + ' 组' + note)
-  if (fail > 0) {
-    console.log('失败明细：')
-    for (const item of items) {
-      if (item.ok) continue
-      for (const detail of item.failures) console.log(formatFailure(detail))
-    }
-  }
-  console.log('通过 ' + pass + ', 失败 ' + fail)
+  const items = result.checks.concat(selfTests)
+  const fail = items.filter(item => !item.ok).length
+  console.log('宿主耦合边界围栏：扫描 ' + result.scanned + ' 个文件（index.js + lib/**/*.js），规则 ' + result.rules.join('/') + '，自测 ' + selfTests.length + ' 组（纯 W 只读静态扫描）')
+  if (fail > 0) { console.log('失败明细：'); printFailures(items, full) }
+  console.log('通过 ' + (items.length - fail) + ', 失败 ' + fail)
   process.exitCode = fail === 0 ? 0 : 1
 }
 

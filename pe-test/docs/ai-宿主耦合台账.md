@@ -390,14 +390,14 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 **一、围栏脚本与运行口径**
 
-- 脚本：`pe-test/tools/step-00-宿主耦合边界围栏.mjs`（行数以源文件为准，不在此写死），纯 W 静态能力（默认只读扫描 + 打印结论）：只 import 内置模块、不 import `@deepseek-ai/*`、不 spawn 子进程、默认不写盘（唯一写盘路径是 `--update` 回写自身观测型基线）、不依赖 `DSH_INSTALL_ROOT`/host-preload 注入环境、默认不解析选项，仅识别 `--update` 与 `--print-doc`（一键 runner 追加的 `--compact`/`--verbose`/`--full` 与 `--import` preload 均不改变判定，未知参数一律忽略）。直接运行：`node pe-test/tools/step-00-宿主耦合边界围栏.mjs`；刷新观测型基线：`node pe-test/tools/step-00-宿主耦合边界围栏.mjs --update`；打印 ⑯ 数值表：`node pe-test/tools/step-00-宿主耦合边界围栏.mjs --print-doc`。
-- 一键注册：`pe-test/tools/一键step测试.mjs` 的 AUTO 首项即本脚本（即 AUTO 表中 `['step-00-宿主耦合边界围栏.mjs', true, '']` 一项）；末项为代码地图 `--check`；AUTO 的项数与各项行号以 `pe-test/tools/一键step测试.mjs` 的 AUTO 表为准，不在此写死。
-- 扫描范围：`index.js` 与 `lib/**/*.js`（递归，文件数随代码增减，不在此写死）；输出合同末行严格匹配 `^通过 (\d+), 失败 (\d+)$`，失败数 > 0 时退出码 1。脚本同时自带自测（`selfTestCases` 合成世界 + 逐规则反例）：自测组数与 `selfTestCases` 表同源、随 case 增减，不在此写死；自测组数出现在输出首部那行（`…规则 R1/R2/R3/R4/R5/R6/R7/R8/R9，自测 N 组…`），末行固定为「通过 N, 失败 M」形状（N ＝ 规则条数 ＋ 自测组数）。
-- 基线真源是脚本 `BASELINE`：观测型由 `--update` 生成，策略型人工维护；本节数值表是它的生成副本（手改无效），二者不一致即判漂移。
+- 脚本：`pe-test/tools/step-00-宿主耦合边界围栏.mjs`。纯 W 静态检查，仅导入 Node 内置模块，不启动子进程，不依赖 `DSH_INSTALL_ROOT` 或 host-preload。直接运行只读扫描：`node pe-test/tools/step-00-宿主耦合边界围栏.mjs`；`--full` 保留完整明细，默认/compact/verbose 最多 60 条失败详情、每条最多 500 个 UTF-16 码元，另有单条省略提示。
+- 一键运行器的 AUTO 首项以 `--full` 调用围栏，保留原始子输出；终端仍按一键自身上限显示。AUTO 列表和项数以运行器为准。
+- 扫描 `index.js` 与递归的 `lib/**/*.js`；只读检查末行匹配 `^通过 (\d+), 失败 (\d+)$`，失败数非零时退出 1。计数取自 R1–R9 和 `selfTestCases` 及逐项结构自测，不代替运行时隔离验证。
+- `--update` 是唯一写盘模式，仅更新脚本内观测型基线；`--print-doc` 只在 stdout 打印本节数值表并核对生成标记。读不到台账或标记异常时在 stderr 报告，退出 1。
 
 **二、R1-R9 基线（由脚本 `BASELINE` 生成，手改无效）**
 
-- 本节数值表是生成内容：先 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --update` 回写观测型基线，再 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --print-doc`，把输出整段粘贴到下方成对生成标记之间；策略型字段（`R1.allowedPackages`、`R3.allowedCtx`、`R4.events`、`R4.excludedHooks`、`R5.zeroTouchFiles`、`R6.allowedFiles`、`R7.allowedExports`、`R8.forbiddenSpecifiers`、`R8.forbiddenIdentifiers`、`R8.allowedEnvReads`、`R9.fdPositionMethods`、`R9.allowedPathArgs`、`R9.allowedCallees`）只能人工改。
+- 基线真源是脚本的 `BASELINE`。观测事实有变化时，先复核实际差异，再用 `node pe-test/tools/step-00-宿主耦合边界围栏.mjs --update` 回写观测型字段；用同脚本的 `--print-doc` 输出同步下方生成段。`R7.allowedExports`、`R7.internalOnlyFiles` 及 `POLICY_FIELDS` 中其他策略必须人工维护，数值表不手填。
 
 <!-- BEGIN GENERATED: ⑯-R1-R9-BASELINE（由围栏脚本 --print-doc 生成，手改无效） -->
 - R1 外部包静态 import 白名单（非相对、非 node: 说明符；node: 内建不纳入，归宿主地盘侧规则）（包级 + 文件级说明符多重集）：当前无登记项。
@@ -407,17 +407,17 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 - R4 排除项（不计入 R4）：`agent/*` 与 `tools/*` 钩子名——agent/created、agent/pre-step、agent/request-error、agent/disposed、agent/request、agent/inbox/claimed、agent/error、system-prompt/assemble、tools/pre-execute、tools/post-execute、model/selection、internal/update、plugin-manager/operation（这些钩子名不进 R4 事件清单，也不单独登记 R3 位置：R3 只看 ctx 站在哪个位置，不看钩子名字面量）；以及血缘行 agent-preset/selected（usage 侧自证，由 usage-ledger 侧单独判定，不并入本表）。
 - R5 零触点 24 文件（R1-R4 全部必须 0 命中）：`lib/gate-words.js`、`lib/log-retention.js`、`lib/path-policy.js`、`lib/plan-draft-tool.js`、`lib/preset-defaults.generated.js`、`lib/preset-settings.js`、`lib/role-contract.js`、`lib/run-code-scanner.js`、`lib/runtime-static.js`、`lib/save-contract.js`、`lib/save-persistence.js`、`lib/save-plan-markdown-parser.js`、`lib/save-plan-model-summary.js`、`lib/save-plan-render.js`、`lib/save-plan-shared-checks.js`、`lib/save-plan-spec.js`、`lib/save-plan-validation-diagnostics.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/sdk-text-cache.js`、`lib/settings-contract.js`、`lib/usage-ledger-background.js`、`lib/usage-ledger-protocol.js`、`lib/usage-ledger-worker.js`。
 - R6 exec 形状直读守卫（策略型：exec 形状只允许宿主适配层读）：先剥离注释与字符串字面量，再按五类形态（任意成员 exec.x、计算成员 exec[x]、解构 const { x } = exec、展开 ...exec、遍历 Object.keys(exec) 与 for-of exec）判红；`lib/host/` 前缀免检，当前无额外豁免（仅 `lib/host/` 前缀；清单只能人工改，`--update` 永不回写）。
-- R7 lib/host 导出封闭白名单（策略型 allowedExports 108 项 + 观测型 imports）：非 host 文件只能导入登记导出，lib/host 新增导出必须人工登记；允许清单只能人工改，`--update` 不回写 allowedExports。
+- R7 lib/host 导出封闭白名单（策略型 allowedExports 112 项 + internalOnlyFiles；观测型 imports）：内部独占＝`lib/host/scope-registry.js`，仅供宿主内使用；其他非 host 引用须满足登记。策略型字段只手工维护，--update 不回写。
 - R8 宿主事实旁路守卫（策略型 forbiddenSpecifiers／forbiddenIdentifiers／allowedEnvReads + 观测型 facts）：非 host 文件禁止 node:os 导入、禁止 DSH_ 前缀环境变量直读与宿主根标识符；允许清单只能人工改，`--update` 不回写策略型三字段；`lib/host/` 前缀免检。
 - R9 路径授权链守卫（策略型 fdPositionMethods／allowedPathArgs／allowedCallees + 观测型 callFacts）：fs 路径实参必须来自授权函数产物（member 形态或已登记 callee 的 call 形态）或登记变量（variable 形态），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法豁免；pathContext 不得以含 workspaceRoot/hostDataRoot/hostCapabilities 键的对象字面量构造；`lib/host/` 前缀免检。
 <!-- END GENERATED: ⑯-R1-R9-BASELINE -->
 
 **三、合法耦合目录（A 阶段预留）**
 
-- `lib/host/**` 前缀在 R1／R2／R3／R4／R6／R8／R9 免检：它是 A 阶段合法耦合目录（已随 A 阶段建立，围栏免检）；其内文件不受 R1-R4、R6、R8、R9 约束。R7 只对 `lib/host` 免导入侧、不免导出侧：非 host 文件只能导入 `lib/host` 登记导出这条导入侧约束对 `lib/host` 自身不适用，而「`lib/host` 新增导出必须人工登记」这条导出侧约束仍然约束 `lib/host` 自己（见下一条）。R5 对 `lib/host` 没有任何豁免逻辑，`lib/host` 也不得被 R5 零触点清单吸收。
-- R7 的导出封闭约束：非 host 文件只能导入 `lib/host` 的登记导出（`R7.allowedExports`，策略型人工维护），`lib/host` 新增导出必须人工登记；`export * from lib/host` 不可登记、一律判红；`R7.imports` 是观测型导入事实表，由 `--update` 回写。
-- R8 的三类旁路事实：`node:os` 导入（OS 事实）、`process.env` 的 `DSH_` 前缀直读（环境事实）、宿主根标识符 `dshHomePath`／`dshDataRoot` 裸引用（根事实）；非 host 文件三类命中一律判红，策略型 `R8.forbiddenSpecifiers`／`R8.forbiddenIdentifiers`／`R8.allowedEnvReads` 只能人工评审后手改，观测型 `R8.facts` 由 `--update` 回写（只判 missing），`lib/host/**` 前缀免检。
-- R9 的路径授权链：非 host 文件的 fs 路径实参必须来自授权函数产物（member 形态或已登记 `R9.allowedCallees` 的 call 形态）或登记变量（variable 形态，登记在 `R9.allowedPathArgs`），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法（`R9.fdPositionMethods`）豁免；pathContext 不得以含 workspaceRoot／hostDataRoot／hostCapabilities 键的对象字面量构造；观测型 `R9.callFacts` 由 `--update` 回写（只判 missing），`lib/host/**` 前缀免检。
+- `lib/host/**` 是宿主适配目录。R1–R4、R6、R8、R9 对该目录免检；R5 零触点清单不得吸收该目录；R7 只免导入侧，仍核对导出登记。
+- R7：实际声明与人工导出登记逐名核对。`R7.internalOnlyFiles` 中模块只供宿主内部使用，其导出登记不授予非宿主访问；非宿主对其他宿主模块的可静态定位引用仍需满足登记，整组再导出不可登记。`R7.imports` 检查缺失事实和已不在扫描范围的旧文件键。
+- R8：非宿主模块的 `node:os`、`DSH_` 环境读取与宿主根标识符仍受原策略约束。`R8.facts` 检查缺失事实和陈旧文件登记。
+- R9：对已识别的 fs 调用核对完整首实参，只允许策略认可的成员形态、授权调用或登记变量；当场构造与字面量不因此放行。fd 位置方法豁免，`pathContext` 对象字面量的宿主根键继续受限。`R9.callFacts` 检查缺失事实和陈旧文件登记。
 
 **四、批次登记与修正清单（已移入历史归档）**：16 项登记口径、14 处已修正修改点与「不改文件 2 项」的逐项清单整体见[历史故障与机制归档](ai-历史故障与机制归档.md#围栏完善批次登记与修正清单)；台账正文不再保留批次计数与完成过程。
 

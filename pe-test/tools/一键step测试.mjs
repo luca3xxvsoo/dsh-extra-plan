@@ -43,7 +43,7 @@ async function loadRuntimeHelpers() {
 
 // 自动判定项: [文件, 已知预存问题说明, 专用参数]
 const AUTO = [
-  ['step-00-宿主耦合边界围栏.mjs', ''],
+  ['step-00-宿主耦合边界围栏.mjs', '', ['--full']],
   ['step-00-全流程回归.mjs', ''],
   ['step-06-08-v4取证回归.mjs', ''],
   ['step-00-跨平台写拦截.mjs', ''],
