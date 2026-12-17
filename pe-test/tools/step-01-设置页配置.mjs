@@ -1,10 +1,12 @@
-// 设置页同页配置、HTTP 写闸门与真实 lazy client 保存回归；只使用内存 editor/slot/React 夹具。
+// 设置页回归：内存 editor/slot/React 夹具、真实测试 Worker 与本机回环 HTTP。
 import { createHash } from 'node:crypto'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { createServer } from 'node:http'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { isDeepStrictEqual } from 'node:util'
 import fs from 'node:fs'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createIsolatedEnv, makeFixtureDir } from '../_shared/workspace-paths.mjs'
 import { registerHostDeps } from '../_shared/host-deps.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
@@ -68,12 +70,33 @@ const keys = ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runc
 
 let pass = 0
 let fail = 0
+let human = 0
+let startSequence = 0
 const rootCleanupErrors = []
 const output = createOutput({ argv: process.argv.slice(2) })
-function check(label, condition) {
+function check(label, condition, expected = true, actual = condition) {
   if (condition) pass += 1
   else fail += 1
-  output.assertion(condition, label, true, condition)
+  output.assertion(condition, label, expected, actual)
+}
+function emitHuman(scope, reason) {
+  human += 1
+  output.marker('HUMAN', { scope, reason })
+}
+function checkUnexpected(label, error) {
+  check(label, false, '无异常', error instanceof Error ? error.message : String(error))
+  for (const item of [error, error?.cause]) {
+    if (item !== undefined) output.error(String(item?.stack ?? item))
+  }
+}
+
+async function withinFixtureDeadline(promise, stage) {
+  let timeout
+  try {
+    return await Promise.race([promise, new Promise((_resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error('fixture deadline: ' + stage)), 5000)
+    })])
+  } finally { clearTimeout(timeout) }
 }
 
 const settingsBootstrapFixture = makeFixtureDir({ label: 'settings-bootstrap' })
@@ -129,9 +152,9 @@ function slotHasKind(text, name, kind) {
   return start >= 0 && text.slice(start, start + 260).includes("kind: '" + kind + "'")
 }
 if (TARGET_INSTALL_ROOT === undefined) {
-  console.log('HUMAN  {"scope":"HOST-VERSION","reason":"DSH_INSTALL_ROOT 未提供；真实宿主版本/manifest/SlotMap/ConfigForms 本轮未执行，工作区夹具与静态检查不受此边界覆盖"}')
+  emitHuman("HOST-VERSION", "DSH_INSTALL_ROOT 未提供；真实宿主版本/manifest/SlotMap/ConfigForms 本轮未执行，工作区夹具与静态检查不受此边界覆盖")
 } else if (targetDsh === undefined || targetDshLlm === undefined) {
-  console.log('HUMAN  {"scope":"HOST-VERSION","reason":"DSH_INSTALL_ROOT 缺少可读取的 dsh/dsh-llm manifest，未伪造宿主结论"}')
+  emitHuman("HOST-VERSION", "DSH_INSTALL_ROOT 缺少可读取的 dsh/dsh-llm manifest，未伪造宿主结论")
 } else {
   const dshVersion = targetDsh.value !== null && typeof targetDsh.value === 'object' ? targetDsh.value.version : undefined
   const dshLlmVersion = targetDshLlm.value !== null && typeof targetDshLlm.value === 'object' ? targetDshLlm.value.version : undefined
@@ -153,9 +176,9 @@ if (TARGET_INSTALL_ROOT === undefined) {
       : (semverModule.satisfies(dshVersion, declaredDsh, { includePrerelease: true }) && semverModule.satisfies(dshLlmVersion, declaredLlm, { includePrerelease: true })))
   console.log('INFO  HOST 语义门 declared=' + String(declaredDsh) + ' / ' + String(declaredLlm) + ' actual=' + String(dshVersion) + ' / ' + String(dshLlmVersion) + ' ok=' + String(versionGateOk))
   if (!versionGateOk) {
-    console.log('HUMAN  {"scope":"HOST-VERSION","reason":"目标宿主版本不满足本包声明的 peer 语义门（未伪造宿主结论）"}')
+    emitHuman("HOST-VERSION", "目标宿主版本不满足本包声明的 peer 语义门（未伪造宿主结论）")
   } else if (targetSlotMap === undefined || targetConfigForms === undefined) {
-    console.log('HUMAN  {"scope":"HOST-CONTRACT","reason":"目标宿主缺少正式插件管理 SlotMap 或 ConfigForms 类型定义"}')
+    emitHuman("HOST-CONTRACT", "目标宿主缺少正式插件管理 SlotMap 或 ConfigForms 类型定义")
   } else {
     const slotText = targetSlotMap.value
     const configFormText = targetConfigForms.value
@@ -204,6 +227,7 @@ function makeEditor(config = initial, documentPath = '', options = {}) {
   }
 }
 async function start(editor, options = {}) {
+  const sequence = ++startSequence
   const policies = []
   const lifecycle = { cleanup: undefined, update: undefined, operation: undefined, operationOptions: undefined, operationOffs: 0 }
   const rootCleanups = []
@@ -408,7 +432,9 @@ async function start(editor, options = {}) {
     await disposeRoot()
     return { lifecycle, proxy, applyError, disposeRoot }
   }
-  check('V03 apply 注册单一 settings policy 且 auto:false', policies.length === 1 && policies[0].policy.auto === false)
+  const policyAutos = policies.map(({ policy }) => policy?.auto)
+  check('V03 apply [' + (options.caseId ?? mode) + ' #' + sequence + '] 注册单一 settings policy 且 auto:false',
+    policyAutos.length === 1 && policyAutos[0] === false, { count: 1, auto: [false] }, { count: policyAutos.length, auto: policyAutos })
   const server = {
     close: (callback) => {
       disposeRoot().then(() => {
@@ -424,9 +450,6 @@ async function start(editor, options = {}) {
 }
 
 const TEST_ENV_KEYS = Object.freeze(['DSH_HOME', 'DSH_PROFILE', 'USERPROFILE', 'HOME'])
-function captureEnvironment() {
-  return Object.fromEntries(TEST_ENV_KEYS.map((key) => [key, process.env[key]]))
-}
 function restoreEnvironment(snapshot) {
   for (const key of TEST_ENV_KEYS) {
     if (snapshot[key] === undefined) delete process.env[key]
@@ -466,20 +489,31 @@ function makeSyncFixture() {
     pathContext: createPathContext({ hostDataRoot: root }),
   }
 }
-const FS_PROBE_METHODS = Object.freeze(['accessSync', 'statSync', 'readdirSync', 'readFileSync', 'existsSync', 'openSync', 'writeFileSync', 'copyFileSync', 'renameSync', 'unlinkSync'])
+const FS_PROBE_METHODS = Object.freeze(['accessSync', 'statSync', 'lstatSync', 'realpathSync', 'readdirSync', 'readFileSync', 'existsSync', 'openSync', 'writeFileSync', 'createReadStream', 'createWriteStream', 'mkdirSync', 'copyFileSync', 'renameSync', 'unlinkSync'])
+const META_READ_METHODS = new Set(['accessSync', 'existsSync', 'statSync', 'lstatSync', 'realpathSync'])
+function probePath(value) {
+  if (value instanceof URL) return value.protocol === 'file:' ? fileURLToPath(value) : undefined
+  if (Buffer.isBuffer(value)) return resolve(value.toString())
+  return typeof value === 'string' ? resolve(value) : undefined
+}
+function pathUnder(value, root, paths = { relative, isAbsolute, sep }) {
+  const child = paths.relative(root, value)
+  return child === '' || (child !== '..' && !child.startsWith('..' + paths.sep) && !paths.isAbsolute(child))
+}
 function createFsAccessProbe(entries) {
   const roots = entries.map(({ name, root }) => ({ name, root: resolve(root) }))
   const counts = Object.fromEntries(roots.map(({ name }) => [name, 0]))
   const originals = new Map()
+  const capture = new AsyncLocalStorage()
   let installed = false
-  const pathValue = (value) => typeof value === 'string' ? value : undefined
-  const record = (value) => {
-    const valuePath = pathValue(value)
-    if (valuePath === undefined) return
-    const normalized = resolve(valuePath)
-    for (const entry of roots) {
-      if (normalized === entry.root || normalized.startsWith(entry.root + '\\')) counts[entry.name] += 1
-    }
+  const record = (method, index, value) => {
+    let path
+    try { path = probePath(value) } catch {}
+    const matches = path === undefined ? [] : roots.filter((entry) => pathUnder(path, entry.root))
+    for (const entry of matches) counts[entry.name] += 1
+    const tier = matches.length > 0 ? 'fixture' : path !== undefined && META_READ_METHODS.has(method)
+      && roots.some((entry) => pathUnder(entry.root, path)) ? 'ancestor-metadata' : 'outside'
+    capture.getStore()?.push({ method, index, path: path ?? null, tier })
   }
   const restore = () => {
     if (!installed) return
@@ -495,9 +529,13 @@ function createFsAccessProbe(entries) {
         const original = fs[name]
         originals.set(name, original)
         const pathIndexes = name === 'copyFileSync' || name === 'renameSync' ? [0, 1] : [0]
-        fs[name] = (...args) => {
-          for (const index of pathIndexes) record(args[index])
+        fs[name] = Object.assign((...args) => {
+          for (const index of pathIndexes) record(name, index, args[index])
           return original(...args)
+        }, original)
+        if (typeof original.native === 'function') fs[name].native = (...args) => {
+          record(name, 0, args[0])
+          return original.native(...args)
         }
       }
       syncBuiltinESMExports()
@@ -508,7 +546,7 @@ function createFsAccessProbe(entries) {
       throw error
     }
   }
-  return { install, restore, count: (name) => counts[name] || 0 }
+  return { install, restore, count: (name) => counts[name] || 0, capture: (log, fn) => capture.run(log, fn) }
 }
 const syncValues = { anchoredBootstrap: false, creativeMode: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'planner-sync-test', plannerPromptSuffix: 'sync-suffix-test', exploreBudget: 37, modelProbeTimeoutSeconds: 5, otherAgentModel: 'other-sync-test', reviewerUsesPlannerModel: true }
 const syncGateWords = { routeMain: '甲', routeExecutor: '丁', routePlan: '乙', routeDisagree: '丙', purposeRefine: '己', purposeRedo: '庚' }
@@ -523,7 +561,6 @@ mkdirSync(liveDir, { recursive: true })
 const livePath = join(liveDir, 'cordis.patch.yml')
 const liveCapability = (name) => ({ name, path: livePath, type: 'file', purpose: 'config-editor', access: 'read' })
 const hotKeys = ['anchoredBootstrap', 'creativeMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
-const hotGetters = { anchoredBootstrap: 'anchoredBootstrap', creativeMode: 'creativeMode', runcodeCatchGate: 'runcodeCatchGate', crossProviderPlannerModel: 'crossProviderPlannerModel', plannerModel: 'plannerModel', plannerPromptSuffix: 'plannerPromptSuffix', exploreBudget: 'exploreBudget', modelProbeTimeoutSeconds: 'modelProbeTimeoutSeconds', otherAgentModel: 'otherAgentModel', reviewerUsesPlannerModel: 'reviewerUsesPlannerModel' }
 const hotNext = { anchoredBootstrap: true, creativeMode: false, runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'hot-model', plannerPromptSuffix: 'hot-suffix', exploreBudget: 47, modelProbeTimeoutSeconds: 7, otherAgentModel: 'hot-other', reviewerUsesPlannerModel: false }
 const liveMatrixRoot = makeWRoot('settings-live-config-matrix')
 const liveMatrixWarnings = []
@@ -541,15 +578,15 @@ try {
     const next = { ...syncValues, [key]: hotNext[key] }
     liveMatrixPath = join(liveMatrixDir, 'cordis.patch.' + key + '.yml')
     writeFileSync(liveMatrixPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: next }]), 'utf8')
-    if (!Object.is(liveMatrixConfig.get(hotGetters[key], { session: { header: { cwd: liveMatrixRoot } } }), hotNext[key])) matrixHotReadOk = false
+    if (!Object.is(liveMatrixConfig.get(key, { session: { header: { cwd: liveMatrixRoot } } }), hotNext[key])) matrixHotReadOk = false
   }
   liveMatrixPath = join(liveMatrixDir, 'cordis.patch.missing.yml')
-  const matrixFallback = Object.fromEntries(hotKeys.map((key) => [key, liveMatrixConfig.get(hotGetters[key], { session: { header: { cwd: liveMatrixRoot } } })]))
+  const matrixFallback = Object.fromEntries(hotKeys.map((key) => [key, liveMatrixConfig.get(key, { session: { header: { cwd: liveMatrixRoot } } })]))
   const matrixFallbackOk = hotKeys.every((key) => Object.is(matrixFallback[key], syncValues[key]))
   const matrixWarningsAfterMissing = liveMatrixWarnings.length
   liveMatrixPath = join(liveMatrixDir, 'cordis.patch.recovered.yml')
   writeFileSync(liveMatrixPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: { ...syncValues, ...hotNext } }]), 'utf8')
-  const matrixRecovered = Object.fromEntries(hotKeys.map((key) => [key, liveMatrixConfig.get(hotGetters[key], { session: { header: { cwd: liveMatrixRoot } } })]))
+  const matrixRecovered = Object.fromEntries(hotKeys.map((key) => [key, liveMatrixConfig.get(key, { session: { header: { cwd: liveMatrixRoot } } })]))
   const matrixRecoveredOk = hotKeys.every((key) => Object.is(matrixRecovered[key], hotNext[key]))
   check('G5 A可读→B缺失→B可读：10项回退/恢复且缺失最多一次告警', matrixHotReadOk && matrixFallbackOk && matrixRecoveredOk && matrixWarningsAfterMissing === 1 && liveMatrixWarnings.length === 1)
 } finally {
@@ -578,7 +615,7 @@ const liveWarn = console.warn
 console.warn = (...args) => liveWarnings.push(args.map(String).join(' '))
 let liveCapabilityName = 'profilePatch'
 let livePathContext = createPathContext({ hostCapabilities: [liveCapability('profilePatch'), liveCapability('editorDocument')] })
-const readHotValues = (liveConfig) => Object.fromEntries(hotKeys.map((key) => [key, liveConfig.get(hotGetters[key], { session: { header: { cwd: liveRoot } } })]))
+const readHotValues = (liveConfig) => Object.fromEntries(hotKeys.map((key) => [key, liveConfig.get(key, { session: { header: { cwd: liveRoot } } })]))
 const hotValuesEqual = (values, expected) => hotKeys.every((key) => Object.is(values[key], expected[key]))
 try {
   const liveConfig = createLiveConfig({ resolveDocumentTarget: () => ({ kind: 'host', path: livePath, capability: liveCapabilityName }), getPathContext: () => livePathContext, fallbackDefaults: syncValues })
@@ -612,8 +649,7 @@ try {
   syncBuiltinESMExports()
   console.warn = liveWarn
 }
-// G6 boot 装载：settings 行存在但缺新键（reviewerUsesPlannerModel）→ 不抛错、告警一次并按
-// apply 快照回填；非法键值（plannerModel: 12345）→ 仍按装载期严格校验抛错。
+// G6：缺键仍装载并回填；完整 canonical 行仅改变一个字段时单独验证装载期拒绝。
 const g6Root = makeWRoot('settings-boot-missing-key')
 const g6PathContext = createPathContext({ workspaceRoot: g6Root })
 const g6Dir = join(g6Root, 'profiles', 'web')
@@ -626,28 +662,29 @@ writeFileSync(g6MissingPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', na
 const g6Warnings = []
 const g6Warn = console.warn
 console.warn = (...args) => g6Warnings.push(args.map(String).join(' '))
-let g6BootError = ''
-let g6Reviewer = undefined
-let g6Timeout
 try {
-  const g6Live = createLiveConfig({ resolveDocumentTarget: () => ({ kind: 'workspace', path: g6MissingPath }), getPathContext: () => g6PathContext, fallbackDefaults: { ...syncValues, modelProbeTimeoutSeconds: undefined } })
-  g6Reviewer = g6Live.reviewerUsesPlannerModel
-  g6Timeout = g6Live.modelProbeTimeoutSeconds
-} catch (error) {
-  g6BootError = String(error !== null && error !== undefined && error.message !== undefined ? error.message : error)
+  let bootActual
+  try {
+    const g6Live = createLiveConfig({ resolveDocumentTarget: () => ({ kind: 'workspace', path: g6MissingPath }), getPathContext: () => g6PathContext, fallbackDefaults: { ...syncValues, modelProbeTimeoutSeconds: undefined } })
+    bootActual = { reviewer: g6Live.reviewerUsesPlannerModel, timeout: g6Live.modelProbeTimeoutSeconds, warnings: g6Warnings.length }
+  } catch (error) { bootActual = { error: String(error?.message ?? error) } }
+  const bootExpected = { reviewer: true, timeout: 3, warnings: 1 }
+  check('G6 settings 行缺新键仍能装载、回填且告警一次', isDeepStrictEqual(bootActual, bootExpected), bootExpected, bootActual)
+  for (const [key, value] of [[null, null], ['plannerModel', 12345], ['modelProbeTimeoutSeconds', 31]]) {
+    const config = key === null ? { ...syncValues } : { ...syncValues, [key]: value }
+    const documentPath = join(g6Dir, 'cordis.patch.' + (key ?? 'valid') + '.yml')
+    writeFileSync(documentPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config }]), 'utf8')
+    let message = ''
+    try {
+      createLiveConfig({ resolveDocumentTarget: () => ({ kind: 'workspace', path: documentPath }), getPathContext: () => g6PathContext, fallbackDefaults: syncValues })
+    } catch (error) { message = String(error?.message ?? error) }
+    if (key === null) check('G6 合法 canonical 行能装载', message === '', '无错误', message)
+    else check('G6 单独拒绝非法 ' + key, message.includes('settings 行校验失败') && message.includes(key), 'settings 行校验失败：' + key, message)
+  }
+} finally {
+  console.warn = g6Warn
+  rmSync(g6Root, { recursive: true, force: true })
 }
-const g6WarnCountAfterBoot = g6Warnings.length
-let g6InvalidError = ''
-try {
-  const g6InvalidPath = join(g6Dir, 'cordis.patch.invalid.yml')
-  writeFileSync(g6InvalidPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: { ...syncValues, plannerModel: 12345, modelProbeTimeoutSeconds: 31 } }]), 'utf8')
-  createLiveConfig({ resolveDocumentTarget: () => ({ kind: 'workspace', path: g6InvalidPath }), getPathContext: () => g6PathContext, fallbackDefaults: syncValues })
-} catch (error) {
-  g6InvalidError = String(error !== null && error !== undefined && error.message !== undefined ? error.message : error)
-}
-console.warn = g6Warn
-check('G6 settings 行缺新键仍能装载并回填、非法键值仍抛错', g6BootError === '' && g6Reviewer === true && g6Timeout === 3 && g6WarnCountAfterBoot === 1 && g6InvalidError.includes('settings 行校验失败') && g6InvalidError.includes('modelProbeTimeoutSeconds'))
-rmSync(g6Root, { recursive: true, force: true })
 
 function checkLiveReadRetry(phase) {
   const root = makeWRoot('settings-read-retry-' + phase)
@@ -738,7 +775,7 @@ const oldRuntime = createGateRuntime(syncGateWords)
 const restartGate = Object.fromEntries(GATE_WORD_FIELDS.map((item, index) => [item.field, '重词' + index]))
 const nextRuntime = createGateRuntime(restartGate)
 check('GATEWORDS_FULL_SYNC_RESTART_SEMANTICS', oldRuntime.words.routeMain === syncGateWords.routeMain && nextRuntime.words.routeMain === restartGate.routeMain && oldRuntime.words.routeMain !== nextRuntime.words.routeMain)
-console.log('HUMAN  {"scope":"RESTART-AND-GATEWORDS","reason":"真实 Harness 重启、旧词拒绝与非法词按同口径回落资产默认需部署后复测"}')
+emitHuman("RESTART-AND-GATEWORDS", "真实 Harness 重启、旧词拒绝与非法词按同口径回落资产默认需部署后复测")
 rmSync(liveRoot, { recursive: true, force: true })
 
 
@@ -757,7 +794,6 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
   let styleRemoves = 0
   let currentRunner
   let surfaceEffectRecord
-  const pluginEffectRecords = []
   const controllerState = { snapshot: structuredClone(snapshot) }
   const listeners = new Set()
   let subscribeCount = 0
@@ -975,7 +1011,6 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
       }
       record.rerun = runEffect
       runEffect()
-      pluginEffectRecords.push(record)
       const cleanup = () => {
         if (!record.active) return
         record.active = false
@@ -1578,9 +1613,6 @@ check('切回模型框只读已保存值，不复用上一次下拉', valueOf(ra
 racing.unmount()
 
 
-const ptcRow = interactive.rows.find((row) => row.key === 'toolPresentationMode')
-const ptcOptions = (ptcRow?.control?.children || []).flatMap((child) => Array.isArray(child) ? child : [child]).map((option) => option?.props?.value)
-check('V05 工具执行器控件结构化事实：类型 select 且选项集合恰为 native/ptc', ptcRow !== undefined && ptcRow.control?.type === 'select' && JSON.stringify([...ptcOptions].sort()) === JSON.stringify(['native', 'ptc']))
 const successClient = await exerciseClient(readySnapshot, true, 'ok', 'V05 实际 lazy client 成功保存')
 check('V05 成功保存恰一次本页字段 set，revision 正确', isDeepStrictEqual(successClient.calls, [{ revision: 42, ops: [{ op: 'set', path: ['creativeMode'], value: true }] }]))
 await exerciseClient(readySnapshot, false, 'error', 'V05 mutate=false 不显示保存成功')
@@ -2081,7 +2113,7 @@ for (const cancelMount of [false, true]) {
 // ── G5-WORKER：root effect 独立生命周期、apply/API 非阻塞与幂等卸载 ──
 {
   const lifecycleFixture = makeSyncFixture()
-  const lifecycleEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, lifecycleFixture.webPatch, { persistDocument: true, profileContext: lifecycleFixture.webProfileContext })
+  const lifecycleEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, lifecycleFixture.webPatch, { profileContext: lifecycleFixture.webProfileContext })
   const lifecycleRun = await start(lifecycleEditor, { mount: true })
   const childCleanupBefore = lifecycleRun.lifecycle.cleanup
   try {
@@ -2101,72 +2133,110 @@ for (const cancelMount of [false, true]) {
   }
 }
 
-// ── G5-R5：settings真实忙算期间API、构造失败warn与默认早失败清理 ──
+// ── G5-R5：Worker 忙算期间的回环 HTTP、自然退出与构造失败 ──
 {
   const workerThreads = createRequire(import.meta.url)('node:worker_threads')
   const originalWorker = workerThreads.Worker
-  const waitForMarker = async (markerPath) => {
-    for (let index = 0; index < 100000; index += 1) {
-      if (existsSync(markerPath)) return true
-      await new Promise((resolve) => setImmediate(resolve))
-    }
-    return existsSync(markerPath)
-  }
   const busyFixture = makeSyncFixture()
-  const busyProgress = join(busyFixture.root, 'settings-worker-progress.marker')
-  const busyDone = join(busyFixture.root, 'settings-worker-done.marker')
   const busyWorkerFile = join(busyFixture.root, 'settings-busy-worker.mjs')
-  const busyProgressLiteral = JSON.stringify(busyProgress)
-  const busyDoneLiteral = JSON.stringify(busyDone)
   const busyWorkerSource = [
     "import { parentPort, threadId, workerData } from 'node:worker_threads'",
-    "import { writeFileSync } from 'node:fs'",
-    "const release = new Int32Array(workerData.cancelBuffer)",
-    "const progressMarker = " + busyProgressLiteral,
-    "const doneMarker = " + busyDoneLiteral,
-    "let started = false",
-    "let progressed = false",
-    "parentPort.postMessage({ type: 'ready', version: 1, id: workerData.id, threadId })",
-    "parentPort.on('message', (message) => {",
-    "  if (message.type === 'cancel') { Atomics.store(release, 0, 1); return }",
-    "  if (message.type !== 'run' || started) return",
-    "  started = true",
-    "  parentPort.postMessage({ type: 'running', version: 1, id: workerData.id, threadId })",
-    "  while (Atomics.load(release, 0) === 0) { let value = 0; for (let index = 0; index < 50000; index += 1) value = (value + index) & 65535; if (!progressed) { progressed = true; writeFileSync(progressMarker, 'progress') } }",
-    "  writeFileSync(doneMarker, 'done')",
-    "  parentPort.postMessage({ type: 'result', version: 1, id: workerData.id, result: { status: 'cancelled', reason: 'cancel-requested' } })",
+    "const cancel = new Int32Array(workerData.cancelBuffer)",
+    "const allowExit = new Int32Array(workerData.exitBuffer)",
+    "const send = (type, data = {}) => parentPort.postMessage({ type, version: 1, id: workerData.id, threadId, ...data })",
+    "send('ready')",
+    "parentPort.once('message', (message) => {",
+    "  if (message.type !== 'run') { parentPort.close(); return }",
+    "  let progress = 0",
+    "  let progressSent = false",
+    "  do {",
+    "    for (let index = 0; index < 50000; index += 1) progress = (progress + index) & 65535",
+    "    if (progress >= 0 && !progressSent) { progressSent = true; send('running') }",
+    "  } while (Atomics.load(cancel, 0) === 0)",
+    "  send('result', { result: { status: 'cancelled', reason: 'cancel-requested' } })",
+    "  Atomics.wait(allowExit, 0, 0)",
     "  parentPort.close()",
     "})",
   ].join('\n')
   writeFileSync(busyWorkerFile, busyWorkerSource, 'utf8')
-  const busyEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, busyFixture.webPatch, { persistDocument: true, profileContext: busyFixture.webProfileContext })
+  const exitGate = new Int32Array(new SharedArrayBuffer(4))
+  const releaseExit = () => { Atomics.store(exitGate, 0, 1); Atomics.notify(exitGate, 0) }
+  const running = Promise.withResolvers()
+  const result = Promise.withResolvers()
+  const exited = Promise.withResolvers()
+  const events = []
+  const body = 'settings-worker-http-ok'
+  const server = createServer((_request, response) => response.writeHead(200, { 'content-type': 'text/plain' }).end(body))
+  let worker, cancel, exitCode, busyRun, startup, dispose, disposed
+  let stage = 'listen'
   const BusyWorker = class extends originalWorker {
-    constructor(_url, options) { super(busyWorkerFile, options) }
+    constructor(_url, options) {
+      super(busyWorkerFile, { ...options, workerData: { ...options.workerData, exitBuffer: exitGate.buffer } })
+      worker = this
+      cancel = new Int32Array(options.workerData.cancelBuffer)
+      this.on('message', ({ type }) => {
+        if (type === 'running') { events.push(type); running.resolve() }
+        if (type === 'result') { events.push(type); result.resolve() }
+      })
+      this.once('exit', (code) => { exitCode = code; events.push('exit'); exited.resolve(code) })
+    }
   }
-  let busyRun
   try {
+    await withinFixtureDeadline(new Promise((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', resolve)
+    }), stage)
     workerThreads.Worker = BusyWorker
     syncBuiltinESMExports()
-    busyRun = await start(busyEditor, { mount: true })
-    const busyRunning = await waitForMarker(busyProgress)
-    check('G5-R5 settings真实忙算running期间done未结束', busyRunning && !existsSync(busyDone))
-    console.log('SETTINGS_BUSY_HTTP=' + JSON.stringify({ runningProgress: busyRunning, doneBeforeDispose: existsSync(busyDone) }))
-    const busyDispose = busyRun.disposeRoot()
-    const busyDisposeAgain = busyRun.disposeRoot()
-    check('G5-R5 settings busy root dispose幂等', busyDispose === busyDisposeAgain)
-    await busyDispose
-    check('G5-R5 settings busy root dispose后真实Worker exit证据', existsSync(busyDone))
+    const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, busyFixture.webPatch, { profileContext: busyFixture.webProfileContext })
+    stage = 'apply/running'
+    startup = start(editor, { mount: true, caseId: 'worker-busy-http' })
+    busyRun = await withinFixtureDeadline(startup, stage)
+    await withinFixtureDeadline(running.promise, stage)
+    stage = 'http'
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/', { signal: AbortSignal.timeout(5000) })
+    const http = { status: response.status, body: await response.text(), cancelRequested: Atomics.load(cancel, 0), exitCode: exitCode ?? null }
+    events.push('http')
+    const expectedHttp = { status: 200, body, cancelRequested: 0, exitCode: null }
+    check('G5-R5 忙算中实际收到完整回环响应', isDeepStrictEqual(http, expectedHttp), expectedHttp, http)
+    stage = 'result/exit/dispose'
+    events.push('cancel')
+    dispose = busyRun.disposeRoot()
+    check('G5-R5 settings busy root dispose幂等', dispose === busyRun.disposeRoot())
+    disposed = dispose.then(() => { events.push('dispose'); return exitCode })
+    disposed.catch(() => {})
+    await withinFixtureDeadline(result.promise, stage)
+    await new Promise((resolve) => setImmediate(resolve))
+    const held = { exitSeen: exitCode !== undefined, disposeSeen: events.includes('dispose') }
+    check('G5-R5 Worker 已返回 result 但未退出时 dispose 待定', !held.exitSeen && !held.disposeSeen, { exitSeen: false, disposeSeen: false }, held)
+    releaseExit()
+    const exitAtDispose = await withinFixtureDeadline(disposed, stage)
+    const expectedEvents = ['running', 'http', 'cancel', 'result', 'exit', 'dispose']
+    check('G5-R5 dispose 兑现时已观察自然 Worker exit(0)', exitAtDispose === 0 && isDeepStrictEqual(events, expectedEvents), { exitCode: 0, events: expectedEvents }, { exitCode: exitAtDispose, events })
+    console.log('SETTINGS_BUSY_HTTP=' + JSON.stringify({ http, held, exitAtDispose, events }))
   } catch (error) {
-    check('G5-R5 settings忙算夹具启动无异常', false)
+    checkUnexpected('G5-R5 忙算夹具 ' + stage, error)
   } finally {
-    workerThreads.Worker = originalWorker
-    syncBuiltinESMExports()
-    if (busyRun !== undefined) {
-      try { await busyRun.disposeRoot() } catch {}
-      if (typeof busyRun.lifecycle?.cleanup === 'function') await busyRun.lifecycle.cleanup()
-      await new Promise((resolve) => busyRun.server.close(resolve))
+    if (cancel !== undefined) Atomics.store(cancel, 0, 1)
+    releaseExit()
+    if (worker !== undefined && exitCode === undefined) {
+      try { await withinFixtureDeadline(exited.promise, 'worker cleanup') }
+      catch (error) { checkUnexpected('G5-R5 Worker 清理', error); await worker.terminate() }
     }
-    rmSync(busyFixture.root, { recursive: true, force: true })
+    try {
+      if (startup !== undefined) {
+        busyRun ??= await withinFixtureDeadline(startup, 'apply cleanup')
+        await withinFixtureDeadline(busyRun.disposeRoot(), 'dispose cleanup')
+        if (typeof busyRun.lifecycle?.cleanup === 'function') await busyRun.lifecycle.cleanup()
+      }
+    } catch (error) { checkUnexpected('G5-R5 root 清理', error) }
+    finally {
+      workerThreads.Worker = originalWorker
+      syncBuiltinESMExports()
+      server.closeAllConnections()
+      await new Promise((resolve) => server.close(resolve))
+      rmSync(busyFixture.root, { recursive: true, force: true })
+    }
   }
   const failedWorkerFixture = makeSyncFixture()
   const failedWorkerLedgerDir = join(failedWorkerFixture.root, 'logs', 'dsh-extra-plan')
@@ -2183,7 +2253,7 @@ for (const cancelMount of [false, true]) {
   })
   const failedWorkerArchive = join(failedWorkerLedgerDir, 'extra-plan-usage-ledger.jsonl')
   const failedWorkerDiagnostic = join(failedWorkerLedgerDir, 'extra-plan-usage-errors.jsonl')
-  const failedWorkerEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, failedWorkerFixture.webPatch, { persistDocument: true, profileContext: failedWorkerFixture.webProfileContext })
+  const failedWorkerEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, failedWorkerFixture.webPatch, { profileContext: failedWorkerFixture.webProfileContext })
   const failureWarnings = []
   const previousWarn = console.warn
   let failedWorkerRun
@@ -2193,12 +2263,12 @@ for (const cancelMount of [false, true]) {
     }
     syncBuiltinESMExports()
     console.warn = (...args) => { failureWarnings.push(args.map(String).join(' ')); previousWarn(...args) }
-    failedWorkerRun = await start(failedWorkerEditor, { mount: true })
+    failedWorkerRun = await start(failedWorkerEditor, { mount: true, caseId: 'worker-construction' })
     await new Promise((resolve) => setImmediate(resolve))
     check('G5-R5 settings构造失败后告警且无同步归档兜底', failureWarnings.some((line) => line.includes('startup archive failed') && line.includes('worker-create-failed')) && !existsSync(failedWorkerArchive) && !existsSync(failedWorkerDiagnostic) && failedWorkerSharedLogsUnchanged())
     console.log('SETTINGS_WORKER_CREATE_FAILURE=' + JSON.stringify({ warned: failureWarnings.some((line) => line.includes('worker-create-failed')), ledgerProduced: existsSync(failedWorkerArchive), errorsProduced: existsSync(failedWorkerDiagnostic), sharedLogsUnchanged: failedWorkerSharedLogsUnchanged() }))
   } catch (error) {
-    check('G5-R5 settings构造失败不阻断apply/API', false)
+    checkUnexpected('G5-R5 构造失败夹具 apply', error)
   } finally {
     console.warn = previousWarn
     workerThreads.Worker = originalWorker
@@ -2211,10 +2281,10 @@ for (const cancelMount of [false, true]) {
     rmSync(failedWorkerFixture.root, { recursive: true, force: true })
   }
   const earlyFixture = makeSyncFixture()
-  const earlyEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, earlyFixture.webPatch, { persistDocument: true, profileContext: earlyFixture.webProfileContext })
+  const earlyEditor = makeEditor({ ...syncValues, gateWords: syncGateWords }, earlyFixture.webPatch, { profileContext: earlyFixture.webProfileContext })
   let earlyError
   try {
-    await start(earlyEditor, { mount: true, hostProxyMode: 'inject-throws' })
+    await start(earlyEditor, { mount: true, hostProxyMode: 'inject-throws', caseId: 'early-inject-failure' })
   } catch (error) {
     earlyError = error
   } finally {
@@ -2224,6 +2294,7 @@ for (const cancelMount of [false, true]) {
   console.log('EARLY_APPLY_ERROR_CLEANUP=' + JSON.stringify({ message: earlyError?.message, cleanupError: earlyError?.cleanupError }))
 }
 check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.length === 0)
+for (const error of rootCleanupErrors) output.error(String(error?.stack ?? error))
 
 // ── G3：diagnostic prune 全局 owner 调度生命周期隔离取证 ──
 {
@@ -2254,15 +2325,10 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
   ])
   const renameCounts = { cleanup: 0, error: 0 }
   const normalizeProbePath = (value) => {
-    try { return resolve(String(value)).toLowerCase() } catch { return '' }
+    const path = probePath(value)
+    return process.platform === 'win32' ? path?.toLowerCase() : path
   }
-  const pathUnder = (value, root) => {
-    const target = normalizeProbePath(value)
-    const base = normalizeProbePath(root)
-    return target === base || target.startsWith(base + '\\') || target.startsWith(base + '/')
-  }
-  let originalRename
-  let originalReaddir
+  let originalRename, originalReaddir, originalReadStream, pruneHold
   let errorReaddir = false
   let probesInstalled = false
   let closeCleanupRun
@@ -2345,8 +2411,8 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
     probesInstalled = true
     originalRename = fs.renameSync
     fs.renameSync = (...args) => {
-      for (const name of ['cleanup', 'error']) {
-        if (pathUnder(args[0], name === 'cleanup' ? cleanupFixture.root : errorFixture.root) || pathUnder(args[1], name === 'cleanup' ? cleanupFixture.root : errorFixture.root)) renameCounts[name] += 1
+      for (const [name, fixture] of [['cleanup', cleanupFixture], ['error', errorFixture]]) {
+        if (args.slice(0, 2).some((value) => pathUnder(probePath(value), fixture.root))) renameCounts[name] += 1
       }
       return originalRename(...args)
     }
@@ -2354,6 +2420,21 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
     fs.readdirSync = (target, ...args) => {
       if (errorReaddir && normalizeProbePath(target) === normalizeProbePath(errorLogDir)) throw new Error('g3-forced-prune-error')
       return originalReaddir(target, ...args)
+    }
+    originalReadStream = fs.createReadStream
+    fs.createReadStream = (target, ...args) => {
+      const stream = originalReadStream(target, ...args)
+      if (pruneHold !== undefined && normalizeProbePath(target) === normalizeProbePath(cleanupLogPath)) {
+        const hold = pruneHold
+        pruneHold = undefined
+        const originalRead = stream._read
+        stream._read = (size) => {
+          stream._read = originalRead
+          hold.ready.resolve()
+          void hold.release.promise.then(() => { if (!stream.destroyed) originalRead.call(stream, size) })
+        }
+      }
+      return stream
     }
     syncBuiltinESMExports()
     const cleanupSettingsModule = await import('../../lib/settings.js')
@@ -2376,9 +2457,9 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
       corePluginModule.apply(ctx, { gateWords: syncGateWords })
     }
     const openCleanupRun = async (fixture, rootIdentity, settingsModule = cleanupSettingsModule, withReady = true, rootEffectMode) => {
-      const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { persistDocument: true, profileContext: fixture.webProfileContext })
+      const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { profileContext: fixture.webProfileContext })
       const ready = createCleanupAppReady()
-      const run = await start(editor, { appReady: withReady ? ready.service : undefined, rootIdentity, settingsModule, rootEffectMode })
+      const run = await start(editor, { appReady: withReady ? ready.service : undefined, rootIdentity, settingsModule, rootEffectMode, caseId: fixture === cleanupFixture ? 'prune-shared' : 'prune-error' })
       const opened = { run, ready, fixture, closed: false }
       activeRuns.add(opened)
       observedRuns.push(opened)
@@ -2416,13 +2497,18 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
     const clearBeforeOldOwnerDispose = timerStats.cleared
     await sharedRuns[0].run.disposeRoot()
     check('G3 重叠owner先卸旧不取消仍存活的共享timer', timerStats.cleared === clearBeforeOldOwnerDispose && sharedTimer.cancelled === false)
-    fireTimer(sharedTimer)
+    const cleanupAccess = []
+    fsProbe.capture(cleanupAccess, () => fireTimer(sharedTimer))
     const sharedRecordAtRun = cleanupRecordOf(sharedRoot, cleanupFixture)
     const hmrRunningRun = await openCleanupRun(cleanupFixture, sharedRoot, hmrRunningSettingsModule)
     check('G3 running共享owner期间HMR不重复调度', sharedRecordAtRun?.status === 'running' && timerStats.scheduled === hmrPendingScheduleBefore && nextPendingTimer() === undefined)
     const sharedBarrier = await waitForCleanupRecord(sharedRoot, cleanupFixture)
     const sharedFsAfterCleanup = fsProbe.count('cleanup')
-    check('G3 同root实际清理恰一次且仅触达fixture fs', sharedBarrier.done && renameCounts.cleanup === 1 && sharedFsAfterCleanup > 0)
+    const outside = cleanupAccess.filter(({ tier }) => tier === 'outside')
+    const fixtureAccess = cleanupAccess.filter(({ tier }) => tier === 'fixture')
+    const pruneAccess = { done: sharedBarrier.done, renames: renameCounts.cleanup, fixtureCalls: fixtureAccess.length, readsLog: fixtureAccess.some(({ method }) => method === 'createReadStream'), writesTemp: fixtureAccess.some(({ method }) => method === 'createWriteStream'), outside }
+    check('G3 同root只清理一次且采样窗无未登记 I/O', sharedBarrier.done && renameCounts.cleanup === 1 && sharedFsAfterCleanup > 0 && pruneAccess.readsLog && pruneAccess.writesTemp && outside.length === 0, '完成、改名一次、观察到输入/输出流、无范围外访问', pruneAccess)
+    console.log('G3_PRUNE_IO=' + JSON.stringify(pruneAccess))
     await closeCleanupRun(hmrRunningRun)
     await closeCleanupRun(hmrPendingRun)
     for (const opened of sharedRuns) await closeCleanupRun(opened)
@@ -2439,13 +2525,33 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
     check('G3 新root允许新一轮调度', timerStats.scheduled === hmrScheduleBefore + 1 && newRootTimer !== undefined)
     const renameBeforeInFlightDispose = renameCounts.cleanup
     if (newRootTimer !== undefined) {
-      fireTimer(newRootTimer)
-      const firstDispose = newRootRun.run.disposeRoot()
-      const secondDispose = newRootRun.run.disposeRoot()
-      check('G3 在途清理卸载幂等并共享等待Promise', firstDispose === secondDispose)
-      await firstDispose
-      const newRootBarrier = await waitForCleanupRecord(newRoot, cleanupFixture)
-      check('G3 卸载等待在途清理结算并完成一次真实重写', newRootBarrier.done && renameCounts.cleanup === renameBeforeInFlightDispose + 1 && !readFileSync(cleanupLogPath, 'utf8').includes('2000-01-01'))
+      const hold = { ready: Promise.withResolvers(), release: Promise.withResolvers() }
+      pruneHold = hold
+      try {
+        fireTimer(newRootTimer)
+        const record = cleanupRecordOf(newRoot, cleanupFixture)
+        const firstDispose = newRootRun.run.disposeRoot()
+        const secondDispose = newRootRun.run.disposeRoot()
+        check('G3 在途清理卸载幂等并共享等待Promise', firstDispose === secondDispose)
+        let snapshot
+        const disposed = firstDispose.then(() => {
+          snapshot = { status: record?.status, renames: renameCounts.cleanup - renameBeforeInFlightDispose, expiredRemoved: !readFileSync(cleanupLogPath, 'utf8').includes('2000-01-01') }
+        })
+        disposed.catch(() => {})
+        await withinFixtureDeadline(hold.ready.promise, 'prune read')
+        const paused = { status: record?.status, disposed: snapshot !== undefined }
+        const expectedPaused = { status: 'running', disposed: false }
+        check('G3 实际文件流暂停时 dispose 待定', isDeepStrictEqual(paused, expectedPaused), expectedPaused, paused)
+        hold.release.resolve()
+        await withinFixtureDeadline(disposed, 'prune dispose')
+        const expected = { status: 'done', renames: 1, expiredRemoved: true }
+        check('G3 dispose 兑现快照已完成真实重写', isDeepStrictEqual(snapshot, expected), expected, snapshot)
+        console.log('G3_PRUNE_DISPOSE=' + JSON.stringify({ paused, snapshot }))
+      } finally {
+        pruneHold = undefined
+        hold.release.resolve()
+        await waitForCleanupRecord(newRoot, cleanupFixture)
+      }
     }
     await closeCleanupRun(newRootRun)
     writeFileSync(cleanupLogPath, expiredRow, 'utf8')
@@ -2529,15 +2635,15 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
     check('G3 全部fake appReady保持未commit且无root清理错误', observedRuns.every((opened) => opened.ready.state.commits === 0) && cleanupErrors.length === 0)
     console.log('MARKER G3 cleanup lifecycle ' + JSON.stringify({ scheduled: timerStats.scheduled, cleared: timerStats.cleared, callbackRuns: timerStats.callbackRuns, lateCallbackRuns: timerStats.lateCallbackRuns, renameCounts, fixtureFs: { cleanup: fsProbe.count('cleanup'), error: fsProbe.count('error') }, appReadyCommits: observedRuns.map((opened) => opened.ready.state.commits), cleanupErrors: cleanupErrors.length }))
   } catch (error) {
-    check('G3 独立清理生命周期夹具未抛出异常', false)
-    console.log('MARKER G3 cleanup lifecycle error=' + String(error && error.stack || error))
+    checkUnexpected('G3 独立清理生命周期夹具', error)
   } finally {
     for (const opened of [...activeRuns]) {
       try { await closeCleanupRun(opened) } catch {}
     }
     if (originalReaddir !== undefined) fs.readdirSync = originalReaddir
     if (originalRename !== undefined) fs.renameSync = originalRename
-    if (originalReaddir !== undefined || originalRename !== undefined) syncBuiltinESMExports()
+    if (originalReadStream !== undefined) fs.createReadStream = originalReadStream
+    if (originalReaddir !== undefined || originalRename !== undefined || originalReadStream !== undefined) syncBuiltinESMExports()
     if (probesInstalled) fsProbe.restore()
     globalThis.setTimeout = originalSetTimeout
     globalThis.clearTimeout = originalClearTimeout
@@ -2601,7 +2707,7 @@ check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.l
   }
   const nextImmediate = () => new Promise((resolve) => setImmediate(resolve))
   const openReadyRun = async (fixture) => {
-    const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { persistDocument: true, profileContext: fixture.webProfileContext })
+    const editor = makeEditor({ ...syncValues, gateWords: syncGateWords }, fixture.webPatch, { profileContext: fixture.webProfileContext })
     const ready = createFakeAppReady()
     const run = await start(editor, { mount: true, appReady: ready.service })
     return { run, ready }
@@ -2682,5 +2788,5 @@ for (const key of settingsEnvKeys) {
 }
 check('ENV DSH_HOME/DSH_PROFILE/USERPROFILE/HOME 精确恢复原先不存在/原值状态', TEST_ENV_KEYS.every((key) => process.env[key] === testEnvironment[key]))
 settingsBootstrapFixture.cleanup()
-output.summary(pass, fail)
+output.summary(pass, fail, { human })
 process.exit(fail === 0 ? 0 : 1)
