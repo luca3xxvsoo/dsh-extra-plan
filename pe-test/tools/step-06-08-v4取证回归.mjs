@@ -565,6 +565,59 @@ try {
   const s07BudgetOnlySuffix = runScript(STEP07, s07BudgetArgs, { PLANNER_PROMPT_SUFFIX: '主会话将转交用户审批' })
   check('S07 预算片段中的文字不误判为额外引导', s07BudgetOnlySuffix.status === 0 && s07BudgetOnlySuffix.output.includes('suffix判定=absent') && !s07BudgetOnlySuffix.output.includes('suffix判定=verified-injection'))
 
+  const batch05Env = { PLANNER_PROMPT_SUFFIX: 'batch05-fixture-suffix' }
+  const batch05NoDiscovery = runScript(STEP07, idSessionArgs('s07-parent-only', v4Workspace), { PLANNER_PROMPT_SUFFIX: 'fixture-suffix' })
+  check('第五批 S07 无发现与已发现零 child 口径不同', batch05NoDiscovery.status === 0 && s07ParentOnly.status === 0 && batch05NoDiscovery.stdout.includes('直接 child=0；discovery=not-run') && s07ParentOnly.stdout.includes('直接 child=0；discovery=executed'))
+
+  const batch05MissingScope = join(sessionsRoot, 'b05-missing-head-scope')
+  const batch05MissingDir = join(batch05MissingScope, 'b05-missing-head')
+  writeSession(batch05MissingDir, SESSION_LOG_NAME, [call('subagent_plan', 'no-session-head', { prompt: 'valid JSON, not a session head' })])
+  saveFixtureProof('b05-missing-head', batch05MissingDir)
+  const batch05Missing = runScript(STEP07, idSessionArgs('b05-missing-head', batch05MissingScope), batch05Env)
+  check('第五批 S07 纯合法 JSON 缺 session 头仍 INCOMPLETE 且不定档', batch05Missing.status === 1 && batch05Missing.stderr.includes('INCOMPLETE 主会话缺少 session 头：b05-missing-head') && !batch05Missing.stdout.includes('suffix判定='), batch05Missing.output)
+
+  const batch05Scope = join(sessionsRoot, 'b05-mixed-scope')
+  const batch05Parent = 'b05-mixed-parent'
+  const batch05Ids = ['b05-clean-child', 'b05-parent-suffix-child', 'b05-guidance-child']
+  const batch05ParentDir = join(batch05Scope, batch05Parent)
+  writeSession(batch05ParentDir, SESSION_LOG_NAME, [session(batch05Parent), ...batch05Ids.flatMap((id, index) => [
+    call('subagent_plan', 'b05-mixed-' + index, { prompt: index === 1 ? 'user supplied batch05-fixture-suffix' : 'child request', description: index === 0 ? 'description only batch05-fixture-suffix' : 'fixture description' }),
+    result('b05-mixed-' + index, false, id),
+  ])])
+  const batch05User = (text) => ({ type: 'user/message', data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text }] } } })
+  const batch05Guidance = 'Your parent agent id is synthetic-parent batch05-fixture-suffix'
+  const batch05LongProvider = 'b05-provider-' + 'x'.repeat(1500)
+  const batch05Route = (provider, model) => ({ type: 'request/header', data: { config: { provider, model } } })
+  saveFixtureProof(batch05Parent, batch05ParentDir)
+  for (const [index, id] of batch05Ids.entries()) {
+    const directory = join(batch05Scope, id)
+    writeSession(directory, SESSION_LOG_NAME, [
+      session(id, { parentSession: batch05Parent, origin: 'subagent', delegationDepth: 1 }), descriptor(),
+      ...(index === 0 ? [batch05Route(batch05LongProvider, 'b05-long-model'), ...Array.from({ length: 220 }, (_, n) => batch05Route('b05-provider', 'event-' + n))] : []),
+      batch05User(index === 2 ? batch05Guidance : 'child text batch05-fixture-suffix'),
+    ])
+    saveFixtureProof(id, directory)
+  }
+  const batch05MixedArgs = idSessionArgs(batch05Parent, batch05Scope, '--discover-children')
+  const batch05Mixed = [[], ['--verbose'], ['--full']].map((flags) => runScript(STEP07, [...batch05MixedArgs, ...flags], batch05Env))
+  const batch05Summary = (outcome) => outcome.stdout.split(/\r?\n/).find((line) => line.startsWith('A43 suffix summary: '))
+  const batch05Full = batch05Mixed[2]
+  const batch05Index = batch05Full.stdout.split(/\r?\n/).filter((line) => /^(SESSION_ID|PLANNER_PROMPT_SUFFIX|定位结果|A42|A43|child谱系|父工具关联：|suffix判定=|模型证据等级=|事件类型计数：|INCOMPLETE|NOT-RUN|输入错误|未找到|未发现|仅支持 v4|L\d+ (REQUEST|CONTEXT|MODEL|ASSISTANT|first planner|PLANNER-MESSAGE)|REQUEST_EXACT=|HEADER line=|S07-3)/.test(line))
+  check('第五批 S07 仅宿主引导不定档、父 prompt-only 且两种受检分母精确', batch05Mixed.every((outcome) => {
+    const lines = s07LinesOf(outcome.stdout)
+    const summary = batch05Summary(outcome) ?? ''
+    return outcome.status === 0 && lines.length === 2 && lines[0].includes('成立=PASS（受检 child=1；verified-injection=1；互斥违例=0）')
+      && lines[1].includes('一致=PASS（可定档 child=2；content-only=1；父含 suffix=1；不一致=0）')
+      && ['"verified-injection":1', '"content-only":1', '"attempted-only":1'].every((needle) => summary.includes(needle))
+  }), batch05Mixed.map((outcome) => [outcome.status, batch05Summary(outcome), s07LinesOf(outcome.stdout)]))
+  const [batch05Compact] = batch05Mixed
+  const batch05CompactLines = batch05Compact.stdout.trimEnd().split(/\r?\n/)
+  check('第五批 S07 compact 限量限行且保留 full 原文、关键结论在一键窗口内', batch05Index.length > 120 && batch05Index.slice(0, 120).includes(batch05Summary(batch05Full))
+    && s07LinesOf(batch05Full.stdout).every((line) => batch05Index.slice(0, 120).includes(line))
+    && countOf(batch05Compact.stdout, 'OUTPUT-LIMIT:') === 1 && batch05CompactLines.length <= 211
+    && batch05CompactLines.every((line) => line.length <= 1000) && !batch05Compact.stdout.includes(batch05LongProvider)
+    && batch05Full.stdout.includes(batch05LongProvider) && countOf(batch05Full.stdout, batch05Guidance) === 1)
+
   const s07BadLogDir = join(v4Workspace, 's07-bad-log')
   const s07BadLogText = [JSON.stringify(session('s07-bad-log')), '{"type":"broken"'].join('\n') + '\n'
   mkdirSync(s07BadLogDir, { recursive: true })
@@ -1024,6 +1077,35 @@ try {
   const wStep07Raw = writeRawEvidence({ directory: v4EvidenceRoot, baseName: 'w-step07', stdout: wStep07.stdout, stderr: wStep07.stderr })
   checkRawEvidence('W step-07 raw', wStep07Raw, wStep07.stdout, wStep07.stderr)
   check('W step-07 raw保留status/error/argv关联', wStep07.status === 0 && wStep07.signal === null && wStep07.error === undefined && Array.isArray(wStep07.argv) && wStep07.argv.includes(STEP07))
+  const batch05CatalogScope = join(sessionsRoot, 'b05-catalog-scope')
+  const batch05CatalogMain = 'b05-catalog-parent'
+  const catalogCaseDir = join(batch05CatalogScope, batch05CatalogMain)
+  const catalogChildIds = ['b05-cat-dir-a', 'b05-cat-dir-b', 'b05-cat-dir-c']
+  writeSession(catalogCaseDir, SESSION_LOG_NAME, [
+    session(batch05CatalogMain),
+    call('subagent_plan', 'b05-lookup-multi', { description: 'catalog duplicate fixture', prompt: 'no identity in parent prompt' }),
+    result('b05-lookup-multi', false, 'successful bridge with no id'),
+    { type: 'subagent/catalog', data: { childId: 'b05-shared-header', label: 'catalog duplicate fixture' } },
+    call('subagent_plan', 'b05-lookup-unique', { description: 'catalog unique fixture', prompt: 'no identity in parent prompt' }),
+    result('b05-lookup-unique', false, 'successful bridge with no id'),
+    { type: 'subagent/catalog', data: { childId: 'b05-unique-header', label: 'catalog unique fixture' } },
+  ])
+  saveFixtureProof(batch05CatalogMain, catalogCaseDir)
+  for (const [index, dir] of catalogChildIds.entries()) {
+    const directory = join(batch05CatalogScope, dir)
+    writeSession(directory, SESSION_LOG_NAME, [
+      session(index < 2 ? 'b05-shared-header' : 'b05-unique-header', { parentSession: batch05CatalogMain, origin: 'subagent', delegationDepth: 1 }),
+      descriptor(), batch05User('child text batch05-fixture-suffix'),
+    ])
+    saveFixtureProof(dir, directory)
+  }
+  const batch05Catalog = runScript(STEP07, idSessionArgs(batch05CatalogMain, batch05CatalogScope, '--discover-children'), batch05Env)
+  check('第五批 S07 catalog 同 ID 双目录不关联而唯一映射可定档', batch05Catalog.status === 0
+    && batch05Catalog.stdout.includes('reason=catalog-multiple-candidates callId=b05-lookup-multi parentLine=L2 resultLine=L3')
+    && batch05Catalog.stdout.includes('candidates=["b05-cat-dir-a","b05-cat-dir-b"]')
+    && catalogChildIds.slice(0, 2).every((dir) => !batch05Catalog.stdout.includes('child ID=' + dir + ' complete='))
+    && batch05Catalog.stdout.includes('child ID=b05-cat-dir-c complete=yes') && countOf(batch05Catalog.stdout, 'suffix判定=verified-injection') === 1, batch05Catalog.output)
+
   // S07 断言块（合成夹具）：S07-1/2/6 + request/context、model/selection、attempted-only/content-only/no-log、one-shot 覆盖缺口。
   const s07Workspace = join(sessionsRoot, 's07-workspace')
   const s07MainDir = join(s07Workspace, 's07-main')

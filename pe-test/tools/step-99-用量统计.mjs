@@ -1,6 +1,6 @@
 // step-99-用量统计.mjs — 单一账本 extra-plan-usage-ledger.jsonl 的只读统计与现场扫描对拍。
-// 用法：node step-99-用量统计.mjs <extra-plan-usage-ledger.jsonl>[--host-root <H>]
-//       node step-99-用量统计.mjs --compare --host-root <H> <extra-plan-usage-ledger.jsonl>
+// 用法：node step-99-用量统计.mjs <extra-plan-usage-ledger.jsonl>[--host-root <H>] [--compact]
+//       node step-99-用量统计.mjs --compare --host-root <H> <extra-plan-usage-ledger.jsonl> [--compact]
 // 默认宿主落点为 logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl；CLI仍须显式传入账本位置，插件启动时扫描 %DSH_HOME%/sessions 下的 v4 会话日志
 // 后覆盖式更新（幂等）；本工具只统计这一份账本，不写账本字节、不建目录、不写临时文件。
 // 观察分两类，两类都不取锁：W 目标直接只读统计；显式 Host 只读目标做最多两次稳定观察，
@@ -376,7 +376,7 @@ export function summarizeSnapshotTexts(sources, options = {}) {
   const rows = []
   for (const source of input) {
     const parsed = parseLedgerText(source && source.text !== undefined ? source.text : source)
-    rows.push(...parsed.rows)
+    for (const row of parsed.rows) rows.push(row)
     skippedNonV2Objects += parsed.skippedNonV2Objects
     badJsonLines += parsed.badJsonLines
     invalidV2Lines += parsed.invalidV2Lines
@@ -391,18 +391,25 @@ function shown(value) {
   return value === '' || value === undefined || value === null ? '-' : String(value)
 }
 
-export function renderStats(summary, paths = {}) {
+const COMPACT_ROWS = 20
+const COMPACT_LINE_CHARS = 1000
+
+function compactLine(line) {
+  const normalized = line.replaceAll('\r', '\\r').replaceAll('\n', '\\n')
+  return normalized.length <= COMPACT_LINE_CHARS ? normalized : normalized.slice(0, COMPACT_LINE_CHARS - 1) + '…'
+}
+
+function detailLines(items, render, compact, total = items.length) {
+  if (!compact) return items.map(render)
+  const shown = items.slice(0, COMPACT_ROWS).map((item) => compactLine(render(item)))
+  if (total > shown.length) shown.push('明细省略: ' + (total - shown.length) + ' / ' + total)
+  return shown
+}
+
+export function renderStats(summary, paths = {}, options = {}) {
+  const compact = options.compact === true
   const lines = []
-  lines.push('=== V2 分组明细（schemaVersion | rootSessionId | sessionId | parentSessionId | agentPreset | delegationDepth | role | model | provider | maxSeq | ts | inputTokens | cacheReadTokens | cacheWriteTokens | outputTokens | inputHit | inputMiss | output | total） ===')
-  lines.push('公式：inputHit=cacheReadTokens；inputMiss=inputTokens+cacheWriteTokens；output=outputTokens；total=inputTokens+cacheReadTokens+cacheWriteTokens+outputTokens')
-  for (const group of summary.groups) {
-    lines.push([
-      shown(group.schemaVersion), shown(group.rootSessionId), shown(group.sessionId), shown(group.parentSessionId),
-      shown(group.agentPreset), shown(group.delegationDepth), shown(group.role), shown(group.model), shown(group.provider),
-      shown(group.maxSeq), shown(group.latestTs), group.inputTokens, group.cacheReadTokens, group.cacheWriteTokens,
-      group.outputTokens, group.inputHit, group.inputMiss, group.output, group.total,
-    ].join(' | '))
-  }
+  if (typeof summary.archiveExists === 'boolean') lines.push('账本状态: ' + (summary.archiveExists ? '存在' : '缺失'))
   lines.push('V2 记录（去重后）: ' + summary.rows.length)
   lines.push('V1/非V2对象（已跳过，输入未改写）: ' + summary.skippedNonV2Objects)
   lines.push('账本说明行（首行说明，已跳过，未计入V1/非V2）: ' + (Number.isFinite(summary.noticeLines) ? summary.noticeLines : 0))
@@ -411,6 +418,22 @@ export function renderStats(summary, paths = {}) {
   for (const [issue, count] of Object.entries(summary.invalidV2Reasons || {})) lines.push('  ' + issue + ': ' + count)
   if (summary.duplicateV2Rows > 0) lines.push('重复V2记录（按九字段身份键去重）: ' + summary.duplicateV2Rows + '（已跳过）')
   if (paths.archivePath !== undefined) lines.push('统计来源（单一账本）: ' + paths.archivePath)
+  if (options.beforeDetails !== undefined) lines.push(options.beforeDetails)
+  if (compact) {
+    lines.push('=== V2 按 role→model 汇总（紧凑） ===', COMPARE_TABLE_HEADER)
+    for (const line of detailLines(options.buckets ?? aggregateRoleModel(summary.rows), compareRowLine, true)) lines.push(line)
+  } else {
+    lines.push('=== V2 分组明细（schemaVersion | rootSessionId | sessionId | parentSessionId | agentPreset | delegationDepth | role | model | provider | maxSeq | ts | inputTokens | cacheReadTokens | cacheWriteTokens | outputTokens | inputHit | inputMiss | output | total） ===')
+    lines.push('公式：inputHit=cacheReadTokens；inputMiss=inputTokens+cacheWriteTokens；output=outputTokens；total=inputTokens+cacheReadTokens+cacheWriteTokens+outputTokens')
+    for (const group of summary.groups) {
+      lines.push([
+        shown(group.schemaVersion), shown(group.rootSessionId), shown(group.sessionId), shown(group.parentSessionId),
+        shown(group.agentPreset), shown(group.delegationDepth), shown(group.role), shown(group.model), shown(group.provider),
+        shown(group.maxSeq), shown(group.latestTs), group.inputTokens, group.cacheReadTokens, group.cacheWriteTokens,
+        group.outputTokens, group.inputHit, group.inputMiss, group.output, group.total,
+      ].join(' | '))
+    }
+  }
   return lines.join('\n')
 }
 
@@ -464,7 +487,7 @@ function hostObservationAttempt(fsOps, archivePath) {
   const before = fileMetadata(fsOps, archivePath)
   const archive = optionalRead(fsOps, archivePath)
   const after = fileMetadata(fsOps, archivePath)
-  return { before, after, archive, stable: sameMetadata(before, after) }
+  return { before, after, archive, stable: sameMetadata(before, after) && before.exists === archive.exists }
 }
 
 function sha256Of(value) {
@@ -483,26 +506,25 @@ function summarizeHostArchive(archivePath, observed, attempts) {
     archiveExists: observed.archive.exists,
     archiveSha256: sha256Of(observed.archive.bytes),
   }
-  return { ...summary, archivePath, observationLevel: observation.level, observation }
+  return { ...summary, archivePath, archiveExists: observation.archiveExists, observationLevel: observation.level, observation }
 }
 
 // Host 只读目标：不取锁、最多两次稳定观察、不写所选 Host 资源。
-// 只读不需要锁：账本写入只有启动扫描一处且用 temp+rename 原子发布，读者要么看到完整旧版本
-// 要么看到完整新版本；本函数仍保留两次稳定观察——两次读取字节不一致即 INCOMPLETE，
-// 拦的是「两次读取跨了一次原子 rename」，与锁无关。
+// 写入侧用 temp+rename 原子发布；读取时保留本轮和跨轮的稳定性检查。
+// 每轮和两轮之间都核对元数据，另独立对拍观测字节。
 function readArchiveSnapshot(archivePath, options) {
   validateHostReadPath(archivePath, options, LEDGER_READ_PURPOSE)
-  let previous
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const observed = hostObservationAttempt(mergedFsOps(options && options.fsOps), archivePath)
+  const fsOps = mergedFsOps(options && options.fsOps)
+  const observe = () => {
+    const observed = hostObservationAttempt(fsOps, archivePath)
     if (!observed.stable) throw new LedgerError('Host账本archive元数据变化；INCOMPLETE', 'incomplete')
-    if (previous !== undefined && !sameBytes(previous.archive.bytes, observed.archive.bytes)) {
-      throw new LedgerError('Host账本两次读取字节不一致；INCOMPLETE', 'incomplete')
-    }
-    if (previous !== undefined) return summarizeHostArchive(archivePath, observed, attempt)
-    previous = observed
+    return observed
   }
-  throw new LedgerError('Host账本未形成稳定只读快照；INCOMPLETE', 'incomplete')
+  const first = observe()
+  const second = observe()
+  if (!sameMetadata(first.after, second.before)) throw new LedgerError('Host账本两轮间archive元数据变化；INCOMPLETE', 'incomplete')
+  if (!sameBytes(first.archive.bytes, second.archive.bytes)) throw new LedgerError('Host账本两次读取字节不一致；INCOMPLETE', 'incomplete')
+  return summarizeHostArchive(archivePath, second, 2)
 }
 
 export function statLedger(archivePath, options = {}) {
@@ -526,7 +548,7 @@ export function statLedger(archivePath, options = {}) {
   // W 分支同样不取锁：只读不互斥，写入侧的 temp+rename 保证读到的永远是完整版本。
   const snapshots = readSnapshots(archivePath, scopedOptions)
   const summary = summarizeSnapshotTexts([{ path: archivePath, text: textOfBytes(snapshots.archive.bytes) }])
-  return { ...summary, archivePath }
+  return { ...summary, archivePath, archiveExists: snapshots.archive.exists }
 }
 
 // --compare 专用只读读取：不取锁、不建目录、不写任何文件（零写盘），仅供对拍使用。
@@ -547,7 +569,7 @@ function readLedgerReadOnly(archivePath, options = {}) {
     archiveExists: snapshots.archive.exists,
     archiveSha256: sha256Of(snapshots.archive.bytes),
   }
-  return { ...summary, archivePath: resolvedPath, observationLevel: observation.level, observation }
+  return { ...summary, archivePath: resolvedPath, archiveExists: observation.archiveExists, observationLevel: observation.level, observation }
 }
 
 function cliPathContext(options) {
@@ -581,13 +603,25 @@ function usageRemovedError() {
 
 const COMPARE_FLAG = '--compare'
 const COMPARE_TABLE_HEADER = 'role → model | 身份行数 | inputTokens | cacheReadTokens | cacheWriteTokens | outputTokens | total'
+const COMPACT_FLAG = '--compact'
 
-function hasCompareFlag(argv) {
-  return Array.isArray(argv) && argv.includes(COMPARE_FLAG)
-}
-
-function argvWithoutCompare(argv) {
-  return (Array.isArray(argv) ? argv : []).filter((arg) => arg !== COMPARE_FLAG)
+function splitCliOptions(argv) {
+  if (!Array.isArray(argv)) return { compare: false, compact: false, maintenanceArgv: argv }
+  let compare = false
+  let compact = false
+  const maintenanceArgv = []
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]
+    if (arg === '--') {
+      for (; index < argv.length; index += 1) maintenanceArgv.push(argv[index])
+      break
+    }
+    if (arg === COMPARE_FLAG) compare = true
+    else if (arg === COMPACT_FLAG) compact = true
+    else if (typeof arg === 'string' && arg.startsWith(COMPACT_FLAG + '=')) throw new LedgerError('--compact 不接受参数值', 'option-form')
+    else maintenanceArgv.push(arg)
+  }
+  return { compare, compact, maintenanceArgv }
 }
 
 function validatedCompareRoot(context) {
@@ -633,33 +667,34 @@ function compareRowLine(bucket) {
   ].join(' | ')
 }
 
-function renderScanTable(scanned) {
+function scanStatsLine(scanned) {
   const stats = scanned.stats !== null && typeof scanned.stats === 'object' ? scanned.stats : {}
-  const lines = ['=== 对拍①：现场扫描侧（scanUsageRows 按 role→model 汇总） ===', COMPARE_TABLE_HEADER]
-  for (const bucket of aggregateRoleModel(scanned.rows)) lines.push(compareRowLine(bucket))
-  lines.push('扫描聚合行: ' + scanned.rows.length
+  return '扫描聚合行: ' + scanned.rows.length
     + ' | 日志文件: ' + (stats.files || 0)
     + ' | 会话: ' + (stats.sessions || 0)
     + ' | 跳过: ' + (stats.skipped || 0)
     + ' | 解码失败: ' + (stats.decodeFailed || 0)
     + ' | 版本不支持: ' + (stats.unsupported || 0)
-    + ' | 解析错误: ' + (stats.parseErrors || 0))
-  return lines.join('\n')
+    + ' | 解析错误: ' + (stats.parseErrors || 0)
 }
 
-function renderLedgerTable(summary) {
-  const lines = ['=== 对拍②：账本侧（' + ARCHIVE_FILE_NAME + ' 按 role→model 汇总） ===', COMPARE_TABLE_HEADER]
-  for (const bucket of aggregateRoleModel(summary.rows)) lines.push(compareRowLine(bucket))
-  lines.push('账本行数（去重后）: ' + summary.rows.length + ' | 身份分组数: ' + summary.groups.length)
-  return lines.join('\n')
+function renderScanTable(scanned, buckets, compact) {
+  const lines = ['=== 对拍①：现场扫描侧（scanUsageRows 按 role→model 汇总） ===', scanStatsLine(scanned), COMPARE_TABLE_HEADER]
+  return lines.concat(detailLines(buckets, compareRowLine, compact)).join('\n')
 }
 
-function renderDiffTable(scanBuckets, ledgerBuckets) {
+function renderLedgerTable(summary, buckets, compact) {
+  const lines = ['=== 对拍②：账本侧（' + ARCHIVE_FILE_NAME + ' 按 role→model 汇总） ===', '账本行数（去重后）: ' + summary.rows.length + ' | 身份分组数: ' + summary.groups.length, COMPARE_TABLE_HEADER]
+  return lines.concat(detailLines(buckets, compareRowLine, compact)).join('\n')
+}
+
+function renderDiffTable(scanBuckets, ledgerBuckets, compact) {
   const scanByKey = new Map(scanBuckets.map((bucket) => [bucket.key, bucket]))
   const ledgerByKey = new Map(ledgerBuckets.map((bucket) => [bucket.key, bucket]))
   const keys = [...new Set([...scanByKey.keys(), ...ledgerByKey.keys()])].sort()
   const fields = ['rows', ...TOKEN_KEYS, 'total']
   const lines = ['=== 对拍③：逐项差异（扫描侧 − 账本侧；calls 不入账本、不参与对拍） ===', 'role → model | 身份行数差 | inputTokens差 | cacheReadTokens差 | cacheWriteTokens差 | outputTokens差 | total差 | 判定']
+  const details = []
   let differing = 0
   for (const key of keys) {
     const scan = scanByKey.get(key)
@@ -669,38 +704,44 @@ function renderDiffTable(scanBuckets, ledgerBuckets) {
     const deltas = fields.map((field) => (left === null ? 0 : left[field]) - (right === null ? 0 : right[field]))
     const same = deltas.every((value) => value === 0)
     if (!same) differing += 1
-    const label = scan !== undefined ? scan.role + ' → ' + scan.model : ledger.role + ' → ' + ledger.model
-    lines.push([label, ...deltas, same ? '逐项一致' : '有差异'].join(' | '))
+    if (!compact || details.length < COMPACT_ROWS) {
+      const label = scan !== undefined ? scan.role + ' → ' + scan.model : ledger.role + ' → ' + ledger.model
+      details.push([label, ...deltas, same ? '逐项一致' : '有差异'].join(' | '))
+    }
   }
-  lines.push('存在差异的 role→model 数: ' + differing + ' / ' + keys.length)
-  return lines.join('\n')
+  return { text: lines.concat(detailLines(details, (line) => line, compact, keys.length)).join('\n'), summary: '存在差异的 role→model 数: ' + differing + ' / ' + keys.length }
 }
 
-function renderIdentityDiffTable(scanBuckets, ledgerBuckets) {
+function renderIdentityDiffTable(scanBuckets, ledgerBuckets, compact) {
   const scanKeys = new Set(scanBuckets.map((bucket) => bucket.key))
   const ledgerKeys = new Set(ledgerBuckets.map((bucket) => bucket.key))
   const scanOnly = [...scanKeys].filter((key) => !ledgerKeys.has(key)).sort()
   const ledgerOnly = [...ledgerKeys].filter((key) => !scanKeys.has(key)).sort()
   const label = (key) => key.split('\u0000').join(' → ')
   const lines = ['=== 对拍④：身份集合差（按 role→model 两维身份） ===']
-  lines.push('仅在扫描侧的身份（账本缺）: ' + scanOnly.length + (scanOnly.length === 0 ? '' : ' [' + scanOnly.map(label).join('; ') + ']'))
-  lines.push('仅在账本侧的身份（扫描缺）: ' + ledgerOnly.length + (ledgerOnly.length === 0 ? '' : ' [' + ledgerOnly.map(label).join('; ') + ']'))
+  for (const [heading, items] of [['仅在扫描侧的身份（账本缺）', scanOnly], ['仅在账本侧的身份（扫描缺）', ledgerOnly]]) {
+    if (compact) {
+      lines.push(heading + ': ' + items.length)
+      for (const line of detailLines(items, label, true)) lines.push(line)
+    } else {
+      lines.push(heading + ': ' + items.length + (items.length === 0 ? '' : ' [' + items.map(label).join('; ') + ']'))
+    }
+  }
   lines.push('两侧共有身份: ' + [...scanKeys].filter((key) => ledgerKeys.has(key)).length + ' / 扫描侧 ' + scanKeys.size + ' / 账本侧 ' + ledgerKeys.size)
   return { text: lines.join('\n'), ledgerOnly }
 }
 
-function renderCompareConclusions({ scanned, scannedAgain, scanText, summary, ledgerOnlyKeys }) {
-  const deterministic = renderScanTable(scannedAgain) === scanText
+function renderCompareConclusions({ scanned, deterministic, summary, ledgerOnlyKeys }) {
   const allowed = new Set(ALLOWED_PRESETS)
   const offenders = summary.rows.filter((row) => !allowed.has(row.agentPreset))
   const scanSessions = new Set(scanned.rows.map((row) => row.sessionId))
   const ledgerOnlyKeysSet = new Set(ledgerOnlyKeys)
   const ledgerOnlySessions = new Set()
-  const stillScanned = new Set()
+  const withAggregates = new Set()
   for (const row of summary.rows) {
     if (!ledgerOnlyKeysSet.has(roleModelOf(row).key)) continue
     ledgerOnlySessions.add(row.sessionId)
-    if (scanSessions.has(row.sessionId)) stillScanned.add(row.sessionId)
+    if (scanSessions.has(row.sessionId)) withAggregates.add(row.sessionId)
   }
   const lines = ['=== 对拍自检结论 ===']
   lines.push('① 扫描两次输出逐字一致（确定性）: ' + (deterministic ? 'PASS' : 'FAIL（同一输入两次 scanUsageRows 渲染不一致）'))
@@ -709,39 +750,35 @@ function renderCompareConclusions({ scanned, scannedAgain, scanText, summary, le
       ? '（白名单 = ' + ALLOWED_PRESETS.join('/') + '）'
       : '（preset = ' + [...new Set(offenders.map((row) => String(row.agentPreset)))].join('/') + '）'))
   lines.push('③ 仅在账本侧的身份数: ' + ledgerOnlyKeys.length
-    + '；涉及会话 ' + ledgerOnlySessions.size + ' 个，其中会话日志仍在 ' + stillScanned.size + ' 个'
-    + (stillScanned.size === 0 ? '（可被「日志已删」解释）' : '（需人工核对：扫描侧漏计或身份口径变化）'))
-  return { text: lines.join('\n'), deterministic }
+    + '；涉及会话 ' + ledgerOnlySessions.size + ' 个，其中有扫描聚合行 ' + withAggregates.size + ' 个'
+    + '；无聚合行 ' + (ledgerOnlySessions.size - withAggregates.size) + ' 个（这些会话的日志存在性未知）')
+  return lines.join('\n')
 }
 
 // --compare：除统计外额外跑现场扫描并对拍；两次独立扫描用于确定性自检，全程只读、零写盘。
-function renderCompare({ summary, archivePath, hostRoot }) {
+function renderCompare({ summary, archivePath, hostRoot, ledgerBuckets, compact }) {
   const scanned = scanUsageRows({ hostRoot })
   const scannedAgain = scanUsageRows({ hostRoot })
-  const scanText = renderScanTable(scanned)
   const scanBuckets = aggregateRoleModel(scanned.rows)
-  const ledgerBuckets = aggregateRoleModel(summary.rows)
-  const identityDiff = renderIdentityDiffTable(scanBuckets, ledgerBuckets)
-  const conclusions = renderCompareConclusions({ scanned, scannedAgain, scanText, summary, ledgerOnlyKeys: identityDiff.ledgerOnly })
+  const againBuckets = aggregateRoleModel(scannedAgain.rows)
+  const deterministic = scanStatsLine(scanned) === scanStatsLine(scannedAgain) && JSON.stringify(scanBuckets) === JSON.stringify(againBuckets)
+  const identityDiff = renderIdentityDiffTable(scanBuckets, ledgerBuckets, compact)
+  const diff = renderDiffTable(scanBuckets, ledgerBuckets, compact)
   return {
-    deterministic: conclusions.deterministic,
-    text: [
+    deterministic,
+    intro: [
       '=== 对拍上下文：账本 ' + archivePath + ' | 现场扫描根 ' + hostRoot + ' | 只读零写盘（不取锁/不建目录/不写文件） ===',
-      scanText,
-      renderLedgerTable(summary),
-      renderDiffTable(scanBuckets, ledgerBuckets),
-      identityDiff.text,
-      conclusions.text,
+      renderCompareConclusions({ scanned, deterministic, summary, ledgerOnlyKeys: identityDiff.ledgerOnly }),
+      diff.summary,
     ].join('\n'),
+    details: [renderScanTable(scanned, scanBuckets, compact), renderLedgerTable(summary, ledgerBuckets, compact), diff.text, identityDiff.text].join('\n'),
   }
 }
 
 export function main(argv = process.argv.slice(2), options = {}) {
   try {
-    const compare = hasCompareFlag(argv)
-    // --compare 是本 CLI 自己的开关、不参与维护参数解析：先剥离再用既有 parseMaintenanceArgs 解析，
-    // 既有维护上下文、Host 只读授权与 --archive 拒绝路径都不变。
-    const parsed = parseMaintenanceArgs(compare ? argvWithoutCompare(argv) : argv)
+    const { compare, compact, maintenanceArgv } = splitCliOptions(argv)
+    const parsed = parseMaintenanceArgs(maintenanceArgv)
     // 前置：--archive 一律按 usage-removed 拒绝。必须在构造维护上下文之前判定，否则 W 外目标会先被 ROOT_ESCAPE 抢报。
     if (parsed.ledger !== null && typeof parsed.ledger === 'object' && parsed.ledger.mode === 'archive') throw usageRemovedError()
     const source = objectOf(options)
@@ -773,10 +810,11 @@ export function main(argv = process.argv.slice(2), options = {}) {
     if (archivePath === undefined) throw new LedgerError('公共维护上下文缺少明确账本目标', 'path-not-authorized')
     const hostRoot = compare ? validatedCompareRoot(context) : null
     const result = compare ? readLedgerReadOnly(archivePath, scopedOptions) : statLedger(archivePath, scopedOptions)
-    console.log(renderStats(result, result))
-    if (!compare) return 0
-    const compared = renderCompare({ summary: result, archivePath, hostRoot })
-    console.log(compared.text)
+    const buckets = compact || compare ? aggregateRoleModel(result.rows) : undefined
+    const compared = compare ? renderCompare({ summary: result, archivePath, hostRoot, ledgerBuckets: buckets, compact }) : null
+    console.log(renderStats(result, result, { compact, buckets, beforeDetails: compared?.intro }))
+    if (compared === null) return 0
+    console.log(compared.details)
     return compared.deterministic ? 0 : 1
   } catch (error) {
     console.error('失败：' + errorMessageOf(error))

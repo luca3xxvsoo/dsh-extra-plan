@@ -7303,6 +7303,42 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
   const m8AuthorizedHWrites = m8HostIo.writes.slice()
   const m8HostAfterEntries = readdirSync(m8HostRoot).sort().join('\n')
   checkTrue('M8 M14 授权H absolute只读：输出/观察物理路径精确、最多两次稳定观察且H零写', m8HostStats.groups.length === 1 && m8HostStats.archivePath === m8HostLedger && m8HostStats.observation !== undefined && m8HostStats.observation.scope === 'host' && m8HostStats.observation.level === 'stable-read-only' && m8HostStats.observation.attempts <= 2 && m8HostStats.observation.archivePath === m8HostLedger && m8HostIo.reads.length > 0 && m8HostIo.reads.every((path) => path === m8HostLedger) && m8HostIo.stats.every((path) => path === m8HostLedger) && m8HostIo.writes.length === 0 && readFileSync(m8HostLedger, 'utf8') === m8HostBefore && statSync(m8HostLedger).mtimeMs === m8HostBeforeStat.mtimeMs && m8HostAfterEntries === m8HostBeforeEntries && !existsSync((m8HostLedger + '.lock')))
+
+  const batch05HOptions = { pathContext: m8WithHostContext, target: m8HostTarget, maintenanceContext: m8HostMaintenance }
+  const batch05ObserveHost = (test, invoke) => {
+    const trace = []
+    let stats = 0
+    let reads = 0
+    const fsOps = {
+      ...m8HostFsOps,
+      statSync: (file) => {
+        trace.push('stat')
+        const original = m8HostFsOps.statSync(file)
+        return test === 'metadata' && ++stats > 2 ? { ...original, ino: String(original.ino) + '-changed' } : original
+      },
+      readFileSync: (file) => {
+        trace.push('read')
+        const original = m8HostFsOps.readFileSync(file)
+        return test === 'bytes' && ++reads > 1 ? Buffer.concat([original, Buffer.from(' ')]) : original
+      },
+    }
+    const before = m8IoCounts()
+    let value, error
+    try { value = invoke({ ...batch05HOptions, fsOps }) } catch (cause) { error = cause }
+    return { trace, value, error, io: m8IoDelta(before) }
+  }
+  const batch05TwoRounds = 'stat,read,stat,stat,read,stat'
+  const batch05Stable = batch05ObserveHost('stable', (options) => usageStats.statLedger(m8HostLedger, options))
+  checkTrue('第五批 M8 稳态精确两轮观察且不写', batch05Stable.value?.observation.attempts === 2 && batch05Stable.trace.join(',') === batch05TwoRounds && batch05Stable.io.write === 0, batch05Stable.trace)
+  for (const [kind, diagnostic] of [['metadata', '两轮间archive元数据变化'], ['bytes', '两次读取字节不一致']]) {
+    const analysis = batch05ObserveHost(kind, (options) => usageStats.statLedger(m8HostLedger, options))
+    const cli = batch05ObserveHost(kind, (options) => m8CaptureMain([m8HostLedger], options))
+    checkTrue('第五批 M8 跨轮 ' + kind + ' 归类 INCOMPLETE、退出1且零写', analysis.error?.code === 'incomplete' && cli.value?.exit === 1
+      && cli.value.lines.some((line) => line.includes(diagnostic) && line.includes('INCOMPLETE'))
+      && analysis.trace.join(',') === batch05TwoRounds && cli.trace.join(',') === batch05TwoRounds && analysis.io.write === 0 && cli.io.write === 0, { analysis: analysis.trace, cli: cli.value })
+  }
+  checkTrue('第五批 M8 注入前后源账本字节、mtime 与目录不变', readFileSync(m8HostLedger, 'utf8') === m8HostBefore && statSync(m8HostLedger).mtimeMs === m8HostBeforeStat.mtimeMs && readdirSync(m8HostRoot).sort().join('\n') === m8HostBeforeEntries && !existsSync(m8HostLedger + '.lock'))
+
   const m8OverlapContext = createPathContext({ workspaceRoot: m8WorkspaceRoot, hostDataRoot: m8OverlapRoot })
   const m8OverlapRelative = join('overlap-host-root', 'extra-plan-usage-ledger.jsonl')
   const m8OverlapLedger = join(m8OverlapRoot, 'extra-plan-usage-ledger.jsonl')
@@ -7407,7 +7443,7 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
   try { usageStats.statLedger(m8Other, { pathContext: m8WithHostContext, fsOps: m8HostFsOps }) } catch (error) { m8OtherError = error }
   const m8OtherIo = m8IoDelta(m8OtherIoBefore)
   checkTrue('M8 M14 Other绝对目标拒绝且目录/目标/lock零read/stat/write', m8OtherError !== null && typeof m8OtherError.code === 'string' && m8OtherIo.read === 0 && m8OtherIo.stat === 0 && m8OtherIo.write === 0 && !existsSync(m8Other) && readdirSync(m8OtherRoot).sort().join('\n') === m8OtherBeforeEntries && !existsSync((m8Other + '.lock')))
-  const m8CaptureMain = (argv, options) => {
+  function m8CaptureMain(argv, options) {
     const lines = []
     const oldLog = console.log
     const oldError = console.error
@@ -7736,6 +7772,64 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
     const m8CliMixedIo = m8CliIoDelta(m8CliMixedIoBefore)
     checkTrue('M10 公开CLI干净账本：已知有效token总量与状态独立正确、非法V2为0', m8CliClean.exit === 0 && m8CliClean.lines.some((line) => line.includes(m8CliKnownTokenLine)) && m8CliClean.lines.some((line) => line.includes('V2 记录（去重后）: 1')) && m8CliClean.lines.some((line) => line.includes('字段非法V2行（已跳过，不计入统计）: 0')) && m8CliCleanIo.read > 0 && m8CliCleanIo.write === 0)
     checkTrue('M10 公开CLI混合账本：坏V2单列、有效token总量/输出/状态不受污染', m8CliMixed.exit === 0 && m8CliMixed.lines.some((line) => line.includes(m8CliKnownTokenLine)) && m8CliMixed.lines.some((line) => line.includes('V2 记录（去重后）: 1')) && m8CliMixed.lines.some((line) => line.includes('字段非法V2行（已跳过，不计入统计）: 1')) && m8CliMixedIo.read > 0 && m8CliMixedIo.write === 0)
+
+    const b5Missing = m8CaptureMain([join(m8CliFixtureDir, 'b05-missing.jsonl')], { fsOps: m8CliFsOps })
+    const b5EmptyPath = join(m8CliFixtureDir, 'b05-empty.jsonl')
+    writeFileSync(b5EmptyPath, '', 'utf8')
+    const b5Empty = m8CaptureMain([b5EmptyPath], { fsOps: m8CliFsOps })
+    const b5ZeroRows = (result, state) => result.exit === 0 && result.lines.some((line) => line.includes('账本状态: ' + state) && line.includes('V2 记录（去重后）: 0'))
+    checkTrue('第五批 M10 缺失与已存在的空账本可区分，均无统计行', b5ZeroRows(b5Missing, '缺失') && b5ZeroRows(b5Empty, '存在'), { b5Missing, b5Empty })
+
+    const b5AsBytes = (events) => zstdCompressSync(Buffer.from(events.map((event) => JSON.stringify(event)).join('\n') + '\n', 'utf8'))
+    const b5WithUsage = (id, model, usage) => m8CliEvents.map((event) => event.type === 'session' ? { ...event, id }
+      : event.type === 'assistant/message' ? { ...event, data: { ...event.data, usage, message: { source: { model, provider: 'm8-cli-provider' } } } } : event)
+    const b5Rows = Array.from({ length: 22 }, (_, index) => {
+      const id = '6d2f4c8a-1f11-4b2c-8e5a-0000000100' + String(index).padStart(2, '0')
+      const model = 'b5-model-' + String(index).padStart(2, '0')
+      const file = join(m8CliScanWorkspaceRoot, 'session-' + id, 'session.v4.jsonl.zstd')
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, b5AsBytes(b5WithUsage(id, model, m8CliTokenRow)))
+      return { id, model, file }
+    })
+    const b5Zero = { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0 }
+    writeFileSync(m8CliLog, b5AsBytes(b5WithUsage(m8CliSessionId, 'b5-zero-model', b5Zero)))
+    const b5LedgerRows = [...b5Rows.map(({ id, model }) => archiveRow({ ...m8CliLedgerRow, sessionId: id, rootSessionId: id, model })), archiveRow({ ...m8CliLedgerRow, model: 'b5-zero-model' })]
+    archiveWriteRows(m8CliLedger, b5LedgerRows)
+    const b5Last = b5Rows.at(-1)
+    const b5Files = [m8CliLedger, m8CliLog, ...b5Rows.map((row) => row.file)]
+    const b5Snapshot = () => b5Files.map((file) => [sha256Text(readFileSync(file).toString('base64')), statSync(file).mtimeMs])
+    const b5Before = JSON.stringify(b5Snapshot())
+    const b5IoBefore = m8CliIoCounts()
+    const b5CompareArgs = ['--compare', '--host-root', m8CliHostRoot, m8CliRelativeLedger]
+    const [b5NormalFull, b5NormalCompact, b5CompareFull, b5CompareCompact] = [
+      [m8CliRelativeLedger], ['--compact', m8CliRelativeLedger], b5CompareArgs, ['--compact', ...b5CompareArgs],
+    ].map((args) => m8CaptureMain(args, { fsOps: m8CliFsOps }))
+    const b5Text = (result) => result.lines.join('\n')
+    checkTrue('第五批 M10 现存零用量日志没有聚合行，存在性未知而非已删除', [b5CompareFull, b5CompareCompact].every((result) => {
+      const text = b5Text(result)
+      return result.exit === 0 && text.includes('扫描聚合行: 22 | 日志文件: 23 | 会话: 23') && text.includes('无聚合行 1 个（这些会话的日志存在性未知）') && !text.includes('日志已删')
+    }), [b5CompareFull.exit, b5CompareCompact.exit, b5Text(b5CompareCompact).split('\n').filter((line) => line.includes('扫描聚合行') || line.includes('无聚合行'))])
+    checkTrue('第五批 M10 compact 省略明细不改变完整对拍与总量', [b5NormalFull, b5NormalCompact].every((result) => result.exit === 0 && b5Text(result).includes('V2 记录（去重后）: 23'))
+      && [b5NormalFull, b5CompareFull].every((result) => b5Text(result).includes(b5Last.model))
+      && [b5NormalCompact, b5CompareCompact].every((result) => !b5Text(result).includes(b5Last.model) && b5Text(result).includes('明细省略: 3 / 23'))
+      && [b5CompareFull, b5CompareCompact].every((result) => b5Text(result).includes('存在差异的 role→model 数: 1 / 23') && b5Text(result).includes('① 扫描两次输出逐字一致（确定性）: PASS')),
+      [b5NormalFull, b5NormalCompact, b5CompareFull, b5CompareCompact].map((result) => [result.exit, b5Text(result).split('\n').filter((line) => /明细省略|存在差异的|V2 记录/.test(line))]))
+    const b5HiddenChange = b5AsBytes(b5WithUsage(b5Last.id, b5Last.model, { ...m8CliTokenRow, inputTokens: 29 }))
+    const b5Inject = (flags) => {
+      let reads = 0
+      m8NodeFs.readFileSync = (...args) => {
+        const value = m8OriginalFsReadFileSync(...args)
+        return String(args[0]) === b5Last.file && ++reads === 2 ? b5HiddenChange : value
+      }
+      syncBuiltinESMExports()
+      try { return { outcome: m8CaptureMain([...flags, ...b5CompareArgs], { fsOps: m8CliFsOps }), reads } }
+      finally { m8NodeFs.readFileSync = m8OriginalFsReadFileSync; syncBuiltinESMExports() }
+    }
+    const b5Determinism = [b5Inject([]), b5Inject(['--compact'])]
+    checkTrue('第五批 M10 显示窗口之外变化在两模式仍使确定性失败', b5Determinism.every(({ outcome, reads }) => reads === 2 && outcome.exit === 1
+      && b5Text(outcome).includes('① 扫描两次输出逐字一致（确定性）: FAIL')), b5Determinism.map(({ outcome, reads }) => [outcome.exit, reads]))
+    checkTrue('第五批 M10 两种输出、确定性失败均不改账本和合成日志', b5Before === JSON.stringify(b5Snapshot()) && m8CliIoDelta(b5IoBefore).write === 0 && !existsSync(m8CliLedger + '.lock'))
+
     const m8CliEvidenceDir = mkdtempSync(join(runnerReportsDir, 'task3-g3-m10-cli-io-'))
     const m8CliEvidencePath = join(m8CliEvidenceDir, 'io.json')
     writeFileSync(m8CliEvidencePath, JSON.stringify({
