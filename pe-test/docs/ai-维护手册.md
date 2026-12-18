@@ -15,10 +15,10 @@
 - 续跑先沿用对应任务的既有增量备份目录；原始镜像及 manifest 不覆盖。失败修复另建独立 checkpoint，不能把失败版本写回原镜像，也不能用回滚删除此前已存在的 validator 或保留的未提交实现。
 - `SAVE_PLAN_LIMITS` 的唯一限制真源是 [save-contract.js](../../lib/save-contract.js)；本文只引用真源，不复制运行时限值。方案/验收工件自身携带模式、任务/组、检查与交接约定，某次任务的任务、检查、文件数量不作为未来模板。
 - 正文格式和字段关系以 [save-plan-validation.js](../../lib/save-plan-validation.js) 为真源，保存与草稿修复共用的源文件和证据核实以 [save-source-verification.js](../../lib/save-source-verification.js) 为准；这里不复制另一张硬限制数值表。
-- **save_plan 调用**：见 [最小 spec 示例](../../README.md#save_plan-最小示例)。现有文件的锚点须逐字复制自源文件现有行；同一原文出现多处时用 range 缩小到唯一。同一行重复不妨碍定位，具体改哪处写入动作。
+- **save_plan 调用**：见 [save_plan 工具规格](../../lib/save-plan-spec.js)。现有文件的锚点须逐字复制自源文件现有行；同一原文出现多处时用 range 缩小到唯一。同一行重复不妨碍定位，具体改哪处写入动作。
 - **备份目录与备份范围**：备份目录统一放 `.extra-plan/` 下，目录名由 `spec.backupFolder` 加转正落盘时追加的 14 位时间戳构成；方案含 operation 为 `modify` 或 `delete` 的文件时该字段必填，名称净化与字符集复用 `sanitizeTaskName`、长度上限只读 [save-contract.js](../../lib/save-contract.js)；备份范围是该方案内所有 operation 为 `modify` 或 `delete` 的文件按 pathKey 去重后按首次出现顺序（任务文件顺序再接收尾文件顺序）；备份是本批开工前状态，不是 git 提交内容。
 - 验收按同文件、同操作、对应 `M` 点、修改后新定位和客观期望核对，不要求改后行号等于改前；取证写当前真实行号，原方案不回写追坐标。
-- **工件字段（不是工具输入）**：用当前工具生成的草稿才执行行级编辑；以下 `M` 编号与修改位置均由工具生成。
+- **工件字段（不是工具输入）**：以下 `M` 编号与修改位置为正式卷的输出；草稿修复只对本次方案卷的 `spec` 待修区使用 `jsonPath` + `value`，不按行编辑。
   - 方案段：`主文件：src/example.js` → `文件操作：修改` → `修改点：M1` → `修改位置：L12-20` → `定位锚点：function buildConfig` → `修改：删改……`
   - 验收段：`同文件/操作：src/example.js / 修改` → `对应修改点：M1` → `验收定位：buildConfig 及行为用例` → `客观期望：……` → `禁止/正式验收：……`
 - 执行者回报任务/文件范围、自检和阻塞；自检不等于正式验收。需要写临时产物的执行取证由获批执行者或直行主会话运行并保存原始 stdout/stderr/退出码，reviewer 保持只读并独立读取；同一公共检查只由一个领取者运行，其他任务/收尾/全局复用同一冻结轮证据。
@@ -34,13 +34,13 @@
 
 - 统一实现位为 `pe-test/_shared/test-output.mjs`：默认 `compact`，`--verbose` 只增加成功断言名称，`--full` 优先于 `--verbose` 并恢复成功 `expected/actual` 与查看器原始事件；三种模式不得改变断言集合、状态分类、计数、退出码或执行顺序。
 - compact 成功断言不逐条输出，只保留最终统计和必要结构化索引；失败、validator 原文、deny reason、首错/阶段/cause、清理残留永不压缩。设置矩阵成功行只保留 case/status/计数/索引/差异摘要；失败或 `--full` 才展示完整配置/trace。
-- `step-07-子代理模型与引导取证.mjs` 默认输出 A42/A43 索引：SESSION_ID、父 `subagent_plan` 关联、父子行号、attempted route、actual provenance、首个 planner 文本块摘要、suffix 等级与 exact match；`--full` 才输出 prompt/event/text 原文。`step-04-工具清单查看.mjs` 默认保留精确工具名、消息 ID/角色/source/行号和 `REQUEST_EXACT`，INBOX_ONLY 只引用已输出 MESSAGE；`step-05-会话解码.mjs` 默认保留 plan/mode 行号与计数摘要。
+- `step-07-子代理模型与引导取证.mjs` 默认输出 A42/A43 索引：SESSION_ID、父 `subagent_plan` 关联、父子行号、attempted route、actual provenance、首个 planner 文本块摘要、suffix 等级与 exact match；`--full` 才输出 prompt/event/text 原文。`step-04-工具清单查看.mjs` 默认摘要保留精确工具名，但不消费请求 trace；`--messages` 严格模式保留消息 ID/角色/source/行号，INBOX_ONLY 只引用已输出 MESSAGE；仅在该模式提供合法的 `--request-trace <工作区trace>` 时输出 `REQUEST_EXACT`；`step-05-会话解码.mjs` 默认保留 plan/mode 行号与计数摘要。
 - `一键step测试.mjs` 主报告只做索引；人眼工具按能力传参：step-04/05/07 追加 `--full`，人眼 step-06 真实会话查看不加 `--full`；`step-06-08-v4取证回归` 使用 W 内隔离夹具作为 AUTO，覆盖 v4 与旧名负例，不接收真实会话。完整 stdout/stderr 写入独立 raw 文件，摘要登记相对路径、bytes、lines、SHA-256 与有限结构化行；step-07 完整前置为显式 `--session`+`--sessions-dir`（会话在宿主数据根加 `--host-root`，取直接 child 加 `--discover-children`）与显式存在的 `PLANNER_PROMPT_SUFFIX`（空串也算）；独立 step-07 无选择时记 `NOT-RUN`（exit 0），已选择而缺 suffix 时输入错误（exit 1）。一键预检无选择或缺少 step-07 的 suffix 时，相关人眼项记 `NOT-RUN`，子进程未启动（状态为 null）。一键公共参数在初始化失败（如只给 `--session`）时运行器将参数错误写入 stderr 并退出 1，不生成该次人眼 raw；仅报告流程已生成的 raw 由索引引用。`SESSION_ID` 只作报告/输出字段。`pe-test/reports/` 的 raw/Markdown 是临时证据，不纳入源改动；报告中的 HUMAN、SKIP、NOT-RUN、INCOMPLETE 均不计 AUTO PASS。
 - 有界摘要与关联输出合同：`step-04-工具清单查看.mjs`、`step-05-会话解码.mjs`、`step-06-真实会话查看.mjs` 的 compact/默认摘要经 `pe-test/_shared/test-output.mjs` 的 `createBoundedEmitter({ maxLines: 200, maxLineLength: 1000 })` 输出普通诊断行，每次运行单实例最多 200 条、单行最多 1000 字符（超长截断并加省略号）；超过行数上限后仅追加一条 `OUTPUT-LIMIT` 提示，其余普通诊断静默，截断不影响后续解析、断言、计数或退出码。`step-04`/`step-05` 的 `--full` 原文输出不经该 emitter，`step-06` 没有 `--full`。错误行与关联字段：`step-05` 的 `INCOMPLETE` 原因单条最多 300 字符并带当前会话目录，每个目录的解析原因汇总最多显示 50 条，超出时注明另有未显示条数；`step-06` 的 `CALL`/`PWSH-CALL` 调用摘要在 `callId` 非空时于行尾追加 `callId=`，失败结果保留原 `TOOL-ERROR` 回显并另起一行 `RESULT-ID` 写入该 `callId`（成功、身份不匹配或无 `callId` 不追加）。会话定位返回 `inputError: true` 的显式选择错误，在 `step-05`、`step-06` 与 `step-04` 默认摘要中按“输入错误：”写入 stderr 并退出 1；`step-04` 的 `--messages` 严格模式将 unavailable（含 `inputError: true` 的输入型与不带 `inputError` 的真实根/目标不可用）统一作为 `INCOMPLETE` 写入 stderr 并退出 1，该模式只有 `none` 输出 `NOT-RUN` 并退出 0；`step-05`、`step-06` 与 `step-04` 默认摘要对不带 `inputError` 的真实根/目标不可用保留 `NOT-RUN` 并退出 0。
 - 一键脚本正常生成报告时，进程退出码只取决于 AUTO 失败数；人眼脚本的非零退出只计入该人眼项和 raw 索引。退出 0 不证明全部执行；目录不完整时仍须看未执行状态，运行器自身异常可另行非零。
 - 回看 raw 时按摘要中的相对路径逐字读取，并用 SHA-256、字节数、行数三项核对；摘要或 hash 不能替代原文，也不能把真实宿主、GUI、生产 profile 或会话结论改写为 PASS。
 
-### G3 夹具边界的真实 provider 待办
+### 真实宿主与 provider 的 HUMAN 取证
 
 以下三项不在合成夹具可机械化范围，只能由真实 provider / 真实宿主产生；不写成 AUTO 断言，也不得改写为 PASS：
 
@@ -48,7 +48,7 @@
 - **S06-6 usage**：需真实 assistant/message 且 data.usage 四桶有限非负、不全零，source.kind=model。过滤与四桶取值以宿主 usage-ledger 的 assistant/message 段为真源（按包名+包内相对路径+符号名定位，不记固定行号），source.kind=model 判定同 S07-4 的 actual provenance。
 - **S07-5 模型路由**：需对拍同次 provider/目录与设置快照：读取对应角色的 plannerModel/otherAgentModel 原值，与 attempted route、actual provenance 的准确 ID 分开记录。原样优先；无可用原样时允许唯一大小写变体，实际请求应为目录拼写，设置不回写。空串或兜底按现有父路由；证据缺失不得判通过。
 
-三项均计入 HUMAN，SKIP/INCOMPLETE/HUMAN/NOT-RUN 单列且不计 PASS。HUMAN 总数以 [ai-宿主耦合台账](ai-宿主耦合台账.md) 的清单为唯一计数来源，本文新增项已计入该清单，不在本文另写数字。
+本节待核状态统一由[宿主耦合台账 HUMAN 待核清单](ai-宿主耦合台账.md#⑧-human-待核清单全部未销账)登记；SKIP、INCOMPLETE、HUMAN、NOT-RUN 单列且不计 PASS。
 
 ## G3 行为回归与夹具边界
 
@@ -104,9 +104,9 @@
 3. 自动测试不得执行真实 PowerShell 重定向写；测试前后 `pe-test/reports/_s4b_pwsh.txt` 必须不存在。常规回归命令退出码必须为 0，输出不得有 FAIL、SyntaxError、UnhandledPromiseRejection；runner 的 ETIMEDOUT 明确归失败而非环境未执行，普通说明含 FAIL/Error/导航失效不单独判失败，必须以退出码/结构化统计为准；context-gate 独立脚本若有 INCOMPLETE 必须非零，一键结果结构化标为部分执行而不计 PASS。缺少 js-yaml、dsh-llm 或其它模块导致 `MODULE_NOT_FOUND` 只记 `INCOMPLETE`；真实断言失败、`TypeError`、超时仍按 `FAIL`，不因 `--full`、文件捕获或 exit 0 改写。SKIP/INCOMPLETE/HUMAN/NOT-RUN 单列且不计 AUTO PASS。
    - **usage 后台专项门（AUTO/W）**：在隔离 fixture 与模拟安装布局中，Worker 正在忙算时主线程仍须完成 HTTP 响应；settings 行 apply 期只注册调度：存在 appReady 服务时在单层 root `ctx.effect` 内 `onReady` 之后经一个 `setImmediate` 宏任务才发起真实 Worker，appReady 缺失或无 `onReady` 时回落 apply 内直接发起，Worker 完成当轮模式/血缘首帧识别、mtime→ts 增量筛选、扫描/解压/聚合、严格解析与单 archive temp→rename 发布，失败只 `failed`/warn 且不回退同步主线程；owner 单飞、同根串行及 `scanUsageRows`/`archiveLedger`/`startupArchive` 同步 API 保持。模式/血缘识别仅保留当轮内存，首帧识别按 512 字节、8192 字节、65536 字节、整份递进窗口读取，仅结构非法时降级为空身份；判定顺序为先 `statSync` 比 mtime、仅对变化文件读首帧判白名单、命中白名单才全量解析；相同 ISO 毫秒 mtime/ts 跳过完整用量重扫，变化/回退/未入账才解析，成功 ts 记文件 mtime，失败不推进；无持久 `session-presets` 读写、无说明行检查点或全量重扫替代。共享 `logs/dsh-extra-plan/` 只管理本人 `extra-plan-usage-ledger.jsonl`、按需 `extra-plan-usage-errors.jsonl` 与本人 temp/lock；错误 JSONL 每行可解析且仅含字符串 `ts`、`reason`、`message`，目录可同时含其他 owner 日志/文件，专项门不得按“仅两文件”误判、改名、合并或清理他人日志。协作取消只在首次 archive rename 前安全退出，要求清理本人 temp/lock 且既有 archive 字节与 mtime 零变化；rename 后视为已提交并返回真实 `archived`。不对真实并发日志 mtime 绝对不变作承诺；三秒预算仅为 archive 检查点，不是全部扫描期限。
    - **权限与部署分层（HUMAN/NOT-RUN）**：Host 权限、真实安装/启动/HMR、生产会话和大日志内存仍待用户复测；缺少这些条件不得销 AUTO，静态/隔离结果不写成实机通过。
-4. 当前声明范围为 dsh 四版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`（精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：版本真源为核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 为 `~3.20.0`。用与各待验证版本分别相符的只读前缀设置 `DSH_INSTALL_ROOT`（四版本分别取证），证据等级见[宿主耦合台账](ai-宿主耦合台账.md#当前验证状态)，不把本机盘符写进通用文档；0.2.1 系列仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only，当前 main 不承载。根 `README.md` 的兼容描述已过时，不作当前版本真源。生产部署及真实 provider、GUI、重启和台账所列 HUMAN 待办项由用户另行复测；静态/隔离 PASS 不替代 HUMAN，未执行项保持 `NOT-RUN`。
+4. 当前声明范围为 dsh 四版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`（精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：版本真源为核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 为 `~3.20.0`。用与各待验证版本分别相符的只读前缀设置 `DSH_INSTALL_ROOT`（四版本分别取证），证据等级见[宿主耦合台账](ai-宿主耦合台账.md#当前验证状态)，不把本机盘符写进通用文档；历史版本见[宿主耦合历史归档](ai-宿主耦合历史归档.md)。生产部署及真实 provider、GUI、重启和台账所列 HUMAN 待办项由用户另行复测；静态/隔离 PASS 不替代 HUMAN，未执行项保持 `NOT-RUN`。
 5. **部署前预检与版本迁移测试要求**（不等于部署许可）：
-   - **版本路径标记与一次性收窄清理**：当前支持 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本（精确并集 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`）；`DSH_COMPAT_RC1`/`DSH_CURRENT_RC2` 版本路径标记、旧 `agent_id` 参数、旧三名创造 skill 与旧版专用正例/矩阵在生产代码与 pe-test 脚本中零命中，不作现行契约；静态技能检查按 `dsh-doc` 单名核对，新 `agent`/`resolveName` 的宿主证据在四个版本分别取证。共享安全核心、通用日志解析、普通项与必要历史取证不在清理范围，历史原文保留在历史归档，不在本文重述。JSON 保持合法 JSON，不加注释。后续如再收窄或升级版本，须另起批次并单独授权，按新版本真源重跑本节 1 至 3 步；不得按标签或字符串批量删除。生产边界与根 README 冻结差异继续保留。
+   - **当前宿主契约**：在四个声明版本各自的只读依赖前缀下核对当前 `dsh-doc` 单一技能名和 `send_message` 的 `agent` / `subagents.resolveName` 合同。升级版本须单独授权；按新版本真源重跑本节 1 至 3 步，不按标签或字符串批量删除。JSON 保持合法、不加注释；生产边界与根 `README.md` 冻结规则不变。
    - **何时必做**：任何插件代码改动的交付前，以及宿主版本升级（含 `engines.dsh` 与三项 @deepseek-ai peer 收口到新版本）时，必须完整重跑本节 1 至 3 步，不得以「仓库验收已完成」代替。
    - **版本不一致时用新版本环境测**：当新版本代码环境与实际生产环境版本不一致（典型：仓库已收口到新版本、生产仍跑旧版本）时，必须先在**新版本代码环境**显式设置 `DSH_INSTALL_ROOT=<新版本真实安装根>`（从该 `dsh` 命令或其安装 `package.json` 只读取得）跑通全套；不得改在旧版本生产环境里跑，否则版本门控直接拒绝，且无法暴露新版本的 API 漂移。该场景下旧版本生产环境的结果不能作为新版本代码的验收依据。
    - **升级后重跑**：生产升级完成后，必须用**升级后的真实安装根**再跑一次同一套预检；两次均退出 0 且无 FAIL 才具备部署条件。

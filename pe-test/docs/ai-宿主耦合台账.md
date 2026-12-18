@@ -1,6 +1,6 @@
 # 宿主耦合台账（当前 DSH 升级核对）
 
-> 本台账只保留当前活动契约、风险、未核实项和升级 checklist（核对清单）。宿主侧按“包名 + 包内相对路径 + 符号名”定位，不写宿主固定行号；本仓库函数行号见 [ai-代码地图](ai-代码地图.md)。旧版本、已删除耦合、77/217/209 等历史快照与 evidence 勾销见[宿主耦合历史归档](ai-宿主耦合历史归档.md)，不作当前统计。
+> 本台账只保留当前活动契约、风险、未核实项和升级 checklist（核对清单）。宿主侧按“包名 + 包内相对路径 + 符号名”定位，不写宿主固定行号；仓库函数定位见 [ai-代码地图](ai-代码地图.md)。历史资料见[宿主耦合历史归档](ai-宿主耦合历史归档.md)，不作当前统计。
 
 ## 宿主边界收口的意图与不变量（先读；人工维护）
 
@@ -70,7 +70,7 @@
 
 | 项 | 当前值/口径 | 状态 |
 |:--|:--|:--|
-| DSH | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4` | 四版本精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`（不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为版本真源，`schemastery` peer 为 `~3.20.0` 且不参与 engines/peer 版本值并集；根 README 的过时兼容描述冻结，不作当前真源；0.2.1 系列仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only（main 不承载） |
+| DSH | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4` | 四版本精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`（不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为版本真源，`schemastery` peer 为 `~3.20.0` 且不参与 engines/peer 版本值并集 |
 | 核心插件 | `dsh-extra-plan` `1.8.2` | 当前包契约；仓库子目录安装路径不变 |
 | 预设载体 | `dsh-extra-plan-settings` 全局管理行 + 内部纯 definition（主 1 + 角色 4） | `dsh.bundle.patch` 只装载一行；只认当前规范 id/name，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；当前行补齐与 gateWords 补齐口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；官方 adapter 由 settings owner 内部按主在前、角色 101..104 在后的顺序尝试挂载 5 个 definition；真实相遇效果仍 HUMAN |
 | 状态判读 | `【已核实】` 表示台账静态/源码核对；`【未核实】`、`HUMAN`、`SKIP` 不得改为通过 | 当前台账纪律 |
@@ -109,7 +109,7 @@
 | HS13 | `preset-yaml.js` `loadYaml`/`parsePresetYaml` | 预设 YAML 解析归 `preset-yaml`；核心包自有 js-yaml；parsePresetYaml 仅空 documents 返回 undefined（lib/preset-yaml.js） | 【已核实·静态】 |
 | HS14 | `!!js` YAML 标签 | YAML_SCHEMA 对 `dshHomePath` 等表达式的解析 | 【已核实·静态】 |
 | HS15 | `settings-contract.js` `SETTING_DEFINITIONS` + `DEFAULT_SETTINGS` | 11 项 source/row/projection 定位与 10+1 分组；默认值来自生成对象，validator/合法性与 UI metadata 仍以合同手工声明 | 【已核实·静态】 |
-| HS16 | `tool-presentation` 行 → `tool-executor-native`/`-ptc` 行 | `tool-presentation` 行是 `@deprecated` 兼容壳（内部 `ctx.plugin(执行器)`）；本预设按 `toolPresentationMode` 生成单行 `@deepseek-ai/dsh-tool-executor-native` 或 `-ptc`，mode 进入行身份而非 `config.mode`；主预设和每个角色按展开后的实际行数合计恰一条，拒绝同模式重复与混合重复；同 scope 只允许一个 executor（重复 `setExecutor` 抛错） | 【已核实·静态+代码】 |
+| HS16 | 执行器行 ID 与包名 | `tool-executor-native` 对应 `@deepseek-ai/dsh-tool-registry-native`，`tool-executor-ptc` 对应 `@deepseek-ai/dsh-tool-registry-ptc`；依据 `toolPresentationMode` 选行身份而非设 `config.mode`。主预设与每个角色分别在展开后恰一条执行器行，不允许同模式重复或混合重复；同一 scope 只允许一个 executor（重复 `setExecutor` 抛错）。 | 【已核实·静态+代码】 |
 | HS17 | `client.js` `__ModuleLoader__` | loader id 必须与包名/组合图一致 | 【已核实·静态】 |
 | HS18 | `client.js` `require("react")` | 共享 client module 提供 React | 【已核实·静态】 |
 | HS19 | locale bind/register（语言环境绑定/注册） | 包级与行级 locale 通道 | 【已核实·静态】 |
@@ -225,7 +225,7 @@ HK23 当前无定义，不补造编号；HS3、HS7-HS11、HS27 与 HK18 均为�
 | SD37b | createUserMessage/source.kind | v4 自有 producer kind 与 id/role |
 | SD38 | step-07 输出 | attempted（尝试路由）/actual provenance（实际来源）、suffix、父子行号；父 `subagent_plan` 的 `childIds=[]` 是 `step-07` 解析缺口（只做 UUID 文本匹配）。宿主已落 `subagent/catalog`（含 `childId`、`mode`、`label`、`name`），关联桥为 `catalog.label` 与 `call.arguments.description` 逐字匹配、`catalog.name` 与 `result` 的 `data.meta.name` 匹配，反查唯一 `childId` 后落到唯一 child 目录；补桥后同次 `subagent_plan` 的 `childIds` 非空、`associationComplete` 可为真，A43 可由 content-only 升级为 verified-injection |
 | SD39 | agents.get(id).status | AgentRegistry.get(id)（dsh-agent）返回驻留 Agent，.status getter 真源 dsh-agent-loop：phase idle/maintenance（空闲/维护）→ 'idle'，否则 'running'（运行中）；插件经 ctx.get('agents') 查询 main `send_message` 目标运行状态，child 不进入该放行路径 |
-| SD40 | ToolExecution.agent / arguments.agent | main `send_message` 方向判定契约：`ToolExecution.agent`=调用者；`arguments.agent`=目标名称/路径引用（唯一形状，0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本口径），由本轮 `subagents.resolveName(agent, ref, exec.signal)` 异步解析为目标 ID；旧 `arguments.agent_id` 兼容形状已随本次收窄退出，不再作为现行契约、也不再并列取证；解析后与 SD39 共享 `status` running 判定。child 控制工具由 `isSubagentChild` 硬拒；删除边界仅限上述参数适配，不含共享安全核心；SD25 字段清单未列 agent 字段，此处补记 |
+| SD40 | ToolExecution.agent / arguments.agent | main `send_message`：`ToolExecution.agent` 为调用者；`arguments.agent` 为目标名称/路径引用（四个声明版本的唯一形状）。本轮由 `subagents.resolveName(agent, ref, exec.signal)` 解析为目标 ID，与 SD39 共用 running 判定；对已知执行者预设目标另要求 `route=executor`。child 的消息发送由 `isSubagentChild` 硬拒。此条补充 SD25 的字段表。 |
 | SD41 | `configEditor.syncDocumentPath` 与 `configuration()` | 宿主 configEditor 无 `syncDocumentPath` 成员（实测宿主零命中），插件实际始终使用 `configEditor.documentPath`，故同步文档路径无有效首选源；`configuration()` 仍是插件行读取入口 |
 | SD42 | 宿主行 config 键真值表 | `maxBytes`、`sampleOverCapGlobResults`、`thresholdChars/headChars/tailChars`、`allowParallelInProgress`（宿主侧 `z.boolean().required()`）、`fetch/searchTimeoutMs`、`watch`、`bundledSkillDir` |
 | SD43 | ask 选项推荐后缀 | 宿主无结构化推荐字段（`AskUserQuestionOption` 只有 `label` 与 `description`），推荐等于 `label` 末尾后缀（`(Recommended)`、`(recommended)`、全角圆括号「（推荐）」、半角圆括号「(推荐)」四种写法），由 Web 端 `dsh-client-ui-user-questions` 的 `parseRecommendedLabel` 剥离后渲染推荐徽标；单选仅对首项预选、多选对全部推荐项预选，草稿与回显保留原 `label`（含后缀），提交答案 `selected` 默认剥离推荐后缀，仅碰撞时保留原 `label` 消歧；宿主工具 schema 原文要求推荐项排首位并追加 `(Recommended)`。状态【已核实·静态】 |
@@ -253,8 +253,8 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 1. isolate 审计：`mountPreset/leakedServices` 对未隔离 root service 抛错；必要/保险名单必须保持 `isolate: true`。
 2. settings 换代：设置表单仅经 `plugins.detail.section` 渲染于当前插件包详情行列表之后（自绘标题），不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`，若本包 bundle.config 槽被任何一方注册条目则 detail.section 让位保持唯一表单；ConfigForms 订阅同一 namespace；切换内部 Tab 放弃旧草稿并读目标页当前快照，保存只 mutate 本页实际变更字段。当前 settings 行是唯一权威载体，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；11 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；订阅与首挂独立，已注册 owner 对两类配置通知的 adapter register/dispose=0/0；真实相遇效果仍 HUMAN。
 3. profile patch 载体：旧 `.agent-presets` 无读取方；`compatibility.json`/peer 门控可能使 bundle skipped、loader disabled。
-4. 包/服务换代：workflow-ptc/tool-workflow/tool-ralph 三段在作者源里整段删除、当前未挂载；`ptcRuntime` 服务名、tool:cordis 只注册一项只读工具 `cordis_inspect`（参数是单个 query 对象，query 缺省即 list 语义）、`bundledSkillDir`（配 `watch:false`；旧 `customSkillDirs` 已删）必须按当前真值核对。MCP `publicToolName` 只允许 `[A-Za-z0-9_-]`（当前前缀形如 `mcp__chrome-devtools-mcp__...`），不支持点或 Unicode；静态扫描器仅同步连字符与注释遮蔽合同。descriptor 属 child、catalog 属 parent；保留 header-first+descriptor，不新增运行时兼容分支。
-5. 版本声明不等于完整矩阵或实机通过：以[当前验证状态](#当前验证状态)为准。每版使用相符的只读依赖前缀和冻结报告，按双根约束取证；没有相符记录时记为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代整套或真实验收。真实宿主、Provider、GUI 和重启仍 HUMAN 或 `NOT-RUN`；技能与 send_message 的旧新口径按各版实际证据判定。旧版证据仅作历史导航。
+4. 宿主名称及形状：核对 `ptcRuntime`、仅一项只读 `cordis_inspect`（单个 `query` 对象，省略即列目录）、技能配置 `bundledSkillDir` 及 `watch:false`。MCP `publicToolName` 只允许 `[A-Za-z0-9_-]`（如 `mcp__chrome-devtools-mcp__...`），不支持点或 Unicode；静态扫描核对连字符和注释遮蔽。descriptor 属 child、catalog 属 parent，按 header-first + descriptor 判身份。
+5. 版本声明不等于完整矩阵或实机通过：以[当前验证状态](#当前验证状态)为准。每版使用相符的只读依赖前缀和冻结报告，按双根约束取证；没有相符记录时记为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代整套或真实验收。真实宿主、Provider、GUI 和重启仍 HUMAN 或 `NOT-RUN`；技能与 `send_message` 契约按各版本实际证据核对。
 6. session v4：`session.v4.jsonl.zstd`、自有 source.kind、developer/message 坐标和 step-07 三代候选必须保留。
 7. CF12 422 开放 incident：profile 中宿主运行时副本曾导致 `tool_removal` 422；清理 profile node_modules/lock、污染会话续聊、native↔PTC 切换三项均待用户验证。当前单一全局行、内部 carrier、内存 definition/adapter 仍需用户部署后 HUMAN 验证。native↔PTC 切换的会话边界与规避见 ⑭。
 
@@ -267,19 +267,21 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 | 版本/角色 | 当前证据与边界 | 当前结论 |
 |:--|:--|:--|
-| 旧版（0.2.1 系列） | 证据见[宿主耦合历史归档](ai-宿主耦合历史归档.md#当前入口)，不作当前结论；原工件多数缺失或不可复核 | 不作当前结论（`NOT-RUN`/`【既有证据·集成】`，不销账） |
 | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`（当前声明，四版本精确并集） | 0.3.0-rc.1 与 0.3.0-rc.2 有安装树静态源码对照与既有自动预检回归记录（各用对应版本依赖前缀实跑，见当次完整预检记录）；0.3.0-rc.3 与 0.3.0-rc.4 仅有静态源码对照（rc.4 按 rc.3 与 rc.4 两套安装树全量文件哈希差分核实：差异仅 dsh-tool-bash 的 description 可选、dsh-client-ui-tool 终端卡片适配与构建戳，无新增或移除包，cordis 与 schemastery 版本一致），未实跑实机，预检回归以当次完整预检记录为准、无记录记 `NOT-RUN`，实机记 HUMAN；真实装载、重启、PTC、部署与 GUI 未执行 | 实机运行证据 `NOT-RUN`；真实装载、重启、PTC、部署与 GUI 仍 HUMAN |
 
-收窄前的多版本兼容矩阵与冻结报告不再列入当前口径，只在[宿主耦合历史归档](ai-宿主耦合历史归档.md)追溯，不回填当前结论。
+历史证据见[宿主耦合历史归档](ai-宿主耦合历史归档.md#当前入口)，不回填当前结论。
 
-## ⑧ 两项 HUMAN 欠账（全部未销账）
+## ⑧ HUMAN 待核清单（全部未销账）
 
-| 序号 | 待核实事项 | 后续动作 | 状态 |
+| 标识 | 待核实事项 | 后续动作 | 状态 |
 |:--|:--|:--|:--|
 | 1 | QuestionChannel/ApprovalChannel 静态声明与真实消息链 | 静态检查 + 部署后真实问答/审批 | 【未核实·HUMAN】 |
 | 5 | 新会话当前设置沿用、两个历史配置 ID 不自动迁移 | 部署后由用户执行 `/preset`；AI 不读取、编辑或清理旧 profile 行 | 【未核实·HUMAN】 |
+| S05-2 | 直接 child 的 sandbox/mode | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)和[实机流程](ai-实机闸门测试流程.md) C14，逐帧比对角色目标与首个 tool/call 前的 mode 事件 | 【未核实·HUMAN】 |
+| S06-6 | 真实模型用量 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)核对模型消息来源和用量四桶 | 【未核实·HUMAN】 |
+| S07-5 | 模型路由 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)分栏核对同次设置、目录与实际模型来源 | 【未核实·HUMAN】 |
 
-环境不足、权限不足或脚本输出 SKIP 不能销账；自动全通过也不能替代以上两项。
+环境不足、权限不足或脚本输出 SKIP 不能销账；自动全通过也不能替代以上待核项。
 
 ## 当前代码落点（符号级）
 
@@ -288,14 +290,14 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 ## ⑨ 升级 checklist（核对清单，顺序固定）
 
-- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于该版本的只读依赖前缀。完整矩阵必须在源码、文档与地图冻结后，按 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本分别取证（各版本使用各自只读依赖前缀，不得串用），依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 12（11 个脚本加 1 项代码地图 --check）；正式最终回归为 12 个脚本加 2 项 check，两者不混称。
+- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于该版本的只读依赖前缀。完整矩阵必须在源码、文档与地图冻结后，按 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本分别取证（各版本使用各自只读依赖前缀，不得串用），依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 12（11 个脚本加 1 项代码地图 --check）；正式最终回归按维护手册执行 11 个 step 脚本加 2 项独立 check，随后另跑一键 runner。
 
-1. 针对 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 分别按 `dsh` 命令和安装 `package.json` 只读取得绝对依赖前缀后设置 `DSH_INSTALL_ROOT`（只写占位，不写死机器盘符）；版本声明范围为 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`（四版本精确并集），逐版本先核实际 `dsh`/解析到的 `dsh-llm` 版本与之一致，各版本使用各自前缀，没有对应依赖前缀记 `NOT-RUN`，证据不完整记 `INCOMPLETE`；不得借用其它版本的结果。真实 Web/GUI/Provider/模型/消息/重启与 PTC 实机仍 HUMAN/NOT-RUN。0.2.1 系列仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only（main 不承载）；既有安装专用 `--dsh-root` 若表示应用包根，不与 `DSH_INSTALL_ROOT` 混用，本轮不执行该安装。静态先行，SKIP/HUMAN 不销账。
+1. 针对 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 分别按 `dsh` 命令和安装 `package.json` 只读取得绝对依赖前缀后设置 `DSH_INSTALL_ROOT`（只写占位，不写死机器盘符）；版本声明范围为 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`（四版本精确并集），逐版本先核实际 `dsh`/解析到的 `dsh-llm` 版本与之一致，各版本使用各自前缀，没有对应依赖前缀记 `NOT-RUN`，证据不完整记 `INCOMPLETE`；不得借用其它版本的结果。真实 Web/GUI/Provider/模型/消息/重启与 PTC 实机仍 HUMAN/NOT-RUN。既有安装专用 `--dsh-root` 若表示应用包根，不与 `DSH_INSTALL_ROOT` 混用。静态先行，SKIP/HUMAN 不销账。
 2. `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置页配置.mjs` 与同前缀的 `step-04-路由与写闸门.mjs`；确认全局 owner/configEditor 后端合同、detail.section 同页唯一表单（行列表之后）、A09/A10/A11 与工具执行器设置。
-3. `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`；AUTO 数量按实际数组为 12（11 个脚本加 1 项代码地图 --check），正式最终回归是 12 个脚本加 2 项 check，两者不混称；HUMAN/参数项按四态判读。
+3. `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`；AUTO 数量按实际数组为 12（11 个脚本加 1 项代码地图 --check），与正式回归的 11 个 step 脚本及 2 项独立 check 区分；HUMAN/参数项按四态判读。
 4. 按 HS/HK/SD/CF 当前表，先钩子 mode，再服务方法，再事件/Session 形状，再 bundle/exports/patch/isolate 契约；旧 API 只作负向核对。
 5. `node pe-test/tools/代码地图生成.mjs --check`，退出码必须为 0；地图只读 W roots，临时测试 map 也在 W，人工描述/固定尾部另做对拍；纯文档改动不生成正式地图。
-6. 逐条复核本节两项 HUMAN；保留未核实状态，用户部署后再销账。
+6. 逐条复核 ⑧ 的 HUMAN 清单；未核实状态保持，部署后由用户确认。
 
 ## ⑩ P2-4 与 gateWords 当前合同
 
@@ -318,8 +320,8 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 ## ⑫ 唯一 settings 行与可关联保存终态
 
 - canonical 权威行固定为 `id=dsh-extra-plan-settings`、`name=dsh-extra-plan/settings`；原始 YAML 读取按 ID 与规范名称捕获；显式保存通过 ConfigEditor，在写锁内核对唯一且活动的 Loader 设置行及本地覆写。两个检查作用于不同数据层，不执行旧配置迁移。
-- 有 onSettledSettings 订阅才在通知时由 settledSettingsUpdate → snapshotOf 生成 11 项 values 与 6 键 gateWords 快照，并按 settledQueue 串行交付独立副本；当前 settings.js 未挂接，不构造快照。订阅失败只上报，不阻断 adapter。自建 GET 投影端点与终态缓存已随兼容插件下线删除。
-- 原同步链的字节/mtime/raw SHA、快照 hash 与备份路径指标随兼容插件下线删除；当前设置写入只落唯一权威行，不产生备份、hash 对拍或漂移状态。
+- 有 onSettledSettings 订阅才在通知时由 settledSettingsUpdate → snapshotOf 生成 11 项 values 与 6 键 gateWords 快照，并按 settledQueue 串行交付独立副本；当前 settings.js 未挂接，不构造快照。订阅失败只上报，不阻断 adapter。
+- 设置保存只写唯一权威行，不生成独立备份、hash 对拍或漂移状态。
 - `creativeMode` 自动验收只看 mutate 回执与权威行即时 patch 值；运行时重启、真实 profile 清理继续 `HUMAN`。
 
 ## ⑬ UI 保存与 Loader 的 volatile-only 分支
@@ -363,7 +365,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 **一、定位规则（id + 规范 name）**
 
 - settings 行按「id = `dsh-extra-plan-settings` 且 name = `dsh-extra-plan/settings`」精确定位：`lib/settings-contract.js` 的 `settingsRowLocator` 产出 `rowName: SETTINGS_ROW_NAME`，`lib/preset-yaml.js#resolveLocator` 先按 id 收集候选行、再按 name 严格相等过滤，之后才走「0 行 missing / 多行 ambiguous / 1 行读叶 ok」的既有分支。
-- 旧别名 `@local/dsh-extra-plan/settings` 不再作为候选：该 descriptor 的 `locatorAliases` 已清空，`resolveSetting` 不再把旧名字行并入候选集。
+- `resolveSetting` 只匹配规范设置名，本 descriptor 的 `locatorAliases` 为空；其它名称不参与候选匹配。
 - 同 id 多行时先按 `rowName` 规范名过滤：恰一行规范名才继续读叶（叶缺失为 `missing`），0 行为 `missing`，多行规范名为 `ambiguous`；`locator` 不带 `rowName` 的旧调用（源模板行、宿主行投影等）行为与收紧前逐字一致。
 
 **二、宿主事实（重复行不报错）**
@@ -413,23 +415,14 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 - R9 路径授权链守卫（策略型 fdPositionMethods／allowedPathArgs／allowedCallees + 观测型 callFacts）：fs 路径实参必须来自授权函数产物（member 形态或已登记 callee 的 call 形态）或登记变量（variable 形态），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法豁免；pathContext 不得以含 workspaceRoot/hostDataRoot/hostCapabilities 键的对象字面量构造；`lib/host/` 前缀免检。
 <!-- END GENERATED: ⑯-R1-R9-BASELINE -->
 
-**三、合法耦合目录（A 阶段预留）**
+**三、合法耦合目录**
 
 - `lib/host/**` 是宿主适配目录。R1–R4、R6、R8、R9 对该目录免检；R5 零触点清单不得吸收该目录；R7 只免导入侧，仍核对导出登记。
 - R7：实际声明与人工导出登记逐名核对。`R7.internalOnlyFiles` 中模块只供宿主内部使用，其导出登记不授予非宿主访问；非宿主对其他宿主模块的可静态定位引用仍需满足登记，整组再导出不可登记。`R7.imports` 检查缺失事实和已不在扫描范围的旧文件键。
 - R8：非宿主模块的 `node:os`、`DSH_` 环境读取与宿主根标识符仍受原策略约束。`R8.facts` 检查缺失事实和陈旧文件登记。
 - R9：对已识别的 fs 调用核对完整首实参，只允许策略认可的成员形态、授权调用或登记变量；当场构造与字面量不因此放行。fd 位置方法豁免，`pathContext` 对象字面量的宿主根键继续受限。`R9.callFacts` 检查缺失事实和陈旧文件登记。
 
-**四、批次登记与修正清单（已移入历史归档）**：16 项登记口径、14 处已修正修改点与「不改文件 2 项」的逐项清单整体见[历史故障与机制归档](ai-历史故障与机制归档.md#围栏完善批次登记与修正清单)；台账正文不再保留批次计数与完成过程。
-
-**五、探查证据（五份报告 + 线索）**
-
-- 线索：`.extra-plan/线索-宿主耦合围栏完善-session3-20261208194615123-14556-0.md`
-- HS 段：`.extra-plan/线索-HS宿主服务注册面盘点-32f1c073-20261208193738041-14556-0.md`
-- HK 段：`.extra-plan/线索-HK段钩子与组合契约盘点-8cb8f2aa-20261208193840370-14556-0.md`
-- SD 段：`.extra-plan/线索-SD段宿主读取点盘点-8f136f40-20261208194038467-14556-0.md`
-- CF 段：`.extra-plan/线索-CF段与非JS宿主载体盘点-9c070eda-20261208194049802-14556-0.md`
-- 基础设施/围栏：`.extra-plan/线索-宿主耦合边界围栏-基础设施盘点-253de0ce-20261208193823297-14556-0.md`
+历史围栏资料见[机制归档](ai-历史故障与机制归档.md#围栏完善批次登记与修正清单)。
 
 **状态行**
 
