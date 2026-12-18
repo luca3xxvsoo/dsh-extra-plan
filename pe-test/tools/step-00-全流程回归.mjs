@@ -5781,16 +5781,19 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     const pair = await openRepairPair(spec, 'reasons')
     check('DRAFT-S 缺 G1/G2/G3 与依赖理由，待修区完整保留原 spec', JSON.parse(pair.envelope().json), spec)
     checkTrue('DRAFT-S 缺理由仍报告原字段，不用渲染正文代替', ['G1', 'G2', 'G3', 'dependencyReason'].every((part) => pair.error.includes(part)) && !pair.plan().includes('- 分组理由：无'))
+    const missingReasonDiagnostics = normalizeSavePlanSpec(spec).diagnostics
+    const planBeforeReject = pair.plan()
     const emptyEdit = await pair.edit([])
     checkTrue('DRAFT-S 缺理由时空编辑不写入不转正', emptyEdit.status === 'not-saved' && pair.state.replacements === 1)
+    checkTrue('DRAFT-S 空编辑未改变内容仍有结构诊断 → reject 只加一层前缀、diagnostics 为空且保留全部原诊断', missingReasonDiagnostics.length > 0 && missingReasonDiagnostics.every((text) => text.includes('spec.') && emptyEdit.error.includes(text)) && emptyEdit.status === 'not-saved' && emptyEdit.error.startsWith('edit_plan_draft: spec 结构规范失败：') && emptyEdit.error.split('edit_plan_draft:').length - 1 === 1 && !emptyEdit.error.includes('edit_plan_draft: edit_plan_draft') && !emptyEdit.error.includes('edit_plan_draft: save_plan') && Array.isArray(emptyEdit.diagnostics) && emptyEdit.diagnostics.length === 0 && pair.plan() === planBeforeReject && pair.state.replacements === 1 && pair.sameNames() && pair.formal().length === 0)
     const groups = ['G1', 'G2', 'G3'].map((id) => ({ id, reason: '接口与关联文件需同步修改' }))
     const partial = await pair.edit([{ jsonPath: 'groups', value: groups }])
-    checkTrue('DRAFT-S 补分组理由只保存部分修改，依赖理由仍须补', partial.status === 'saved-with-errors' && !partial.diagnostics.some((text) => text.includes('分组理由')) && partial.diagnostics.some((text) => text.includes('dependencyReason')) && pair.sameNames() && pair.formal().length === 0)
+    checkTrue('DRAFT-S 补分组理由只保存部分修改，依赖理由仍须补', partial.status === 'saved-with-errors' && !partial.error.includes('分组理由') && partial.error.includes('dependencyReason') && Array.isArray(partial.diagnostics) && partial.diagnostics.length === 0 && pair.sameNames() && pair.formal().length === 0)
     const wrong = await pair.edit([
       { jsonPath: 'tasks[1].dependencyReason', value: '任务2依赖任务1先发布接口' },
       { jsonPath: 'tasks[1].formalAcceptance[0]', value: 'check-typo' },
     ])
-    checkTrue('DRAFT-S 补依赖后重新校验，新增错拼引用阻止转正且保留修改', wrong.status === 'saved-with-errors' && wrong.diagnostics.some((text) => text.includes('check-typo')) && !wrong.diagnostics.some((text) => text.includes('dependencyReason')) && pair.sameNames() && pair.state.commits === 0)
+    checkTrue('DRAFT-S 补依赖后重新校验，新增错拼引用阻止转正且保留修改', wrong.status === 'saved-with-errors' && wrong.error.includes('check-typo') && !wrong.error.includes('dependencyReason') && Array.isArray(wrong.diagnostics) && wrong.diagnostics.length === 0 && pair.sameNames() && pair.state.commits === 0)
     const done = await pair.edit([{ jsonPath: 'tasks[1].formalAcceptance[0]', value: 'check-1' }])
     checkTrue('DRAFT-S 结构与后段均通过才双写并清理同对草稿', done.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0)
   }
@@ -5804,7 +5807,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     const addNoSuch = await pair.edit([{ jsonPath: 'tasks[0].noSuchKey', value: 'x' }])
     checkTrue('DRAFT-ADD 未声明字段仍被拒且文案含不存在字段', addNoSuch.status === 'not-saved' && addNoSuch.error.includes('不存在字段 noSuchKey') && pair.sameNames() && pair.state.replacements === 1 && pair.state.commits === 0)
     const addPartial = await pair.edit([{ jsonPath: 'tasks[0].expectations', value: ['补写的任务级期望'] }])
-    checkTrue('DRAFT-ADD 补写缺失的 expectations 后剩余诊断仍保留且已写入待修区', addPartial.status === 'saved-with-errors' && addPartial.diagnostics.some((d) => d.includes('spec.tasks[0].group')) && !addPartial.diagnostics.some((d) => d.includes('expectations')) && JSON.parse(pair.envelope().json).tasks[0].expectations[0] === '补写的任务级期望' && pair.sameNames() && pair.state.commits === 0)
+    checkTrue('DRAFT-ADD 补写缺失的 expectations 后剩余诊断仍保留且已写入待修区', addPartial.status === 'saved-with-errors' && addPartial.error.includes('spec.tasks[0].group') && !addPartial.error.includes('expectations') && Array.isArray(addPartial.diagnostics) && addPartial.diagnostics.length === 0 && JSON.parse(pair.envelope().json).tasks[0].expectations[0] === '补写的任务级期望' && pair.sameNames() && pair.state.commits === 0)
     const addDone = await pair.edit([{ jsonPath: 'groups', value: [{ id: 'G1', reason: '主文件与关联文件需同步新建' }] }])
     checkTrue('DRAFT-ADD 补写缺失的 groups 后全链转正', addDone.status === 'promoted' && pair.state.commits === 1 && pair.formal().length === 2 && draftNamesOf(pair.dir).length === 0)
   }
@@ -5901,9 +5904,9 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     checkTrue('DRAFT-S JSON 语法未修完也报告折算后的实际行号且零写入', syntax.status === 'not-saved' && syntax.diagnostics.some((d) => d.includes('JSON 语法错误') && d.includes('位置：第 ' + syntaxBadLine + ' 行')) && pair.plan() === syntaxBroken && pair.state.replacements === 1 && pair.sameNames())
     writeFileSync(pair.planPath, originalPlan, 'utf8')
     const partial = await pair.edit([{ jsonPath: 'tasks[0].expectations', value: ['结构修完后的任务级期望'] }])
-    checkTrue('DRAFT-S 修复一项后保留未知键、错型与剩余诊断', partial.status === 'saved-with-errors' && partial.diagnostics.some((d) => d.includes('spec.extra')) && partial.diagnostics.some((d) => d.includes('spec.groups[0].reason')) && !partial.diagnostics.some((d) => d.includes('expectations')) && JSON.parse(pair.envelope().json).groups[0].reason === 42 && pair.sameNames() && pair.formal().length === 0)
+    checkTrue('DRAFT-S 修复一项后保留未知键、错型与剩余诊断', partial.status === 'saved-with-errors' && partial.error.includes('spec.extra') && partial.error.includes('spec.groups[0].reason') && !partial.error.includes('expectations') && Array.isArray(partial.diagnostics) && partial.diagnostics.length === 0 && JSON.parse(pair.envelope().json).groups[0].reason === 42 && pair.sameNames() && pair.formal().length === 0)
     const unknownKeyStillBlocks = await pair.edit([{ jsonPath: 'groups', value: [{ id: 'G1', reason: '接口及关联文件同步修改' }] }])
-    checkTrue('DRAFT-S 未知键无法用 jsonPath 消除，待修区仍不转正', unknownKeyStillBlocks.status === 'saved-with-errors' && unknownKeyStillBlocks.diagnostics.some((d) => d.includes('spec.extra')) && JSON.parse(pair.envelope().json).extra !== undefined && pair.formal().length === 0 && pair.state.commits === 0)
+    checkTrue('DRAFT-S 未知键无法用 jsonPath 消除，待修区仍不转正', unknownKeyStillBlocks.status === 'saved-with-errors' && unknownKeyStillBlocks.error.includes('spec.extra') && Array.isArray(unknownKeyStillBlocks.diagnostics) && unknownKeyStillBlocks.diagnostics.length === 0 && JSON.parse(pair.envelope().json).extra !== undefined && pair.formal().length === 0 && pair.state.commits === 0)
     // 转正路径用同一 spec 去掉未知键（其余字段逐字一致）：jsonPath 逐项修完即成对转正。
     const cleanSpec = JSON.parse(JSON.stringify(spec))
     delete cleanSpec.extra
@@ -6130,7 +6133,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   draftSourceFailEditedSpec.tasks[0].files[0].points[0].action = draftSourceFailSpec.tasks[0].files[0].points[0].action + '（源核实失败用例）'
   const draftSourceFailEdited = encodeSpecDraft(draftSourceFailBase, draftSourceFailEditedSpec)
   const draftSourceFailResult = await draftSourceFailTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftSourceFailName, edits: [{ jsonPath: 'tasks[0].files[0].points[0].action', value: draftSourceFailEditedSpec.tasks[0].files[0].points[0].action }] }, draftExecOf(draftSourceFailRoot))
-  checkTrue('DRAFT24 源核实失败 → 返回「源核实失败」且草稿仍为 spec-draft JSON 写回、无正式工件', draftSourceFailResult !== null && typeof draftSourceFailResult === 'object' && draftSourceFailResult.status === 'saved-with-errors' && String(draftSourceFailResult.error).includes('源核实失败') && String(draftSourceFailResult.error).includes('新建目标已存在') && readFileSync(join(draftSourceFailDir, draftSourceFailName), 'utf8') === draftSourceFailEdited.planText && readFileSync(join(draftSourceFailDir, draftSourceFailCheckName), 'utf8') === draftSourceFailEdited.checklistText && draftSourceFailTools.io.length === 1 && draftSourceFailTools.io[0].op === 'replace' && draftNamesOf(join(draftSourceFailRoot, draftSavePlanDir)).join('|') === 'draft')
+  checkTrue('DRAFT24 源核实失败 → 返回「源核实失败」且草稿仍为 spec-draft JSON 写回、无正式工件', draftSourceFailResult !== null && typeof draftSourceFailResult === 'object' && draftSourceFailResult.status === 'saved-with-errors' && Array.isArray(draftSourceFailResult.diagnostics) && draftSourceFailResult.diagnostics.length === 0 && !String(draftSourceFailResult.error).includes('edit_plan_draft: edit_plan_draft') && !String(draftSourceFailResult.error).includes('edit_plan_draft: save_plan') && String(draftSourceFailResult.error).includes('源核实失败') && String(draftSourceFailResult.error).includes('新建目标已存在') && readFileSync(join(draftSourceFailDir, draftSourceFailName), 'utf8') === draftSourceFailEdited.planText && readFileSync(join(draftSourceFailDir, draftSourceFailCheckName), 'utf8') === draftSourceFailEdited.checklistText && draftSourceFailTools.io.length === 1 && draftSourceFailTools.io[0].op === 'replace' && draftNamesOf(join(draftSourceFailRoot, draftSavePlanDir)).join('|') === 'draft')
   for (const kind of ['anchor', 'source', 'evidence', 'marker', 'replace-fail', 'commit-fail', 'summary']) {
     const spec = validDraftSpec()
     const summaryTitles = kind === 'summary' ? titlesAtSummaryLimit(spec) : null
@@ -6170,14 +6173,14 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     let thrownError = ''
     try { result = await pair.edit(repair) } catch (error) { thrownError = error instanceof Error ? error.message : String(error) }
     if (kind === 'commit-fail') {
-      checkTrue('DRAFT-S 正式提交失败，保留已修 JSON 和配对验收且不冒报成功', result.status === 'saved-with-errors' && result.error.includes('注入正式提交失败') && pair.state.commits === 1 && JSON.parse(pair.envelope().json).tasks[0].expectations.length === 1 && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
+      checkTrue('DRAFT-S 正式提交失败，保留已修 JSON 和配对验收且不冒报成功', result.status === 'saved-with-errors' && Array.isArray(result.diagnostics) && result.diagnostics.length === 0 && !result.error.includes('edit_plan_draft: edit_plan_draft') && !result.error.includes('edit_plan_draft: save_plan') && result.error.includes('注入正式提交失败') && pair.state.commits === 1 && JSON.parse(pair.envelope().json).tasks[0].expectations.length === 1 && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
     } else if (['marker', 'replace-fail'].includes(kind)) {
       const expected = { marker: '未探查/待确认标记', 'replace-fail': '注入第二卷换写失败' }[kind]
       const message = kind === 'replace-fail' ? thrownError : String(result === null ? '' : result.error)
       checkTrue('DRAFT-S ' + kind + ' 不转正，两卷原字节保留，无临时残留', message.includes(expected) && (kind === 'replace-fail' ? thrownError.startsWith('edit_plan_draft: 草稿写回失败：') : result.status === 'not-saved') && pair.state.commits === 0 && pair.plan() === initial[0] && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
     } else {
       const expected = { anchor: '锚点命中多行', source: '源核实失败', evidence: '证据文件不存在', summary: '派遣摘要' }[kind]
-      checkTrue('DRAFT-S ' + kind + ' 结构修完仍复验，保留 spec-draft JSON 并返回新行号', result.status === 'saved-with-errors' && result.error.includes(expected) && result.error.includes('按 jsonPath 修复') && result.lineCount === draftLinesOf(pair.plan()).length - 1 && draftSamePath(result.paths[0], pair.planPath) && pair.envelope() !== null && JSON.parse(pair.envelope().json).tasks[0].expectations.length === 1 && pair.sameNames() && pair.state.commits === 0 && pair.formal().length === 0)
+      checkTrue('DRAFT-S ' + kind + ' 结构修完仍复验，保留 spec-draft JSON 并返回新行号', result.status === 'saved-with-errors' && Array.isArray(result.diagnostics) && result.diagnostics.length === 0 && !result.error.includes('edit_plan_draft: edit_plan_draft') && !result.error.includes('edit_plan_draft: save_plan') && result.error.includes(expected) && result.error.includes('按 jsonPath 修复') && result.lineCount === draftLinesOf(pair.plan()).length - 1 && draftSamePath(result.paths[0], pair.planPath) && pair.envelope() !== null && JSON.parse(pair.envelope().json).tasks[0].expectations.length === 1 && pair.sameNames() && pair.state.commits === 0 && pair.formal().length === 0)
       let edits = []
       if (kind === 'anchor') edits = [{ jsonPath: 'tasks[0].files[0].points[0].anchor', value: '唯一锚点' }]
       if (summaryTitles !== null) edits = [{ jsonPath: 'tasks[0].title', value: summaryTitles.exact }]
@@ -6209,7 +6212,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftEvidenceResult = await draftEvidenceTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftEvidenceName, edits: [{ jsonPath: 'tasks[0].files[0].points[0].action', value: draftEvidenceEditedSpec.tasks[0].files[0].points[0].action }] }, draftExecOf(draftEvidenceRoot))
   const draftEvidenceError = draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && typeof draftEvidenceResult.error === 'string' ? draftEvidenceResult.error : ''
   const draftEvidencePrefixCount = draftEvidenceError.split('edit_plan_draft:').length - 1
-  checkTrue('DRAFT25 证据核实失败 → 返回「证据文件不存在」且只带一层标记上下文（无工具名双前缀、无 save_plan）、草稿写回保留、无正式工件', JSON.stringify(extractProbeEvidenceRefs(draftEvidenceSpec.dispatchNote)) === JSON.stringify([draftEvidenceRef]) && draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && draftEvidenceResult.status === 'saved-with-errors' && draftEvidenceError.includes('【探查者已核实】证据文件不存在') && draftEvidencePrefixCount === 0 && !draftEvidenceError.includes('edit_plan_draft: edit_plan_draft') && !draftEvidenceError.includes('save_plan:') && readFileSync(join(draftEvidenceDir, draftEvidenceName), 'utf8') === draftEvidenceEdited.planText && readFileSync(join(draftEvidenceDir, draftEvidenceCheckName), 'utf8') === draftEvidenceEdited.checklistText && draftEvidenceTools.io.length === 1 && draftEvidenceTools.io[0].op === 'replace' && draftNamesOf(join(draftEvidenceRoot, draftSavePlanDir)).join('|') === 'draft')
+  checkTrue('DRAFT25 证据核实失败 → 返回「证据文件不存在」且只带一层标记上下文（无工具名双前缀、无 save_plan）、草稿写回保留、无正式工件', JSON.stringify(extractProbeEvidenceRefs(draftEvidenceSpec.dispatchNote)) === JSON.stringify([draftEvidenceRef]) && draftEvidenceResult !== null && typeof draftEvidenceResult === 'object' && draftEvidenceResult.status === 'saved-with-errors' && Array.isArray(draftEvidenceResult.diagnostics) && draftEvidenceResult.diagnostics.length === 0 && draftEvidenceError.includes('【探查者已核实】证据文件不存在') && draftEvidencePrefixCount === 0 && !draftEvidenceError.includes('edit_plan_draft: edit_plan_draft') && !draftEvidenceError.includes('save_plan:') && readFileSync(join(draftEvidenceDir, draftEvidenceName), 'utf8') === draftEvidenceEdited.planText && readFileSync(join(draftEvidenceDir, draftEvidenceCheckName), 'utf8') === draftEvidenceEdited.checklistText && draftEvidenceTools.io.length === 1 && draftEvidenceTools.io[0].op === 'replace' && draftNamesOf(join(draftEvidenceRoot, draftSavePlanDir)).join('|') === 'draft')
   for (const [kind, reportBody, want] of [
     ['report', '\uFEFF# 探查证据报告（夹具）\r\n', 'promoted'],
     ['clue', '# 探查线索（夹具）\n', 'saved-with-errors'],

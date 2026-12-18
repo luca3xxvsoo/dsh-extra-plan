@@ -41,7 +41,7 @@
 - 双写、单写共用阶段感知提交；不承诺跨进程 fsync。工具 schema/输出/execute 在 [save-tool-factories.js](../../lib/save-tool-factories.js)，Markdown 渲染在 [save-plan-render.js](../../lib/save-plan-render.js)，路径基准取会话 cwd；保存与草稿工厂从 [save-source-verification.js](../../lib/save-source-verification.js) 共用路径上下文辅助、源/证据核实和未探查标记检查；限制与证据引用合同不能由入口文档另写第二份。
 - `save_plan` 的摘要边界与预算影响以 [save-contract.js](../../lib/save-contract.js) 为唯一真源；本节只导航该源码，并说明摘要按每个修改点的锚点、验收定位与期望逐点展开，过长会阻止保存，调整合同后须同步 step-00 的 G2-F 边界用例复验；不在本文复制限制数值或比例表。
 - 正式成功返回两路径。可修失败包括 `spec` 结构、锚点、未探查标记、上下文、源/证据诊断及派遣摘要超限；只有目录可用、满足落盘条件且报错列出两路径时，才生成成对 `.md_mid`，封存原始 `spec` JSON。非对象或空 `spec` 直接拒绝；渲染保真与往返自证失败是内部缺陷，不产生可修草稿。
-- `edit_plan_draft` 只修本次成对草稿的方案卷待修区，用 `jsonPath` + `value` 修改字段，空 `edits` 只复验；`line`、`text`、`drop`、`insert` 整批拒绝。未探查/待确认标记按字段路径拦截，不识别代码围栏；命中该标记诊断时不写回。有其他可保留错误时写回有效的字段编辑。转正先创建正式工件再清理本次草稿，清理失败在 `error` 说明残留；校验失败的草稿不自动清理，同一草稿不保证并发隔离。默认草稿目录为 `.extra-plan/draft/`。
+- `edit_plan_draft` 只修本次成对草稿的方案卷待修区，用 `jsonPath` + `value` 修改字段，空 `edits` 只复验；`line`、`text`、`drop`、`insert` 整批拒绝。未探查/待确认标记按字段路径拦截，不识别代码围栏；命中该标记诊断时不写回。有其他可保留错误时写回有效的字段编辑。转正先创建正式工件再清理本次草稿，清理失败在 `error` 说明残留；校验失败的草稿不自动清理，同一草稿不保证并发隔离。默认草稿目录为 `.extra-plan/draft/`。`edit_plan_draft` 的 `error` 为完整权威的失败说明，可含多行，工具名前缀至多一层；`error` 已包含同批明细的校验失败（`spec` 结构诊断、合同/源核实等 `failures`、转正失败）`diagnostics=[]`；仅待修区 JSON 语法错误位置与未探查标记这两类 `error` 未包含的独有明细保留在 `diagnostics`。`spec` 结构诊断不再回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名的字段路径除外）。
 
 ## 四、模型路由与真实探针
 

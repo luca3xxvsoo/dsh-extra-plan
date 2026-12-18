@@ -1221,7 +1221,23 @@ g3LineSpec.tasks[0].files[0].points[0].range = '1-L3'
 check('G3-K spec 前置接受宽松范围', normalizeG3Spec(g3LineSpec).diagnostics, [])
 const g3LineInvalidRangeSpec = structuredClone(g3LineSpec)
 g3LineInvalidRangeSpec.tasks[0].files[0].points[0].range = 'L3-2'
-checkTrue('G3-K spec 前置保留倒序诊断', normalizeG3Spec(g3LineInvalidRangeSpec).diagnostics.includes('spec.tasks[0].files[0].points[0].range：行号范围必须是 L12 或 L12-34（收到“L3-2”）'))
+const g3LineInvalidRangeDiagnostics = normalizeG3Spec(g3LineInvalidRangeSpec).diagnostics
+check('G3-K spec 前置倒序诊断使用新文案且不回显原文', g3LineInvalidRangeDiagnostics, ['spec.tasks[0].files[0].points[0].range：行号范围必须是 L12 或 L12-34'])
+checkTrue('G3-K spec 前置倒序诊断不含「收到」与原值', g3LineInvalidRangeDiagnostics.every((text) => !text.includes('收到') && !text.includes('L3-2')))
+for (const [label, rawValue, mutate, expected] of [
+  ['operation', 'RAW-operation-echo', (spec, value) => { spec.tasks[0].files[0].operation = value }, 'spec.tasks[0].files[0].operation：文件操作只能是 modify/create/delete/generate 之一'],
+  ['reviewGroup', 'RAW-reviewGroup-echo', (spec, value) => { spec.checks[0].reviewGroup = value }, 'spec.checks[0].reviewGroup：验收组必须匹配 R1、R2 等正整数组名'],
+  ['evidenceMode', 'RAW-evidenceMode-echo', (spec, value) => { spec.checks[0].evidenceMode = value }, 'spec.checks[0].evidenceMode：取证方式只能是 只读复核 或 执行取证'],
+  ['task.group', 'RAW-task-group-echo', (spec, value) => { spec.tasks[0].group = value }, 'spec.tasks[0].group：执行组必须匹配 G1、G2 等正整数组名'],
+  ['groups[].id', 'RAW-groups-id-echo', (spec, value) => { spec.groups = [{ id: value, reason: '接口与关联文件需同步修改' }] }, 'spec.groups[0].id：执行组必须匹配 G1、G2 等正整数组名'],
+  ['dependsOn 非正整数', -7, (spec, value) => { spec.tasks[0].dependsOn = [value] }, 'spec.tasks[0].dependsOn[0]：必须是正整数任务 id'],
+]) {
+  const spec = structuredClone(g3LineSpec)
+  mutate(spec, rawValue)
+  const diagnostics = normalizeG3Spec(spec).diagnostics
+  check('G3-K spec 前置' + label + '去回显后保留字段路径与要求', diagnostics, [expected])
+  checkTrue('G3-K spec 前置' + label + '诊断不含「收到」与原始值', diagnostics.length === 1 && !diagnostics[0].includes('收到') && !diagnostics[0].includes(String(rawValue)))
+}
 let g3LineSaveError = ''
 try { await opDef.execute({ spec: g3LineSpec }, execFake(work)) } catch (error) { g3LineSaveError = String(error.message) }
 check('G3-K 同行重叠真实工厂保存通过', g3LineSaveError, '')
