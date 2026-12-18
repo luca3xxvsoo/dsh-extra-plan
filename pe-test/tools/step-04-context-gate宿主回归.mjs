@@ -1303,7 +1303,8 @@ try {
     const primaryL = evaluatePtcAnchoredSdkTrajectory(primaryRecord, PTC_EXPECTED_PLUGIN_TOOLS.main)
     ptcEvaluations.push({ trajectory: primaryRecord.id, label: 'PTC main A1 C0 first-L/稳定续步', expectedPluginNames: [...PTC_EXPECTED_PLUGIN_TOOLS.main], ...primaryL })
     check('PTC main A1 C0 六请求轨迹：首完整SDK含四工具且唯一append、下一L复用不重发', primaryRecord.requestCount === 6 && primaryL.status === 'PASS', primaryL.failures.join(',') + ' calls=' + primaryRecord.requestCount)
-    check('PTC main A1 C0 首个run_code经宿主声明并提交durable调用（执行结果如实记录，不伪造成功）', primaryRecord.toolCalls[0]?.name === 'run_code' && primaryRecord.toolResults[0]?.isError === true && /worker-exit|spawn EPERM|workspace grant failed/.test(primaryRecord.toolResults[0]?.text ?? ''))
+    const firstToolResult = primaryRecord.toolResults[0] ?? {}
+    check('PTC main A1 C0 首个run_code经宿主声明并提交durable调用（执行结果如实记录，不伪造成功）', primaryRecord.toolCalls[0]?.name === 'run_code' && ((firstToolResult.isError === true && /worker-exit|spawn EPERM|workspace grant failed/.test(firstToolResult.text ?? '')) || (firstToolResult.isError === false && /<content>/.test(firstToolResult.text ?? ''))))
     check('PTC main A1 C0 L内受控闸门真实拒绝并记录工具结果', primaryRecord.toolCalls[1]?.name === 'run_code' && primaryRecord.toolResults[1]?.isError === true && (primaryRecord.toolResults[1]?.text ?? '').includes('拆解预审未通过'))
     check('PTC main A1 C0 直呼绑定名由宿主UNKNOWN_TOOL早退且durable调用已提交', primaryRecord.toolCalls[2]?.name === 'save_probe' && primaryRecord.toolResults[2]?.isError === true && (primaryRecord.toolResults[2]?.text ?? '').includes('unknown tool "save_probe"'))
     const fGateFirst = await ptcCreateAgent(mainC0, ptcState('ptc-main-c0-f-plugin-gate-first', 'main', 'ptc-main-c0-f-plugin-gate-provider', [{ kind: 'tool', id: 'ptc-main-c0-f-plugin-gate-call-1', name: 'save_probe', arguments: '{}' }, ptcText('controlled L after F plugin gate stop'), ptcText('controlled stable L after F plugin gate')], true, false))

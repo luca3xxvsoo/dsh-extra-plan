@@ -258,7 +258,10 @@ async function runMode(mode, defaultSandboxMode) {
       const block = start < 0 ? '' : (end < 0 ? text.slice(start) : text.slice(start, end))
       const names = [...block.matchAll(/^ {2}("?)([A-Za-z_$][A-Za-z0-9_$]*)\1\??: /gm)].map((match) => match[2])
       const sdkObserved = section !== undefined && typeof section.text === 'string' && text !== '' && start >= 0 && names.length > 0
-      return { assembly, names, sdkObserved }
+      const declaredNames = namesOf(toolStep.declarations)
+      const sectionNames = sections.map((item) => item.name)
+      const toolArgsMapPresent = start >= 0
+      return { assembly, names, sdkObserved, declaredNames, sectionNames, toolArgsMapPresent }
     }
     // 观测对象：native 保留 ToolStep/assembly.tools admission 口径并 observed=true；
     // PTC 仅当 sdkObserved 才以 SDK 解析键名为可见面，绝不回退 registrations.getAll，也不把空数组当负向证明。
@@ -269,15 +272,16 @@ async function runMode(mode, defaultSandboxMode) {
       let observation
       try {
         const face = await sdkFaceOf(agent)
+        const faceExtras = { declaredNames: face.declaredNames, sectionNames: face.sectionNames, toolArgsMapPresent: face.toolArgsMapPresent }
         if (mode === 'native') {
-          observation = { names: namesOf(face.assembly.tools), observed: true, assembly: face.assembly, error: null }
+          observation = { names: namesOf(face.assembly.tools), observed: true, assembly: face.assembly, error: null, ...faceExtras }
         } else if (face.sdkObserved) {
-          observation = { names: face.names, observed: true, assembly: face.assembly, error: null }
+          observation = { names: face.names, observed: true, assembly: face.assembly, error: null, ...faceExtras }
         } else {
-          observation = { names: [], observed: false, assembly: face.assembly, error: 'PTC SDK 工具面未观测：tools:sdk 段缺失、ToolArgsMap 缺失或解析到 0 个键' }
+          observation = { names: [], observed: false, assembly: face.assembly, error: 'PTC SDK 工具面未观测：tools:sdk 段缺失、ToolArgsMap 缺失或解析到 0 个键', ...faceExtras }
         }
       } catch (error) {
-        observation = { names: [], observed: false, assembly: null, error: error instanceof Error ? error.stack || error.message : String(error) }
+        observation = { names: [], observed: false, assembly: null, error: error instanceof Error ? error.stack || error.message : String(error), declaredNames: [], sectionNames: [], toolArgsMapPresent: false }
       }
       toolFaceCache.set(agent, observation)
       return observation
@@ -480,8 +484,12 @@ async function runMode(mode, defaultSandboxMode) {
       for (const toolName of ['wait_agent', 'interrupt_agent']) {
         const scopedLabel = 'SCOPED_TOOL ' + scenarioKey + ' ' + label + ' ' + toolName + ' reach + ' + mode
         if (!reach.observed) {
-          // PTC SDK 未观测：不得用空集合生成 PASS/FAIL，逐条记结构化 INCOMPLETE（保留 expected 正负对照）。
-          incompleteCheck(scopedLabel, JSON.stringify({ scenarioKey, role: label, mode, sdkObserved: false, expected, detail: reach.error }))
+          // PTC 未观测：expected=false 且有装配时核对 F 结构合同；其余情形保留结构化 INCOMPLETE（含 expected 正负对照）。
+          if (mode === 'ptc' && expected === false && reach.assembly !== null && reach.assembly !== undefined) {
+            check(scopedLabel, JSON.stringify([...reach.declaredNames].sort()) === JSON.stringify(['run_code']) && !reach.sectionNames.includes('tools:sdk') && reach.toolArgsMapPresent === false, JSON.stringify({ scenarioKey, role: label, mode, sdkObserved: false, expected, detail: reach.error, declaredNames: reach.declaredNames, sectionNames: reach.sectionNames, toolArgsMapPresent: reach.toolArgsMapPresent }))
+          } else {
+            incompleteCheck(scopedLabel, JSON.stringify({ scenarioKey, role: label, mode, sdkObserved: false, expected, detail: reach.error }))
+          }
           continue
         }
         const observed = reach.names.includes(toolName)
@@ -553,6 +561,9 @@ async function runMode(mode, defaultSandboxMode) {
     const plannerTools = await reachableToolNames(plannerAgent)
     if (plannerTools.observed) {
       check('组5 ' + scenarioKey + ' planner 工具面不含 write/edit 且含只读 shell pwsh', !plannerTools.names.includes('write') && !plannerTools.names.includes('edit') && plannerTools.names.includes('pwsh'), JSON.stringify({ write: plannerTools.names.includes('write'), edit: plannerTools.names.includes('edit'), pwsh: plannerTools.names.includes('pwsh') }))
+    } else if (mode === 'ptc') {
+      const plannerFaceDetail = JSON.stringify({ scenarioKey, role: 'planner', mode, sdkObserved: false, detail: plannerTools.error, names: plannerTools.names, expected: { write: false, edit: false, pwsh: true }, declaredNames: plannerTools.declaredNames, sectionNames: plannerTools.sectionNames, toolArgsMapPresent: plannerTools.toolArgsMapPresent })
+      check('组5 ' + scenarioKey + ' planner PTC F 声明面与顶层恰为 run_code 且不发布 tools:sdk', JSON.stringify([...plannerTools.declaredNames].sort()) === JSON.stringify(['run_code']) && JSON.stringify(namesOf(plannerTools.assembly.tools)) === JSON.stringify(['run_code']) && !plannerTools.sectionNames.includes('tools:sdk') && plannerTools.toolArgsMapPresent === false, plannerFaceDetail)
     } else {
       incompleteCheck('组5 ' + scenarioKey + ' planner 工具面不含 write/edit 且含只读 shell pwsh', JSON.stringify({ scenarioKey, role: 'planner', mode, sdkObserved: false, detail: plannerTools.error, names: plannerTools.names, expected: { write: false, edit: false, pwsh: true } }))
     }
@@ -564,20 +575,23 @@ async function runMode(mode, defaultSandboxMode) {
     const plannerSawToolCall = Array.isArray(plannerSnapshotEvents) && plannerSnapshotEvents.some((event) => event !== null && typeof event === 'object' && (event.type === 'tool/call' || (Array.isArray(event.type) && event.type.includes('tool/call'))))
     const plannerPhase = plannerSawToolCall ? 'L' : 'F'
     check('组5 ' + scenarioKey + ' 夹具相位判定为 F（planner 未落盘 tool/call 事件）', plannerPhase === 'F', JSON.stringify({ phase: plannerPhase, toolCallSeen: plannerSawToolCall, events: plannerSnapshotEvents.length }))
-    // native 保留 ToolStep.capture/declarations 口径；PTC 复用同一观测 face，不二次装配。
-    const plannerStep = mode === 'native' ? ToolStep.capture(root.tools, plannerAgent) : null
-    const plannerStepNames = mode === 'native' ? namesOf(plannerStep.declarations) : plannerTools.names
+    // 两模式统一取 ToolStep.capture 声明面；PTC 复用同一观测 face，不二次装配。
+    const plannerStep = ToolStep.capture(root.tools, plannerAgent)
+    const plannerStepNames = namesOf(plannerStep.declarations)
     const plannerStepSorted = [...plannerStepNames].sort()
     const PLANNER_F_FORBIDDEN = ['web_search', 'cordis_inspect', 'save_plan', 'bash']
     // 精确排序集合 ['pwsh','read'] 已蕴含 PLANNER_F_FORBIDDEN 全部不在场；列表仅留给 forbiddenPresent 失败说明。
     const plannerFLabel = '组5 ' + scenarioKey + ' F 相位 planner 本步可见面恰为 pwsh+read（win32 无 bash）且不含 web_search/cordis/save_plan'
-    const plannerFDetail = JSON.stringify({ phase: plannerPhase, admitted: plannerStepNames, registryFace: plannerTools.names, forbiddenPresent: PLANNER_F_FORBIDDEN.filter((name) => plannerStepNames.includes(name)), sdkObserved: plannerTools.observed, detail: plannerTools.error ?? null })
-    if (mode === 'native' || plannerTools.observed) {
+    const ptcPlannerFLabel = '组5 ' + scenarioKey + ' F 相位 planner 仅声明 run_code、sections 恰 extra-plan-bootstrap+tool:read 且无 tools:sdk'
+    const plannerFDetail = JSON.stringify({ phase: plannerPhase, admitted: plannerStepNames, registryFace: plannerTools.names, forbiddenPresent: PLANNER_F_FORBIDDEN.filter((name) => plannerStepNames.includes(name)), sdkObserved: plannerTools.observed, detail: plannerTools.error ?? null, declaredNames: plannerTools.declaredNames, sectionNames: plannerTools.sectionNames, toolArgsMapPresent: plannerTools.toolArgsMapPresent })
+    if (mode === 'native') {
       check(plannerFLabel, plannerPhase === 'F' && JSON.stringify(plannerStepSorted) === JSON.stringify(['pwsh', 'read']), plannerFDetail)
+    } else if (mode === 'ptc') {
+      check(ptcPlannerFLabel, plannerPhase === 'F' && JSON.stringify(plannerStepSorted) === JSON.stringify(['run_code']) && JSON.stringify(plannerTools.sectionNames) === JSON.stringify(['extra-plan-bootstrap', 'tool:read']) && plannerTools.toolArgsMapPresent === false, plannerFDetail)
     } else {
       incompleteCheck(plannerFLabel, JSON.stringify({ scenarioKey, role: 'planner', mode, sdkObserved: false, detail: plannerTools.error, phase: plannerPhase, admitted: plannerStepNames }))
     }
-    output.detail('PLANNER_TOOLS=' + JSON.stringify({ scenarioKey, mode, sdkObserved: plannerTools.observed, tools: plannerTools.names, detail: plannerTools.error ?? null }))
+    output.detail('PLANNER_TOOLS=' + JSON.stringify({ scenarioKey, mode, sdkObserved: plannerTools.observed, tools: plannerTools.names, detail: plannerTools.error ?? null, declaredNames: plannerTools.declaredNames, sectionNames: plannerTools.sectionNames, toolArgsMapPresent: plannerTools.toolArgsMapPresent }))
 
     const CONTROL_BINDING_NAMES = ['send_message', 'interrupt_agent']
     const CORDIS_BINDING_NAMES = ['cordis_inspect']
@@ -635,8 +649,9 @@ async function runMode(mode, defaultSandboxMode) {
         : cordisAgentVisible.every((item) => !item.inSchemas && !item.bound)
       const cordisOk = cordisRegistryOk && cordisVisibleOk
       const group8Label = '组8 ' + mode + ' ' + roleName + ' schemas/get 无 send/interrupt 且 Cordis 单工具为真实定义'
-      const group8Detail = JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: schemaObserved, creativeMode, names: schemaNames, control: bindingNames, cordisRegistry: cordisRegistryNames, cordis: cordisNames, visible: cordisAgentVisible, detail: face.error ?? null })
+      const group8Detail = JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: schemaObserved, creativeMode, names: schemaNames, control: bindingNames, cordisRegistry: cordisRegistryNames, cordis: cordisNames, visible: cordisAgentVisible, detail: face.error ?? null, declaredNames: face.declaredNames, sectionNames: face.sectionNames, toolArgsMapPresent: face.toolArgsMapPresent })
       if (schemaObserved) check(group8Label, controlAbsent && cordisOk, group8Detail)
+      else if (mode === 'ptc' && face.assembly !== null && face.assembly !== undefined) check(group8Label, JSON.stringify([...face.declaredNames].sort()) === JSON.stringify(['run_code']) && !face.sectionNames.includes('tools:sdk') && face.toolArgsMapPresent === false && controlBindingsAbsent && cordisRegistryOk && cordisBoundOk, group8Detail)
       else incompleteCheck(group8Label, group8Detail)
       if (mode === 'ptc') {
         // 复用角色循环同一 face（reachableToolNames 每角色只装配一次），不在 try 外二次 sdkFaceOf；缺失 SDK 不含糊成空 names PASS。
@@ -654,8 +669,9 @@ async function runMode(mode, defaultSandboxMode) {
         const sdkNegativeLabel = '组8 ' + mode + ' ' + roleName + ' PTC SDK 文本无 send_message/interrupt_agent'
         const sdkNegativeOk = !schemaNames.includes('send_message') && !schemaNames.includes('interrupt_agent')
         if (ptcObserved) check(sdkNegativeLabel, sdkNegativeOk, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: true, sdkKeys: schemaNames, send_message: schemaNames.includes('send_message'), interrupt_agent: schemaNames.includes('interrupt_agent') }))
+        else if (assemblyAvailable && !face.sectionNames.includes('tools:sdk') && face.toolArgsMapPresent === false) check('组8 ' + mode + ' ' + roleName + ' PTC F 不发布 tools:sdk 段且无 ToolArgsMap', !face.sectionNames.includes('tools:sdk') && face.toolArgsMapPresent === false && schemaNames.length === 0, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: false, detail: assemblyError === '' ? 'PTC F 相位按结构合同核对' : assemblyError, declaredNames: face.declaredNames, sectionNames: face.sectionNames, toolArgsMapPresent: face.toolArgsMapPresent, sdkKeys: schemaNames }))
         else incompleteCheck(sdkNegativeLabel, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: false, detail: assemblyError === '' ? 'PTC SDK 工具面未观测' : assemblyError, sdkKeys: schemaNames }))
-        output.detail('ROLE_BINDING=' + JSON.stringify({ scenarioKey, mode, role: roleName, phase: 'F', creative: false, sdkObserved: ptcObserved, sdkKeys: schemaNames, schemas: schemaNames, controlBindings: bindingNames, cordisBindings: cordisNames, visible: cordisAgentVisible, topLevel: assemblyTools, sdkControlAbsent: ptcObserved ? sdkNegativeOk : 'NOT-RUN', sdkCordisObserved: ptcObserved ? schemaNames.includes('cordis_inspect') : null, assemblyError: assemblyError === '' ? null : assemblyError }))
+        output.detail('ROLE_BINDING=' + JSON.stringify({ scenarioKey, mode, role: roleName, phase: 'F', creative: false, sdkObserved: ptcObserved, sdkKeys: schemaNames, schemas: schemaNames, controlBindings: bindingNames, cordisBindings: cordisNames, visible: cordisAgentVisible, topLevel: assemblyTools, sdkControlAbsent: ptcObserved ? sdkNegativeOk : 'NOT-RUN', sdkCordisObserved: ptcObserved ? schemaNames.includes('cordis_inspect') : null, assemblyError: assemblyError === '' ? null : assemblyError, declaredNames: face.declaredNames, sectionNames: face.sectionNames, toolArgsMapPresent: face.toolArgsMapPresent }))
       } else {
         output.detail('ROLE_BINDING=' + JSON.stringify({ scenarioKey, mode, role: roleName, phase: 'native', creative: false, sdkObserved: 'NOT-RUN', schemas: schemaNames, controlBindings: bindingNames, cordisBindings: cordisNames, visible: cordisAgentVisible, sdkControlAbsent: 'NOT-RUN' }))
       }
@@ -720,11 +736,11 @@ for (const mode of ['native', 'ptc']) {
   }
 }
 if (fail === 0 && incomplete === 0) {
-  output.emit('CONTROL_BINDINGS=四角色 schemas/get/native/PTC SDK 均无 send_message/interrupt_agent；Cordis 单工具 schemas/get 真实存在；真实投递/中断=HUMAN/NOT-RUN；createChild 非 managedActivation')
+  output.emit('CONTROL_BINDINGS=四角色 native 直取与 PTC SDK 文本无 send_message/interrupt_agent；PTC 锚定首轮（F）仅声明 run_code 且不发布 tools:sdk；Cordis 单工具 schemas/get 真实存在；真实投递/中断=HUMAN/NOT-RUN；createChild 非 managedActivation')
 } else {
   output.emit('CONTROL_BINDINGS=NOT-CONCLUDED 未成立：失败 ' + String(fail) + '，INCOMPLETE ' + String(incomplete) + '，不得视为四角色均正常；真实投递/中断=HUMAN/NOT-RUN；createChild 非 managedActivation')
 }
-output.emit('HUMAN 真实 provider/模型行为/GUI/生产 profile/消息投递/中断生命周期: 未核实，不计 PASS；native/PTC SDK 仅完成静态呈现核对')
+output.emit('HUMAN 真实 provider/模型行为/GUI/生产 profile/消息投递/中断生命周期: 未核实，不计 PASS；native/PTC 呈现面仅完成结构与静态核对')
 output.emit('首失败=' + (firstFailure === null ? '无' : firstFailure.label + ' @line ' + String(firstFailure.line)))
 output.emit('通过 ' + pass + ', 失败 ' + fail + ', INCOMPLETE ' + incomplete)
 process.exitCode = fail === 0 && incomplete === 0 ? 0 : 1
