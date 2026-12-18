@@ -108,6 +108,7 @@
 
 - 当 `anchoredBootstrap=true`、当前 Session 为 F（尚无任意 durable `tool/call`）、角色为 main/planner 时，现有 `agent/pre-step` prepend hook 在 `await next()` 得到最终 decision 后，按 source.kind 精确过滤整条 `agent-instructions` 与 `skill-catalog` 消息；不按正文、role 或未知 source 推断。A=0、executor/reviewer/probe 不新增 gate。
 - 首个字符串 `tool/call` 或数组包含 `tool/call` 的 durable 事件结束 F；L 不 replay F，宿主 agent-instructions/tool-skill 自然重组最新 baseline/catalog。assistant-only、宿主内部扫描/读取不晋升 L；Session/父子历史各自隔离。
+- 在 A=1 的主会话与规划角色中，既有 `gated=true` 的锚定 F 相位首次登记时，以本次 apply 的 WeakMap 将本 apply 观察到的同一 Session 对象关联 Agent，并按 apply 至多订阅一次 `onCommittedStepEnd`（后续 gated 轮次不重复订阅）。宿主提交并广播 `step/end` 后，`onCommittedStepEnd` 只把严格匹配该事件类型的 Session 同步交给业务；处理器只消费该映射且要求 `agent.session` 仍引用同一 Session，仍用真实事件快照按上一条 F 判据确认进入 L 后才先移除登记，再释放锚定收窄并刷新工具子集，使下一步 `ToolStep.capture` 捕获正确完整专用工具面。当前步已捕获的工具步不变；收尾刷新不追加 SDK 或会话消息，也不修改 SDK 正文、渲染缓存与角色权限。正常 L 组装和 `agent/pre-step` 兜底保留原顺序与判据；探查者与 A=0 不走这条 step-end 交接。
 - 过滤是 source gate 的关键边界，先于现有 C 投影与目录去重；关键 gate/phase 失败走宿主错误路径，不把未过滤 decision 发送出去。
 - `projectSkillCatalogDecision` 只处理 `source.kind=skill-catalog` 且 entries 合法的消息；其它 source 即使带 entries 也保持对象和正文不变。`dedupeProjectedContextDecision` 分别按 source.kind 读取当前 agent `session.deriveMessages()` 最后一个合法可见签名：skill-catalog 只比较有序 `[name,description]`，agent-instructions 只比较非空 `content` 的 JSON 形状并忽略动态 id/seq/role/source；空 catalog 合法，坏形状、变化、移出 surface 后重现必须保留。无共享缓存、无 sent/released 标志，不比较父 Session。
 - 纯函数 `filterBootstrapContextDecision` 与 `dedupeProjectedContextDecision` 不读文件/环境/registry/Inbox，不持有 agent/global 状态；冻结输入可用，无变化透传原对象，未知 source 原样保留。

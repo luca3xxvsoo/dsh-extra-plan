@@ -134,7 +134,7 @@ import { PROBER_PRESET_ID } from './lib/role-contract.js'
 import { createLiveConfig } from './lib/live-config.js'
 import { developerMessageOf } from './lib/host/llm-message.js'
 import { F, toHostSchema } from './lib/host/schema.js'
-import { createHostPort } from './lib/host/port.js'
+import { createHostPort, onCommittedStepEnd } from './lib/host/port.js'
 
 const DEFAULT_DIAG_FILE = 'extra-plan-request-errors.jsonl'
 
@@ -880,6 +880,28 @@ export function apply(ctx, config) {
     return !creativeModeOn(agent)
   }
 
+  // 引导收尾交接：只登记经既有 gated 确认仍在 F 的本 apply Session→Agent。
+  // step/end 已提交并广播后，用真实快照确认进入 L，先移除登记，再只为下一步刷新工具注册视图；
+  // 本步已捕获的 ToolStep 不重发。刷新失败只告警，不向宿主抛出。
+  const anchoredStepEndAgents = new WeakMap()
+  let anchoredStepEndSubscribed = false
+  function subscribeAnchoredStepEnd() {
+    if (anchoredStepEndSubscribed) return
+    onCommittedStepEnd(host, (session) => {
+      const agent = anchoredStepEndAgents.get(session)
+      if (agent === undefined || agent.session !== session) return
+      try {
+        const events = sessionEvents(session)
+        if (isBootstrapPhase(agent, events)) return
+        anchoredStepEndAgents.delete(session)
+        releaseAnchoredToolRestriction(agent)
+        applyToolSubset(agent, toolSubset)
+      } catch (error) {
+        console.warn('extra-plan: step/end 引导工具面刷新失败（不阻断宿主）：' + (error instanceof Error ? error.message : String(error)))
+      }
+    })
+    anchoredStepEndSubscribed = true
+  }
   // agent/pre-step 消息投影：prepend 让本处理在 tool-skill/agent-instructions 等内层完成后
   // 收到最终 decision；F 只过滤当前副本，L 仍由宿主自然重组。
   function isAnchoredContextGate(agent, events) {
@@ -904,6 +926,12 @@ export function apply(ctx, config) {
     try {
       lease = await observeSessionLeaseOf(payload.agent)
       gated = isAnchoredContextGate(payload.agent, lease?.events)
+      if (gated) {
+        anchoredStepEndAgents.set(payload.agent.session, payload.agent)
+        try { subscribeAnchoredStepEnd() } catch (error) {
+          console.warn('extra-plan: step/end 引导收尾订阅失败（不阻断 pre-step）：' + (error instanceof Error ? error.message : String(error)))
+        }
+      }
       hideCreativeCatalog = shouldHideCreativeCatalog(payload.agent)
     } finally {
       if (lease !== undefined && typeof lease[Symbol.dispose] === 'function') lease[Symbol.dispose]()
@@ -1056,6 +1084,7 @@ export function apply(ctx, config) {
   host.on('agent/disposed', (payload) => {
     const agent = payload.agent
     anchoredDiagState.delete(agent)
+    if (agent !== undefined && agent !== null && anchoredStepEndAgents.get(agent.session) === agent) anchoredStepEndAgents.delete(agent.session)
     const sessionId = agent?.session?.header?.id
     if (typeof sessionId !== 'string') return
     try {

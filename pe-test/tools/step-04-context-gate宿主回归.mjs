@@ -770,6 +770,100 @@ class ControlledAdapter extends LlmAdapter {
   }
 }
 
+const PTC_ALL_PLUGIN_TOOLS = Object.freeze(['edit_plan_draft', 'extra_plan_gate', 'save_plan', 'save_probe'])
+const PTC_EXPECTED_PLUGIN_TOOLS = Object.freeze({
+  main: Object.freeze(['edit_plan_draft', 'extra_plan_gate', 'save_plan', 'save_probe']),
+  planner: Object.freeze(['edit_plan_draft', 'save_plan']),
+  prober: Object.freeze(['save_probe']),
+})
+function ptcHashText(text) {
+  return createHash('sha256').update(String(text)).digest('hex')
+}
+function ptcSectionsOf(message) {
+  const sections = message?.source?.kind === 'system-prompt' && Array.isArray(message.source.sections) ? message.source.sections : []
+  return sections.map((section) => ({ name: section?.name, state: section?.state, order: section?.order, contentIndex: section?.contentIndex, ...(section?.noticeIndex === undefined ? {} : { noticeIndex: safeCopy(section.noticeIndex) }) }))
+}
+function ptcSdkOfSystemMessage(message) {
+  if (message?.role !== 'system' || message?.source?.kind !== 'system-prompt' || !Array.isArray(message?.source?.sections)) return null
+  const section = message.source.sections.find((item) => item?.name === 'tools:sdk' && item.state === 'active')
+  if (section === undefined || !Number.isInteger(section.contentIndex)) return null
+  const block = Array.isArray(message.content) ? message.content[section.contentIndex] : undefined
+  const text = typeof block?.text === 'string' ? block.text : ''
+  const start = text.indexOf('interface ToolArgsMap {')
+  const end = start < 0 ? -1 : text.indexOf('interface ToolOutputMap {', start)
+  const argsBlock = start < 0 ? '' : (end < 0 ? text.slice(start) : text.slice(start, end))
+  const names = [...argsBlock.matchAll(/^ {2}([A-Za-z_$][A-Za-z0-9_$]*)[?]?: /gm)].map((match) => match[1])
+  return { textLength: text.length, hash: ptcHashText(text), names }
+}
+function ptcDurableSystemEvents(events) {
+  if (!Array.isArray(events)) return []
+  return events.filter((event) => event?.type === 'system/message').map((event) => {
+    const message = event?.data?.message
+    return { seq: event.seq, id: typeof message?.id === 'string' ? message.id : null, messageRole: typeof message?.role === 'string' ? message.role : null, sourceKind: typeof message?.source?.kind === 'string' ? message.source.kind : null, surfaceOp: event.surfaceOp === undefined ? null : safeCopy(event.surfaceOp), sections: ptcSectionsOf(message), sdk: ptcSdkOfSystemMessage(message) }
+  })
+}
+function ptcPluginToolNames(sdk) {
+  return Array.isArray(sdk?.names) ? sdk.names.filter((name) => PTC_ALL_PLUGIN_TOOLS.includes(name)).sort() : []
+}
+function evaluatePtcAnchoredSdkTrajectory(trajectory, expectedPluginNames) {
+  const failures = []
+  const requests = Array.isArray(trajectory?.requests) ? trajectory.requests : []
+  const systems = Array.isArray(trajectory?.durableSystemEvents) ? trajectory.durableSystemEvents : []
+  const expected = [...expectedPluginNames].sort()
+  if (requests.length === 0) failures.push('missing-requests')
+  const fObserved = requests.filter((request) => request?.phase === 'F')
+  if (fObserved.length === 0) failures.push('missing-F-observation')
+  if (fObserved.some((request) => request?.sdk?.present === true)) failures.push('F-sdk-visible')
+  const firstLIndex = requests.findIndex((request) => request?.phase === 'L')
+  const firstL = firstLIndex < 0 ? null : requests[firstLIndex]
+  const sdkAppends = systems.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
+  if (sdkAppends.length !== 1) failures.push('sdk-append-count:' + String(sdkAppends.length))
+  const authority = sdkAppends.length === 1 ? sdkAppends[0] : null
+  const stableL = requests.filter((request) => request?.phase === 'L')
+  if (stableL.length < 2) failures.push('stable-L-request-count:' + String(stableL.length))
+  if (firstLIndex < 0) failures.push('missing-first-L')
+  else {
+    if (firstL.sdk?.present !== true) failures.push('first-L-sdk-missing')
+    else if (JSON.stringify(ptcPluginToolNames(firstL.sdk)) !== JSON.stringify(expected)) failures.push('first-L-plugin-set:' + JSON.stringify(ptcPluginToolNames(firstL.sdk)))
+  }
+  for (const request of stableL) {
+    if (request.sdk?.present !== true) { failures.push('missing-sdk-at-L:' + String(request.requestIndex)); continue }
+    if (authority !== null && (request.sdk.messageId !== authority.id || request.sdk.hash !== authority.sdk.hash)) failures.push('request-durable-sdk-mismatch:' + String(request.requestIndex))
+  }
+  const toolCalls = Array.isArray(trajectory?.toolCalls) ? trajectory.toolCalls : []
+  const stepEnds = Array.isArray(trajectory?.stepEnds) ? trajectory.stepEnds : []
+  if (toolCalls.length === 0) failures.push('missing-durable-tool-call')
+  else {
+    const firstCallSeq = toolCalls[0]?.seq
+    const firstEnd = stepEnds.find((event) => Number.isInteger(event?.seq) && Number.isInteger(firstCallSeq) && event.seq > firstCallSeq)
+    if (firstEnd === undefined) failures.push('missing-step-end-after-first-call')
+    else {
+      if (firstL === null || !Number.isInteger(firstL.durableLastSeq) || firstL.durableLastSeq <= firstEnd.seq) failures.push('first-L-not-after-step-end')
+      if (authority !== null && !(authority.seq > firstEnd.seq)) failures.push('sdk-not-after-step-end')
+    }
+  }
+  return { status: failures.length === 0 ? 'PASS' : 'FAIL', failures }
+}
+class ScriptedPtcAdapter extends ControlledAdapter {
+  constructor(script, onRequest) {
+    super()
+    this.script = script
+    this.onRequest = onRequest
+  }
+  async *stream(options) {
+    this.calls += 1
+    if (typeof this.onRequest === 'function') this.onRequest(options, this.calls)
+    const action = Array.isArray(this.script) ? this.script[this.calls - 1] : undefined
+    if (action !== undefined && action.kind === 'tool') {
+      yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: action.id, name: action.name, arguments: action.arguments } }
+      yield { type: 'finish', reason: { kind: 'tool-calls' } }
+      return
+    }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: action?.text ?? 'controlled PTC response stop' } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+}
+
 try {
   root = new Context()
   await root.plugin(Loader, { baseUrl: import.meta.url })
@@ -1083,6 +1177,275 @@ try {
   if (persistenceEvidence.ok) check('真实JSONL持久化flush/stat/list/open/read/close与最终durable prefix核对', true)
   else if (/缺少|missing|not found|not installed|dependency/i.test(persistenceDetail)) incompleteCheck('真实JSONL持久化集成层', persistenceDetail)
   else check('真实JSONL持久化flush/stat/list/open/read/close与最终durable prefix核对', false, persistenceDetail)
+
+  // 独立 PTC 轨迹：真实 AgentLoop + 正式 PTC registry/runtime；受控 adapter 只决定模型响应，不替代宿主装配或事件。
+  // 夹具仅使用 W 隔离目录；真实 provider/生产/GUI/HUMAN 始终 NOT-RUN，底层 PTC worker 的实际失败如实落证据。
+  const PTC_EVIDENCE_PATH = join(BATCH_DIR, 'ptc-sdk-evidence.json')
+  const PTC_INSTALL_ANCHOR = INSTALL_ROOT === null ? null : join(INSTALL_ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
+  const PTC_SESSION_ROOT = join(BATCH_DIR, 'ptc-sessions')
+  mkdirSync(PTC_SESSION_ROOT, { recursive: true })
+  const PTC_PROMPT_ID = (state, index) => state.id + '-user-' + String(index)
+  const ptcDrive = async (state, index) => {
+    state.handle.agent.followup({ id: PTC_PROMPT_ID(state, index), role: 'user', content: [{ type: 'text', text: 'controlled PTC fixture prompt ' + String(index) }], source: { kind: 'user' } })
+    await state.handle.agent.whenIdle()
+  }
+  const ptcRunCode = (id, code, description) => ({ kind: 'tool', id, name: 'run_code', arguments: JSON.stringify({ code, description }) })
+  const ptcText = (text) => ({ kind: 'text', text })
+  const ptcReadCode = "const r = await tools.read({ file_path: " + JSON.stringify(join(WORKSPACE, 'AGENTS.md')) + " }); inspect(r);"
+  const ptcRejectCode = "const r = await tools.save_probe({}); inspect(r);"
+  const ptcRoots = new Set()
+  const ptcTrajectories = []
+  const ptcEvaluations = []
+  const ptcOriginalWarn = console.warn
+  const ptcOrphanWarnings = []
+  console.warn = (...args) => {
+    const text = args.map((item) => typeof item === 'string' ? item : String(item)).join(' ')
+    if (text.includes('is live without its parent agent')) ptcOrphanWarnings.push(text)
+    ptcOriginalWarn(...args)
+  }
+  function ptcObserveRequest(state, options, requestIndex) {
+    const agent = state.handle?.agent
+    const events = agent !== undefined && typeof agent.session?.snapshotEvents === 'function' ? agent.session.snapshotEvents() : []
+    const rows = Array.isArray(events) ? events : []
+    const rawMessages = options !== null && typeof options === 'object' && Array.isArray(options.messages) ? options.messages : []
+    const rawSystemInputs = rawMessages.filter((message) => message?.role === 'system' && message?.source?.kind === 'system-prompt').map((message) => ({ messageId: typeof message.id === 'string' ? message.id : null, role: message.role, sections: ptcSectionsOf(message), sdk: ptcSdkOfSystemMessage(message) }))
+    const active = rawSystemInputs.filter((item) => item.sdk !== null).at(-1)
+    const sdk = active === undefined ? { present: false } : { present: true, messageId: active.messageId, hash: active.sdk.hash, textLength: active.sdk.textLength, names: [...active.sdk.names] }
+    state.requests.push({ requestIndex, sessionId: typeof agent?.session?.header?.id === 'string' ? agent.session.header.id : null, role: state.role, phase: agent === undefined ? 'unknown' : gate.isBootstrapPhase(agent) ? 'F' : 'L', durableEventCount: rows.length, durableLastSeq: rows.length === 0 ? null : (Number.isInteger(rows.at(-1)?.seq) ? rows.at(-1).seq : null), directToolNames: Array.isArray(options?.tools) ? options.tools.map((tool) => tool?.name).filter((name) => typeof name === 'string') : null, sdk, rawSystemInputs, durableSystemsAtRequest: ptcDurableSystemEvents(rows) })
+  }
+  async function ptcBootRoot(label, anchoredBootstrap, creativeMode) {
+    if (PTC_INSTALL_ANCHOR === null || !existsSync(PTC_INSTALL_ANCHOR)) throw new Error('PTC专项缺少已核对的真实dsh安装锚')
+    const ptcRoot = new Context()
+    ptcRoots.add(ptcRoot)
+    ptcRoot.provide('profileContext', { home: HOME_DIR, dir: HOME_DIR, patchPath: join(HOME_DIR, 'cordis.patch.yml'), installAnchor: PTC_INSTALL_ANCHOR })
+    await ptcRoot.plugin(Loader, { baseUrl: import.meta.url })
+    const rows = [
+      { id: 'llm', name: '@deepseek-ai/dsh-llm' },
+      { id: 'session', name: '@deepseek-ai/dsh-session-store' },
+      { id: 'session-data-persisted', name: '@deepseek-ai/dsh-session-data-persisted' },
+      { id: 'session-persistence-jsonl', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: PTC_SESSION_ROOT, compression: 'zstd' } },
+      { id: 'working-directory', name: '@deepseek-ai/dsh-working-directory', config: { defaultDirectory: WORKSPACE } },
+      { id: 'session-projection', name: '@deepseek-ai/dsh-session-projection' },
+      { id: 'agent', name: '@deepseek-ai/dsh-agent' },
+      { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: { personaPrefix: '' } },
+      { id: 'tools', name: '@deepseek-ai/dsh-tools' },
+      { id: 'subprocess', name: '@deepseek-ai/dsh-subprocess-local' },
+      { id: 'sandbox-policy', name: '@deepseek-ai/dsh-sandbox-policy', config: { mode: 'workspace-write', workspaceRoot: WORKSPACE } },
+      { id: 'fs-sandbox', name: '@deepseek-ai/dsh-fs-sandbox', config: { cwd: WORKSPACE } },
+      { id: 'fs-observation-policy', name: '@deepseek-ai/dsh-fs-observation-policy' },
+      { id: 'sandbox', name: '@deepseek-ai/dsh-sandbox-local' },
+      { id: 'ptc-runtime', name: '@deepseek-ai/dsh-ptc-runtime-node' },
+      { id: 'tool-registry-ptc', name: '@deepseek-ai/dsh-tool-registry-ptc' },
+      { id: 'extra-plan', name: pathToFileURL(PLUGIN_PATH).href, config: { ...assetExtraConfig, anchoredBootstrap, creativeMode, usageLedger: { enabled: false, path: '' }, diagFile: join(BATCH_DIR, 'extra-plan-errors-' + label + '.jsonl') } },
+      { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs' },
+      { id: 'skill', name: '@deepseek-ai/dsh-skill' },
+      { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem', config: { includeDefaultRoots: false, dshHome: HOME_DIR, agentsHome: join(BATCH_DIR, 'ptc-agents-home'), customSkillDirs: [SKILLS_ROOT], watch: false } },
+      { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
+      { id: 'agent-instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
+      { id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop' },
+    ]
+    for (const row of rows) await ptcRoot.loader.create(row)
+    await ptcRoot.loader.await()
+    return ptcRoot
+  }
+  function ptcState(id, role, provider, script, anchoredBootstrap, creativeMode, parentMode = 'live') {
+    const state = { id, role, provider, anchoredBootstrap, creativeMode, parentMode, parentId: null, ptcRoot: undefined, requests: [], handle: undefined, adapter: undefined }
+    state.adapter = new ScriptedPtcAdapter(script, (options, requestIndex) => ptcObserveRequest(state, options, requestIndex))
+    return state
+  }
+  async function ptcCreateAgent(ptcRoot, state) {
+    state.ptcRoot = ptcRoot
+    if (state.role === 'planner' || state.role === 'prober') {
+      state.parentId = state.id + '-parent'
+      if (state.parentMode === 'live') {
+        if (ptcRoot.agents.get(state.parentId) === undefined) await ptcRoot.agents.create({ sessionId: state.parentId, meta: { cwd: WORKSPACE }, agentOptions: { provider: state.parentId + '-provider', model: 'ptc-controlled-model' } })
+        if (ptcRoot.agents.get(state.parentId) === undefined) throw new Error('PTC专项未能创建真实父Agent：' + state.parentId)
+      }
+    }
+    ptcRoot.llm.registerAdapter([state.provider], state.adapter)
+    const meta = { cwd: WORKSPACE }
+    if (state.role === 'planner' || state.role === 'prober') Object.assign(meta, { origin: 'subagent', delegationDepth: 1, parentSession: state.parentId, agentPreset: state.role === 'planner' ? 'extra-plan-planner' : 'extra-plan-prober' })
+    state.handle = await ptcRoot.agents.create({ sessionId: state.id, meta, agentOptions: { provider: state.provider, model: 'ptc-controlled-model' } })
+    return state
+  }
+  function ptcFinalize(state) {
+    const events = state.handle.agent.session.snapshotEvents()
+    const rows = Array.isArray(events) ? events : []
+    const header = safeCopy(state.handle.agent.session.header ?? null)
+    return {
+      id: state.id, role: state.role, anchoredBootstrap: state.anchoredBootstrap, creativeMode: state.creativeMode, parentMode: state.role === 'planner' || state.role === 'prober' ? state.parentMode : null, parentId: state.parentId, parentAgentLive: typeof header?.parentSession === 'string' && state.ptcRoot !== undefined ? state.ptcRoot.agents.get(header.parentSession) !== undefined : null, provider: state.provider, sessionId: typeof header?.id === 'string' ? header.id : null, sessionHeader: header, requestCount: state.adapter.calls, requests: state.requests, durableEventCount: rows.length, durableSystemEvents: ptcDurableSystemEvents(rows),
+      toolCalls: rows.filter((event) => event?.type === 'tool/call').map((event) => ({ seq: event.seq, name: event?.data?.name, callId: event?.data?.callId, turn: event?.data?.turn, step: event?.data?.step, argumentsTextLength: typeof event?.data?.arguments === 'string' ? event.data.arguments.length : null })),
+      toolResults: rows.filter((event) => event?.type === 'tool/result').map((event) => { const message = event?.data?.message; const content = Array.isArray(message?.content) ? message.content : []; const text = content.map((block) => typeof block?.text === 'string' ? block.text : '').join('\n'); return { seq: event.seq, isError: message?.isError === true, text: text.length > 2000 ? text.slice(0, 2000) + '…' : text, textLength: text.length } }),
+      stepEnds: rows.filter((event) => event?.type === 'step/end').map((event) => ({ seq: event.seq, turn: event?.data?.turn, step: event?.data?.step })),
+    }
+  }
+  function ptcRecordEvaluation(record, expectedPluginNames, label) {
+    const evaluation = evaluatePtcAnchoredSdkTrajectory(record, expectedPluginNames)
+    ptcEvaluations.push({ trajectory: record.id, label, expectedPluginNames: [...expectedPluginNames].sort(), ...evaluation })
+    check(label, evaluation.status === 'PASS', evaluation.failures.join(','))
+    return evaluation
+  }
+  const ptcGenericScript = (tag) => [ptcRunCode(tag + '-call-1', ptcReadCode, 'controlled admitted first tool'), ptcText('controlled first L observed'), ptcText('controlled stable L observed')]
+  let primaryRecord
+  let coldRecord
+  let negativeControls = []
+  try {
+    // main / A=1 / C=0：同一独立根内覆盖无 durable、首工具准入、L 拒绝、UNKNOWN_TOOL 早退及稳定续步。
+    const mainC0 = await ptcBootRoot('main-c0', true, false)
+    const primary = await ptcCreateAgent(mainC0, ptcState('ptc-main-c0-primary', 'main', 'ptc-main-c0-primary-provider', [ptcText('controlled F assistant-only stop'), ptcRunCode('ptc-main-c0-primary-call-2', ptcReadCode, 'controlled admitted first run_code'), ptcRunCode('ptc-main-c0-primary-call-3', ptcRejectCode, 'controlled L gated member rejection'), { kind: 'tool', id: 'ptc-main-c0-primary-call-4', name: 'save_probe', arguments: '{}' }, ptcText('controlled first L stop'), ptcText('controlled stable L stop')], true, false))
+    await ptcDrive(primary, 1)
+    const afterNoCall = primary.handle.agent.session.snapshotEvents()
+    check('PTC main A1 C0 仅assistant文本无durable tool/call仍为F且SDK隐藏', primary.adapter.calls === 1 && primary.requests.length === 1 && primary.requests[0].phase === 'F' && primary.requests[0].sdk.present === false && Array.isArray(afterNoCall) && !afterNoCall.some((event) => event?.type === 'tool/call'))
+    await ptcDrive(primary, 2)
+    await ptcDrive(primary, 3)
+    primaryRecord = ptcFinalize(primary)
+    ptcTrajectories.push(primaryRecord)
+    const primaryL = evaluatePtcAnchoredSdkTrajectory(primaryRecord, PTC_EXPECTED_PLUGIN_TOOLS.main)
+    ptcEvaluations.push({ trajectory: primaryRecord.id, label: 'PTC main A1 C0 first-L/稳定续步', expectedPluginNames: [...PTC_EXPECTED_PLUGIN_TOOLS.main], ...primaryL })
+    check('PTC main A1 C0 六请求轨迹：首完整SDK含四工具且唯一append、下一L复用不重发', primaryRecord.requestCount === 6 && primaryL.status === 'PASS', primaryL.failures.join(',') + ' calls=' + primaryRecord.requestCount)
+    check('PTC main A1 C0 首个run_code经宿主声明并提交durable调用（执行结果如实记录，不伪造成功）', primaryRecord.toolCalls[0]?.name === 'run_code' && primaryRecord.toolResults[0]?.isError === true && /worker-exit|spawn EPERM|workspace grant failed/.test(primaryRecord.toolResults[0]?.text ?? ''))
+    check('PTC main A1 C0 L内受控闸门真实拒绝并记录工具结果', primaryRecord.toolCalls[1]?.name === 'run_code' && primaryRecord.toolResults[1]?.isError === true && (primaryRecord.toolResults[1]?.text ?? '').includes('拆解预审未通过'))
+    check('PTC main A1 C0 直呼绑定名由宿主UNKNOWN_TOOL早退且durable调用已提交', primaryRecord.toolCalls[2]?.name === 'save_probe' && primaryRecord.toolResults[2]?.isError === true && (primaryRecord.toolResults[2]?.text ?? '').includes('unknown tool "save_probe"'))
+    const fGateFirst = await ptcCreateAgent(mainC0, ptcState('ptc-main-c0-f-plugin-gate-first', 'main', 'ptc-main-c0-f-plugin-gate-provider', [{ kind: 'tool', id: 'ptc-main-c0-f-plugin-gate-call-1', name: 'save_probe', arguments: '{}' }, ptcText('controlled L after F plugin gate stop'), ptcText('controlled stable L after F plugin gate')], true, false))
+    await ptcDrive(fGateFirst, 1)
+    await ptcDrive(fGateFirst, 2)
+    const fGateRecord = ptcFinalize(fGateFirst)
+    ptcTrajectories.push(fGateRecord)
+    ptcRecordEvaluation(fGateRecord, PTC_EXPECTED_PLUGIN_TOOLS.main, 'PTC main A1 C0 首工具在F阶段被插件闸门拒绝：durable已提交，下一L完整且唯一append')
+    check('PTC main A1 C0 F阶段直呼save_probe的真实结果为插件闸门拒绝（不称UNKNOWN_TOOL）', fGateRecord.toolCalls[0]?.name === 'save_probe' && fGateRecord.toolResults[0]?.isError === true && (fGateRecord.toolResults[0]?.text ?? '').includes('子代理未放行：save_probe') && !(fGateRecord.toolResults[0]?.text ?? '').includes('unknown tool'))
+    const hostUnknownFirst = await ptcCreateAgent(mainC0, ptcState('ptc-main-c0-host-unknown-first', 'main', 'ptc-main-c0-host-unknown-provider', [{ kind: 'tool', id: 'ptc-main-c0-host-unknown-call-1', name: 'read', arguments: JSON.stringify({ file_path: join(WORKSPACE, 'AGENTS.md') }) }, ptcText('controlled L after host UNKNOWN_TOOL stop'), ptcText('controlled stable L after host UNKNOWN_TOOL')], true, false))
+    await ptcDrive(hostUnknownFirst, 1)
+    await ptcDrive(hostUnknownFirst, 2)
+    const hostUnknownRecord = ptcFinalize(hostUnknownFirst)
+    ptcTrajectories.push(hostUnknownRecord)
+    ptcRecordEvaluation(hostUnknownRecord, PTC_EXPECTED_PLUGIN_TOOLS.main, 'PTC main A1 C0 宿主UNKNOWN_TOOL作为首个调用：durable已提交，下一L完整且唯一append')
+    check('PTC main A1 C0 首个直呼read由宿主UNKNOWN_TOOL早退且真实结果文本含unknown tool', hostUnknownRecord.toolCalls[0]?.name === 'read' && hostUnknownRecord.toolResults[0]?.isError === true && (hostUnknownRecord.toolResults[0]?.text ?? '').includes('unknown tool "read"') && (hostUnknownRecord.toolResults[0]?.text ?? '').includes('run_code'))
+    const rejectFirst = await ptcCreateAgent(mainC0, ptcState('ptc-main-c0-reject-first', 'main', 'ptc-main-c0-reject-provider', [ptcRunCode('ptc-main-c0-reject-call-1', ptcRejectCode, 'controlled rejected first tool'), ptcText('controlled L after reject stop'), ptcText('controlled stable L after reject')], true, false))
+    await ptcDrive(rejectFirst, 1)
+    await ptcDrive(rejectFirst, 2)
+    const rejectRecord = ptcFinalize(rejectFirst)
+    ptcTrajectories.push(rejectRecord)
+    ptcRecordEvaluation(rejectRecord, PTC_EXPECTED_PLUGIN_TOOLS.main, 'PTC main A1 C0 首工具run_code拆解预审被插件闸门拒绝：durable已提交，下一L完整且唯一append')
+    check('PTC main A1 C0 不同Session的首工具轨迹各自独立完成且未串用', new Set([primaryRecord.sessionId, fGateRecord.sessionId, hostUnknownRecord.sessionId, rejectRecord.sessionId]).size === 4)
+    const negWrong = safeCopy(primaryRecord)
+    const firstActualL = negWrong.requests.find((request) => request.phase === 'L')
+    negWrong.requests[0].sdk = safeCopy(firstActualL.sdk)
+    const negWrongEval = evaluatePtcAnchoredSdkTrajectory(negWrong, PTC_EXPECTED_PLUGIN_TOOLS.main)
+    const negDuplicate = safeCopy(primaryRecord)
+    const authorityEvent = negDuplicate.durableSystemEvents.find((event) => event.sdk !== null && event.surfaceOp === 'append')
+    const maxSystemSeq = Math.max(...negDuplicate.durableSystemEvents.map((event) => Number.isInteger(event.seq) ? event.seq : 0))
+    negDuplicate.durableSystemEvents.push({ ...safeCopy(authorityEvent), seq: maxSystemSeq + 1, id: 'negative-duplicate-sdk-append' })
+    const negDuplicateEval = evaluatePtcAnchoredSdkTrajectory(negDuplicate, PTC_EXPECTED_PLUGIN_TOOLS.main)
+    negativeControls = [{ id: 'negative-f-sdk-visible', mutation: '把首L的合法SDK复制到F请求（错误顺序）', ...negWrongEval }, { id: 'negative-second-sdk-append', mutation: '在durable系统事件追加第二个同哈希tools:sdk append', ...negDuplicateEval }]
+    check('PTC专项独立负例：错误顺序与重复append均被判FAIL', negWrongEval.status === 'FAIL' && negWrongEval.failures.includes('F-sdk-visible') && negDuplicateEval.status === 'FAIL' && negDuplicateEval.failures.includes('sdk-append-count:2'), JSON.stringify(negativeControls.map((item) => [item.id, item.status, item.failures])))
+
+    // 其余 A=1 可复现性：main C=1，planner C=0/C=1，prober C=0 排除项。
+    const mainC1 = await ptcBootRoot('main-c1', true, true)
+    const mainC1State = await ptcCreateAgent(mainC1, ptcState('ptc-main-c1', 'main', 'ptc-main-c1-provider', ptcGenericScript('ptc-main-c1'), true, true))
+    await ptcDrive(mainC1State, 1)
+    await ptcDrive(mainC1State, 2)
+    const mainC1Record = ptcFinalize(mainC1State)
+    ptcTrajectories.push(mainC1Record)
+    ptcRecordEvaluation(mainC1Record, PTC_EXPECTED_PLUGIN_TOOLS.main, 'PTC main A1 C1 首L完整、唯一append且下一L复用')
+    for (const creative of [false, true]) {
+      const tag = 'ptc-planner-c' + (creative ? '1' : '0')
+      const plannerRoot = await ptcBootRoot('planner-c' + String(Number(creative)), true, creative)
+      const plannerState = await ptcCreateAgent(plannerRoot, ptcState(tag, 'planner', tag + '-provider', ptcGenericScript(tag), true, creative))
+      await ptcDrive(plannerState, 1)
+      await ptcDrive(plannerState, 2)
+      const plannerRecord = ptcFinalize(plannerState)
+      ptcTrajectories.push(plannerRecord)
+      ptcRecordEvaluation(plannerRecord, PTC_EXPECTED_PLUGIN_TOOLS.planner, 'PTC planner A1 C=' + (creative ? '1' : '0') + ' 仅原save_plan/edit_plan_draft、唯一append且下一L复用')
+    }
+    const proberRoot = await ptcBootRoot('prober-c0', true, false)
+    const proberState = await ptcCreateAgent(proberRoot, ptcState('ptc-prober-c0', 'prober', 'ptc-prober-c0-provider', ptcGenericScript('ptc-prober-c0'), true, false))
+    await ptcDrive(proberState, 1)
+    await ptcDrive(proberState, 2)
+    const proberRecord = ptcFinalize(proberState)
+    ptcTrajectories.push(proberRecord)
+    const proberF = proberRecord.requests[0]
+    const proberFirstL = proberRecord.requests[1]
+    const proberLaterL = proberRecord.requests[2]
+    const proberExpected = JSON.stringify([...PTC_EXPECTED_PLUGIN_TOOLS.prober])
+    const proberSystemsAtF = Array.isArray(proberF?.durableSystemsAtRequest) ? proberF.durableSystemsAtRequest : []
+    const proberSystemsAtFirstL = Array.isArray(proberFirstL?.durableSystemsAtRequest) ? proberFirstL.durableSystemsAtRequest : []
+    const proberSdkAtF = proberSystemsAtF.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
+    const proberSdkAtFirstL = proberSystemsAtFirstL.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
+    const proberFinalSdkAppends = proberRecord.durableSystemEvents.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
+    const proberLiveProof = proberRecord.parentAgentLive === true && proberRecord.parentMode === 'live' && proberRecord.sessionHeader?.origin === 'subagent' && proberRecord.sessionHeader?.parentSession === proberRecord.parentId && proberRecord.sessionHeader?.agentPreset === 'extra-plan-prober'
+    const proberFNoEarlyProbe = proberF?.phase === 'F' && proberF?.sdk?.present === true && ptcPluginToolNames(proberF.sdk).length === 0 && !proberF.sdk.names.includes('save_probe') && proberSdkAtF.length === 1
+    const proberFirstLUnchanged = proberFirstL?.phase === 'L' && proberFirstL?.sdk?.present === true && proberFirstL.sdk.messageId === proberF?.sdk?.messageId && proberFirstL.sdk.hash === proberF?.sdk?.hash && ptcPluginToolNames(proberFirstL.sdk).length === 0 && proberSdkAtFirstL.length === 1 && JSON.stringify(proberSystemsAtFirstL) === JSON.stringify(proberSystemsAtF)
+    const proberLaterOnlyOwn = proberLaterL?.phase === 'L' && proberLaterL?.requestIndex === 3 && JSON.stringify(ptcPluginToolNames(proberLaterL.sdk)) === proberExpected && proberFinalSdkAppends.length === 2 && proberFinalSdkAppends[1].seq > proberFirstL.durableLastSeq && proberLaterL.sdk.messageId === proberFinalSdkAppends[1].id && proberLaterL.sdk.hash === proberFinalSdkAppends[1].sdk.hash
+    check('PTC prober A1 C0 真实live子会话：同root父Agent存活、F首请求无save_probe', proberLiveProof && proberFNoEarlyProbe)
+    check('PTC prober A1 C0 排除项：首个L沿用F原SDK（同messageId/hash，截至捕获无新tools:sdk append）', proberFirstLUnchanged)
+    check('PTC prober A1 C0 排除项：后续续轮SDK才补齐探查者原save_probe，无main/planner专属工具', proberLaterOnlyOwn)
+    const proberExclusion = proberLiveProof && proberFNoEarlyProbe && proberFirstLUnchanged && proberLaterOnlyOwn
+    ptcEvaluations.push({ trajectory: proberRecord.id, label: 'PTC prober A1 C0 真实live子会话排除项：首个L沿用原SDK且仅后续续轮补齐原save_probe', expectedPluginNames: [...PTC_EXPECTED_PLUGIN_TOOLS.prober], status: proberExclusion ? 'PASS' : 'FAIL', failures: proberExclusion ? [] : ['live-parent-or-no-step-end-prefetch-contract'] })
+
+    // 缺父fail-open诊断对照：仅记录旧缺父形状被当root并会走新交接，不称作prober排除项。
+    const orphanState = await ptcCreateAgent(proberRoot, ptcState('ptc-prober-orphan-c0', 'prober', 'ptc-prober-orphan-c0-provider', ptcGenericScript('ptc-prober-orphan-c0'), true, false, 'orphan'))
+    await ptcDrive(orphanState, 1)
+    await ptcDrive(orphanState, 2)
+    const orphanRecord = ptcFinalize(orphanState)
+    ptcTrajectories.push(orphanRecord)
+    const orphanEval = evaluatePtcAnchoredSdkTrajectory(orphanRecord, PTC_EXPECTED_PLUGIN_TOOLS.prober)
+    ptcEvaluations.push({ trajectory: orphanRecord.id, label: 'PTC fail-open诊断对照（非prober排除项）：缺父prober被当root，新step-end交接使首L带save_probe', expectedPluginNames: [...PTC_EXPECTED_PLUGIN_TOOLS.prober], ...orphanEval })
+    check('PTC fail-open诊断对照（非prober排除项）：缺父prober被当root并触发新交接，首L含save_probe', orphanRecord.parentAgentLive === false && orphanRecord.parentMode === 'orphan' && orphanEval.status === 'PASS', orphanEval.failures.join(','))
+
+    // A=0 排除项：F仍有宿主原有SDK（无插件工具）；由原pre-step兜底补齐，不登记本次step-end交接。
+    for (const creative of [false, true]) {
+      const tag = 'ptc-a0-main-c' + (creative ? '1' : '0')
+      const a0Root = await ptcBootRoot('a0-main-c' + String(Number(creative)), false, creative)
+      const a0State = await ptcCreateAgent(a0Root, ptcState(tag, 'main', tag + '-provider', ptcGenericScript(tag), false, creative))
+      await ptcDrive(a0State, 1)
+      await ptcDrive(a0State, 2)
+      const a0Record = ptcFinalize(a0State)
+      ptcTrajectories.push(a0Record)
+      const firstA0 = a0Record.requests[0]
+      const secondA0 = a0Record.requests[1]
+      const lastA0 = a0Record.requests.at(-1)
+      check('PTC A0 main C=' + (creative ? '1' : '0') + ' 排除项：首个F请求已有宿主SDK且插件工具为空', firstA0?.phase === 'F' && firstA0?.sdk?.present === true && ptcPluginToolNames(firstA0.sdk).length === 0)
+      check('PTC A0 main C=' + (creative ? '1' : '0') + ' 排除项：首个L仍沿用原SDK，不经A1的step-end交接预刷', secondA0?.phase === 'L' && secondA0?.sdk?.present === true && ptcPluginToolNames(secondA0.sdk).length === 0 && firstA0?.sdk?.messageId === secondA0?.sdk?.messageId)
+      check('PTC A0 main C=' + (creative ? '1' : '0') + ' 排除项：后续由既有pre-step兜底补齐主角色四工具', lastA0?.phase === 'L' && lastA0?.requestIndex === 3 && JSON.stringify(ptcPluginToolNames(lastA0.sdk)) === JSON.stringify([...PTC_EXPECTED_PLUGIN_TOOLS.main]))
+    }
+
+    // 冷恢复：释放整棵原宿主与全部agent，再用新Context从持久Session恢复已进入L的原轨迹。
+    for (const state of [primary, fGateFirst, hostUnknownFirst, rejectFirst]) await state.handle.dispose()
+    await mainC0.sessionPersistence.flush()
+    await mainC0.fiber.dispose()
+    ptcRoots.delete(mainC0)
+    const coldRoot = await ptcBootRoot('main-c0-cold', true, false)
+    const coldState = ptcState('ptc-main-c0-cold', 'main', primaryRecord.provider, [ptcText('controlled resumed L first response'), ptcText('controlled resumed L stable response')], true, false)
+    coldRoot.llm.registerAdapter([coldState.provider], coldState.adapter)
+    coldState.handle = await coldRoot.agents.resume({ resumeSessionId: primaryRecord.sessionId, agentOptions: { provider: coldState.provider, model: 'ptc-controlled-model' } })
+    await ptcDrive(coldState, 1)
+    await ptcDrive(coldState, 2)
+    coldRecord = ptcFinalize(coldState)
+    const coldFirst = coldRecord.requests[0]
+    const coldSecond = coldRecord.requests[1]
+    const coldExpected = JSON.stringify([...PTC_EXPECTED_PLUGIN_TOOLS.main])
+    check('PTC冷恢复：新Context恢复原L会话，首个请求仍为L并携带完整主角色SDK', coldRecord.sessionId === primaryRecord.sessionId && coldRecord.requestCount === 2 && coldFirst?.phase === 'L' && coldFirst?.sdk?.present === true && JSON.stringify(ptcPluginToolNames(coldFirst.sdk)) === coldExpected && coldFirst.durableEventCount > 0)
+    check('PTC冷恢复：续步保持同一历史SDK ID/hash且无新append', coldSecond?.phase === 'L' && coldSecond?.sdk?.present === true && coldSecond.sdk.messageId === coldFirst?.sdk?.messageId && coldSecond.sdk.hash === coldFirst?.sdk?.hash && JSON.stringify(coldRecord.durableSystemEvents) === JSON.stringify(primaryRecord.durableSystemEvents))
+  } finally {
+    try {
+      for (const ptcRoot of ptcRoots) {
+        try { await ptcRoot.fiber.dispose() } catch (error) { console.error('PTC Cordis root dispose failed: ' + (error instanceof Error ? error.message : String(error))) }
+      }
+    } finally {
+      console.warn = ptcOriginalWarn
+    }
+  }
+  const ptcLiveChildIds = ['ptc-planner-c0', 'ptc-planner-c1', 'ptc-prober-c0']
+  const ptcLiveWarnings = ptcOrphanWarnings.filter((text) => ptcLiveChildIds.some((id) => text.includes('"' + id + '"')))
+  check('PTC planner/prober真实live父子：运行日志无缺父被当root告警', ptcLiveWarnings.length === 0, JSON.stringify(ptcLiveWarnings))
+  check('PTC fail-open诊断对照：仅缺父orphan触发root gates告警，真实live子会话不触发', ptcOrphanWarnings.some((text) => text.includes('"ptc-prober-orphan-c0"') && text.includes('root gates apply')) && ptcOrphanWarnings.every((text) => text.includes('"ptc-prober-orphan-c0"')), JSON.stringify(ptcOrphanWarnings))
+  const ptcHostVersion = PTC_INSTALL_ANCHOR !== null && existsSync(PTC_INSTALL_ANCHOR) ? safeCopy(JSON.parse(readFileSync(PTC_INSTALL_ANCHOR, 'utf8')).version) : null
+  const ptcEvidence = { format: 1, hostVersion: ptcHostVersion, installRoot: INSTALL_ROOT, evidenceLevel: 'controlled-host-real-AgentLoop-real-PTC-registry/runtime', sourceHashes: { ...sourceHashes }, boundary: { fixture: 'isolated W under .extra-plan/test-tmp', registry: '@deepseek-ai/dsh-tool-registry-ptc', runtime: '@deepseek-ai/dsh-ptc-runtime-node', sandboxFixtureMode: 'workspace-write', adapter: 'controlled', actualProvider: 'NOT-RUN', production: 'NOT-RUN', gui: 'NOT-RUN', human: 'NOT-RUN' }, orphanWarnings: ptcOrphanWarnings, trajectories: ptcTrajectories, coldRecovery: coldRecord, evaluations: ptcEvaluations, negativeControls }
+  if (ptcHostVersion === null) incompleteCheck('PTC专项记录真实宿主版本', '缺少已核对安装锚，无法读取版本')
+  else check('PTC专项记录真实dsh宿主版本与受控证据边界', typeof ptcHostVersion === 'string' && ptcHostVersion !== '' && ptcEvidence.boundary.actualProvider === 'NOT-RUN')
+  writeFileSync(PTC_EVIDENCE_PATH, JSON.stringify(ptcEvidence, null, 2), 'utf8')
+  check('PTC专项请求、durable事件、原始system/message seq/op与负例证据已写入W产物', existsSync(PTC_EVIDENCE_PATH) && statSync(PTC_EVIDENCE_PATH).size > 0)
+  console.log('PTC_EVIDENCE_PATH=' + PTC_EVIDENCE_PATH)
 } catch (error) {
   const detail = error instanceof Error ? error.stack || error.message : String(error)
   const dependencyMissing = error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND' || /Cannot find (?:package|module)|missing dependency|not installed/i.test(detail)
