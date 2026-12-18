@@ -570,7 +570,7 @@ async function runMode(mode, defaultSandboxMode) {
     // M1（组5）真实收窄口径：宿主 tools.getAll(agent) 是 registry 视图（不含 `when` 判据、scope 自有注册豁免 restrict），
     // 模型可见面必须取「本步 admission」（ToolStep.capture 的 declarations）口径，才与真实会话 F 面 toolNames 同源。
     // 相位先显式判定：会话未落盘任何 tool/call 事件即 F 相位；F 相位必须恰为 pwsh+read（win32 无 bash），
-    // 不含 web_search/cordis（引导期 allow = bootstrapShellTools ∪ bootstrapCommonTools 与角色无关）与 save_plan（saveBootstrapWhen 在 F 不注册）。
+    // 不含 web_search/cordis（引导期 allow = bootstrapShellTools ∪ bootstrapCommonTools 与角色无关）与 save_plan（A=1 planner 属锚定角色，F 由 toolNamesFor 按锚定判据隐藏插件工具）。
     const plannerSnapshotEvents = typeof plannerAgent.session.snapshotEvents === 'function' ? plannerAgent.session.snapshotEvents() : []
     const plannerSawToolCall = Array.isArray(plannerSnapshotEvents) && plannerSnapshotEvents.some((event) => event !== null && typeof event === 'object' && (event.type === 'tool/call' || (Array.isArray(event.type) && event.type.includes('tool/call'))))
     const plannerPhase = plannerSawToolCall ? 'L' : 'F'

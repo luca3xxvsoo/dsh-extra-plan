@@ -1025,12 +1025,13 @@ function makeArmAgent(id, toolsStub, withAppend) {
     const recorder = makeSubsetRecorder()
     const lifecycle = createRuntimeLifecycle({
       isSubagentChild: options.isSubagentChild === undefined ? () => false : options.isSubagentChild,
-      isPlannerChild: () => false,
-      toolSchemasOf: () => [],
-      schemasHasWriteTools: () => false,
+      isPlannerChild: options.isPlannerChild === undefined ? () => false : options.isPlannerChild,
+      toolSchemasOf: options.toolSchemasOf === undefined ? () => [] : options.toolSchemasOf,
+      schemasHasWriteTools: options.schemasHasWriteTools === undefined ? () => false : options.schemasHasWriteTools,
       isRunCodeSubCall: () => false,
       runCodeDispatchCapText: '',
       isBootstrapPhase: options.isBootstrapPhase,
+      isAnchoredBootstrapPhase: options.isAnchoredBootstrapPhase,
     })
     return { recorder, lifecycle }
   }
@@ -1068,6 +1069,92 @@ function makeArmAgent(id, toolsStub, withAppend) {
     let thrown = null
     try { lifecycle.applyToolSubset(agent, recorder.subset) } catch (error) { thrown = error } finally { console.warn = previousWarn }
     checkTrue('W5 isBootstrapPhase 抛错时 applyToolSubset 不抛、不 set 名字集且恰一条刷新失败告警', thrown === null && recorder.sets.length === 0 && warnings.filter((message) => message.includes('per-agent tool subset refresh failed')).length === 1)
+  }
+  // ── W6+：toolNamesFor 新判据（isAnchoredBootstrapPhase 优先，角色名单与顺序不变） ──
+  const wExpectedTools = Object.freeze({
+    main: Object.freeze(['edit_plan_draft', 'extra_plan_gate', 'save_plan', 'save_probe']),
+    planner: Object.freeze(['edit_plan_draft', 'save_plan']),
+    prober: Object.freeze(['save_probe']),
+  })
+  const wSorted = (names) => Array.isArray(names) ? [...names].sort() : null
+  {
+    // W6 A=1 main 属锚定引导目标：F 相位返回空集，applyToolSubset 只 set 一次。
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => true, isAnchoredBootstrapPhase: () => true })
+    const agent = namesAgentOf('v030-w6-main-a1-f')
+    check('W6 A=1 main 锚定 F：toolNamesFor 名字集为空', wSorted(lifecycle.toolNamesFor(agent)), [])
+    lifecycle.applyToolSubset(agent, recorder.subset)
+    check('W6b A=1 main 锚定 F：applyToolSubset 下发空集且只 set 一次', recorder.sets.length === 1 ? wSorted(recorder.sets[0].names) : null, [])
+  }
+  {
+    // W7 A=0 main：即使 isBootstrapPhase=true，锚定判据=false 也不隐藏插件工具，F 首请求即四工具。
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => true, isAnchoredBootstrapPhase: () => false })
+    const agent = namesAgentOf('v030-w7-main-a0-f')
+    check('W7 A=0 main F：非锚定仍给主角色四工具', wSorted(lifecycle.toolNamesFor(agent)), wExpectedTools.main)
+    lifecycle.applyToolSubset(agent, recorder.subset)
+    check('W7b A=0 main F：applyToolSubset 下发四工具且只 set 一次', recorder.sets.length === 1 ? wSorted(recorder.sets[0].names) : null, wExpectedTools.main)
+  }
+  {
+    // W8 A=1 planner：F 属锚定目标返回空集；进入 L 后仅恢复 save_plan/edit_plan_draft。
+    let anchoredPhase = true
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => anchoredPhase, isAnchoredBootstrapPhase: () => anchoredPhase, isSubagentChild: () => true, isPlannerChild: () => true })
+    const agent = namesAgentOf('v030-w8-planner-a1')
+    check('W8 A=1 planner 锚定 F：toolNamesFor 名字集为空', wSorted(lifecycle.toolNamesFor(agent)), [])
+    anchoredPhase = false
+    check('W8b A=1 planner L：toolNamesFor 仅 save_plan/edit_plan_draft', wSorted(lifecycle.toolNamesFor(agent)), wExpectedTools.planner)
+    lifecycle.applyToolSubset(agent, recorder.subset)
+    check('W8c A=1 planner L：applyToolSubset 下发两工具且只 set 一次', recorder.sets.length === 1 ? wSorted(recorder.sets[0].names) : null, wExpectedTools.planner)
+  }
+  {
+    // W9 A=0 planner：非锚定，F 首请求即得 save_plan/edit_plan_draft，无 save_probe/extra_plan_gate。
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => true, isAnchoredBootstrapPhase: () => false, isSubagentChild: () => true, isPlannerChild: () => true })
+    const agent = namesAgentOf('v030-w9-planner-a0', { agentPreset: 'extra-plan-planner' })
+    check('W9 A=0 planner F：toolNamesFor 仅 save_plan/edit_plan_draft', wSorted(lifecycle.toolNamesFor(agent)), wExpectedTools.planner)
+    lifecycle.applyToolSubset(agent, recorder.subset)
+    check('W9b A=0 planner F：applyToolSubset 下发两工具且只 set 一次', recorder.sets.length === 1 ? wSorted(recorder.sets[0].names) : null, wExpectedTools.planner)
+  }
+  {
+    // W10 精确 prober 预设：非锚定，F 首请求 SDK 只含 save_probe 插件工具。
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => true, isAnchoredBootstrapPhase: () => false, isSubagentChild: () => true, isPlannerChild: () => false })
+    const agent = namesAgentOf('v030-w10-prober-f', { agentPreset: 'extra-plan-prober' })
+    check('W10 prober 预设 F：toolNamesFor 仅 save_probe', wSorted(lifecycle.toolNamesFor(agent)), wExpectedTools.prober)
+    lifecycle.applyToolSubset(agent, recorder.subset)
+    check('W10b prober 预设 F：applyToolSubset 下发 save_probe 且只 set 一次', recorder.sets.length === 1 ? wSorted(recorder.sets[0].names) : null, wExpectedTools.prober)
+  }
+  {
+    // W11 匿名只读子代理（无 agentPreset）已由父 pending claim 放行：F 仅 save_probe；两次取用只扣一次 claim。
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => true, isAnchoredBootstrapPhase: () => false, isSubagentChild: () => true, isPlannerChild: () => false, toolSchemasOf: () => [{ name: 'read' }], schemasHasWriteTools: () => false })
+    const parentId = 'v030-w11-parent'
+    lifecycle.recordProbeClaim(parentId)
+    lifecycle.recordProbeClaim(parentId)
+    const child = namesAgentOf('v030-w11-child', { parentSession: parentId })
+    check('W11 匿名只读子代理已认领 F：toolNamesFor 仅 save_probe', wSorted(lifecycle.toolNamesFor(child)), wExpectedTools.prober)
+    check('W11a 匿名只读子代理首次取用扣 1 个 pending claim（2→1）', lifecycle.pendingProbeCount(parentId), 1)
+    check('W11b 匿名只读子代理二次取用稳定仅 save_probe', wSorted(lifecycle.toolNamesFor(child)), wExpectedTools.prober)
+    check('W11c 连续两次取用只扣一次 quota，pending claim 保持 1', lifecycle.pendingProbeCount(parentId), 1)
+    lifecycle.applyToolSubset(child, recorder.subset)
+    check('W11d 已认领子代理 F：applyToolSubset 下发 save_probe 且只 set 一次、不重复扣 quota', recorder.sets.length === 1 && JSON.stringify(wSorted(recorder.sets[0].names)) === JSON.stringify(wExpectedTools.prober) && lifecycle.pendingProbeCount(parentId) === 1, true)
+  }
+  {
+    // W12 显式 executor/reviewer 预设即使父有 pending claim 也不回退为匿名认领：F 名单为空且不消费 claim。
+    const parentId = 'v030-w12-parent'
+    const { lifecycle } = lifecycleOf({ isBootstrapPhase: () => true, isAnchoredBootstrapPhase: () => false, isSubagentChild: () => true, isPlannerChild: () => false, toolSchemasOf: () => [{ name: 'read' }], schemasHasWriteTools: () => false })
+    lifecycle.recordProbeClaim(parentId)
+    for (const preset of ['extra-plan-executor', 'extra-plan-reviewer']) {
+      const agent = namesAgentOf('v030-w12-' + preset, { parentSession: parentId, agentPreset: preset })
+      check('W12 ' + preset + ' 显式预设 F（有 pending claim）：toolNamesFor 为空且不消费 claim', wSorted(lifecycle.toolNamesFor(agent)), [])
+    }
+    check('W12a executor/reviewer 显式预设不消费 pending claim（保持 1）', lifecycle.pendingProbeCount(parentId), 1)
+  }
+  {
+    // W13 锚定判据抛错：applyToolSubset 必须吞错、恰一条 warn、不 set，不向钩子抛出。
+    const { recorder, lifecycle } = lifecycleOf({ isBootstrapPhase: () => false, isAnchoredBootstrapPhase: () => { throw new Error('anchor down') } })
+    const agent = namesAgentOf('v030-w13-anchor-throw')
+    const warnings = []
+    const previousWarn = console.warn
+    console.warn = (...items) => { warnings.push(items.map(String).join(' ')) }
+    let thrown = null
+    try { lifecycle.applyToolSubset(agent, recorder.subset) } catch (error) { thrown = error } finally { console.warn = previousWarn }
+    checkTrue('W13 isAnchoredBootstrapPhase 抛错时 applyToolSubset 不抛、不 set 名字集且恰一条刷新失败告警', thrown === null && recorder.sets.length === 0 && warnings.filter((message) => message.includes('per-agent tool subset refresh failed')).length === 1 && warnings.some((message) => message.includes('anchor down')))
   }
 }
 }
@@ -1967,7 +2054,7 @@ const childWithSchemas = (id, schemas) => ({
 // 效果是「该 agent 的名字集里多一个 save_probe」。名字集由插件自建 subset 承载，而 subset 在 apply 顶层经
 // 宿主 tools.include 收编 —— 用例从 harness.includedSubsets 取回被收编的 subset，再按 agent 取 getAll(agent)，
 // 这样 inherited 通路（subset + include + set）才真正被执行（历史盲区：mock 无 include 时该通路恒不执行）。
-// 子代理夹具带一条 tool/call：toolNamesFor 在引导期恒返回空名字集，认领只在 L 相生效（与旧 when 屏蔽等价）。
+// 子代理夹具带一条 tool/call：C1–C3 夹具仍处 L 相，认领在 L 相生效；本次判据修正只影响 F 首请求的插件工具可见性（不再称 toolNamesFor 在引导期恒返回空名字集）。
 const claimChild = (id, parentSession, tools, preset) => ({
   session: {
     header: { id, origin: 'subagent', delegationDepth: 1, parentSession, cwd: 'C:/work', ...(preset === undefined ? {} : { agentPreset: preset }) },

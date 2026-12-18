@@ -1340,7 +1340,7 @@ try {
     negativeControls = [{ id: 'negative-f-sdk-visible', mutation: '把首L的合法SDK复制到F请求（错误顺序）', ...negWrongEval }, { id: 'negative-second-sdk-append', mutation: '在durable系统事件追加第二个同哈希tools:sdk append', ...negDuplicateEval }]
     check('PTC专项独立负例：错误顺序与重复append均被判FAIL', negWrongEval.status === 'FAIL' && negWrongEval.failures.includes('F-sdk-visible') && negDuplicateEval.status === 'FAIL' && negDuplicateEval.failures.includes('sdk-append-count:2'), JSON.stringify(negativeControls.map((item) => [item.id, item.status, item.failures])))
 
-    // 其余 A=1 可复现性：main C=1，planner C=0/C=1，prober C=0 排除项。
+    // 其余 A=1 可复现性：main C=1，planner C=0/C=1，prober C=0 新合同。
     const mainC1 = await ptcBootRoot('main-c1', true, true)
     const mainC1State = await ptcCreateAgent(mainC1, ptcState('ptc-main-c1', 'main', 'ptc-main-c1-provider', ptcGenericScript('ptc-main-c1'), true, true))
     await ptcDrive(mainC1State, 1)
@@ -1370,18 +1370,28 @@ try {
     const proberExpected = JSON.stringify([...PTC_EXPECTED_PLUGIN_TOOLS.prober])
     const proberSystemsAtF = Array.isArray(proberF?.durableSystemsAtRequest) ? proberF.durableSystemsAtRequest : []
     const proberSystemsAtFirstL = Array.isArray(proberFirstL?.durableSystemsAtRequest) ? proberFirstL.durableSystemsAtRequest : []
-    const proberSdkAtF = proberSystemsAtF.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
-    const proberSdkAtFirstL = proberSystemsAtFirstL.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
-    const proberFinalSdkAppends = proberRecord.durableSystemEvents.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
+    const proberSystemsAtLaterL = Array.isArray(proberLaterL?.durableSystemsAtRequest) ? proberLaterL.durableSystemsAtRequest : []
+    const proberSdkAppendsOf = (systems) => systems.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
+    const proberSdkAtF = proberSdkAppendsOf(proberSystemsAtF)
+    const proberSdkAtFirstL = proberSdkAppendsOf(proberSystemsAtFirstL)
+    const proberSdkAtLaterL = proberSdkAppendsOf(proberSystemsAtLaterL)
+    const proberFinalSdkAppends = proberSdkAppendsOf(Array.isArray(proberRecord.durableSystemEvents) ? proberRecord.durableSystemEvents : [])
+    const proberAuthority = proberFinalSdkAppends.length === 1 ? proberFinalSdkAppends[0] : null
     const proberLiveProof = proberRecord.parentAgentLive === true && proberRecord.parentMode === 'live' && proberRecord.sessionHeader?.origin === 'subagent' && proberRecord.sessionHeader?.parentSession === proberRecord.parentId && proberRecord.sessionHeader?.agentPreset === 'extra-plan-prober'
-    const proberFNoEarlyProbe = proberF?.phase === 'F' && proberF?.sdk?.present === true && ptcPluginToolNames(proberF.sdk).length === 0 && !proberF.sdk.names.includes('save_probe') && proberSdkAtF.length === 1
-    const proberFirstLUnchanged = proberFirstL?.phase === 'L' && proberFirstL?.sdk?.present === true && proberFirstL.sdk.messageId === proberF?.sdk?.messageId && proberFirstL.sdk.hash === proberF?.sdk?.hash && ptcPluginToolNames(proberFirstL.sdk).length === 0 && proberSdkAtFirstL.length === 1 && JSON.stringify(proberSystemsAtFirstL) === JSON.stringify(proberSystemsAtF)
-    const proberLaterOnlyOwn = proberLaterL?.phase === 'L' && proberLaterL?.requestIndex === 3 && JSON.stringify(ptcPluginToolNames(proberLaterL.sdk)) === proberExpected && proberFinalSdkAppends.length === 2 && proberFinalSdkAppends[1].seq > proberFirstL.durableLastSeq && proberLaterL.sdk.messageId === proberFinalSdkAppends[1].id && proberLaterL.sdk.hash === proberFinalSdkAppends[1].sdk.hash
-    check('PTC prober A1 C0 真实live子会话：同root父Agent存活、F首请求无save_probe', proberLiveProof && proberFNoEarlyProbe)
-    check('PTC prober A1 C0 排除项：首个L沿用F原SDK（同messageId/hash，截至捕获无新tools:sdk append）', proberFirstLUnchanged)
-    check('PTC prober A1 C0 排除项：后续续轮SDK才补齐探查者原save_probe，无main/planner专属工具', proberLaterOnlyOwn)
-    const proberExclusion = proberLiveProof && proberFNoEarlyProbe && proberFirstLUnchanged && proberLaterOnlyOwn
-    ptcEvaluations.push({ trajectory: proberRecord.id, label: 'PTC prober A1 C0 真实live子会话排除项：首个L沿用原SDK且仅后续续轮补齐原save_probe', expectedPluginNames: [...PTC_EXPECTED_PLUGIN_TOOLS.prober], status: proberExclusion ? 'PASS' : 'FAIL', failures: proberExclusion ? [] : ['live-parent-or-no-step-end-prefetch-contract'] })
+    const proberFNames = Array.isArray(proberF?.sdk?.names) ? proberF.sdk.names : []
+    // 新合同：prober 非锚定，F 首请求 SDK 即含且仅含 save_probe，且该 SDK 已是本会话唯一 durable tools:sdk append。
+    const proberFHasOwnTools = proberF?.phase === 'F' && proberF?.requestIndex === 1 && proberF?.sdk?.present === true && JSON.stringify(ptcPluginToolNames(proberF.sdk)) === proberExpected && proberFNames.includes('save_probe') && !['save_plan', 'edit_plan_draft', 'extra_plan_gate'].some((name) => proberFNames.includes(name)) && proberAuthority !== null && proberF.sdk.messageId === proberAuthority.id && proberF.sdk.hash === proberAuthority.sdk.hash && proberSdkAtF.length === 1 && proberSdkAtF[0].id === proberAuthority.id && proberSdkAtF[0].sdk.hash === proberAuthority.sdk.hash
+    const proberFirstLReuses = proberFirstL?.phase === 'L' && proberFirstL?.requestIndex === 2 && proberFirstL?.sdk?.present === true && proberAuthority !== null && proberFirstL.sdk.messageId === proberF?.sdk?.messageId && proberFirstL.sdk.hash === proberF?.sdk?.hash && proberFirstL.sdk.messageId === proberAuthority.id && proberFirstL.sdk.hash === proberAuthority.sdk.hash && JSON.stringify(ptcPluginToolNames(proberFirstL.sdk)) === proberExpected && proberSdkAtFirstL.length === 1 && proberSdkAtFirstL[0].id === proberAuthority.id && proberSdkAtFirstL[0].sdk.hash === proberAuthority.sdk.hash && JSON.stringify(proberSystemsAtFirstL) === JSON.stringify(proberSystemsAtF)
+    const proberLaterLReuses = proberLaterL?.phase === 'L' && proberLaterL?.requestIndex === 3 && proberLaterL?.sdk?.present === true && proberAuthority !== null && proberLaterL.sdk.messageId === proberF?.sdk?.messageId && proberLaterL.sdk.hash === proberF?.sdk?.hash && proberLaterL.sdk.messageId === proberAuthority.id && proberLaterL.sdk.hash === proberAuthority.sdk.hash && JSON.stringify(ptcPluginToolNames(proberLaterL.sdk)) === proberExpected && proberSdkAtLaterL.length === 1 && proberSdkAtLaterL[0].id === proberAuthority.id && proberSdkAtLaterL[0].sdk.hash === proberAuthority.sdk.hash && JSON.stringify(proberSystemsAtLaterL) === JSON.stringify(proberSystemsAtF) && proberFinalSdkAppends.length === 1
+    check('PTC prober A1 C0 真实live子会话：同root父Agent存活、F首请求SDK已含且仅含save_probe（已有唯一权威append）', proberLiveProof && proberFHasOwnTools)
+    check('PTC prober A1 C0 新合同：首个L与F同messageId/hash并仍仅含save_probe，无新tools:sdk append', proberFirstLReuses)
+    check('PTC prober A1 C0 新合同：后续L(requestIndex=3)复用同一SDK与messageId/hash，全程tools:sdk append恰1次', proberLaterLReuses)
+    const proberFailures = []
+    if (!proberLiveProof) proberFailures.push('live-parent-proof')
+    if (!proberFHasOwnTools) proberFailures.push('F-sdk-own-tools-or-authority')
+    if (!proberFirstLReuses) proberFailures.push('first-L-sdk-reuse')
+    if (!proberLaterLReuses) proberFailures.push('later-L-sdk-reuse-or-append-count')
+    ptcEvaluations.push({ trajectory: proberRecord.id, label: 'PTC prober A1 C0 新合同：F首请求SDK已含且仅含save_probe，F/首个L/后续L同messageId/hash且全程唯一append', expectedPluginNames: [...PTC_EXPECTED_PLUGIN_TOOLS.prober], status: proberFailures.length === 0 ? 'PASS' : 'FAIL', failures: proberFailures })
 
     // 缺父fail-open诊断对照：仅记录旧缺父形状被当root并会走新交接，不称作prober排除项。
     const orphanState = await ptcCreateAgent(proberRoot, ptcState('ptc-prober-orphan-c0', 'prober', 'ptc-prober-orphan-c0-provider', ptcGenericScript('ptc-prober-orphan-c0'), true, false, 'orphan'))
@@ -1393,9 +1403,11 @@ try {
     ptcEvaluations.push({ trajectory: orphanRecord.id, label: 'PTC fail-open诊断对照（非prober排除项）：缺父prober被当root，新step-end交接使首L带save_probe', expectedPluginNames: [...PTC_EXPECTED_PLUGIN_TOOLS.prober], ...orphanEval })
     check('PTC fail-open诊断对照（非prober排除项）：缺父prober被当root并触发新交接，首L含save_probe', orphanRecord.parentAgentLive === false && orphanRecord.parentMode === 'orphan' && orphanEval.status === 'PASS', orphanEval.failures.join(','))
 
-    // A=0 排除项：F仍有宿主原有SDK（无插件工具）；由原pre-step兜底补齐，不登记本次step-end交接。
+    // A=0 新合同：非锚定 main/planner 的 F 首请求 SDK 即含各自角色插件工具（toolNamesFor 不做锚定隐藏）；
+    // 首个 L 与后续 L 复用同一 durable tools:sdk，不再由既有 pre-step 兜底补发，也不产生新的 tools:sdk append。
     for (const creative of [false, true]) {
-      const tag = 'ptc-a0-main-c' + (creative ? '1' : '0')
+      const cLabel = creative ? '1' : '0'
+      const tag = 'ptc-a0-main-c' + cLabel
       const a0Root = await ptcBootRoot('a0-main-c' + String(Number(creative)), false, creative)
       const a0State = await ptcCreateAgent(a0Root, ptcState(tag, 'main', tag + '-provider', ptcGenericScript(tag), false, creative))
       await ptcDrive(a0State, 1)
@@ -1405,9 +1417,51 @@ try {
       const firstA0 = a0Record.requests[0]
       const secondA0 = a0Record.requests[1]
       const lastA0 = a0Record.requests.at(-1)
-      check('PTC A0 main C=' + (creative ? '1' : '0') + ' 排除项：首个F请求已有宿主SDK且插件工具为空', firstA0?.phase === 'F' && firstA0?.sdk?.present === true && ptcPluginToolNames(firstA0.sdk).length === 0)
-      check('PTC A0 main C=' + (creative ? '1' : '0') + ' 排除项：首个L仍沿用原SDK，不经A1的step-end交接预刷', secondA0?.phase === 'L' && secondA0?.sdk?.present === true && ptcPluginToolNames(secondA0.sdk).length === 0 && firstA0?.sdk?.messageId === secondA0?.sdk?.messageId)
-      check('PTC A0 main C=' + (creative ? '1' : '0') + ' 排除项：后续由既有pre-step兜底补齐主角色四工具', lastA0?.phase === 'L' && lastA0?.requestIndex === 3 && JSON.stringify(ptcPluginToolNames(lastA0.sdk)) === JSON.stringify([...PTC_EXPECTED_PLUGIN_TOOLS.main]))
+      const a0ExpectedMain = JSON.stringify([...PTC_EXPECTED_PLUGIN_TOOLS.main])
+      const a0SystemsAppendOf = (request) => Array.isArray(request?.durableSystemsAtRequest) ? request.durableSystemsAtRequest.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append') : []
+      const a0Appends = a0Record.durableSystemEvents.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
+      const a0Authority = a0Appends.length === 1 ? a0Appends[0] : null
+      const a0SdkAtF = a0SystemsAppendOf(firstA0)
+      const a0FNames = Array.isArray(firstA0?.sdk?.names) ? firstA0.sdk.names : []
+      const a0FHasAll = firstA0?.phase === 'F' && firstA0?.requestIndex === 1 && firstA0?.sdk?.present === true && JSON.stringify(ptcPluginToolNames(firstA0.sdk)) === a0ExpectedMain && ['save_plan', 'edit_plan_draft', 'save_probe', 'extra_plan_gate'].every((name) => a0FNames.includes(name)) && a0Authority !== null && firstA0.sdk.messageId === a0Authority.id && firstA0.sdk.hash === a0Authority.sdk.hash && a0SdkAtF.length === 1 && a0SdkAtF[0].id === a0Authority.id && a0SdkAtF[0].sdk.hash === a0Authority.sdk.hash
+      const a0Reuses = (request) => request?.phase === 'L' && request?.sdk?.present === true && a0Authority !== null && request.sdk.messageId === a0Authority.id && request.sdk.hash === a0Authority.sdk.hash && request.sdk.messageId === firstA0?.sdk?.messageId && request.sdk.hash === firstA0?.sdk?.hash && JSON.stringify(ptcPluginToolNames(request.sdk)) === a0ExpectedMain
+      const a0FirstLReuses = secondA0?.requestIndex === 2 && a0Reuses(secondA0)
+      const a0LastLReuses = lastA0?.requestIndex === 3 && a0Reuses(lastA0) && a0Appends.length === 1 && lastA0?.sdk?.messageId === secondA0?.sdk?.messageId && lastA0?.sdk?.hash === secondA0?.sdk?.hash
+      check('PTC A0 main C=' + cLabel + ' 新合同：F首请求SDK即含主角色四工具且已有唯一权威append', a0FHasAll)
+      check('PTC A0 main C=' + cLabel + ' 新合同：首个L复用F的SDK同messageId/hash且仍含四工具，无新append', a0FirstLReuses)
+      check('PTC A0 main C=' + cLabel + ' 新合同：最后请求(requestIndex=3)仍复用同一SDK，全程tools:sdk append恰1次', a0LastLReuses)
+      const a0Failures = []
+      if (!a0FHasAll) a0Failures.push('F-sdk-four-tools-or-authority')
+      if (!a0FirstLReuses) a0Failures.push('first-L-sdk-reuse')
+      if (!a0LastLReuses) a0Failures.push('last-L-sdk-reuse-or-append-count')
+      ptcEvaluations.push({ trajectory: a0Record.id, label: 'PTC A0 main C=' + cLabel + ' 新合同：F首请求SDK即含四工具、首个L与后续L复用同messageId/hash且全程唯一append', expectedPluginNames: [...PTC_EXPECTED_PLUGIN_TOOLS.main], status: a0Failures.length === 0 ? 'PASS' : 'FAIL', failures: a0Failures })
+      // 同循环新增 A=0 planner 轨迹：F 首请求即仅含 save_plan/edit_plan_draft，后续请求全程复用同一 durable SDK。
+      const plannerTag = 'ptc-a0-planner-c' + cLabel
+      const a0PlannerState = await ptcCreateAgent(a0Root, ptcState(plannerTag, 'planner', plannerTag + '-provider', ptcGenericScript(plannerTag), false, creative))
+      await ptcDrive(a0PlannerState, 1)
+      await ptcDrive(a0PlannerState, 2)
+      const a0PlannerRecord = ptcFinalize(a0PlannerState)
+      ptcTrajectories.push(a0PlannerRecord)
+      const a0PlannerF = a0PlannerRecord.requests[0]
+      const a0PlannerFirstL = a0PlannerRecord.requests[1]
+      const a0PlannerLastL = a0PlannerRecord.requests.at(-1)
+      const a0PlannerExpected = JSON.stringify([...PTC_EXPECTED_PLUGIN_TOOLS.planner])
+      const a0PlannerAppends = a0PlannerRecord.durableSystemEvents.filter((event) => event?.sdk !== null && event?.sdk !== undefined && event?.surfaceOp === 'append')
+      const a0PlannerAuthority = a0PlannerAppends.length === 1 ? a0PlannerAppends[0] : null
+      const a0PlannerSdkAtF = a0SystemsAppendOf(a0PlannerF)
+      const a0PlannerFNames = Array.isArray(a0PlannerF?.sdk?.names) ? a0PlannerF.sdk.names : []
+      const a0PlannerFHasOwnTools = a0PlannerF?.phase === 'F' && a0PlannerF?.requestIndex === 1 && a0PlannerF?.sdk?.present === true && JSON.stringify(ptcPluginToolNames(a0PlannerF.sdk)) === a0PlannerExpected && a0PlannerFNames.includes('save_plan') && a0PlannerFNames.includes('edit_plan_draft') && !a0PlannerFNames.includes('save_probe') && !a0PlannerFNames.includes('extra_plan_gate') && a0PlannerAuthority !== null && a0PlannerF.sdk.messageId === a0PlannerAuthority.id && a0PlannerF.sdk.hash === a0PlannerAuthority.sdk.hash && a0PlannerSdkAtF.length === 1 && a0PlannerSdkAtF[0].id === a0PlannerAuthority.id && a0PlannerSdkAtF[0].sdk.hash === a0PlannerAuthority.sdk.hash
+      const a0PlannerReuses = (request) => request?.phase === 'L' && request?.sdk?.present === true && a0PlannerAuthority !== null && request.sdk.messageId === a0PlannerAuthority.id && request.sdk.hash === a0PlannerAuthority.sdk.hash && request.sdk.messageId === a0PlannerF?.sdk?.messageId && request.sdk.hash === a0PlannerF?.sdk?.hash && JSON.stringify(ptcPluginToolNames(request.sdk)) === a0PlannerExpected
+      const a0PlannerFirstLReuses = a0PlannerFirstL?.requestIndex === 2 && a0PlannerReuses(a0PlannerFirstL)
+      const a0PlannerLastLReuses = a0PlannerLastL?.requestIndex === 3 && a0PlannerReuses(a0PlannerLastL) && a0PlannerAppends.length === 1 && a0PlannerLastL?.sdk?.messageId === a0PlannerFirstL?.sdk?.messageId && a0PlannerLastL?.sdk?.hash === a0PlannerFirstL?.sdk?.hash
+      check('PTC A0 planner C=' + cLabel + ' 新合同：F首请求SDK即含且仅含save_plan/edit_plan_draft（已有唯一权威append）', a0PlannerFHasOwnTools)
+      check('PTC A0 planner C=' + cLabel + ' 新合同：首个L复用F的SDK同messageId/hash且仍仅含save_plan/edit_plan_draft，无新append', a0PlannerFirstLReuses)
+      check('PTC A0 planner C=' + cLabel + ' 新合同：后续L(requestIndex=3)仍复用同一SDK，全程tools:sdk append恰1次', a0PlannerLastLReuses)
+      const a0PlannerFailures = []
+      if (!a0PlannerFHasOwnTools) a0PlannerFailures.push('F-sdk-planner-tools-or-authority')
+      if (!a0PlannerFirstLReuses) a0PlannerFailures.push('first-L-sdk-reuse')
+      if (!a0PlannerLastLReuses) a0PlannerFailures.push('later-L-sdk-reuse-or-append-count')
+      ptcEvaluations.push({ trajectory: a0PlannerRecord.id, label: 'PTC A0 planner C=' + cLabel + ' 新合同：F首请求SDK即含且仅含save_plan/edit_plan_draft，后续请求复用同messageId/hash且全程唯一append', expectedPluginNames: [...PTC_EXPECTED_PLUGIN_TOOLS.planner], status: a0PlannerFailures.length === 0 ? 'PASS' : 'FAIL', failures: a0PlannerFailures })
     }
 
     // 冷恢复：释放整棵原宿主与全部agent，再用新Context从持久Session恢复已进入L的原轨迹。

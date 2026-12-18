@@ -388,6 +388,7 @@ export function apply(ctx, config) {
   const runtimeLifecycle = createRuntimeLifecycle({
     defineSavePlan, defineSaveProbe, defineEditPlanDraft, isSubagentChild, isPlannerChild, toolSchemasOf,
     isBootstrapPhase,
+    isAnchoredBootstrapPhase: (agent) => isAnchoredContextGate(agent),
     schemasHasWriteTools, isRunCodeSubCall, runCodeDispatchCapText,
   })
   const {
