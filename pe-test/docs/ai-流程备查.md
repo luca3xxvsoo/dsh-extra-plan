@@ -14,19 +14,19 @@ PTC C=0/C=1 必须各用干净 A=1 顶层会话取 F→首个 tool/call→L→�
 
 ## ③ 接收需求
 
-用户提出任务后，主会话记录目标、范围和限制；不在未确认路由前执行工作区写入。**入口判定**：已给出现成方案（方案文档、任务清单或 `save_plan` 工件，含文件、动作、期望）即走执行链（记作 E3 执行链，从 ⑪ 交接段起，并在那里用一次 route 闸门选「执行者执行」表达批准）；其余情况走探查链（记作 E2 规划链）；已在某条链中途的消息按当前链当前位置继续，不重新分流。入口判定只决定引导词顺序，不改变 route 闸门与 `route→purpose→clarified` 的判定顺序。
+用户提出任务后，主会话记录目标、范围和限制；普通工作区写入需先确认路线。**入口判定**：已有方案和验收工件时，从 ⑪ 进入同一道 route 闸门（E3），不预设执行路线；缺验收口径或任务范围则重新路由。其余情况先走只读探查（E2）。流程中途的消息按当前节点继续，不重新分流。
 
 ## ④ 只读探查
 
 先用 `read`/`glob`/`grep`/`web_search` 或只读 shell 理解任务；定位代码优先读 [ai-代码地图](ai-代码地图.md)。路由前 ordinary 探查和 ordinary 澄清 ask 可用，不应误拦。
 
-## ⑤ 探查方式二选一
+## ⑤ 主会话评估与探查分工
 
-复杂度评估后必须用普通 `ask_user_question` 二选一（不推进闸门状态）：**主会话探查** / **探查者探查**，推荐项排第一，用户选择决定路径。并行收益、上下文隔离收益、方向侦察收益只用于形成推荐，不自动替用户决策。E3 执行链跳过本步。
+主会话按需要核对的内容量、证据分布和调用链复杂度决定分工；难以判断时可先定位或用普通 `ask_user_question` 说清疑问。已有方案的 E3 路线跳过本步。
 
-- 主会话探查：主会话自己只读查证。
-- 探查者探查：主会话用 `subagent_probe` 委派探查者；探查者只读、可 `save_probe` 落盘证据，回主会话只给“路径 + 2-3 行摘要”。
-- 探查者只由主会话委派；规划子代理、执行者、验收者不得递归委派探查者。规划子代理有缺口时输出“申请继续探查：<待查项> — <原因>”，交回主会话。
+- 线索集中且只需少量对照时，主会话自行只读查证；单一但需要深查的取证方向可派一名探查者。
+- 两项或以上可独立取证时，主会话优先用 `subagent_probe` 并行派发。探查者只读，使用 `save_probe` 落盘，回报路径和 2–3 行摘要。其他角色不得递归委派；规划子代理确有缺口时由最终回复向主会话申请继续探查。
+- 只读需求核对完直接答复，不落方案、不进 route；涉及工作区改动才汇总并进入路线确认。
 - **根与冻结来源随交接携带**：每次探查、规划、执行和验收交接都记录 W、H（如有）、用途、根来源、文件身份与冻结 SHA；W 取 `session.header.cwd`，H 只接受可信 Host context/精确文件能力或显式验证根。缺根、非法/冲突根、Other 或无法证明的链接立即 BLOCKED/NOT-RUN，不默认扫用户目录、不用普通文件 `dirname` 升级授权；只读探查也只能落在声明的合法范围。`persona`、角色职责、机械选项、[当前兼容声明](../../READAI.md#当前兼容与安全边界)及[逐版本证据等级](ai-宿主耦合台账.md#当前验证状态)和原有顺序不因双根隔离改变，隔离 fixture/静态证据不冒充实机。
 
 ## ⑥ 复杂度与推荐路由
@@ -35,11 +35,11 @@ PTC C=0/C=1 必须各用干净 A=1 顶层会话取 F→首个 tool/call→L→�
 
 ## ⑦ 路由确认
 
-主会话调用专用工具 `extra_plan_gate`（`gate` 传 `route`）发一次两问闸门：第一问四选一路线（主会话执行 / 执行者执行 / 规划者分析 / 不同意），第二问是纯文本“其他说明”（可留空）。选项文案由插件从现场 `config.gateWords` 生成，模型不得构造选项。闸门只有一道 route 闸门、可多次出现；`purpose` 与 `clarify` 是同一工具的另两个 `gate` 分支，不构成独立闸门。固定顺序为 **route → purpose → 普通澄清**；重新开始流程仍需重新路由。E2 规划链在本步调用 route 闸门；E3 执行链不经过本步，只在 ⑪ 用同一工具选「执行者执行」。
+主会话用 `extra_plan_gate` 的 `route` 分支确认路线；第一问为四选一，第二问可填写“其他说明”。route 和 purpose 的选项由插件从当前 `config.gateWords` 生成。四条路线都适用于有无现成方案；仅规划路线需要按 **route → purpose → clarify** 确认状态。E2 从本节确认，E3 从 ⑪ 进入同一道 route 闸门。
 
-- 主会话执行（route=main）：主会话按用户要求执行；执行类委派仍需 route=executor。
-- 执行者执行（route=executor）：委派执行者，随后由验收者复核。
-- 规划者分析（route=plan）：进入 ⑧-⑫。
+- 主会话执行（route=main）：按已有方案直行并自验；无方案先落盘，再执行并自验。
+- 执行者执行（route=executor）：已有方案则按工件委派；无方案先落盘。执行者完成后交验收者复核。
+- 规划者分析（route=plan）：由本会话规划者产出过当前方案的，按 ⑪ 转达；否则进入 ⑧ 确认目的与澄清。
 - 不同意（route=none）：保持未确认，不进入执行或规划分支。
 - 四种 outcome：answered 推进状态（每次 route 闸门作答都覆盖式写入 route 并清空 purpose/clarified）；skipped 不改动既有字段；cancelled 清空 `route`/`purpose`/`clarified`；channel-error 不改动既有字段，通道恢复后重发闸门。
 - `send_message` 仅 main 用于续轮转达，不替代 `extra_plan_gate` 的路线与目的确认，不产生或清除闸门状态；child 不得直呼或在 `run_code` 中调用。新 user/message 会切断旧事件窗。main 向 running 子代理发 send_message 被拒（文案『子代理running中，禁止打扰』）；目标非执行者预设时 idle/非 running 放行、main 可续轮；目标为 `extra-plan-executor` 且 `route !== executor` 时一律拒（含 idle 续轮，无例外）。child 的阻塞疑问不走 send，而以最终回复返回。
@@ -47,7 +47,7 @@ PTC C=0/C=1 必须各用干净 A=1 顶层会话取 F→首个 tool/call→L→�
 
 ## ⑧ 目的与澄清
 
-route=plan 后，**第一个** 闸门必须是独立的目的闸门：调用 `extra_plan_gate`（`gate` 传 `purpose`），恰好一问，选项只取当前 `purposeRefine`/`purposeRedo`。目的答复后，再用 `gate` 传 `clarify` 独立发 1-3 个关键澄清问题；澄清选项不得包含当前目的词的子串。
+选择 `route=plan` 后先调用 `extra_plan_gate` 的 `purpose` 分支，选项取当前 `purposeRefine`/`purposeRedo`。目的答复后调用 `clarify` 分支，由主会话在 `questions` 中给出 1–3 个带候选项的澄清问题，插件原样转交。
 
 只有 route=plan、目的已定且 clarify 闸门 answered，才置 `clarified=true`，随后才允许 `save_probe` 与 `subagent_plan`。route 闸门再次作答会清空 purpose 与 clarified；有效目的重选清 clarified。
 
@@ -66,7 +66,7 @@ route=plan 后，**第一个** 闸门必须是独立的目的闸门：调用 `ex
 
 ## ⑪ 回传、展示与选执行者（即批准）
 
-主会话用 `read` 读取方案和验收文件，核对任务、文件、修改内容与用户意图，再总结为“文件/修改内容/有无验收”表向用户展示，不要求原样全文展示。E3 执行链从本步开始，随后调用 `extra_plan_gate`（`gate` 传 `route`）：选「执行者执行」即批准进入 ⑫，选「规划者分析」回 ⑧，选「不同意」留在本步。批准只由这一次 route 闸门表达，没有独立的批准闸门。
+主会话用 `read` 核对方案和验收工件，可用表格说明拟改文件、动作和验收，不要求全文展示。E3 从这里调用 `extra_plan_gate` 的 `route`：选主会话执行时直行并自验；选执行者执行时按工件进入 ⑫；选规划者分析时，若方案由本会话已派规划子代理产出，转达给该子代理续轮，否则回 ⑧；选不同意则不执行。没有独立的批准闸门。
 
 ## ⑫ 执行
 
@@ -92,7 +92,7 @@ route=plan 后，**第一个** 闸门必须是独立的目的闸门：调用 `ex
 
 所有扫描根内代码修改（`--roots` 默认 `index.js,lib,scripts,pe-test/_shared` 的 .js/.mjs）完成后、最终冻结前，主会话从 W 运行 `node pe-test/tools/代码地图生成.mjs`，检查 stdout 的新增/删除/行号提示；只补人工意图/描述，不手改机器路径、函数、行号和同名顺序；再运行同前缀的 `--check`。地图生成与人工描述复核必须在最终冻结前完成；正式验收阶段只运行地图 `--check`，避免生成时间戳使冻结指纹漂移。纯文档或扫描根外文件改动不运行生成，验收仅 `--check`。修改来自执行者时也必须由主会话完成这一步。
 
-固定仓库回归顺序：源码自检 → 当前文档/地图生成冻结 → 正式最终回归按[维护手册](ai-维护手册.md#验收顺序)执行 12 个 step 脚本与 2 项 `--check`（生成物、代码地图） → 一键 runner 的 AUTO 为 11 个 step 脚本与地图 `--check`（共 12 项），以当前 AUTO 数组为准；纯 W 工具直接 `node`，需要 Host 代码的测试才显式采用 `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs`，代码根不授权数据 H。Markdown 不伪造 `node --check` 结果，SKIP/INCOMPLETE/HUMAN/NOT-RUN 不计 PASS；正式矩阵、两项 check 与 runner 的实际状态以当次冻结后的独立验收工件为准；未执行、部分执行和 HUMAN 必须分层保留，不得由局部自检替代整体验收。
+固定仓库回归顺序：源码自检 → 当前文档/地图生成冻结 → 正式最终回归按[维护手册](ai-维护手册.md#验收顺序)执行 11 个 step 脚本与 2 项 `--check`（生成物、代码地图） → 另跑一键 runner（AUTO 为 11 个 step 脚本加地图 `--check`，共 12 项），以当前 AUTO 数组为准；纯 W 工具直接 `node`，需要 Host 代码的测试才显式采用 `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs`，代码根不授权数据 H。Markdown 不伪造 `node --check` 结果，SKIP/INCOMPLETE/HUMAN/NOT-RUN 不计 PASS；正式矩阵、两项 check 与 runner 的实际状态以当次冻结后的独立验收工件为准；未执行、部分执行和 HUMAN 必须分层保留，不得由局部自检替代整体验收。
 
 ## P2-2 执行口径
 

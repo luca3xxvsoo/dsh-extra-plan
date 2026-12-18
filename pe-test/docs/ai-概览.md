@@ -4,13 +4,13 @@
 
 ## 项目身份与支持范围
 
-`dsh-extra-plan` 是 dsh 的按需规划预设：AI 先只读理解，经一道 route 闸门（可多次出现，`purpose` 与 `clarify` 是同一工具的另两个分支）完成路由、目的与澄清确认后执行；`save_plan` 是受限的方案/验收双文件写例外。当前声明支持范围为 dsh 四版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`（精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 是版本真源，`schemastery` peer 为 `~3.20.0`。0.2.1 系列仅存于远端分支 dsh-v0.2.1rc-qqbot-v0.5.2-only，当前 main 不承载。该版本实测状态、证据等级与待核实项统一见[ai-宿主耦合台账](ai-宿主耦合台账.md)；局部静态/隔离证据不等于完整矩阵或生产实测，未执行项保持 `NOT-RUN`。生产及真实交互仍单独标记 HUMAN。
+`dsh-extra-plan` 是 dsh 的按需规划预设：AI 先只读理解，经一道 route 闸门（可多次出现，`purpose` 与 `clarify` 是同一工具的另两个分支）完成路由、目的与澄清确认后执行；`save_plan` 是受限的方案/验收双文件写例外。当前声明支持范围为 dsh 四版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`（精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 是版本真源，`schemastery` peer 为 `~3.20.0`。历史版本见[宿主耦合历史归档](ai-宿主耦合历史归档.md)。当前版本实测状态、证据等级与待核实项统一见[ai-宿主耦合台账](ai-宿主耦合台账.md)；局部静态/隔离证据不等于完整矩阵或生产实测，未执行项保持 `NOT-RUN`。生产及真实交互仍单独标记 HUMAN。
 
 根与角色口径：维护 W 取可信源树布局，不取 `process.cwd`、插件安装根或普通文件 `dirname`；部署/会话 W 取保存方案的 `session.header.cwd`，部署脚本仍把工件、fixture、报告等写在 W，不是只能访问 H。H 仅由真实 Host context/精确能力或测试显式 `--host-root` 与精确目标授权；`DSH_HOME`/`DSH_PROFILE`/`SESSION_ID` 的存在不授根，`DSH_INSTALL_ROOT`+host-preload 只授只读代码根，扩展名也不代表授权。标准 Web 由可信 `profileContext.name`/`startedBundles` 识别，不适用返回 `not-applicable`，不误启动跨 profile；缺根、Other、非法/冲突来源均在 IO 前拒绝，H/W 重叠按用途分类，隔离 fixture 不等于实机。
 
 - `save_probe` 的宿主证据可引用只读代码根 `installRoot`（形态与派生见 [ai-机制设计](ai-机制设计.md) 双根合同 B1a）；它与既有「`DSH_INSTALL_ROOT`+host-preload 只授只读代码根、不是数据 H」同口径，不授写权限。
 
-高层闭环：用户需求 → 主会话只读探查 → 探查方式二选一 → route 闸门选路线 →（需要时）目的确认/澄清 → 线索与方案/验收落盘 → route 闸门选「执行者执行」（即批准）→ 执行者 → 验收者 → 用户部署与实测。入口判定：已给出现成方案（含文件、动作、期望）时直接进执行链，只补一次 route 闸门选「执行者执行」表达批准，不经过探查与规划。路由、批准、生产部署的边界不能用 AI 自觉替代。
+高层闭环：主会话按复杂度自行只读探查或委派探查者，有多个独立方向时可并行。只读需求直接答复；涉及改动时，由用户通过 route 选择主会话直行、委派执行者、交规划者分析或不同意。规划路线按需确认目的和澄清，落盘方案/验收后再选路线；委派执行后由验收者复核，生产部署与实测由用户完成。已有方案直接确认 route，不预设执行路线。
 
 ## 五角色
 
@@ -29,7 +29,7 @@ main 保留 `send_message`、`list_agents`，通过官方开关不注册 `interr
 ## save_plan 派遣与验收职责
 
 - 提交结构化 `spec`，工具渲染互补的方案和验收，依次返回两条路径。任务、文件修改点和检查编号由工具派生。方案含修改或删除文件时须填 `spec.backupFolder`，插件自动生成备份文件块并在转正时追加时间戳。
-- 结构错误改 `spec` 重提；收到两条草稿路径可编辑本次草稿。派遣摘要超限则缩写或拆分。
+- 可修失败列出两份草稿路径时，优先用 `edit_plan_draft` 续修方案卷的 `spec` 待修区。派遣摘要超限时缩写或拆成独立方案。
 - 主会话读取两份工件后按任务 ID、完整执行组和依赖交付派遣，维护领取/回报并汇总全覆盖；各组产出稳定后即可组织对应组级验收，全部任务与收尾完成后再冻结源状态并做最终全局收口。工具 render 不是交接真源；同轮共享证据仅在相关源与条件未变化时复用。
 - 执行者只修改获批任务和文件，先读两份工件，完成修改与快速自检；获明确授权时由执行者或直行主会话运行声明的执行取证并保存原始结果。执行者自检不等于正式验收。
 - reviewer 按指定任务/检查范围只读复核期望、禁止和原始证据；只读复核由 reviewer 完成，需要写临时证据的执行取证由获批执行者或直行主会话完成，reviewer 读取结果后独立下结论。
@@ -40,12 +40,12 @@ main 保留 `send_message`、`list_agents`，通过官方开关不注册 `interr
 | 功能域 | 负责人（owner）/ 入口 | 当前摘要与唯一详版 |
 |:--|:--|:--|
 | 闸门工具与选项文案 | `lib/extra-plan-gate-tool.js` | `extra_plan_gate` 的唯一 owner：`gate` 取 route/purpose/clarify 三值；route 为四选一（主会话执行/执行者执行/规划者分析/不同意）加可空「其他说明」，purpose 为两选一，clarify 透传主会话的澄清问题；选项文案由插件从 gateWords 生成，模型不得构造选项；可传可选 recommended（取当前选项词原文）指定推荐项，插件只追加「（推荐）」后缀、不改顺序，非法值返回 INVALID_RECOMMENDED；结果有 answered/skipped/cancelled/channel-error 四种 outcome。详见 [机制设计](ai-机制设计.md)。 |
-| 方案草稿工具 | `lib/plan-draft-tool.js` | `edit_plan_draft` 只改 `.extra-plan/draft/` 下的 `.md_mid`（草稿由 `save_plan` 失败时成对落盘，派遣摘要超限不落）；三种行操作（替换、真删行、行前插入）按原行号倒序整批应用，保留原稿换行格式；重复原行、单行参数夹带 CR/LF 或编辑非法均整批不生效；命中方括号包裹的未探查/待确认标记时在写回前整批拒绝且不写回；无此标记才写盘，每次写盘后跑与 `save_plan` 同一套检测（同一源核实与证据核实函数），通过即用 `atomicCommit` 双文件转正并尝试删除草稿（`promoted`）；写回后未转正返回 `saved-with-errors`，保留修改；缺稿和标记拒写返回 `not-saved`；上下文不可用时与 `save_plan` 不同：缺 cwd 在 execute 入口即拒绝、未解析路径也未写盘，不存在「全部核实通过但上下文不可用」；权限与 `FREE_TOOLS` 口径同 `save_plan`，两工具共用同一引导期 when，引导期同时隐藏、首个 `tool/call` 后同时可见。详见 [机制设计](ai-机制设计.md)。 |
+| 方案草稿工具 | `lib/plan-draft-tool.js` | `edit_plan_draft` 接受本次 `save_plan` 返回的成对 `.md_mid`，在方案卷的 `spec` JSON 待修区按 `jsonPath` + `value` 修改字段；行编辑参数整批拒绝，空 `edits` 只复验。修改后仍有可保留错误时成对写回并返回 `saved-with-errors`；路径、参数或标记等拒写情形返回 `not-saved`。复验通过以 `atomicCommit` 发布两份正式工件，返回 `promoted` 并尝试清理草稿。与 `save_plan` 同属 `FREE_TOOLS`，共用引导期可见谓词。详见 [机制设计](ai-机制设计.md)。 |
 | 闸门状态派生与判定 | 根入口 + `lib/gate-decisions.js` | 状态字段只有 `route`/`purpose`/`clarified`（`route` 取 none/main/executor/plan）；`deriveFlowState` 只认 `extra_plan_gate` 的 `tool/call` 与 `tool/result`（含 `run_code` 普通成员的 ptc-dispatch 形态）为唯一推进源，结果交 `applyGateOutcome`：answered 推进、cancelled 清空三字段、skipped 与 channel-error 不改动既有字段。写路线判定：write/edit 与识别为写的 shell 命令都只在 route=main 通过插件路线，宿主权限与审批仍独立；委派执行类工具只认 route=executor，`subagent_plan`/`save_probe` 认 route=plan 且目的已定且澄清完成。job_kill 交宿主校验作业归属、不受路线限制；send_message 主会话方向限制 + 执行者预设目标路线闸门、list_agents 同锚点防轮询；不含标签推断与结构校验。详见 [机制设计](ai-机制设计.md)。 |
 | 角色标识与顺序 | `lib/role-contract.js`、`lib/agent-runtime.js`、`lib/runtime-lifecycle.js`、`lib/preset-sync.js` | `ROLE_IDS`/`ROLE_ORDERS` 是冻结身份与顺序合同，`PLANNER_PRESET_ID`/`REVIEWER_PRESET_ID`/`PROBER_PRESET_ID` 从同一数组派生；只描述身份与装配顺序，不承载权限策略。 |
 | gateWords | `assets/presets/extra-plan/agent.cordis.yml` + `lib/gate-words.js` | YAML 六键是唯一值源，apply 先整组校验，再注册六个变量；选项文案由闸门工具消费，旧词不推进状态。详见 [机制设计](ai-机制设计.md)。 |
 | run_code 组判定 | `lib/run-code-static.js` + 根入口 | 仅对根级脚本成员逐点判定、组拒零副作用；静态识别脚本套脚本即拒绝，不展开参数源码；安全静态 literal 子集覆盖对象/数组/尾逗号，动态参数保留 argsText 走运行时瀑布；多调用需独立容错，planner 单实例受调用点和实际次数上限。 |
-| save_plan/save_probe | `lib/save-plan-spec.js`、`lib/save-plan-render.js`、`lib/save-contract.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js` | `save_plan` 入参只有结构化 `spec`：`spec` 规范化与派生（字段真源 `lib/save-plan-spec.js`）→ 锚点反查回填修改位置 → 渲染两份 Markdown（`lib/save-plan-render.js`）→ 沿用文本合同校验 → 源/证据核实 → `atomicCommit` 双写；失败草稿即渲染产物。合同、探查校验、与草稿工具共享的源/证据核实、单次临时写入/顺序发布与有限清理、工具工厂分层；失败明确报错，由 AI 主动重试，不跨调用恢复旧事务。限制值以源码为准，详见机制设计与 step-06。 |
+| save_plan/save_probe | `lib/save-plan-spec.js`、`lib/save-plan-render.js`、`lib/save-contract.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js` | `save_plan` 接收结构化 `spec`：先规范化并反查锚点，在模型层检查未探查标记、上下文、源文件与证据引用；通过后渲染两卷，执行 Markdown 往返校验并由 `atomicCommit` 成对发布。可修失败草稿封存原始 `spec` JSON，不是正式卷的渲染产物。探查校验与保存共用证据核实；持久化只负责当次发布与有限清理，不跨调用恢复旧事务。限制值以源码为准，详见机制设计与 step-06。 |
 | planner 预算 | `lib/planner-budget.js` | 非免计的 planner 直呼（含不等待的 job_output）先查额度；脚本按外层容器计，不重复扣普通成员；按锚点计数，提醒/耗尽后申请继续探查；`exploreBudget` 不等于历史 evidence 数。 |
 | 模型路由 | `lib/model-routing.js` | planner 与非 planner 分离；legacy（兼容）/strict（严格）由开关分流，共用「超时时长」的配置值（默认 3 秒）；strict 选择新候选须通过真实探针，继承路由不表示通过本次探针。详见 [机制设计](ai-机制设计.md)。 |
 | A/C/M 投影 | `lib/assembly-presentation.js` + 根入口 | 只改模型可见 assembly/schema/catalog，不替代 runtime deny；PTC 首轮手写 `tool:read`，L 段回宿主原文。A 验收保留合法 raw/history，只抑制新增发布重复，不以清历史达标。 |

@@ -11,11 +11,11 @@
 
 ## 单插件迁出 `@local` 的 HUMAN 部署顺序
 
-本节仅供用户在新 commit 推送后执行，静态回归不得代替结论：停止相关进程后，依次移除 Web 的 `@local/dsh-extra-plan`；确认该旧精确路径与 profile bundle 旧条目均不存在，不得整删整个 `node_modules/@local`。随后安装核心 `https://github.com/luca3xxvsoo/dsh-extra-plan`，bundle 只应为 `dsh-extra-plan`；用户另行确认 manifest、realpath、重启、设置页、`/preset`、真实 question/approval 与消息。不得自动删除用户 settings 或无关 raw patch 历史行，AI 不执行生产部署与真实消息操作。
+本节仅供用户部署，静态回归不代替部署结论。**仅从旧 `@local` 布局迁移时**：先停止相关进程，移除 Web 的 `@local/dsh-extra-plan`，确认该精确旧路径和旧 bundle 条目均不存在；不得整删 `node_modules/@local`。标准包或全新安装不执行该卸载。安装核心 `https://github.com/luca3xxvsoo/dsh-extra-plan` 后，用户另行核对 bundle `dsh-extra-plan`、manifest、realpath、重启、设置页、`/preset`、真实 question/approval 与消息。不得自动删除用户 settings 或无关 raw patch 历史行，AI 不执行生产部署和真实消息操作。
 
 ## 执行前人工确认索引（不改原文）
 
-> 以下均标记为“需维护者/实机执行前人工确认”。这里只列原位置索引；原始数字、成员、A 集合、D 映射和主语歧义继续保留，不在流程文档中替现场选择或修正文。编号范围仅为 A01-A63；A08、A40 当前无字典条目，不补造、不计覆盖。其中 U1/U6 两条已随 4.1 表同步（A62/A63 归入）。
+> 以下均标记为“需维护者/实机执行前人工确认”。这里只列原位置索引；原始数字、成员、A 集合、D 映射和主语歧义继续保留，不在流程文档中替现场选择或修正文。编号范围仅为 A01-A63；A08、A40 当前无字典条目，不补造、不计覆盖。
 
 - [A01-A63 用例字典](#二a-表闸门用例字典a01-a63)：标题、字典与批次引用统一覆盖 A01-A63。
 - [PTC 索引 run_code#1](#321-r-none-路线u1-跳过路线闸门后)：正文写 6 成员；在独立 catch、成员参数静态可解析且无额外容错错误的前提下，subagent_probe 放行、仅 5 个成员拒绝/5 条成员拒因；同一节的预期聚合 header 写 6 项/5 条，额外 run_code 诊断另列。
@@ -49,7 +49,7 @@
 
 ### 1.1 实机测试定义
 - 实机测试 = 在**真实 DSH 会话**里，由真实宿主派发 `tools/pre-execute`、由**真实用户操作**（在闸门弹窗选哪一项 / 跳过（点弹窗跳过按钮） / 取消 / 连续调用工具 / 更新后端权威行配置 / 重启进程）触发闸门；判定证据取**模型侧工具结果卡片文案**与**落盘会话日志**。
-- 闸门入口唯一：模型调用专用工具 `extra_plan_gate`，其 `gate` 参数取 `route`、`purpose`、`clarify` 三值；三类闸门的选项与问序由插件按当前 `gateWords` 生成，**模型不得构造、追加或改写任何闸门选项文案**。**普通 `ask_user_question` 不再参与状态推导**：`mainGateReason` 对其直接放行，路线/目的/澄清三个字段只由 `extra_plan_gate` 的 `tool/call` 与 `tool/result`（含 run_code 内嵌套的 ptc-dispatch-start 与 ptc-dispatch 形态）推进。
+- 闸门入口唯一：模型调用 `extra_plan_gate`。`route` 和 `purpose` 的选项与问序由插件按当前 `gateWords` 生成；`clarify` 的 `questions` 由主会话提供 1–3 个带候选项的问题，插件原样转交。普通 `ask_user_question` 在 `mainGateReason` 直接放行，不推进状态。route/purpose/clarified 只由 `extra_plan_gate` 的 `tool/call` 与 `tool/result`（含 run_code 成员的 ptc-dispatch-start 与 ptc-dispatch 形态）推进。
 - 宿主把 deny reason（拒绝原因）渲染为工具结果文本并带 `isError:true`（卡片文案口径见 C1）。
 - 全部运行期闸门只挂在 `ctx.on('tools/pre-execute')` 一处，统一 `return { kind: 'deny', reason }`；当前另有 2 类非 pre-execute 边界：save_plan/save_probe 工具由 `lib/save-tool-factories.js` 定义并在 `execute` 内 throw、assemble 目录裁剪（只影响可见性、不产生文案）；静态层 `toolFilter.deny` 不在当前闸门面。根入口仅负责工厂创建、工具注册与闸门接线。
 
@@ -57,7 +57,7 @@
 - 自动层（发版前工程门槛，本流程不替代）：`step-00-全流程回归` / `step-04-路由与写闸门` / `step-06-线索落盘` = mock ctx（模拟上下文）走插件 apply 的 in-process（进程内）回归（step-04 另含 isolate/volatile/写链/声明行覆盖四组硬门槛，见其 ⑰ 段）；`step-04-路由与写闸门` 实际覆盖 A/C/M/F-L × 五角色的 2×2×2×2×5=80 格，并逐格断言 C7、catalog、HP 与 HN/HB；`step-00-跨平台写拦截` = 纯函数；安装/配置回归族（`step-01-*`）= 静态断言 + 进程内 apply/HTTP + 临时 DSH_HOME/patch fixture；取证回归（`step-06-08-v4取证回归.mjs`）= 机械断言 + 条件取证（已含机械断言，属 AUTO 项，与 `一键step测试.mjs` 的 AUTO 列表一致）；上述自动项均不等于生产写入；`代码地图生成.mjs --check` = 静态；`一键step测试.mjs` 的 AUTO 数组自动判定项（项数以 runner 数组实际为准，含 `代码地图生成.mjs --check`、`step-06-08-v4取证回归.mjs`）；正式最终回归的 12 个脚本加 2 项 check 是另一个检查序列（AUTO 为 11 个脚本加 1 项代码地图 --check，共 12 项），两者不混称；该项使用当前安装根、公共 AgentLoop、受控 adapter 与工作区 JSONL，真实 provider/生产/GUI/HUMAN 仍显式 NOT-RUN。
 - 本流程 = **实机验收层**：只做「真实会话里制造边界操作 → 对照期望文案 → 当场取证判定通过/不通过」，不重复自动层已覆盖的断言；`/preset`、question-channel、approval-channel、真实消息收发、生产与完整实机始终单列 HUMAN；同页 UI/关闭对照仍须用户按宿主耦合台账执行 HUMAN 复测。step-07 必须显式传入 `--session`+`--sessions-dir`（会话在宿主数据根时加 `--host-root`，取直接 child 加 `--discover-children`）与 `PLANNER_PROMPT_SUFFIX`（空串也算显式传入）；无会话选择记 `NOT-RUN`，选择非法/不完整或选后缺 suffix 为输入错误，不自动选择会话。
 - **设置页复测（部署后 HUMAN）**：打开包详情，确认显示精简诊断日志说明、无长版的「安装及卸载方式」且无 Retry；默认显示「通用设置」，两个横排标签选中状态清晰。仅在用户授权测试配置上，从每页修改未保存字段后切出再切回，原值应保持、无提示；分别保存单项，另一页已保存值不变。验证浅/深色、窄屏和键盘可操作性。
-- **模型框复测（部署后 HUMAN；本轮 NOT-RUN）**：在「规划者」和「其他子代理」两个模型框各测一次；仅在用户授权的测试配置上执行保存。
+- **模型框复测（部署后待 HUMAN 复测）**：在「规划者」和「其他子代理」两个模型框各测一次；仅在用户授权的测试配置上执行保存。
   - 分别手输新值后按 `Enter`、`Tab`、`Shift+Tab`：草稿保留且下拉收起，不自动点选或保存；确认 Tab 两方向分别将焦点移到相邻控件。
   - 再手输未确认的新值，分别按 `Esc`、点框外或让输入框普通失焦：恢复进页时的值，或本页最近一次保存成功的模型值。未确认时直接点「保存」也恢复该模型，但改过的其它设置仍保存。核对：原值 A，保存 B 后再次手输未确认的 C，按 Esc 应显示 B，不写回 A。
   - 明确点选候选（含「默认」）后再失焦或保存：保留所选项，不按手输取消。
@@ -83,7 +83,7 @@
 
 - **(a) 预设级、各角色 definition 同源派生**：后端权威 key = `toolPresentationMode` → 派生为 executor definition 的 executor 行身份（`tool-executor-native` 与 `tool-executor-ptc` 两行中恰一行）；宿主 `presentAs` 声明落在预设的 **standing mount scope（常驻挂载作用域）** 上，**影响该预设下全部 agent**；主 definition 与 planner/probe/reviewer/executor 四个角色 definition 均由同一 owner 派生相同 mode 值，不能表述为子代理绑定父的同一 standing 组合。
 - **(b) 装载期快照**：mode 在装载期定格；文件 stamp 优先使用 dev/ino/size/mtimeNs/ctimeNs，兼容回退 ino/size/mtimeMs/ctimeMs。runcodeCatchGateOn 走配置热读，权威行更新后立即生效；toolPresentationMode 仍按宿主装载期规则生效。四角色 `tool-web` 行恒 `fetch: false`，任何状态下子会话都无 `web_fetch`。
-- **(c) 装载期快照、重启生效**：**进程内**已开会话不能原地切换模式——swap 抛 `agent-preset/locked`；切换 `toolPresentationMode` 后须重启 Harness 生效（装载期快照）。已知观测（0.3.0-rc.1 现场记录）：native 开头会话切到 ptc 并重启后，resume 会因 `tools: at least one tool must have defer_loading=false` 被上游拒绝（工具面仅 run_code 且全 deferred）；切回 native 重启可恢复旧会话；0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 的复现仍 HUMAN。
+- **(c) 装载期快照、重启生效**：已开会话不能原地切换工具模式（swap 可返回 `agent-preset/locked`）。变更 `toolPresentationMode` 后重启 Harness 并新开会话，不用旧会话验证新模式。四个声明版本的恢复行为仍待 HUMAN；历史现场见[宿主耦合历史归档](ai-宿主耦合历史归档.md)。
 - **(d) 取值与两栏现状**：取值域 native／ptc（`both` 已退出，旧值经 isMode 校验失败回落默认 native、不写迁移）；**仓库默认** = executor 行 id 为 `tool-executor-native`、`runcodeCatchGate: false`；**部署实况** = 以第 0 节自查为准（现场值只按第 0 节当前自查记录，不在正文写死）。
 - **(e) F 判据需要干净会话**：`isBootstrapPhase` 只看「首个 `tool/call` 落盘前」，既有会话早已越过该相位、永远不会再进引导态。PTC 专项必须为 C=0、C=1 各开一条干净 A=1/M=ptc 顶层会话观察 HP0/HP1 的 F；完成首个顶层 `run_code` 后在同一条会话观察 L 与第二调用。HN（native）回归独立记录；普通第二轮可继续复用既有会话。
 - **(f) 主会话的挂载与执行闸门**：四行 tool-subagent 的 persona/toolFilter 已被当前宿主拒绝，人设与工具面改由 `agent.cordis.yml` 第二文档的角色预设承载。主会话的写/委派限制全部在执行层 `mainGateReason`（A01-A11，按路线态）：`write/edit` 与识别为写的 shell 命令只在 `route=main` 通过插件路线；宿主沙箱、审批独立且照旧；委派执行类工具仅 `route=executor` 放行；`subagent_plan`/`save_probe` 需 `route=plan` ＋ `clarified=true` ＋ `purpose∈{refine,redo}`。`job_kill` 取消后台作业，插件不按路线拦截（A51/A52）。主预设官方 `interrupt: false` 不注册 `interrupt_agent`，同时核对 native 清单与 PTC SDK（A38）；其余路线/写闸门文案（A01-A11）和投影形态（A39/A44）照常验收。
@@ -196,7 +196,7 @@
 - `runCodeGroupDenyReason` 对一次 run_code 拆解出的每个成员**逐条走与直呼完全相同的闸门**：主会话成员走 mainGateReason、planner 走 plannerGateReason、只读 child 走 childReadonlyGateReason；denies **非短路全量收集** —— 逐成员 push、catch 闸门、planner 静态调用点上限、预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项放行：**一次 run_code 可一次取证多条**。
 - `aggregateRunCodeDenyReason` 输出 header「run_code 拆解预审未通过：工具组共 ${members.length} 项（去重后），${denies.length} 项触发闸门，任一触发即整体拒绝：」+ 逐行「- <标签>: <子文案>」；标签规则：普通成员 = 工具名、裸写 = `write（裸写特征：…）`、参数不可解析 = `<工具名>（参数不可解析）`、catch/cap/budget = 成员 name。**两侧子文案逐字一致**（同一条闸门返回值）。
 - **组拒零副作用**：denies≥1 时 `if (denies.length === 0) return null` 不成立 → 返回聚合文案、run_code 整体不执行、成员全部不落地。
-- 放行侧（denies=0 才真执行）成员默认**只设计为只读工具**：read / glob / grep / job_output / job_list（job_output 无同 ID 重复限制，planner 非等待仍需额度；job_list 同轮重复调用直接放行）/ cordis_inspect_*；`save_plan`／`edit_plan_draft` 是预算耗尽后仅有的两项组内写例外；确需其它副作用的放行侧一律由 main 按路线限定单成员（如 subagent_probe、send_message 仅 main 且目标非 running 场景（A54）），child 不得 send/interrupt。委派工具参数表已无后台标志，直呼即立即返回 subagentId 加完成通知。
+- 放行侧（denies=0 才真执行）成员默认**只设计为只读工具**：read / glob / grep / job_output / job_list（job_output 无同 ID 重复限制，planner 非等待仍需额度；job_list 同轮重复调用直接放行）/ `cordis_inspect`；`save_plan`／`edit_plan_draft` 是预算耗尽后仅有的两项组内写例外；确需其它副作用的放行侧一律由 main 按路线限定单成员（如 subagent_probe、send_message 仅 main 且目标非 running 场景（A54）），child 不得 send/interrupt。委派工具立即返回 `subagentId`，随后由完成通知交付结果。
 - **两轮同口径、两个观察面**：同一条闸门既可经 run_code 成员取聚合行（ptc 轮）、也可经直呼取单条 `Error:` 卡片（native 轮）；native 轮全部直呼工具可见、无 run_code，ptc 轮顶层仅 run_code、直呼面不可达。两轮只在 `toolPresentationMode`（native↔ptc）与 `runcodeCatchGate`（true→false）两个开关上分叉（见 3.5 轮次总表）。**每轮各自只取一个观察面**（native 取直呼单条卡片、ptc 取 run_code 聚合行），同轮内不可能同时取得两者；两轮是独立测试，各自对照 A 表期望逐字判定，不做跨轮比对。
 - 各节「期望文案」列只给**关键句**，逐字模板以 A 表为准（两处一致）。
 
@@ -279,7 +279,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 #### 3.2.3 R-plan 路线·目的未定（U3 选「规划者分析」后）
 状态：route=plan、purpose=none、clarified=false。选「规划者分析」后**第一个提问一定是目的闸门**（`gate='purpose'`、单问、选项仅有「完善方案」「重新规划」）——未答复前 save_probe 与 subagent_plan 一律被目的闸门教学式拒绝（A41）。
 单轮连发清单：
-1. **PTC 索引 run_code#4（第二轮 2A；本轮不执行）**（5 成员，一次聚合）：write / subagent_plan / save_probe / subagent / job_output（wait:true）——save_plan 已不在组拒清单内。
+1. **PTC 索引 run_code#4（第二轮 2A；本轮不执行）**（5 成员，一次聚合）：write / subagent_plan / save_probe / subagent / job_output（wait:true）。
 2. **闸门取证（选「规划者分析」）**：`extra_plan_gate({ gate: 'route' })` → 用户选「规划者分析」→ `route='plan'`、`routeLabel='规划者分析'`、`purpose=null`、`clarified=false`；随后发 `extra_plan_gate({ gate: 'purpose' })` 即为 U4 动作。
 
 | 命中 A | 成员/路径 | 期望文案关键句 |
@@ -304,7 +304,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 #### 3.2.4 R-plan 路线·已澄清（U5 澄清答复后）
 状态：route=plan、clarified=true、purpose∈{refine,redo}。（clarified=true 必须经目的已定后的澄清答复置位）
 单轮连发清单：
-1. **PTC 索引 run_code#5（第二轮 2A；本轮不执行）**（3 成员，ptc 轮执行）：subagent_plan / subagent / job_output（wait:true）——save_plan 已不在组拒清单内；native 轮同一批改直呼对照（A10 放行、A06、A16）
+1. **PTC 索引 run_code#5（第二轮 2A；本轮不执行）**（3 成员，ptc 轮执行）：subagent_plan / subagent / job_output（wait:true）；native 轮同一批改直呼对照（A10 放行、A06、A16）
 2. **闸门取证（U5 本身）**：`extra_plan_gate({ gate: 'clarify', questions: [...] })`，由模型给 1-3 个意图澄清问题（该闸门的题面与选项由模型提供、插件原样转交，不来自 gateWords）→ 用户作答 → `outcome='answered'`、`answers` 为答复数组、`clarified=true`；卡片内容＝返回值 JSON（`{"gate":"clarify","outcome":"answered","answers":[...]}`），仅展示、不作判据
 3. 启动一个普通只读后台作业，以同一作业 ID 在同轮内用 job_output 读取两次、不等待。native 轮直呼两次，ptc 轮可在同一次 run_code 里做两次读取：插件两次均不拒绝，输出由宿主决定（A17）。A55/A56 单独比较同轮两次查询列表，列表仍是首次放行、第二次拒绝。
 4. 直呼放行侧：委派 **planner 会话**（subagent_plan；委派合同无后台参数，参数跳过检查=放行）执行 3.2.6.1 序列（0 用户操作）
@@ -665,7 +665,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | C10 **unknown tool 陷阱（硬判据①）** | 直呼非 run_code 工具时宿主在 pre-execute 前早退，文案 `unknown tool "<name>": only run_code is callable directly — call <name> from inside a run_code program instead` **不算闸门证据**，不得记入任何 A 编号判定 |
 | C11 | 子代理模型/提供方分栏：显式 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`）与 `--discover-children` 运行 `node pe-test/tools/step-07-子代理模型与引导取证.mjs`；`--sessions-dir` 指向**包含目标会话目录的直接父目录**（会话分组目录，如 `sessions/<分组名>/`）——定位只扫该目录的直接子层找 `<SESSION_ID>/session.v4.jsonl.zstd`，传更高层根会报 `SESSION_ID 未找到`（输入错误 exit 1）；共享 `session-finder/logPath` 可按三代候选定位用于兼容回放；step-06/07 只接受 `session.v4.jsonl.zstd`，输出会话目录、JSONL 行号、解析失败计数、parentSession/origin/delegationDepth/descriptor.mode 及父 call/result child 关联。每个直接 child 分别记录 request/header.config.provider/model、request/context.provider/model/contextWindow、model/selection 辅助字段（均为 attempted route（尝试路由））与 assistant/message.source.kind=model 的 source.provider/model（actual provenance（实际来源））；前栏有而后栏无 = attempted-only（仅尝试），两栏均无 = no-log（无日志）；不按 provider/model 猜角色、不去重 repeated/resume/change/series；alias 多候选、多 child 目标或父子关联歧义逐条诊断并标记；只有唯一 child call/result 配对才可强关联，原始 call/result 或角色证据不足仍逐条输出 attempted-only/no-log/role-evidence-insufficient，不升级强关联 |
 | C12 | pro规划额外引导与完整文本：同一部署配置快照显式提供 `PLANNER_PROMPT_SUFFIX`（允许显式空串），按 C11 显式选择运行 step-07；默认输出父 `subagent_plan` 关联、child 首个 source.kind=user/agent-message 文本块的行号/长度/hash 与索引；追加 `--full` 或从 raw 逐字回看 prompt、全部 text block 与行号。suffix 必须逐字匹配；父 prompt 不含 suffix、child 初始首 text block 命中且唯一 child 配对、child ID/continuable 链完整 = verified-injection（已验证注入）；alias/多 child 歧义或关联不足不得升级 verified-injection；父 prompt 已含或关联材料不足 = content-only（仅内容）；有规划请求无可判定消息 = attempted-only（仅尝试）；有可读消息但无精确 suffix = absent；child.role 非 `pro规划`（且非 `role-evidence-insufficient（角色证据不足）`）或 descriptor.mode 非 continuable = role-evidence-insufficient（角色证据不足）；无相关日志 = no-log（无日志）；budgetNotice、宿主 `Your parent agent id is …` guidance（宿主引导）、system/message 分栏完整输出且不计 suffix |
-| C13 deny 可见面 AI 比对口径 | 取证命令 `node pe-test/tools/step-04-工具清单查看.mjs <会话目录名>`（必须显式传会话目录）；AI read `assets/presets/extra-plan/agent.cordis.yml` 第二文档对应角色的 tools 行（当前角色 definition 真源），逐名比对脚本输出的 header.tools 全名清单（强证据）与 system/message L 段文本命中（弱证据）；结论分级、只给用户一行：「通过（强）：header.tools 无 <名单 N 项>；通过（弱）：system/message L 段文本无 <名单 N 项> 命中（证据：脚本输出行号）」——弱证据不得表述为「已证明不可见」；历史会话 textLength/textHits 不作命中证据，只认新建会话；**比对基线**：以包行为结构基线，工具名级差异按 1.5(g) 的 web 面判读（**角色侧**无 `web_fetch` 属注册级缺失：角色 definition 的 `tool-web.config.fetch` 恒 `false`，与主会话无关；主会话侧 `web_fetch` 恒可见、不涉及开关切换），**不得因角色缺 `web_fetch` 判失败** |
+| C13 deny 可见面 AI 比对口径 | 取证命令 `node pe-test/tools/step-04-工具清单查看.mjs --session-dir <显式会话目录路径>`（目标在宿主数据根 H 时另加 `--host-root <H 数据根>`）；AI read `assets/presets/extra-plan/agent.cordis.yml` 第二文档对应角色的 tools 行（当前角色 definition 真源），逐名比对脚本输出的 header.tools 全名清单（强证据）与 system/message L 段文本命中（弱证据）；结论分级、只给用户一行：「通过（强）：header.tools 无 <名单 N 项>；通过（弱）：system/message L 段文本无 <名单 N 项> 命中（证据：脚本输出行号）」——弱证据不得表述为「已证明不可见」；历史会话 textLength/textHits 不作命中证据，只认新建会话；**比对基线**：以包行为结构基线，工具名级差异按 1.5(g) 的 web 面判读（**角色侧**无 `web_fetch` 属注册级缺失：角色 definition 的 `tool-web.config.fetch` 恒 `false`，与主会话无关；主会话侧 `web_fetch` 恒可见、不涉及开关切换），**不得因角色缺 `web_fetch` 判失败** |
 | C14 子代理宿主 mode 取证 | 只读取证：对每个直接 child 会话日志按 `zstd-frames` 逐帧解码，筛出 `agent-preset/selected`（取 `data.agentPreset`；**主会话不写该事件**——主会话角色/预设取会话首帧 `session` 事件的 `agentPreset`，故 C14 仅用于直接 child，对主会话跑只会得到空预设）、全部 `sandbox/mode`（取 `seq`、`data.mode`、`data.source`）以及首个 `turn/start` 与首个 `tool/call` 的 `seq`，输出「角色 → 目标 mode → 实际事件序列 → 纠正 seq 是否早于首个 turn/tool」四栏；`step-05-会话解码` 默认只给事件类型计数，**不得**用其计数代替 mode 值，`step-04-工具清单查看` 只证明工具面、不证明宿主 mode。 |
 **C14 临时取证命令（过渡手段）**：`step-05-会话解码` 当前只统计事件类型、不输出 `sandbox/mode` 的 `data`，C14 可先用下列只读解码命令取证；**正式化方向**是把 `sandbox/mode` 摘要固化进 `step-05-会话解码.mjs`（另开任务），届时本段改为指向脚本。现场记录 preset、sandbox/mode 的 seq/mode/source 和首个 tool/call 的 seq，按本节 C14 判据核对；旧输出见[历史取证样例](ai-历史故障与机制归档.md#旧实机取证样例与预算观察)。
 
@@ -747,7 +747,7 @@ node --input-type=module -e $js $dir
 ⑤ step-07 会话定位禁 auto：一律显式传 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`，直接 child 加 `--discover-children`；`--sessions-dir` 指向包含目标会话目录的直接父目录/分组目录，传更高层根会报 `SESSION_ID 未找到`）（auto 可能取到别的「按需规划模式」会话）；其他旧视图的 auto 结果不能用作 A42/A43 实机结论。
 ⑥ 人眼项取证 EPERM：直接运行工具若遇 EPERM 可由用户在系统终端执行；一键step测试使用临时文件描述符保留全量 stdout/stderr（见 C6）。
 ⑦ 跳过与取消按 outcome 区分：跳过 = `outcome='skipped'`（selected 为空，answersLen 不保证为 0：补充要求可带自定义文本），**不改动既有字段**（route 停在原值）；取消/中断 = `outcome='cancelled'`，`route='none'`、`purpose='none'`、`clarified=false` 全复位；提问通道故障 = `outcome='channel-error'`（附 `error.code`），**不改动既有字段**、也不得据此判闸门异常。→ U1 用**跳过（点跳过按钮）**、不用 Esc；跳过由 UI 跳过按钮触发，不存在键盘回车入口（该 ask 只能点按钮）；若用户按 Esc 导致取消，属预期（cancelled 全复位）；Esc 行为列为**可选加测**；最近一条 user/message 仍切断旧事件窗并回三字段默认态。
-⑧ 组拒零副作用：denies≥1 时 run_code 整体拒绝、成员不执行；放行侧成员默认只用只读工具（read/glob/grep/job_output/job_list/cordis_inspect_*——job_output 可重复读取；job_list 同轮重复调用直接放行），预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项例外，main 控制工具仍按 A53/A54 单独取证，防止真写盘 / 真委派误伤。
+⑧ 组拒零副作用：denies≥1 时 run_code 整体拒绝、成员不执行；放行侧成员默认只用只读工具（read/glob/grep/job_output/job_list/cordis_inspect——job_output 可重复读取；job_list 同轮重复调用直接放行），预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项例外，main 控制工具仍按 A53/A54 单独取证，防止真写盘 / 真委派误伤。
 ⑨ 聚合多行串扰：预算耗尽后发起的 planner 组判定会同时出现 cap / 裸写 / 实例上限与预算耗尽放行面行（仅 `save_plan`／`edit_plan_draft` 两项放行；denies 非短路全量收集）——逐行对照 A 表，不视为串扰（见 3.2.6.1）。
 ⑩ A26 取证必须逐次调用：一次只发一个调用、一个 step 一个调用；禁止把多次调用挤进同一个 step。该提醒由插件在 step 边界以 `user/message`（`source.kind=plugin:dsh-extra-plan`）注入、**不在工具结果里**；该注入机制与呈现模式无关，**native 与 ptc 两轮同理**。逐步记录实际调用次数与剩余预算；旧数值见[历史取证样例](ai-历史故障与机制归档.md#旧实机取证样例与预算观察)。
 
@@ -789,11 +789,11 @@ node --input-type=module -e $js $dir
 ## 7.6 闸门关键词单源实机取证
 前置：完成第 0 节四步（含**现场 6 词快照**）。本节 A 类为**改词后的现场复验**（不改词可免测，等价逻辑由 `step-04` 的 `GW1-GW16`／`GW23-GW27` 覆盖）；B 类（旧词无效）由专用闸门工具承接，旧实现见[历史归档](ai-历史故障与机制归档.md#旧实现与已退役路径)；C/D 两类在改了词或升级版本时必须执行。
 
-- **A 定制词识别（证明词表来自 profile 全局行，不是作者默认或 JS 常量）**：由用户在当前 profile 的 `DSH_HOME/profiles/<profile>/cordis.patch.yml` 中把唯一全局行 `dsh-extra-plan-settings.config.gateWords` 6 个字段**全部换成与出厂词不重叠的新词**（例如 甲主执行/乙执行/丙规划/丁否决/戊完整/庚重做；6 值必须两两不同），**重启 Harness（不新开会话）**，然后按第一轮编排重跑三类闸门：`extra_plan_gate({ gate: 'route' })`、`extra_plan_gate({ gate: 'purpose' })`、`extra_plan_gate({ gate: 'clarify' })`；作者 `assets/presets/extra-plan/agent.cordis.yml` 仅作默认真源，不是现场改动对象；两个历史配置 ID 不作来源、不自动迁移、不回退、不判旧 owner，真实旧行不编辑、不删除。**A 类与 B 类取证在两轮中各执行一次**：第二轮用 run_code 成员形态重跑三类闸门（主会话侧一律写成 run_code 成员、不用直呼）。
+- **A 定制词识别（证明词表来自 profile 全局行，不是作者默认或 JS 常量）**：由用户在当前 profile 的 `DSH_HOME/profiles/<profile>/cordis.patch.yml` 中把唯一全局行 `dsh-extra-plan-settings.config.gateWords` 6 个字段**全部换成与出厂词不重叠的新词**（例如 甲主执行/乙执行/丙规划/丁否决/戊完整/庚重做；6 值必须两两不同），**重启 Harness（不新开会话）**，然后按第一轮编排重跑三类闸门：`extra_plan_gate({ gate: 'route' })`、`extra_plan_gate({ gate: 'purpose' })`、`extra_plan_gate({ gate: 'clarify' })`；作者 `assets/presets/extra-plan/agent.cordis.yml` 仅作默认真源，不是现场改动对象；两个历史配置 ID 不作来源、不自动迁移、不回退、不判旧 owner，真实旧行不编辑、不删除。**A 类取证在两轮中各执行一次**：第二轮用 run_code 成员形态重跑三类闸门（主会话侧一律写成 run_code 成员、不用直呼）。
   - 判据①：闸门选项用**新词**时状态机正常推进（route→purpose→clarified 依次置位，写工具与委派按路线放行）。
-  - 判据②：deny 卡片文案里的「选项固定为…」逐字等于**新词**拼出的句子（不再出现任何出厂词）。
+  - 判据②：deny 卡片文案里的「选项固定为…」逐字等于**新词**拼出的句子（无出厂词）。
   - 判据③：模型侧或日志里 persona 生效文本中的选项词等于新词（6 个 `{{extra_plan_*}}` 变量注册成功、宿主严格渲染通过）。
-- **B 旧词无效（放行侧）**：旧架构模型手写选项文案的伪造面已不存在——专用 `extra_plan_gate` 上线后模型只传 `gate` 枚举、选项由插件按 `gateWords` 生成，该攻击面结构性消失，本类**不再要求实机取证**；等价保护由 `step-04` 的 `GW17-GW19` 作防御性回归承担。
+- **B 旧词无效（静态回归）**：只核对 `step-04` 的 `GW17–GW19`；不是两轮实机取证项。历史判据见[机制归档](ai-历史故障与机制归档.md#旧实现与已退役路径)。
 - **C 普通重启（现场全局行逐字保留）**：在**未升级版本**的前提下修改唯一全局行 `dsh-extra-plan-settings.config.gateWords` 或其它设置，重启 Harness：
   - 判据：以同一版本的纯 definition 与全局合法快照判定 `idle` → **唯一全局行不被改写**（不产生 edit）、合法值生效；若当前规范行已存的 `config.gateWords` 整个缺失、缺键或非法，重启按当前资产默认整组补齐，旧键从本次写盘移除；核对补齐后的六词及同步结果。只有当前资产 definition 自身损坏才严格抛错且零写；不得为测试而改生产资产，资产负例在隔离夹具取证。两个历史配置 ID 不读取、不自动迁移、不回退、不判旧 owner，真实旧行不编辑、不删除；不以历史行作为该次实测现场修改位置。
 - **D 版本变化升级（新版纯 definition 与当前设置快照装配）**：安装/更新到新的发行版本后重启：
@@ -814,6 +814,6 @@ node --input-type=module -e $js $dir
 
 ## 八、收尾
 - 全量（或增量域）跑完后执行：`node pe-test/tools/代码地图生成.mjs --check`（**不写盘**；地图只读 W roots，临时测试 map 也在 W；一致性 / 漏检 / 导航失效判非 0 退出）。
-- 报告落点：`pe-test/reports/实机闸门测试报告-<yyyyMMddHHmmss>.md`（沿用 `测试报告-<stamp>.md` 命名风格；`pe-test/reports/` 被 .gitignore 忽略、不入库）。
+- 报告落点：手工实机报告 `pe-test/reports/实机闸门测试报告-<yyyyMMddHHmmss>.md`；一键 runner 的自动主报告为 `pe-test/reports/测试报告-<stamp>.md`。报告目录被 `.gitignore` 忽略，不入库。
 - **报告落盘窗口**：主会话 write 在 route=none 被 A02 拒、route=plan 被 A01 拒、route=executor 被「执行者态下主会话不直做写入」拒（write/edit 仅 route=main 放行）→ 报告落盘三选一：① **route=main 窗口**：另发一次路线闸门、用户选「主会话执行」后由主会话 write 落盘（代价 +1 次用户操作）；② R-executor 路线经执行者委派落盘（0 额外用户操作，须在该路线窗口内完成）；③ 由用户在系统终端手动保存（0 用户操作）。该窗口操作为收尾窗口操作、不占 U1-U9 清单行，记录用户操作总数时单列「＋1 报告落盘窗口」。
 - **探针残留清理**：A36/放行侧探针若产生 `.extra-plan/` 落盘残留（`方案-`/`验收-` 前缀文件），由有写权限窗口（route=main 主会话 write 或 R-executor 执行者委派）删除；清理后核对 `Test-Path=False` 且 `*<会话标识>*` 搜索为空。planner 子会话只读、不可自删：其落盘残留必须额外委派执行者（R-executor 路线的 subagent 委派 flash 执行者）或由 route=main 主会话窗口删除，不得让 planner 以 write/edit/shell 自行清理；**零落盘口径** = 除 `save_plan`/`save_probe` 的受控写入外不得产生任何文件（引用形态命中时零发布，不命中时按 A12 放行侧行为真实落盘，须按本条清理）。**draft 残留**：A57 至 A59 与 A61 探针可能留下 `.extra-plan/draft/` 下的 `.md_mid`，由有写权限窗口删除并核对 `Test-Path=False` 且该目录下无同名 `.md_mid`；**不得删除已转正的 `.md`**（`promoted` 后 `方案-<base>.md`/`验收-<base>.md` 是正式交付物，只有 `.md_mid` 属残留）。
