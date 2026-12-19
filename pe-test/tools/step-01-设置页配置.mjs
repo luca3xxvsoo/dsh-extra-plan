@@ -1036,10 +1036,11 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
   function renderModelControls(node) {
     if (Array.isArray(node)) return node.map(renderModelControls)
     if (node === null || typeof node !== 'object') return node
-    if (typeof node.type === 'function' && node.props.field?.control === 'model-select') {
+    if (typeof node.type === 'function' && ['model-select', 'reasoning-effort'].includes(node.props.field?.control)) {
       const key = node.props.field.key
       if (!modelRunners.has(key)) modelRunners.set(key, createRunner(key))
-      return modelRunners.get(key).render(node.type, node.props)
+      const rendered = modelRunners.get(key).render(node.type, node.props)
+      return typeof rendered?.type === 'function' ? renderModelControls(rendered) : rendered
     }
     return { ...node, children: node.children.map(renderModelControls) }
   }
@@ -1132,11 +1133,12 @@ function walkTree(node, output = []) {
   return output
 }
 function fieldRowsOf(view) {
-  return walkTree(view?.tree).filter((node) => node !== null && node !== undefined && node.props?.className === 'esp-field' && Array.isArray(node.children) && node.children.length >= 3).map((label) => ({
-    key: label.children[0]?.children?.[0]?.children?.[0],
-    control: label.children[1],
-    hint: label.children[2]?.children?.[0],
-  }))
+  const tree = walkTree(view?.tree)
+  return tree.filter((node) => node !== null && node !== undefined && node.props?.className === 'esp-field' && Array.isArray(node.children) && node.children.length >= 2).map((label) => {
+    const key = label.children[0]?.children?.[0]?.children?.[0]
+    const rowHint = tree.find((node) => typeof node?.props?.className === 'string' && node.props.className.includes('esp-rowHint') && node.props['data-hint-for'] === key)?.children?.[0]
+    return { key, control: label.children[1], hint: label.children[2]?.children?.[0] ?? rowHint }
+  })
 }
 const UI_FIELD_ORDER = {
   generalSection: ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runcodeCatchGate'],
@@ -1220,7 +1222,7 @@ function uiFieldContractOk(rows, label) {
   const restartScopeKeys = []
   for (const row of rows) {
     const hintScope = hintScopeOf(row.hint)
-    if (hintScope === '') return false
+    if (!EFFORT_KEYS.has(row.key) && hintScope === '') return false
     if (hintScope === '重启生效') restartScopeKeys.push(row.key)
     const optionValues = (row.control?.children || []).flatMap((child) => Array.isArray(child) ? child : [child]).map((option) => option?.props?.value)
     if (booleanKeys.has(row.key)) {
@@ -1231,14 +1233,8 @@ function uiFieldContractOk(rows, label) {
       const trigger = modelTrigger(row)
       if (trigger?.type !== 'button' || trigger.props['aria-expanded'] !== false || modelInput(row)?.type !== 'input' || walkTree(row.control).filter((node) => node?.type === 'input').length !== 1) return false
     } else if (EFFORT_KEYS.has(row.key)) {
-      const control = row.control
-      const catalogState = control?.props?.catalogState
-      const offered = catalogState?.reasoningByModel instanceof Map ? catalogState.reasoningByModel.get(control?.props?.model) : undefined
-      if (typeof control?.type !== 'function' || control.type.name !== 'ReasoningEffortSelect' || typeof control.props.onChange !== 'function' || control.props.disabled !== false) return false
-      if (!Array.isArray(offered) || offered.length === 0) return false
-      const rendered = control.type(control.props)
-      const effortOptions = (rendered?.children || []).flatMap((child) => Array.isArray(child) ? child : [child]).map((option) => option?.props?.value)
-      if (rendered?.type !== 'select' || rendered.props?.disabled !== false || rendered.props?.value !== control.props.value || !isDeepStrictEqual(effortOptions, ['', ...offered.map((effort) => effort.id)])) return false
+      const trigger = modelTrigger(row)
+      if (trigger?.type !== 'button' || trigger.props['aria-expanded'] !== false || modelInput(row)?.type !== 'input' || modelInput(row)?.props?.readOnly !== true || walkTree(row.control).filter((node) => node?.type === 'input').length !== 1) return false
     } else if (row.key === 'plannerPromptSuffix') {
       if (row.control?.type !== 'textarea') return false
     } else if (row.key === 'exploreBudget' || row.key === 'modelProbeTimeoutSeconds') {
@@ -1259,7 +1255,9 @@ async function exerciseInteractiveControls(snapshot, label, options = {}) {
       const label = target[row.key] === '' ? 'modelDefault' : target[row.key]
       modelOptions(rowOf(harness, row.key)).find((option) => option.children[0] === label).props.onClick()
     } else if (EFFORT_KEYS.has(row.key)) {
-      row.control.props.onChange(String(target[row.key]))
+      await modelTrigger(rowOf(harness, row.key)).props.onClick()
+      const label = target[row.key] === 'high' ? 'High' : target[row.key] === 'low' ? 'Low' : String(target[row.key])
+      modelOptions(rowOf(harness, row.key)).find((option) => option.children[0] === label).props.onClick()
     } else row.control.props.onChange({ target: { value: String(target[row.key]) } })
   }
   const changedView = harness.renderDetail()
@@ -1656,6 +1654,31 @@ const readOnlyModel = rowOf(readOnly, 'plannerModel')
 await inputText(readOnlyModel, 'no-edit')
 await modelTrigger(readOnlyModel).props.onClick()
 check('只读时模型输入和箭头都禁用，不查目录不改值', modelInput(readOnlyModel).props.disabled && modelTrigger(readOnlyModel).props.disabled && valueOf(rowOf(readOnly, 'plannerModel')) === 'm' && readOnly.modelCatalogCalls === 0)
+for (const key of ['plannerReasoningEffort', 'otherAgentReasoningEffort']) {
+  const readOnlyEffort = rowOf(readOnly, key)
+  const catalogCallsBefore = readOnly.modelCatalogCalls
+  await modelTrigger(readOnlyEffort).props.onClick()
+  check('只读时 ' + key + ' 输入与箭头都禁用，不查目录不改值', modelInput(readOnlyEffort).props.disabled === true && modelTrigger(readOnlyEffort).props.disabled === true && valueOf(rowOf(readOnly, key)) === values[key] && readOnly.modelCatalogCalls === catalogCallsBefore)
+}
+{
+  const effortDisplayCases = [['plannerReasoningEffort', 'High', 'high'], ['otherAgentReasoningEffort', 'Low', 'low']]
+  const effortDisplayed = []
+  const effortDraftIds = []
+  for (const [key, expectedLabel, expectedId] of effortDisplayCases) {
+    await modelTrigger(rowOf(interactivePro.harness, key)).props.onClick()
+    const shown = modelInput(rowOf(interactivePro.harness, key)).props
+    const selected = modelOptions(rowOf(interactivePro.harness, key)).filter((option) => option.props['aria-selected'] === true).map((option) => option.props.key)
+    effortDisplayed.push(shown.value === expectedLabel && shown.readOnly === true && shown.placeholder === 'effortDefault')
+    effortDraftIds.push(selected.length === 1 && selected[0] === expectedId)
+    shown.onKeyDown(keyEvent('Escape'))
+  }
+  const submittedEfforts = Object.fromEntries(interactivePro.call.ops.filter((op) => EFFORT_KEYS.has(op.path[0])).map((op) => [op.path[0], op.value]))
+  const emptyEffortsShowPlaceholder = ['plannerReasoningEffort', 'otherAgentReasoningEffort'].every((key) => {
+    const props = modelInput(rowOf(readOnly, key)).props
+    return props.value === '' && props.placeholder === 'effortDefault'
+  })
+  check('推理等级选中后输入框显示 effort.name，草稿与提交仍为 effort.id，空值显示占位符 effortDefault', effortDisplayed.every(Boolean) && effortDraftIds.every(Boolean) && isDeepStrictEqual(submittedEfforts, { plannerReasoningEffort: 'high', otherAgentReasoningEffort: 'low' }) && emptyEffortsShowPlaceholder)
+}
 if (readOnlyView !== undefined && readOnlyView.button !== undefined) await readOnlyView.button.props.onClick()
 check('V05 readonly 实际按钮禁用且不调用 mutate', readOnlyView !== undefined && readOnlyView.button.props.disabled === true && readOnly.calls.length === 0)
 const unavailable = makeClientHarness({ ...readySnapshot, status: 'unavailable' }, true)

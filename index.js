@@ -110,6 +110,7 @@ import { resolveHostPath, absoluteRoot } from './lib/path-policy.js'
 import { profileFacts, pathContextFor, installAnchorOf } from './lib/host/paths.js'
 import { SERVICES, serviceGetUncaught, userQuestionsOf } from './lib/host/services.js'
 import { targetAgentPresetOf } from './lib/host/agent-identity.js'
+import { dispatchNoticeBusOf } from './lib/host/dispatch-notice-bus.js'
 import { TOOLS_METHODS, hasToolsMethod, includeRegistry, restrictTools, restrictableNamesOf } from './lib/host/tools.js'
 import { createToolSubset } from './lib/host/tool-subset.js'
 import { toolExecutionOf } from './lib/host/tool-execution.js'
@@ -403,11 +404,14 @@ export function apply(ctx, config) {
   // creativeMode=false 由 assembly-presentation 的 CREATIVE_SKILL_NAMES 在
   // catalog 投影里隐藏（只去掉名字可见性：skill 仍注册，按名调用依旧可加载，不等于真隔离）。
 
-  // 每次 apply 独立创建 agent runtime 工厂；childBaseline 按角色落定宿主模式，sandboxPolicy 仅复核当前 child 显式 override 的幂等性。
+  // 每次 apply 仍独立创建 agent runtime 工厂与模型缓存；childBaseline 按角色落定宿主模式，sandboxPolicy 仅复核当前 child 显式 override 的幂等性。
+  // 唯独派发通知表经 dispatchNoticeBusOf(host) 注入的是进程级共享 Map（跨 preset 实例可见）。
 
   // save_plan/save_probe 的合同、校验、渲染与单次落盘由 lib 工厂提供；此处仅保留注册与生命周期接线。
+  const dispatchNotices = dispatchNoticeBusOf(host)
   const runtimeLifecycle = createRuntimeLifecycle({
     defineSavePlan, defineSaveProbe, defineEditPlanDraft, isSubagentChild, isPlannerChild, toolSchemasOf,
+    dispatchNotices,
     isBootstrapPhase,
     isAnchoredBootstrapPhase: (agent) => isAnchoredContextGate(agent),
     schemasHasWriteTools, isRunCodeSubCall, runCodeDispatchCapText,
@@ -556,6 +560,7 @@ export function apply(ctx, config) {
         model: typeof model === 'string' ? model : '',
         effort: typeof effort === 'string' ? effort : '',
       })
+      if (notices.size > 32) notices.delete(notices.keys().next().value)
     } catch (error) {
       console.warn('extra-plan: 子代理派发通知登记失败（不阻断会话创建）：' + (error instanceof Error ? error.message : String(error)))
     }
@@ -981,8 +986,8 @@ export function apply(ctx, config) {
     const header = agent !== undefined && agent !== null && agent.session !== undefined && agent.session !== null ? agent.session.header : undefined
     const mainSessionId = header !== undefined && header !== null ? header.id : undefined
     if (typeof mainSessionId !== 'string' || mainSessionId === '') return decision
-    const pending = runtimeLifecycle.dispatchNotices.get(mainSessionId)
-    if (pending === undefined || pending.size === 0) return decision
+    let pending = runtimeLifecycle.dispatchNotices.get(mainSessionId)
+    if (pending === undefined) pending = new Map()
     if (!Array.isArray(decision.messages)) return decision
     let lease
     try {
@@ -992,6 +997,26 @@ export function apply(ctx, config) {
       if (!Array.isArray(events)) return decision
       let agentsService
       try { agentsService = serviceGetUncaught(host, SERVICES.agents) } catch (error) { agentsService = undefined }
+      try {
+        if (agentsService !== undefined && agentsService !== null && typeof agentsService.list === 'function') {
+          for (const child of agentsService.list()) {
+            const header = child !== undefined && child !== null && child.session !== undefined && child.session !== null ? child.session.header : undefined
+            if (header === undefined || header === null) continue
+            if (header.parentSession !== mainSessionId || header.origin !== 'subagent') continue
+            if (typeof header.id !== 'string' || header.id === '' || pending.has(header.id)) continue
+            const options = child.options !== undefined && child.options !== null ? child.options : {}
+            pending.set(header.id, {
+              role: dispatchNoticeRoleOf(child),
+              sessionId: header.id,
+              provider: typeof options.provider === 'string' ? options.provider : '',
+              model: typeof options.model === 'string' ? options.model : '',
+              effort: typeof options.reasoningEffort === 'string' ? options.reasoningEffort : '',
+            })
+          }
+        }
+      } catch (error) {
+        console.warn('extra-plan: 驻留子代理派发通知补齐失败（不阻断注入）：' + (error instanceof Error ? error.message : String(error)))
+      }
       const lines = []
       const consumed = []
       for (const [childId, entry] of [...pending.entries()]) {

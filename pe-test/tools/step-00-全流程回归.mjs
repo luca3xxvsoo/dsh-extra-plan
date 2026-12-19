@@ -923,6 +923,15 @@ check('DN11 decisions.dispatchNoticeMessage 与 planner-budget 严格同一绑�
 const DN_TEXT_FALLBACK = '子代理(child-session-002) 提供方:provider-x 模型:model-y 推理等级:默认'
 check('DN12 dispatchNoticeText entry.role 缺失 → 前缀回落子代理', dispatchNoticeText({ sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: '' }), DN_TEXT_FALLBACK)
 check('DN13 dispatchNoticeText entry.role 空串 → 前缀回落子代理', dispatchNoticeText({ role: '', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: 'high' }), '子代理(child-session-002) 提供方:provider-x 模型:model-y 推理等级:high')
+// DN14/DN15（新增）：dispatchNotices 可由 options 注入进程级共享 Map；未注入时仍各实例独立。
+const { createRuntimeLifecycle: createLifecycleForNoticeBus } = await import('../../lib/runtime-lifecycle.js')
+const dnSharedNotices = new Map()
+const dnLifecycleA = createLifecycleForNoticeBus({ dispatchNotices: dnSharedNotices })
+const dnLifecycleB = createLifecycleForNoticeBus({ dispatchNotices: dnSharedNotices })
+check('DN14 createRuntimeLifecycle 传入同一 Map → 两实例 dispatchNotices 与传入 Map 严格同一对象', dnLifecycleA.dispatchNotices === dnSharedNotices && dnLifecycleB.dispatchNotices === dnSharedNotices && dnLifecycleA.dispatchNotices === dnLifecycleB.dispatchNotices, true)
+const dnOwnA = createLifecycleForNoticeBus({})
+const dnOwnB = createLifecycleForNoticeBus({})
+check('DN15 不传 dispatchNotices → 两实例各自新建 Map 且互不相同', dnOwnA.dispatchNotices instanceof Map && dnOwnB.dispatchNotices instanceof Map && dnOwnA.dispatchNotices !== dnOwnB.dispatchNotices && dnOwnA.dispatchNotices !== dnSharedNotices && dnOwnB.dispatchNotices !== dnSharedNotices, true)
 
 // ── MR 系列:malformedRecovery direct-call cases ──
 // 全组用桩对象：桩 session.append 只记账、桩 agent.session.header.id 固定为 stub- 前缀且各例互不相同，

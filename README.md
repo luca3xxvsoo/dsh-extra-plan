@@ -41,6 +41,7 @@ dsh-extra-plan/
 │   │   ├── agent-identity.js                                 # 目标会话预设身份：读 agent.session.header.agentPreset 与 sessionQuery 观察租约的唯一出口
 │   │   ├── assembly.js                                       # 装配投影：PromptAssembly 形状与宿主 SDK 渲染入口的唯一读取点
 │   │   ├── contract.js                                       # 事件与会话 DTO 契约：形状真源与纯校验函数
+│   │   ├── dispatch-notice-bus.js                            # 派遣通知总线：跨 preset 共享的待通知表；模块级 WeakMap 以宿主 agents/loader 服务实例为键，host 外只拿到 Map
 │   │   ├── llm-message.js                                    # dsh-llm 消息构造的唯一出口：宿主消息工厂只在本文件引用
 │   │   ├── paths.js                                          # 宿主路径事实：profile 事实与 hostCapabilities 的唯一实现（纯路径规范化在 path-policy.js）
 │   │   ├── plugin-mount.js                                   # 插件挂载与宿主 fiber 形状的唯一真源（lib/host 之外不得直接触达 fiber）

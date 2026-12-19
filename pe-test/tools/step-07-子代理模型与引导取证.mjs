@@ -437,6 +437,7 @@ function provenanceRecordsOf(session) {
 function plannerMessagesOf(session) {
   const messages = []
   const budgetMessages = []
+  const dispatchNotices = []
   for (const item of session.events) {
     const data = dataOf(item.event)
     const source = sourceOf(data)
@@ -449,12 +450,18 @@ function plannerMessagesOf(session) {
     })
     const budgetBlocks = blocks.filter((block) => block.fragments.length > 0)
     if (budgetBlocks.length > 0) budgetMessages.push({ line: item.line, kind: source.kind, blocks: budgetBlocks })
-    if (pluginSource) continue
+    if (pluginSource) {
+      // 派发通知只由插件自有 source 产生：同块含提供方与推理等级两项标记才归入，独立于预算通知且不参与 suffix。
+      const noticeBlocks = blocks.filter((block) => block.text.includes('提供方:') && block.text.includes('推理等级:'))
+      if (noticeBlocks.length > 0) dispatchNotices.push({ line: item.line, kind: source.kind, blocks: noticeBlocks })
+      continue
+    }
     const eligibleBlocks = blocks.filter((block) => block.textExcludingBudget.trim() !== '')
     if (eligibleBlocks.length === 0) continue
     messages.push({ line: item.line, kind: source.kind, blocks: eligibleBlocks, event: item.event })
   }
   messages.budgetMessages = budgetMessages
+  messages.dispatchNotices = dispatchNotices
   return messages
 }
 
@@ -579,9 +586,11 @@ function printProvenanceEvidence(provenance) {
 }
 function printPlannerMessages(messages, first, exact) {
   const budgetMessages = Array.isArray(messages.budgetMessages) ? messages.budgetMessages : []
+  const dispatchNotices = Array.isArray(messages.dispatchNotices) ? messages.dispatchNotices : []
   if (output.mode !== 'full') {
     emitDetail('A43 planner message index count=' + messages.length)
     emitDetail('A43 budgetNotice index count=' + budgetMessages.length)
+    emitDetail('A45 dispatchNotice index count=' + dispatchNotices.length)
     for (const budgetMessage of budgetMessages) emitDetail('L' + budgetMessage.line + ' BUDGET-NOTICE kind=' + budgetMessage.kind + ' blocks=' + budgetMessage.blocks.map((block) => '[' + block.index + ']').join(','))
     if (first !== null) {
       const firstMessage = first.message
@@ -596,6 +605,14 @@ function printPlannerMessages(messages, first, exact) {
     for (const block of budgetMessage.blocks) {
       console.log('L' + budgetMessage.line + ' BUDGET-NOTICE kind=' + budgetMessage.kind + ' block[' + block.index + ']')
       for (const fragment of block.fragments) printFullText('budgetNotice fragment（完整；not suffix）', fragment)
+    }
+  }
+  console.log('--- dispatchNotice（索引与完整文本；not suffix） ---')
+  if (dispatchNotices.length === 0) console.log('(无 dispatchNotice)')
+  for (const dispatchNotice of dispatchNotices) {
+    for (const block of dispatchNotice.blocks) {
+      console.log('L' + dispatchNotice.line + ' DISPATCH-NOTICE kind=' + dispatchNotice.kind + ' block[' + block.index + ']')
+      printFullText('dispatchNotice（完整；not suffix）', block.text)
     }
   }
   console.log('--- planner user/agent-message（逐块完整；仅首个合格 text block参与 suffix 判定） ---')

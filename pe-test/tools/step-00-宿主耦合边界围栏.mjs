@@ -316,6 +316,7 @@ const BASELINE = {
       'lib/host/agent-identity.js': ['targetAgentPresetOf'],
       'lib/host/prune-state.js': ['pruneStateOf'],
       'lib/host/scope-registry.js': ['registerScope', 'rawScopeOf', 'rootTokenOf', 'rootOfToken'],
+      'lib/host/dispatch-notice-bus.js': ['dispatchNoticeBusOf'],
     },
     imports: {
       'lib/agent-runtime.js': ['lib/host/tools.js:toolSchemas', 'lib/host/tools.js:toolsServiceOf', 'lib/host/port.js:scopedPortOf'],
@@ -331,7 +332,7 @@ const BASELINE = {
       'lib/settings.js': ['lib/host/paths.js:settingsPathContext', 'lib/host/services.js:SERVICES', 'lib/host/services.js:appReadyOf', 'lib/host/services.js:serviceGet', 'lib/host/plugin-mount.js:bindPresentationPolicy', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/port.js:createHostPort', 'lib/host/prune-state.js:pruneStateOf', 'lib/host/schema.js:F', 'lib/host/schema.js:fieldOf', 'lib/host/schema.js:toHostSchema'],
       'lib/shell-mutation.js': ['lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
       'lib/usage-ledger.js': ['lib/host/usage-log.js:SESSION_LOG_FILE_NAME', 'lib/host/usage-log.js:SESSION_LOG_VERSION', 'lib/host/usage-log.js:USAGE_TOKEN_KEYS', 'lib/host/usage-log.js:emptySessionIdentityOf', 'lib/host/usage-log.js:firstFrameRangeWithin', 'lib/host/usage-log.js:firstFrameSessionOf', 'lib/host/usage-log.js:logLinesOf', 'lib/host/usage-log.js:parseSessionLogText', 'lib/host/usage-log.js:usageErrorLineOf'],
-      'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf', 'lib/host/tool-subset.js:createToolSubset', 'lib/host/tools.js:includeRegistry', 'lib/host/agent-identity.js:targetAgentPresetOf', 'lib/host/services.js:userQuestionsOf', 'lib/host/port.js:onCommittedStepEnd'],
+      'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf', 'lib/host/tool-subset.js:createToolSubset', 'lib/host/tools.js:includeRegistry', 'lib/host/agent-identity.js:targetAgentPresetOf', 'lib/host/services.js:userQuestionsOf', 'lib/host/port.js:onCommittedStepEnd', 'lib/host/dispatch-notice-bus.js:dispatchNoticeBusOf'],
       'lib/model-routing.js': ['lib/host/llm-message.js:userMessageOf'],
       'lib/preset-sync.js': ['lib/host/agent-preset.js:loadAgentPresetAdapter', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/services.js:SERVICES'],
     },
