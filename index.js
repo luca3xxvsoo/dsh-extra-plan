@@ -133,7 +133,7 @@ import { CORDIS_PRESENTATION_TOOLS, projectAssemblyForPresentation, renderFilter
 import { createSdkTextCache } from './lib/sdk-text-cache.js'
 import { createRuntimeLifecycle } from './lib/runtime-lifecycle.js'
 import { GATE_WORD_FIELDS, createGateRuntime } from './lib/gate-words.js'
-import { PROBER_PRESET_ID } from './lib/role-contract.js'
+import { PLANNER_PRESET_ID, EXECUTOR_PRESET_ID, REVIEWER_PRESET_ID, PROBER_PRESET_ID } from './lib/role-contract.js'
 import { createLiveConfig } from './lib/live-config.js'
 import { developerMessageOf } from './lib/host/llm-message.js'
 import { F, toHostSchema } from './lib/host/schema.js'
@@ -259,6 +259,18 @@ function sessionCwdOf(agent) {
   const session = agent !== undefined && agent !== null ? agent.session : undefined
   const header = session !== undefined && session !== null ? session.header : undefined
   return header !== undefined && header !== null && typeof header.cwd === 'string' ? header.cwd : ''
+}
+
+// 派发通知所用的角色名：只按子代理会话头部的预设身份映射，未知或缺失一律回落通用称呼。
+function dispatchNoticeRoleOf(agent) {
+  const session = agent !== undefined && agent !== null ? agent.session : undefined
+  const header = session !== undefined && session !== null ? session.header : undefined
+  const preset = header !== undefined && header !== null ? header.agentPreset : undefined
+  if (preset === PLANNER_PRESET_ID) return '规划者'
+  if (preset === EXECUTOR_PRESET_ID) return '执行者'
+  if (preset === REVIEWER_PRESET_ID) return '验收者'
+  if (preset === PROBER_PRESET_ID) return '探查者'
+  return '子代理'
 }
 
 const { prepareDiagnosticPath, appendDiagnostic, recordAgentError } = createRuntimeDiagnostics({
@@ -538,6 +550,7 @@ export function apply(ctx, config) {
         runtimeLifecycle.dispatchNotices.set(parentSession, notices)
       }
       notices.set(sessionId, {
+        role: dispatchNoticeRoleOf(agent),
         sessionId,
         provider: typeof provider === 'string' ? provider : '',
         model: typeof model === 'string' ? model : '',
@@ -979,7 +992,7 @@ export function apply(ctx, config) {
       if (!Array.isArray(events)) return decision
       let agentsService
       try { agentsService = serviceGetUncaught(host, SERVICES.agents) } catch (error) { agentsService = undefined }
-      const notices = []
+      const lines = []
       const consumed = []
       for (const [childId, entry] of [...pending.entries()]) {
         if (budgetReminderSent(events, dispatchNoticeMarker(childId))) {
@@ -1001,12 +1014,13 @@ export function apply(ctx, config) {
         } catch (error) {
           // 实时配置读取失败时沿用登记值，不阻断通知注入。
         }
-        notices.push(dispatchNoticeMessage(dispatchNoticeText({ sessionId: childId, provider, model, effort })))
+        lines.push(dispatchNoticeText({ role: entry.role, sessionId: childId, provider, model, effort }))
         consumed.push(childId)
       }
       for (const childId of consumed) pending.delete(childId)
-      if (notices.length === 0) return decision
-      return { ...decision, messages: [...decision.messages, ...notices] }
+      if (lines.length === 0) return decision
+      // 同一次 pre-step 的全部待通知只合成一条 user 消息，每个子代理一行（单条时无多余换行）。
+      return { ...decision, messages: [...decision.messages, dispatchNoticeMessage(lines.join('\n'))] }
     } finally {
       if (pending.size === 0 && runtimeLifecycle.dispatchNotices.get(mainSessionId) === pending) runtimeLifecycle.dispatchNotices.delete(mainSessionId)
       if (lease !== undefined && typeof lease[Symbol.dispose] === 'function') lease[Symbol.dispose]()
