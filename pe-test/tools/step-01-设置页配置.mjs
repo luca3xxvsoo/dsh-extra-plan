@@ -1234,7 +1234,7 @@ function uiFieldContractOk(rows, label) {
       if (trigger?.type !== 'button' || trigger.props['aria-expanded'] !== false || modelInput(row)?.type !== 'input' || walkTree(row.control).filter((node) => node?.type === 'input').length !== 1) return false
     } else if (EFFORT_KEYS.has(row.key)) {
       const trigger = modelTrigger(row)
-      if (trigger?.type !== 'button' || trigger.props['aria-expanded'] !== false || modelInput(row)?.type !== 'input' || modelInput(row)?.props?.readOnly !== true || walkTree(row.control).filter((node) => node?.type === 'input').length !== 1) return false
+      if (trigger?.type !== 'button' || trigger.props['aria-expanded'] !== false || modelInput(row)?.type !== 'input' || modelInput(row)?.props?.readOnly === true || walkTree(row.control).filter((node) => node?.type === 'input').length !== 1) return false
     } else if (row.key === 'plannerPromptSuffix') {
       if (row.control?.type !== 'textarea') return false
     } else if (row.key === 'exploreBudget' || row.key === 'modelProbeTimeoutSeconds') {
@@ -1256,7 +1256,7 @@ async function exerciseInteractiveControls(snapshot, label, options = {}) {
       modelOptions(rowOf(harness, row.key)).find((option) => option.children[0] === label).props.onClick()
     } else if (EFFORT_KEYS.has(row.key)) {
       await modelTrigger(rowOf(harness, row.key)).props.onClick()
-      const label = target[row.key] === 'high' ? 'High' : target[row.key] === 'low' ? 'Low' : String(target[row.key])
+      const label = target[row.key] === '' ? 'effortDefault' : String(target[row.key]).toLowerCase()
       modelOptions(rowOf(harness, row.key)).find((option) => option.children[0] === label).props.onClick()
     } else row.control.props.onChange({ target: { value: String(target[row.key]) } })
   }
@@ -1359,7 +1359,7 @@ await modelTrigger(rowOf(remoteCatalogContract, 'plannerModel')).props.onClick()
 check('RemoteResult 回包成功时列出目录模型而非误报不可用', isDeepStrictEqual(modelLabels(rowOf(remoteCatalogContract, 'plannerModel')), ['modelDefault', 'rc5-model']))
 
 const partial = { ...catalog(['z', 'a', ''], ['a', 'b']), failures: [{ id: 'bad' }] }
-const directoryReplies = [remoteOk(catalog()), remoteOk(partial), remoteOk(catalog(['new-model', 'b'])), remoteOk(catalog(['child-model'])), remoteOk(catalog())]
+const directoryReplies = [remoteOk(partial), remoteOk(catalog(['new-model', 'b'])), remoteOk(catalog(['child-model'])), remoteOk(catalog())]
 const directories = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => directoryReplies.shift() })
 showTab(directories, 'proSection')
 const plannerRow = () => rowOf(directories, 'plannerModel')
@@ -1367,14 +1367,14 @@ const otherRow = () => rowOf(directories, 'otherAgentModel')
 const valueOf = (row) => modelInput(row).props.value
 const statusOf = (row) => walkTree(row.control).find((node) => node?.props?.role === 'status')?.children[0]
 const inputText = (row, value) => modelInput(row).props.onChange({ target: { value } })
-check('进页预载力度目录后，模型下拉未展开不额外查询且保留已存 ID', valueOf(plannerRow()) === 'm' && directories.modelCatalogCalls === 1)
+check('进页不请求目录，模型下拉未展开不额外查询且保留已存 ID', valueOf(plannerRow()) === 'm' && directories.modelCatalogCalls === 0)
 await modelTrigger(plannerRow()).props.onClick()
 check('部分 provider 失败仍显示去重排序的 ID，不改原值', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'a', 'b', 'z']) && valueOf(plannerRow()) === 'm' && statusOf(plannerRow()) === undefined)
 modelInput(plannerRow()).props.onKeyDown(keyEvent('Escape'))
 await modelInput(plannerRow()).props.onKeyDown(keyEvent('ArrowDown'))
-check('键盘重开重新查询并显示新增 ID', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'b', 'new-model']) && directories.modelCatalogCalls === 3)
+check('键盘重开重新查询并显示新增 ID', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'b', 'new-model']) && directories.modelCatalogCalls === 2)
 await inputText(plannerRow(), 'NEW-MODEL')
-check('输入按 ID 忽略大小写筛选，读取不回写手填内容', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'new-model']) && valueOf(plannerRow()) === 'NEW-MODEL' && directories.modelCatalogCalls === 3)
+check('输入按 ID 忽略大小写筛选，读取不回写手填内容', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'new-model']) && valueOf(plannerRow()) === 'NEW-MODEL' && directories.modelCatalogCalls === 2)
 await inputText(plannerRow(), 'display-new-model')
 check('不匹配模型 name；无候选保留手填值', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault']) && valueOf(plannerRow()) === 'display-new-model')
 await inputText(plannerRow(), 'NEW-MODEL')
@@ -1384,7 +1384,7 @@ modelInput(plannerRow()).props.onKeyDown({ ...keyEvent('Enter'), nativeEvent: { 
 check('输入法合成中的 Enter 不选择、不保存', valueOf(plannerRow()) === 'NEW-MODEL' && modelInput(plannerRow()).props['aria-expanded'] === true && directories.calls.length === 0)
 modelOptions(plannerRow())[1].props.onClick()
 await modelTrigger(otherRow()).props.onClick()
-check('其他子代理下拉独立刷新，打开与选中不调用保存', directories.modelCatalogCalls === 4 && isDeepStrictEqual(modelLabels(otherRow()), ['modelDefault', 'child-model']) && directories.calls.length === 0)
+check('其他子代理下拉独立刷新，打开与选中不调用保存', directories.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(otherRow()), ['modelDefault', 'child-model']) && directories.calls.length === 0)
 modelOptions(otherRow())[1].props.onClick()
 await directories.renderDetail().button.props.onClick()
 check('选具体模型后只经原保存提交准确 ID', directories.calls.length === 1 && opValues(directories.calls[0]).plannerModel === 'new-model' && opValues(directories.calls[0]).otherAgentModel === 'child-model')
@@ -1429,8 +1429,6 @@ for (const key of MODEL_KEYS) {
   const replies = []
   const h = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => new Promise((resolve) => replies.push(resolve)) })
   showTab(h, 'proSection')
-  replies[0](remoteOk(catalog(['initial-model'])))
-  replies.length = 0
   const row = () => rowOf(h, key)
   const initial = valueOf(row())
   const focus = observeModelBlur(row, h)
@@ -1440,7 +1438,7 @@ for (const key of MODEL_KEYS) {
   const opening = inputClick()
   inputClick() // 同一份未重绘的 DOM handler，不只是依赖 React 状态刷新
   await modelInput(row()).props.onClick()
-  check(key + ' 首次文本点击打开，原 handler 和加载期连点都不重查', h.modelCatalogCalls === 2 && statusOf(row()) === 'loading' && valueOf(row()) === initial)
+  check(key + ' 首次文本点击打开，原 handler 和加载期连点都不重查', h.modelCatalogCalls === 1 && statusOf(row()) === 'loading' && valueOf(row()) === initial)
   replies[0](remoteOk(catalog(['gpt-6.2-sol', 'z-other'])))
   await opening
   check(key + ' 点文本框不按当前保存值预筛，显示完整目录', isDeepStrictEqual(modelLabels(row()), ['modelDefault', 'gpt-6.2-sol', 'z-other']))
@@ -1451,10 +1449,10 @@ for (const key of MODEL_KEYS) {
   modelInput(row()).props.onKeyDown(keyEvent('Enter'))
   check(key + ' 有活动项时 Enter 仍只失焦、收起、保留手填值且不保存', focus.count === 1 && valueOf(row()) === 'gpt-6.2' && modelInput(row()).props['aria-expanded'] === false && h.calls.length === 0)
   modelInput(row()).props.onKeyDown(keyEvent('Enter'))
-  check(key + ' 下拉已关闭时 Enter 也只失焦保值', focus.count === 2 && valueOf(row()) === 'gpt-6.2' && h.modelCatalogCalls === 2)
+  check(key + ' 下拉已关闭时 Enter 也只失焦保值', focus.count === 2 && valueOf(row()) === 'gpt-6.2' && h.modelCatalogCalls === 1)
   const pending = modelInput(row()).props.onClick()
   await inputText(row(), 'gpt-6.2')
-  check(key + ' 关后再点会刷新，手填重置候选活动状态', h.modelCatalogCalls === 3 && modelInput(row()).props['aria-activedescendant'] === undefined)
+  check(key + ' 关后再点会刷新，手填重置候选活动状态', h.modelCatalogCalls === 2 && modelInput(row()).props['aria-activedescendant'] === undefined)
   modelInput(row()).props.onKeyDown({ ...keyEvent('Enter'), nativeEvent: { isComposing: true } })
   check(key + ' 输入法 Enter 不会失焦或关掉还在加载的目录', focus.count === 2 && statusOf(row()) === 'loading' && valueOf(row()) === 'gpt-6.2')
   modelInput(row()).props.onKeyDown(keyEvent('Enter'))
@@ -1464,7 +1462,7 @@ for (const key of MODEL_KEYS) {
   const reloaded = modelInput(row()).props.onClick()
   replies[2](remoteOk(catalog(['fresh'])))
   await reloaded
-  check(key + ' 回车关闭后重开仍重新获取新目录', h.modelCatalogCalls === 4 && isDeepStrictEqual(modelLabels(row()), ['modelDefault', 'fresh']))
+  check(key + ' 回车关闭后重开仍重新获取新目录', h.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(row()), ['modelDefault', 'fresh']))
   focus.focus()
   await inputText(row(), 'Tab/Manual')
   const tab = focus.tab()
@@ -1598,11 +1596,9 @@ for (const key of MODEL_KEYS) {
 const resolveReplies = []
 const racing = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => new Promise((resolve) => resolveReplies.push(resolve)) })
 showTab(racing, 'proSection')
-resolveReplies[0](remoteOk(catalog(['initial-model'])))
-resolveReplies.length = 0
 const racingRow = () => rowOf(racing, 'plannerModel')
 const slow = inputText(racingRow(), 'custom/Model')
-check('键入首次展开，目录还在加载也可手填', racing.modelCatalogCalls === 2 && statusOf(racingRow()) === 'loading' && valueOf(racingRow()) === 'custom/Model')
+check('键入首次展开，目录还在加载也可手填', racing.modelCatalogCalls === 1 && statusOf(racingRow()) === 'loading' && valueOf(racingRow()) === 'custom/Model')
 await racing.renderDetail().button.props.onClick()
 check('目录挂起不阻塞保存，未确认手填退回进页值', racing.calls.length === 0 && valueOf(racingRow()) === values.plannerModel && modelInput(racingRow()).props['aria-expanded'] === false)
 resolveReplies[0](remoteOk(catalog(['late-after-save'])))
@@ -1616,7 +1612,7 @@ resolveReplies[2](remoteOk(catalog(['fresh'])))
 await fast
 resolveReplies[1](remoteOk(catalog(['stale'])))
 await escPending
-check('Esc 后旧回包不能覆盖新目录或已恢复的原值', racing.modelCatalogCalls === 4 && isDeepStrictEqual(modelLabels(racingRow()), ['modelDefault', 'fresh']) && valueOf(racingRow()) === values.plannerModel)
+check('Esc 后旧回包不能覆盖新目录或已恢复的原值', racing.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(racingRow()), ['modelDefault', 'fresh']) && valueOf(racingRow()) === values.plannerModel)
 modelInput(racingRow()).props.onKeyDown(keyEvent('Escape'))
 const afterUnmount = modelTrigger(racingRow()).props.onClick()
 showTab(racing, 'generalSection')
@@ -1661,14 +1657,14 @@ for (const key of ['plannerReasoningEffort', 'otherAgentReasoningEffort']) {
   check('只读时 ' + key + ' 输入与箭头都禁用，不查目录不改值', modelInput(readOnlyEffort).props.disabled === true && modelTrigger(readOnlyEffort).props.disabled === true && valueOf(rowOf(readOnly, key)) === values[key] && readOnly.modelCatalogCalls === catalogCallsBefore)
 }
 {
-  const effortDisplayCases = [['plannerReasoningEffort', 'High', 'high'], ['otherAgentReasoningEffort', 'Low', 'low']]
+  const effortDisplayCases = [['plannerReasoningEffort', 'high', 'high'], ['otherAgentReasoningEffort', 'low', 'low']]
   const effortDisplayed = []
   const effortDraftIds = []
   for (const [key, expectedLabel, expectedId] of effortDisplayCases) {
     await modelTrigger(rowOf(interactivePro.harness, key)).props.onClick()
     const shown = modelInput(rowOf(interactivePro.harness, key)).props
     const selected = modelOptions(rowOf(interactivePro.harness, key)).filter((option) => option.props['aria-selected'] === true).map((option) => option.props.key)
-    effortDisplayed.push(shown.value === expectedLabel && shown.readOnly === true && shown.placeholder === 'effortDefault')
+    effortDisplayed.push(shown.value === expectedLabel && shown.readOnly !== true && shown.placeholder === 'effortDefault')
     effortDraftIds.push(selected.length === 1 && selected[0] === expectedId)
     shown.onKeyDown(keyEvent('Escape'))
   }
@@ -1677,7 +1673,36 @@ for (const key of ['plannerReasoningEffort', 'otherAgentReasoningEffort']) {
     const props = modelInput(rowOf(readOnly, key)).props
     return props.value === '' && props.placeholder === 'effortDefault'
   })
-  check('推理等级选中后输入框显示 effort.name，草稿与提交仍为 effort.id，空值显示占位符 effortDefault', effortDisplayed.every(Boolean) && effortDraftIds.every(Boolean) && isDeepStrictEqual(submittedEfforts, { plannerReasoningEffort: 'high', otherAgentReasoningEffort: 'low' }) && emptyEffortsShowPlaceholder)
+  check('推理等级选中后输入框显示 effort.id（小写），草稿与提交仍为 effort.id，空值显示占位符 effortDefault', effortDisplayed.every(Boolean) && effortDraftIds.every(Boolean) && isDeepStrictEqual(submittedEfforts, { plannerReasoningEffort: 'high', otherAgentReasoningEffort: 'low' }) && emptyEffortsShowPlaceholder)
+}
+{
+  const effortValues = { ...values, plannerModel: 'm', otherAgentModel: 'child-model', plannerReasoningEffort: 'low', otherAgentReasoningEffort: 'high' }
+  for (const key of EFFORT_KEYS) {
+    const replies = []
+    const h = makeClientHarness({ ...readySnapshot, value: effortValues }, true, false, false, { modelCatalog: () => new Promise((resolve) => replies.push(resolve)) })
+    showTab(h, 'proSection')
+    const row = () => rowOf(h, key)
+    const original = effortValues[key]
+    const focus = observeModelBlur(row, h)
+    check(key + ' 进页保留已存 effort.id 且可编辑', valueOf(row()) === original && modelInput(row()).props.readOnly !== true)
+    const opening = modelTrigger(row()).props.onClick()
+    check(key + ' 展开请求目录 loading 时保留原值与默认项', h.modelCatalogCalls === 1 && statusOf(row()) === 'loading' && valueOf(row()) === original && isDeepStrictEqual(modelLabels(row()), ['effortDefault']))
+    replies[0](remoteOk(catalog(['m', 'child-model'])))
+    await opening
+    check(key + ' 目录就绪后显示 effort.id', isDeepStrictEqual(modelLabels(row()), ['effortDefault', 'low', 'high']) && statusOf(row()) === undefined)
+    await inputText(row(), 'L')
+    check(key + ' 键入筛选大小写不敏感：L 只留含 l 的 id', isDeepStrictEqual(modelLabels(row()), ['effortDefault', 'low']) && valueOf(row()) === 'L' && h.modelCatalogCalls === 1 && h.calls.length === 0)
+    modelInput(row()).props.onKeyDown(keyEvent('Escape'))
+    check(key + ' Esc 恢复已存 effort.id 且不保存', valueOf(row()) === original && modelInput(row()).props['aria-expanded'] === false && h.calls.length === 0)
+    focus.focus()
+    const typed = inputText(row(), 'H')
+    replies[1](remoteOk(catalog(['m', 'child-model'])))
+    await typed
+    check(key + ' 失焦前按 id 大小写不敏感筛选', isDeepStrictEqual(modelLabels(row()), ['effortDefault', 'high']) && valueOf(row()) === 'H' && h.modelCatalogCalls === 2)
+    focus.blur(null)
+    check(key + ' 失焦恢复已存 effort.id 而非手填筛选文本', valueOf(row()) === original && modelInput(row()).props['aria-expanded'] === false && h.calls.length === 0)
+    h.unmount()
+  }
 }
 if (readOnlyView !== undefined && readOnlyView.button !== undefined) await readOnlyView.button.props.onClick()
 check('V05 readonly 实际按钮禁用且不调用 mutate', readOnlyView !== undefined && readOnlyView.button.props.disabled === true && readOnly.calls.length === 0)

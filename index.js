@@ -124,7 +124,7 @@ import { createGateToolFactories } from './lib/extra-plan-gate-tool.js'
 import { RUNCODE_MUTATION_HINTS, codeMutationHints } from './lib/run-code-static.js'
 import { PWSH_MUTATION, BASH_MUTATION, PWSH_BARE_WORDS, BASH_BARE_WORDS, pwshCommandOf, bashCommandOf, pwshMutationMatches, bashMutationMatches } from './lib/shell-mutation.js'
 import { DEFAULT_SETTINGS } from './lib/preset-defaults.generated.js'
-import { toolCallCount, toolCallsSinceUser, withPlannerPromptSuffix, BUDGET_REMINDER_THRESHOLD, budgetNoticeText, withBudgetNotice, budgetReminderText, budgetReminderMessage, budgetReminderSent, budgetExhaustedReason, budgetExceeded, dispatchNoticeMarker, dispatchNoticeText, dispatchNoticeMessage } from './lib/planner-budget.js'
+import { toolCallCount, toolCallsSinceUser, withPlannerPromptSuffix, BUDGET_REMINDER_THRESHOLD, budgetNoticeText, withBudgetNotice, budgetReminderText, budgetReminderMessage, budgetReminderSent, budgetExhaustedReason, budgetExceeded, dispatchNoticeMarker, dispatchNoticeText, dispatchNoticeMessage, dispatchNoticeSent } from './lib/planner-budget.js'
 import { causeChainOf } from './lib/runtime-static.js'
 import { createAgentRuntime, isLiveDelegation } from './lib/agent-runtime.js'
 import { sessionEvents, isSubagentChild, observeSessionLeaseOf } from './lib/agent-session.js'
@@ -1005,12 +1005,19 @@ export function apply(ctx, config) {
             if (header.parentSession !== mainSessionId || header.origin !== 'subagent') continue
             if (typeof header.id !== 'string' || header.id === '' || pending.has(header.id)) continue
             const options = child.options !== undefined && child.options !== null ? child.options : {}
+            let current = {}
+            try {
+              const candidate = child.model !== undefined && child.model !== null && typeof child.model.current === 'function' ? child.model.current() : undefined
+              if (candidate !== undefined && candidate !== null && typeof candidate === 'object') current = candidate
+            } catch (error) {
+              current = {}
+            }
             pending.set(header.id, {
               role: dispatchNoticeRoleOf(child),
               sessionId: header.id,
-              provider: typeof options.provider === 'string' ? options.provider : '',
-              model: typeof options.model === 'string' ? options.model : '',
-              effort: typeof options.reasoningEffort === 'string' ? options.reasoningEffort : '',
+              provider: typeof current.provider === 'string' && current.provider !== '' ? current.provider : typeof options.provider === 'string' ? options.provider : '',
+              model: typeof current.model === 'string' && current.model !== '' ? current.model : typeof options.model === 'string' ? options.model : '',
+              effort: typeof current.reasoningEffort === 'string' && current.reasoningEffort !== '' ? current.reasoningEffort : typeof options.reasoningEffort === 'string' ? options.reasoningEffort : '',
             })
           }
         }
@@ -1020,7 +1027,7 @@ export function apply(ctx, config) {
       const lines = []
       const consumed = []
       for (const [childId, entry] of [...pending.entries()]) {
-        if (budgetReminderSent(events, dispatchNoticeMarker(childId))) {
+        if (dispatchNoticeSent(events, dispatchNoticeMarker(childId))) {
           consumed.push(childId)
           continue
         }
@@ -1029,6 +1036,16 @@ export function apply(ctx, config) {
         let effort = entry.effort
         try {
           const child = agentsService !== undefined && agentsService !== null && typeof agentsService.get === 'function' ? agentsService.get(childId) : undefined
+          try {
+            const current = child !== undefined && child !== null && child.model !== undefined && child.model !== null && typeof child.model.current === 'function' ? child.model.current() : undefined
+            if (current !== undefined && current !== null && typeof current === 'object') {
+              if (typeof current.provider === 'string' && current.provider !== '') provider = current.provider
+              if (typeof current.model === 'string' && current.model !== '') model = current.model
+              if (typeof current.reasoningEffort === 'string') effort = current.reasoningEffort
+            }
+          } catch (error) {
+            // 模型当前值读取失败时保持登记值，后续仍允许请求头快照覆盖。
+          }
           const childHeader = child !== undefined && child !== null && child.session !== undefined && child.session !== null && typeof child.session.requestHeader === 'function' ? child.session.requestHeader() : undefined
           const config = childHeader !== undefined && childHeader !== null && childHeader.config !== undefined && childHeader.config !== null ? childHeader.config : undefined
           if (config !== undefined) {

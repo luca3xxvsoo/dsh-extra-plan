@@ -932,6 +932,38 @@ check('DN14 createRuntimeLifecycle 传入同一 Map → 两实例 dispatchNotice
 const dnOwnA = createLifecycleForNoticeBus({})
 const dnOwnB = createLifecycleForNoticeBus({})
 check('DN15 不传 dispatchNotices → 两实例各自新建 Map 且互不相同', dnOwnA.dispatchNotices instanceof Map && dnOwnB.dispatchNotices instanceof Map && dnOwnA.dispatchNotices !== dnOwnB.dispatchNotices && dnOwnA.dispatchNotices !== dnSharedNotices && dnOwnB.dispatchNotices !== dnSharedNotices, true)
+// DN16/DN17（新增）：派发通知按全量历史去重，不复用预算提醒的锚点重置；同一稳定宿主 agents 原对象共享总线 Map。
+{
+  const { dispatchNoticeSent } = plannerBudget
+  const dnNoticeBeforeAnchor = [remEvent('派发通知 ' + DN_MARKER), umk('user')]
+  const dnNoticeWithoutAnchor = [remEvent('派发通知 ' + DN_MARKER)]
+  const dnNoticeWithoutMarker = [umk('user'), remEvent('普通用户消息')]
+  check('DN16 dispatchNoticeSent 全量去重：marker 位于锚点前或无锚点均命中，无 marker 返回 false', [
+    dispatchNoticeSent(dnNoticeBeforeAnchor, DN_MARKER),
+    dispatchNoticeSent(dnNoticeWithoutAnchor, DN_MARKER),
+    dispatchNoticeSent(dnNoticeWithoutMarker, DN_MARKER),
+    budgetReminderSent(dnNoticeBeforeAnchor, DN_MARKER),
+  ], [true, true, false, false])
+  const { createHostPort } = await import('../../lib/host/port.js')
+  const { dispatchNoticeBusOf } = await import('../../lib/host/dispatch-notice-bus.js')
+  const dnCordisOriginal = Symbol.for('cordis.original')
+  const dnAgentsTarget = { service: 'agents' }
+  const dnTraceableHostScope = {
+    get(name) {
+      if (name !== 'agents') return undefined
+      return new Proxy(dnAgentsTarget, {
+        get(target, key, receiver) {
+          if (key === dnCordisOriginal) return target
+          return Reflect.get(target, key, receiver)
+        },
+      })
+    },
+  }
+  const realPort = createHostPort(dnTraceableHostScope)
+  const dnBusFirst = dispatchNoticeBusOf(realPort)
+  const dnBusSecond = dispatchNoticeBusOf(realPort)
+  check('DN17 dispatchNoticeBusOf 共享：同一 port 连续两次返回同一 Map（traceable Proxy 解包稳定原对象）', dnBusFirst instanceof Map && dnBusSecond instanceof Map && dnBusFirst === dnBusSecond, true)
+}
 
 // ── MR 系列:malformedRecovery direct-call cases ──
 // 全组用桩对象：桩 session.append 只记账、桩 agent.session.header.id 固定为 stub- 前缀且各例互不相同，
