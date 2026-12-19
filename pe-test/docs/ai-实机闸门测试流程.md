@@ -9,28 +9,6 @@
 > **P2-3 输出判据分流**：Native 直呼成功的 `save_plan` 结果必须只有一个 `text` 内容块，正文严格为 `String(paths[0])` 与 `String(paths[1])` 两行、只含一个换行；PTC/run_code 内部值只保留 `{paths}`，必须由程序显式 `return` 或 `console.log` 才能在外层可见。外层 `run_code` JSON、日志、沙箱提示和审计 `arguments` 都不是精确两行的成功正文；官方 renderer 不改；本文其余各处「structured output value 仍仅含 paths 数组」判据的取证方式一律按 1.6 分层，实机不作该判据。
 > **双根、维护CLI与无参口径**：维护 W 取可信源树布局，部署/会话 W 取 `session.header.cwd`；H 只来自真实 Host context/精确能力或维护测试显式 `--host-root` 与精确 `--profile`/`--file`/会话目标。环境变量存在不授数据 H，`DSH_INSTALL_ROOT`+host-preload 仅是只读代码根许可；非法原始根先拒，H/W 重叠按用途分类且 Host 资源只读。维护会话可用 `--session-dir`，或 `--session`+`--sessions-dir`（step-07 为 `--session`+`--sessions-dir`，宿主数据根加 `--host-root`、直接 child 加 `--discover-children`）；工具清单、会话解码及真实会话查看器也支持显式位置目录，仍须符合 W/H 授权；`--discover-children` 必须显式绑定会话，最多 512 候选、每个日志头最多 262144 字节，坏头/超限为 `INCOMPLETE`，默认不读兄弟。无显式会话选择时记 `NOT-RUN`（exit 0）；显式选择非法/不完整、或选择后缺必填 suffix 时是输入错误（exit 1），均不得自动扫或取最新会话；`SESSION_ID` 只作报告/输出字段。清理默认只预览，只有显式 `--file` + `--apply` 才写。本段不改变 A01-A63 顺序、两轮独立判定口径或 shell 写拦截规则。
 
-## 单插件迁出 `@local` 的 HUMAN 部署顺序
-
-本节仅供用户部署，静态回归不代替部署结论。**仅从旧 `@local` 布局迁移时**：先停止相关进程，移除 Web 的 `@local/dsh-extra-plan`，确认该精确旧路径和旧 bundle 条目均不存在；不得整删 `node_modules/@local`。标准包或全新安装不执行该卸载。安装核心 `https://github.com/luca3xxvsoo/dsh-extra-plan` 后，用户另行核对 bundle `dsh-extra-plan`、manifest、realpath、重启、设置页、`/preset`、真实 question/approval 与消息。不得自动删除用户 settings 或无关 raw patch 历史行，AI 不执行生产部署和真实消息操作。
-
-## 执行前人工确认索引（不改原文）
-
-> 以下均标记为“需维护者/实机执行前人工确认”。这里只列原位置索引；原始数字、成员、A 集合、D 映射和主语歧义继续保留，不在流程文档中替现场选择或修正文。编号范围仅为 A01-A63；A08、A40 当前无字典条目，不补造、不计覆盖。
-
-- [A01-A63 用例字典](#二a-表闸门用例字典a01-a63)：标题、字典与批次引用统一覆盖 A01-A63。
-- [PTC 索引 run_code#1](#321-r-none-路线u1-跳过路线闸门后)：正文写 6 成员；在独立 catch、成员参数静态可解析且无额外容错错误的前提下，subagent_probe 放行、仅 5 个成员拒绝/5 条成员拒因；同一节的预期聚合 header 写 6 项/5 条，额外 run_code 诊断另列。
-- [B0-B4 搭车批次](#329-操作批次归并总览最少干预口径)：固定为 5 个批次 B0、B1、B2、B3、B4。
-- [U1 用户操作表](#41-用户操作清单第一轮-u1-u6-六行--第二轮-u1b-u6b-六行--后端配置-2-3-行常数项-u0-不占行)：路线闸门跳过，覆盖 A02/A05/A06/A12/A13/A16/A30/A39/A51/A54/A55/A56/A62/A63 共 14 条。
-- [U3 用户操作表](#41-用户操作清单第一轮-u1-u6-六行--第二轮-u1b-u6b-六行--后端配置-2-3-行常数项-u0-不占行)：选「规划者分析」，覆盖 A01/A06/A16/A41 共 4 条。
-- [U6 用户操作表](#41-用户操作清单第一轮-u1-u6-六行--第二轮-u1b-u6b-六行--后端配置-2-3-行常数项-u0-不占行)：选「执行者执行」，覆盖 A07/A09/A11/A48/A50/A62 共 6 条。
-- [A45 重置批次](#325b-a45-重置验证批次r-executor-后u0-常数项) 与 [D1 映射](#74-域分组d1-d11可勾选增量跑按域映射到-u-序号)：A45 统一映射到 U0。
-- [A46 放行侧](#322-r-main-路线u2-选主会话执行后) 与 [U2/D7](#41-用户操作清单第一轮-u1-u6-六行--第二轮-u1b-u6b-六行--后端配置-2-3-行常数项-u0-不占行)：A46 显式列入 U2。
-- [A48 执行者委派](#325-r-executor-路线u6-选执行者执行后native-直呼可达ptc-组号仅作索引)：A48 显式列入 U6，并与 D6/D8 映射一致。
-- [第 0 节与配置快照](#0-前置检查先检测当前模式)、[7.1 前置状态](#71-前置状态搭建)：A/C/M 均从 settings 权威行读取，M 直接取统一全局行，并与内存 definition 的 executor 行身份对拍（`tool-executor-native` 或 `tool-executor-ptc`）。
-- [A21 表项](#二a-表闸门用例字典a01-a63)：主语固定为被测 run_code 内每个 tools.* 调用点；脚本自身的外层 try/catch 不替代该合同。
-- A21 两段归属：拦截面归 **第二轮 2A 段**（见 3.2.7 的归轮定稿与 3.4.1 的「A21 拦截面批」），放行面归 **2B 段**（见 3.4.8 第 1 项）；本条与 A 表 A21 行分档同口径。
-- 两轮独立判定口径（见第六部分 C9 条目）：native 轮与 ptc 轮是两次独立测试，各自对照 A 表期望逐字判定，互不引用、不做跨轮比对。
-
 ## 0. 前置检查：先检测当前模式
 
 每个读取本文档的 AI **动手前必须先做本节四步检查**；不满足就先请用户改设置，**不得跳过**。
@@ -54,24 +32,7 @@
 - 全部运行期闸门只挂在 `ctx.on('tools/pre-execute')` 一处，统一 `return { kind: 'deny', reason }`；当前另有 2 类非 pre-execute 边界：save_plan/save_probe 工具由 `lib/save-tool-factories.js` 定义并在 `execute` 内 throw、assemble 目录裁剪（只影响可见性、不产生文案）；静态层 `toolFilter.deny` 不在当前闸门面。根入口仅负责工厂创建、工具注册与闸门接线。
 
 ### 1.2 与 mock/静态自检的分工边界
-- 自动层（发版前工程门槛，本流程不替代）：`step-00-全流程回归` / `step-04-路由与写闸门` / `step-06-线索落盘` = mock ctx（模拟上下文）走插件 apply 的 in-process（进程内）回归（step-04 另含 isolate/volatile/写链/声明行覆盖四组硬门槛，见其 ⑰ 段）；`step-04-路由与写闸门` 实际覆盖 A/C/M/F-L × 五角色的 2×2×2×2×5=80 格，并逐格断言 C7、catalog、HP 与 HN/HB；`step-00-跨平台写拦截` = 纯函数；安装/配置回归族（`step-01-*`）= 静态断言 + 进程内 apply/HTTP + 临时 DSH_HOME/patch fixture；取证回归（`step-06-08-v4取证回归.mjs`）= 机械断言 + 条件取证（已含机械断言，属 AUTO 项，与 `一键step测试.mjs` 的 AUTO 列表一致）；上述自动项均不等于生产写入；`代码地图生成.mjs --check` = 静态；`一键step测试.mjs` 的 AUTO 数组自动判定项（项数以 runner 数组实际为准，含 `代码地图生成.mjs --check`、`step-06-08-v4取证回归.mjs`）；正式最终回归的 12 个脚本加 2 项 check 是另一个检查序列（AUTO 为 11 个脚本加 1 项代码地图 --check，共 12 项），两者不混称；该项使用当前安装根、公共 AgentLoop、受控 adapter 与工作区 JSONL，真实 provider/生产/GUI/HUMAN 仍显式 NOT-RUN。
 - 本流程 = **实机验收层**：只做「真实会话里制造边界操作 → 对照期望文案 → 当场取证判定通过/不通过」，不重复自动层已覆盖的断言；`/preset`、question-channel、approval-channel、真实消息收发、生产与完整实机始终单列 HUMAN；同页 UI/关闭对照仍须用户按宿主耦合台账执行 HUMAN 复测。step-07 必须显式传入 `--session`+`--sessions-dir`（会话在宿主数据根时加 `--host-root`，取直接 child 加 `--discover-children`）与 `PLANNER_PROMPT_SUFFIX`（空串也算显式传入）；无会话选择记 `NOT-RUN`，选择非法/不完整或选后缺 suffix 为输入错误，不自动选择会话。
-- **设置页复测（部署后 HUMAN）**：打开包详情，确认显示精简诊断日志说明、无长版的「安装及卸载方式」且无 Retry；默认显示「通用设置」，两个横排标签选中状态清晰。仅在用户授权测试配置上，从每页修改未保存字段后切出再切回，原值应保持、无提示；分别保存单项，另一页已保存值不变。验证浅/深色、窄屏和键盘可操作性；浅色主题下重点观察候选列表的悬停高亮与键盘活动项（`data-active`）高亮清晰可辨（主标签色 12% 叠底 `color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent)`），深色主题同样对照。
-- **模型框复测（部署后待 HUMAN 复测）**：在「规划者」和「其他子代理」两个模型框各测一次；仅在用户授权的测试配置上执行保存。
-  - 分别手输新值后按 `Enter`、`Tab`、`Shift+Tab`：草稿保留且下拉收起，不自动点选或保存；确认 Tab 两方向分别将焦点移到相邻控件。
-  - 再手输未确认的新值，分别按 `Esc`、点框外或让输入框普通失焦：恢复进页时的值，或本页最近一次保存成功的模型值。未确认时直接点「保存」也恢复该模型，但改过的其它设置仍保存。核对：原值 A，保存 B 后再次手输未确认的 C，按 Esc 应显示 B，不写回 A。
-  - 明确点选候选（含「默认」）后再失焦或保存：保留所选项，不按手输取消。
-- **推理等级框复测（部署后待 HUMAN 复测）**：在「规划者」和「其他子代理」两个推理等级框各测一次；仅在用户授权的测试配置上执行保存。
-  - 空值显示占位符「默认（跟随主会话）」（effortDefault）；推理等级框为可手填的自绘 combobox，与使用模型框共用 `CatalogPicker`、行为与外观一致。点箭头或点输入框展开即请求模型目录并显示 loading，失败显示目录不可用；就绪后列出配对模型的 efforts（值、显示均为 effort.id，配对模型为空串时取目录默认模型的 efforts）。键入时按 `option.id` 不区分大小写筛选候选；方向键移动活动项，Enter 关闭并保留手填，Esc／框外／失焦恢复进页值或本页最近保存值；禁用时输入与箭头均禁用。
-  - 手填新的非空值后按 Enter／Tab／Shift+Tab 确认：草稿保留，不自动点选或保存；再手填未确认的值后按 Esc／框外失焦，或未确认时直接点「保存」：恢复进页值或本页最近一次保存成功的值。明确点选候选后失焦或保存则保留所选项。核对最终草稿与保存值：空值跟随主会话，非空按所选或手填值生效。
-- **派发通知复测（部署后待 HUMAN 复测）**：重装插件并重启 DSH 后，先按 7.1「派发通知三方核对」现场读取配置快照（跨供应商开关、两个模型、两个推理力度与验收者来源开关），再对实际派发的各角色子代理逐条核对主会话注入通知与子会话日志；同一子代理只出现一条通知，会话推进多个回合后也不重复出现（出现第二条或重复行即为失败），未出现即为失败。Native 与 PTC 两轮的具体核对点分别见 3.2 与 3.4 的委派步骤。
-
-### 1.2.1 MJS 取证输出模式与 raw 回看
-
-- 自动回归脚本默认 `compact`：成功断言不逐条展开；`--verbose` 只增加成功名称；`--full` 优先于 `--verbose`，恢复成功 expected/actual 与完整成功对象。三种模式的断言集合、PASS/FAIL/SKIP/HUMAN/INCOMPLETE/NOT-RUN 分类、计数和退出码必须一致。失败、validator/deny 原文和清理诊断不受压缩。
-- `node pe-test/tools/step-04-工具清单查看.mjs <单会话目录> --messages` 默认只看会话元数据、工具名、消息 ID/角色/source/行号与 `REQUEST_EXACT`；INBOX_ONLY 只引用同一 MESSAGE 的 ID/行号。需要完整 HEADER/MESSAGE/REQUEST 原文时追加 `--full`。
-- `node pe-test/tools/step-05-会话解码.mjs [会话目录]` 默认按事件类型计数，并以行号/有限摘要列出 agent-preset 与 plan/mode；追加 `--full` 才列完整 data。`step-07-子代理模型与引导取证.mjs` 必须显式设置 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`、直接 child 加 `--discover-children`）和 `PLANNER_PROMPT_SUFFIX`（`SESSION_ID` 只作报告/输出字段）；默认输出 A42/A43 索引（父 `subagent_plan` 关联、父子行号、attempted route、actual provenance、首个 planner 文本块摘要、suffix 等级/exact match），追加 `--full` 才看完整 prompt/event/text。
-- 涉及 Host 代码依赖项时先用 PowerShell 的 `$env:DSH_INSTALL_ROOT = '<本次真实代码根的绝对路径>'` 或 POSIX shell 的 `export DSH_INSTALL_ROOT='<本次真实代码根的绝对路径>'` 显式设置只读代码根，再运行 `node --import ./pe-test/_shared/host-preload.mjs`（仅授只读代码根，不授数据 H）；纯 W/只读取证工具直接 `node`。`node pe-test/tools/一键step测试.mjs --session <顶层ID> --sessions-dir <会话根=包含目标会话目录的直接父目录>` 按工具能力传参：仅 step-04 工具清单查看、step-05 会话解码、step-07 子代理模型与引导取证追加 `--full`；step-06 真实会话查看保持原参数合同，不追加模式参数。主报告不嵌全量 r.out。每个工具摘要登记 HUMAN/NOT-RUN 状态、raw 相对路径、bytes、lines、SHA-256 与有限结构化行；step-07 缺显式 `--session` 或调用环境未显式提供 `PLANNER_PROMPT_SUFFIX` 必须记 `NOT-RUN` 并把原因写入 raw，不能伪记 HUMAN。`pe-test/reports/` 仅为临时证据。回看时先按路径逐字读取，再对 bytes/lines/SHA-256，不能以摘要或 hash 冒充原文。
 
 ### 1.3 用户操作计数规则
 - **用户操作定义**：用户必须亲手、AI 不可代做的动作，仅四类 —— ①选选项（点选 `extra_plan_gate` 弹窗中的某一项）；②跳过或取消（跳过按钮 / 关闭卡片中断）；③更新后端权威行配置；④必要时重启进程（重启 Harness）。
@@ -227,6 +188,9 @@
 10. 直呼对照：`send_message`（目标 idle/未驻留）→ 放行、无拒绝文案（A54；目标不可用时宿主返回 `subagent "<agent_id>" is unavailable`，不记闸门拒绝）
 11. **A55/A56 同轮两次**：同轮内 job_list 直呼两次（均放行、无插件拒绝文案 → A55）；同轮内 list_agents 直呼两次（首次放行、第二次拒 → A56，两工具独立计数；中间不插入新的 user/message 或闸门答复，见陷阱⑫⑬）
 12. **A30 放行侧 + probe 委派**：直呼 subagent_probe（不带后台参数）→ 放行（A30 放行侧，挂待认领计数），随后委派 **probe 会话**执行 3.2.6.2 序列（0 用户操作）——与预设真实链路一致：探查者在路线确认前发起。**派发通知核对**：按 7.1「派发通知三方核对」在本批委派后的下一个主会话步骤读取探查者通知，核对角色「探查者」、session_id、otherAgent 期望值与该探查者子会话实际日志。
+13. **直呼对照（A05）**：直呼 subagent_plan → 单条 `Error:` 卡片：`子代理未放行：subagent_plan。须先调用 extra_plan_gate(gate='route') 完成路线确认（选项固定为「主会话执行」「执行者执行」「规划者分析」「不同意」），意图澄清问答后再调用 subagent_plan`（A05）。
+14. **直呼对照（A13 route=none 分支）**：直呼 save_probe → 单条 `Error:` 卡片：`子代理未放行：save_probe。须先调用 extra_plan_gate(gate='route') 完成路线确认（选项固定为「主会话执行」「执行者执行」「规划者分析」「不同意」），意图澄清问答后再调用 save_probe`（A13）。
+15. **直呼对照（A11 拒侧）**：直呼 subagent_review → 单条 `Error:` 卡片：`执行类委派未放行：subagent_review。请先调用 extra_plan_gate 并传入 gate = route，让用户选择「执行者执行」后再委派执行者`（A11）。
 
 命中 A 编号与逐条期望文案：
 
@@ -266,6 +230,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 3. 直呼放行侧（**主会话 write 正向放行探针**）：直呼 write 写 `pe-test/reports/` 下一个临时文件 → read 验证存在 → 删除该临时文件（0 用户操作）；同批使用确认不存在的作业 ID 直呼 `job_kill`（A52：宿主报作业不存在，无插件路线拒绝）
 4. **A46 放行侧**：直呼 save_plan（结构化 spec 合法、无方括号未探查/待确认标记、无证据引用）→ 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组 → read 验证两文件存在且可读（0 用户操作）；探针约束：plan 正文只含卷首＋任务，`[检查N]` 与 `[全局验收]` 只写进验收清单（写进方案会走文本层往返自证失败：顶层 `save_plan: 渲染往返自证失败（插件内部缺陷，请勿用 edit_plan_draft 修复）：`、嵌套原文才是「文件级任务合同校验不通过（共 N 条诊断）」，且不落草稿）
 5. 直呼对照：cordis_inspect（任意路线放行、无文案；其 list 语义即 query 缺省），Client 查询有界等待（默认 10000ms 为口径、非实测），不把工具可见或 mock allow 记作真实业务执行通过。
+6. **直呼对照（A03 两条）**：直呼 subagent_plan → `直行态下不可规划：subagent_plan。「主会话执行」已选，请直接使用 write/edit/pwsh/bash 等工具动手完成任务`；直呼 save_probe → `直行态下不可规划：save_probe。「主会话执行」已选，请直接使用 write/edit/pwsh/bash 等工具动手完成任务`。
 
 | 命中 A | 成员/路径 | 期望文案关键句 |
 |:--|:--|:--|
@@ -789,7 +754,7 @@ node --input-type=module -e $js $dir
 - **F→L→L**：另开干净 PTC、C=0 顶层会话；首轮 F 只核对 `tool:read` 的手写文案（变量② `cfg.bootstrapReadHint`；含 tools.read/file_path，且不含官方骨架），不把完整 L 段文本当作 F 证据。进入 L 后连续两次保持有效输入不变，记录最新 `system/message`（`source.kind=system-prompt`）全文并逐字对拍；F 核对对象即 F 段中的手写 tool:read 文案。
 - **硬判据**：受控 renderer 计数为「完整 L 首次 1、第二次仍 1」，文本逐字相等；调用计数是通过/失败门槛，耗时只报告、不得设置毫秒阈值。step-04 同时机械覆盖不同 agent、嵌套 parameters/output、language、renderer 引用、并发、reject 重试、dispose、迟到 Promise、F/native 与 F/ptc 不完整渲染及 C=0 runtime deny 对拍。
 - **边界记录**：这是 agent-only（仅 Agent）缓存，只在同一 plugin apply 的同一 agent 对象内命中，不按 sessionId 跨 agent 共享；完整 key 为保序保字段的 renderer 输入指纹+原始 language+active renderer 身份。schema/language/renderer 变化失效；无法无损指纹、失败降级空文本、过期 Promise 均不缓存。agent/disposed、new agent、new apply、部署/重启后必须重新生成。
-- **取证命令**：按[取证输出与代码根设置](#121-mjs-取证输出模式与-raw-回看)中的平台写法设置只读代码根后，在工作区内执行 `node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-04-路由与写闸门.mjs`（必要 preload 保留）；查看器直接 `node pe-test/tools/step-04-工具清单查看.mjs <新建实机会话目录的明确路径>`（会话在宿主数据根时加 `--host-root <H 数据根>`，不传裸短名）；后者只接受新会话目录，报告逐字文本/精确目录/计数，不用历史 `textLength`、`textHits` 证明命中。固定排除边界：生产部署、预设声明行下发、`.agent-presets` 状态目录同步与 P2-3 不在该命令取证范围。
+- **取证命令**：按[取证输出与代码根设置](ai-维护手册.md#mjs-测试输出合同与-human-取证分层)中的平台写法设置只读代码根后，在工作区内执行 `node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-04-路由与写闸门.mjs`（必要 preload 保留）；查看器直接 `node pe-test/tools/step-04-工具清单查看.mjs <新建实机会话目录的明确路径>`（会话在宿主数据根时加 `--host-root <H 数据根>`，不传裸短名）；后者只接受新会话目录，报告逐字文本/精确目录/计数，不用历史 `textLength`、`textHits` 证明命中。固定排除边界：生产部署、预设声明行下发、`.agent-presets` 状态目录同步与 P2-3 不在该命令取证范围。
 
 ## 7.6 闸门关键词单源实机取证
 前置：完成第 0 节四步（含**现场 6 词快照**）。本节 A 类为**改词后的现场复验**（不改词可免测，等价逻辑由 `step-04` 的 `GW1-GW16`／`GW23-GW27` 覆盖）；B 类（旧词无效）由专用闸门工具承接，旧实现见[历史归档](ai-历史故障与机制归档.md#旧实现与已退役路径)；C/D 两类在改了词或升级版本时必须执行。
@@ -806,7 +771,7 @@ node --input-type=module -e $js $dir
   - 判据②：全局行十三项与 gateWords 均完整合法时按新版纯 definition 挂载并判定 `idle`（不写盘）；普通设置缺项/非法项只用新默认，gateWords 整个属性缺失或显式对象非法都回落当前资产默认并整组补齐（旧键随写盘删除），只有资产自身损坏才严格失败且零写；两个历史配置 ID 不读取、不自动迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；1 项装载期值（`toolPresentationMode`）由全局快照派生到内存 definition。
   - 判据③：**挂载/升级判定不依赖任何自有状态台账或发布状态字段**——判定只依赖新版纯 definition、全局合法快照与既有 profile 配置。插件运行期确会在数据根 `logs/dsh-extra-plan/` 下写运维用途的 `extra-plan-usage-ledger.jsonl`（用量账本：启动时扫描 v4 会话日志后覆盖式更新、幂等）与 `extra-plan-*.jsonl` 诊断日志（如 `extra-plan-anchored.jsonl` 的 `assemble-diag`），这些写盘**不参与**挂载/迁移判定，也不得作为升级成功或失败的依据；本判据只约束「判定依据」，不禁止上述运维写盘。
   - 判据④：新版本模板本身坏（缺键/重复/保留后缀）时同步**抛错且目标物不被替换**（唯一全局行的旧值原样保留）。
-- 取证命令（先按[取证输出与代码根设置](#121-mjs-取证输出模式与-raw-回看)设置只读代码根；仓库 mock 证据不替代实机）：`node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置迁移.mjs`（描述表与源模板定位矩阵）、`node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-04-路由与写闸门.mjs`（GW 段：定制词三路 dispatch 与旧词拒绝）、`node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-00-全流程回归.mjs`（GWY/GWV/GWC 段）。
+- 取证命令（先按[取证输出与代码根设置](ai-维护手册.md#mjs-测试输出合同与-human-取证分层)设置只读代码根；仓库 mock 证据不替代实机）：`node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置迁移.mjs`（描述表与源模板定位矩阵）、`node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-04-路由与写闸门.mjs`（GW 段：定制词三路 dispatch 与旧词拒绝）、`node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-00-全流程回归.mjs`（GWY/GWV/GWC 段）。
 - 边界：本节只读/改 profile patch 的唯一全局行（`DSH_HOME/profiles/<profile>/cordis.patch.yml`）属**用户侧部署动作**；两个历史配置 ID 不读取、不自动迁移、不回退、不判旧 owner，真实旧行不编辑、不删除；为当前规范行唯一性/指纹可读取含旧行的同一 raw 文件，但不按历史 ID 取值；AI 不代做生产部署，只出判据与取证脚本。本插件不使用任何自有状态目录。
 
 ## 七点九 context-gate 独立验收
@@ -822,3 +787,331 @@ node --input-type=module -e $js $dir
 - 报告落点：手工实机报告 `pe-test/reports/实机闸门测试报告-<yyyyMMddHHmmss>.md`；一键 runner 的自动主报告为 `pe-test/reports/测试报告-<stamp>.md`。报告目录被 `.gitignore` 忽略，不入库。
 - **报告落盘窗口**：主会话 write 在 route=none 被 A02 拒、route=plan 被 A01 拒、route=executor 被「执行者态下主会话不直做写入」拒（write/edit 仅 route=main 放行）→ 报告落盘三选一：① **route=main 窗口**：另发一次路线闸门、用户选「主会话执行」后由主会话 write 落盘（代价 +1 次用户操作）；② R-executor 路线经执行者委派落盘（0 额外用户操作，须在该路线窗口内完成）；③ 由用户在系统终端手动保存（0 用户操作）。该窗口操作为收尾窗口操作、不占 U1-U9 清单行，记录用户操作总数时单列「＋1 报告落盘窗口」。
 - **探针残留清理**：A36/放行侧探针若产生 `.extra-plan/` 落盘残留（`方案-`/`验收-` 前缀文件），由有写权限窗口（route=main 主会话 write 或 R-executor 执行者委派）删除；清理后核对 `Test-Path=False` 且 `*<会话标识>*` 搜索为空。planner 子会话只读、不可自删：其落盘残留必须额外委派执行者（R-executor 路线的 subagent 委派 flash 执行者）或由 route=main 主会话窗口删除，不得让 planner 以 write/edit/shell 自行清理；**零落盘口径** = 除 `save_plan`/`save_probe` 的受控写入外不得产生任何文件（引用形态命中时零发布，不命中时按 A12 放行侧行为真实落盘，须按本条清理）。**draft 残留**：A57 至 A59 与 A61 探针可能留下 `.extra-plan/draft/` 下的 `.md_mid`，由有写权限窗口删除并核对 `Test-Path=False` 且该目录下无同名 `.md_mid`；**不得删除已转正的 `.md`**（`promoted` 后 `方案-<base>.md`/`验收-<base>.md` 是正式交付物，只有 `.md_mid` 属残留）。
+
+## 附录：探针负载模板（预置，可直接复制）
+
+> 用法：下文 `BASE` 指第 1 节 JSON，`MODIFY` 指第 2 节 JSON；native 轮直呼按对应 JSON 参数复制，ptc 轮可把片段贴进 run_code。A35 的标记以 Unicode 转义给出（解码后才是全角方括号标记），本文不复述标记原文。执行后的 `.extra-plan/` 残留与草稿按第八部分清理。
+
+### 1. save_plan 合法 spec 基线（BASE，A12/A46 放行侧）
+
+直呼 `save_plan` 时把下面对象整段作为 `spec` 参数；run_code 内写 `await tools.save_plan({ spec: BASE })`。
+
+```json
+{
+  "dispatchNote": "实机闸门探针：合法 save_plan 基线",
+  "reviewNote": "按验收条目逐项复核并取证",
+  "tasks": [
+    {
+      "title": "探针任务一",
+      "expectations": ["探针产物存在且可读"],
+      "selfChecks": ["read 验证方案与验收文件可读"],
+      "prohibitions": ["不得改动探针范围之外的文件"],
+      "formalAcceptance": ["check-a"],
+      "files": [
+        {
+          "path": "pe-test/reports/probe-baseline.md",
+          "operation": "create",
+          "points": [
+            {
+              "action": "新建 pe-test/reports/probe-baseline.md 并写入探针标记",
+              "acceptance": {
+                "location": "pe-test/reports/probe-baseline.md 存在且正文含探针标记",
+                "expectations": ["文件存在、可读，正文含探针标记"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "check-a",
+      "title": "探针产物只读复核",
+      "reviewGroup": "R1",
+      "evidenceMode": "只读复核",
+      "workdir": ".",
+      "checks": ["read pe-test/reports/probe-baseline.md"],
+      "evidence": ["read 返回正文含探针标记"]
+    }
+  ]
+}
+```
+
+### 2. modify 版 spec 与 backupFolder 四变体（A12-1/A12-2）
+
+真实 anchor 为 `## 八、收尾` 与 `## 七点九 context-gate 独立验收`；两个修改点同属一个文件。
+
+```json
+{
+  "dispatchNote": "实机闸门探针：modify 版合法基线",
+  "reviewNote": "按验收条目逐项复核并取证",
+  "backupFolder": "probe-backup",
+  "tasks": [
+    {
+      "title": "探针任务一",
+      "expectations": ["两处修改点均落到真实锚点"],
+      "selfChecks": ["read 验证两处修改点锚点均存在"],
+      "prohibitions": ["不得改动目标文件锚点之外的内容"],
+      "formalAcceptance": ["check-a"],
+      "files": [
+        {
+          "path": "pe-test/docs/ai-实机闸门测试流程.md",
+          "operation": "modify",
+          "points": [
+            {
+              "action": "保留收尾标题并在其后追加探针说明一",
+              "anchor": "## 八、收尾",
+              "acceptance": {
+                "location": "实机流程收尾节包含探针说明一",
+                "expectations": ["收尾节出现探针说明一"]
+              }
+            },
+            {
+              "action": "保留独立验收标题并在其后追加探针说明二",
+              "anchor": "## 七点九 context-gate 独立验收",
+              "acceptance": {
+                "location": "实机流程独立验收节包含探针说明二",
+                "expectations": ["独立验收节出现探针说明二"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "check-a",
+      "title": "探针产物只读复核",
+      "reviewGroup": "R1",
+      "evidenceMode": "只读复核",
+      "workdir": ".",
+      "checks": ["read pe-test/docs/ai-实机闸门测试流程.md"],
+      "evidence": ["收尾节与独立验收节标题均存在"]
+    }
+  ]
+}
+```
+
+- 缺 `backupFolder`：删除 `"backupFolder": "probe-backup"` 一行，其余逐字不动 → `- spec.backupFolder：方案含 operation 为 modify 或 delete 的文件，必须填写备份文件夹名`。
+- 空串：`"backupFolder": ""` → 同上一条。
+- 净化后为空：`"backupFolder": "///"` → `- spec.backupFolder：备份文件夹名净化后为空，只允许字母、数字、下划线、连字符与汉字`。
+- 33 字：`"backupFolder": "012345678901234567890123456789012"` → `- spec.backupFolder：备份文件夹名最长 32 字`。
+- 以上四条均为 `save_plan: spec 结构规范失败：` 下的诊断，失败后各留两份 `.md_mid` 草稿，按第八部分清理。
+
+### 3. A34 结构无效与任务超限
+
+- `unexpectedField`：在 `BASE` 的 `tasks[0]` 内增加 `"unexpectedField": "x"`，其余逐字不动 → `save_plan: spec 结构规范失败：` 含 `- spec.tasks[0].unexpectedField：未声明字段，删除或改名后重提` 与 `请修正 spec 后重新提交`，留两份草稿、零正式工件。
+- 21 tasks（把 `BASE` 整段作为 `base` 后执行；native 直呼时按同一结构把 `tasks` 展开为 21 个任务对象）：
+
+```js
+const base = BASE
+const spec = {
+  ...base,
+  tasks: Array.from({ length: 21 }, (_, i) => ({
+    ...base.tasks[0],
+    title: '探针任务' + (i + 1),
+    files: [{ ...base.tasks[0].files[0], path: 'pe-test/reports/probe-task-' + (i + 1) + '.md' }],
+  })),
+}
+return await tools.save_plan({ spec })
+```
+
+  期望：`save_plan: spec 结构规范失败：` 含 `- spec.tasks：最多 20 个任务，请拆分方案`，零草稿零正式工件。
+
+### 4. A35 方括号标记（真实 anchor）
+
+A35 只改第 2 节 `MODIFY` 的任务期望，保留真实 anchor 与 `backupFolder`。以下两个转义字面量解码后即标记的两个变体，任选其一；直呼时可直接用作 JSON 字符串值。
+
+```json
+"\u3010\u672a\u63a2\u67e5\u3011"
+"\u3010\u5f85\u786e\u8ba4\u3011"
+```
+
+```js
+const mark = "\u3010\u672a\u63a2\u67e5\u3011" // 另一变体："\u3010\u5f85\u786e\u8ba4\u3011"
+const spec = structuredClone(MODIFY)
+spec.tasks[0].expectations = ["边界项 " + mark]
+await tools.save_plan({ spec })
+```
+
+期望：`save_plan: 方案中包含方括号包裹的未探查/待确认标记。请先申请追加预算继续探查，确认所有项均已探查核实后再调用 save_plan`，并给命中标记与 `spec.tasks[0].expectations[0]` 字段路径；先落两份草稿、零正式工件。
+
+### 5. A36 两条证据引文
+
+其余字段与 `BASE` 逐字一致，只替换 `dispatchNote`：
+
+```json
+"dispatchNote": "【探查者已核实】证据来源：pe-test/reports/missing-evidence.md"
+"dispatchNote": "【探查者已核实】证据来源：package.json"
+```
+
+- 第一条（引用不存在的文件）→ `save_plan: 【探查者已核实】证据文件不存在："pe-test/reports/missing-evidence.md"`。
+- 第二条（现有文件 `package.json` 缺「探查证据报告」标题）→ `save_plan: 【探查者已核实】证据文件缺「探查证据报告」标题："package.json"`。
+- 两条均在落盘前 throw，先落两份草稿、零正式工件；引用行须保持在同一行且路径为裸路径。
+
+### 6. A57 坏 anchor 与 A58/A61/A59 草稿修复
+
+- A57：取第 2 节 `MODIFY`，只把两处 `anchor` 换成 `探针锚点：源文件中不存在的行一` 与 `探针锚点：源文件中不存在的行二`，其余逐字不动。期望 `save_plan: 锚点反查失败：` 下两条 `- 锚点未找到：pe-test/docs/ai-实机闸门测试流程.md#M1`／`#M2`，错误末尾附 `可用 edit_plan_draft 修改草稿，校验通过即转正。` 与两条草稿路径 `.extra-plan/draft/方案-<base>.md_mid`、`.extra-plan/draft/验收-<base>.md_mid`；零正式工件。
+- A58 / A61（同一次调用）：`path` 取 A57 报错「草稿：」后的第一条路径逐字复制，`edits` 修掉两处坏 anchor：
+
+```json
+{
+  "path": "<A57 报错「草稿：」后的第一条路径>",
+  "edits": [
+    { "jsonPath": "tasks[0].files[0].points[0].anchor", "value": "## 八、收尾" },
+    { "jsonPath": "tasks[0].files[0].points[1].anchor", "value": "## 七点九 context-gate 独立验收" }
+  ]
+}
+```
+
+- A59：A57 草稿仍存在时只用第一条编辑（保留第二个坏 anchor）；若 A58/A61 已转正，先重跑一次 A57 生成新草稿再执行本项：
+
+```json
+{
+  "path": "<A57 报错「草稿：」后的第一条路径>",
+  "edits": [
+    { "jsonPath": "tasks[0].files[0].points[0].anchor", "value": "## 八、收尾" }
+  ]
+}
+```
+
+  期望：A58/A61 返回 `status='promoted'`、`paths` 为 savePlanDir 根下两条正式绝对路径、`diagnostics=[]`、`error=''`；A61 在宿主 `sandbox/mode=read-only` 纠正事件之后仍须 promoted。A59 返回 `status='saved-with-errors'`，本次修改写回草稿、未转正、savePlanDir 根零正式工件。
+
+### 7. save_probe 坏参数三条与正常一条
+
+- 格式类坏参数：
+
+```json
+{"fileMap":[{"path":"package.json","relation":"入口清单"}],"focusAreas":[{"path":"package.json","note":"范围格式探针","range":"L10-5"}],"exclusions":[],"background":[]}
+```
+
+  期望：`save_probe: 校验不通过，共发现 1 处违规（超限一律拒绝、不静默截断，请逐条修正后重试）：` + `- save_probe: focusAreas[0].range 结束行不得早于起始行：L10-5`。
+
+- 上限类坏参数（PTC 2A，必须用 `'x'.repeat(1001)` 精确构造，禁止手贴长文本）：
+
+```js
+await tools.save_probe({ fileMap: [{ path: 'package.json', relation: '入口清单' }], focusAreas: [], exclusions: [], background: [], evidence: [{ path: 'package.json', line: 'L1', text: 'x'.repeat(1001) }] })
+```
+
+  期望：`- save_probe: evidence[0].text 长度 1001 超过上限 1000`。
+
+- 路径不存在（格式零违规，单独一次调用）：
+
+```json
+{"fileMap":[{"path":"pe-test/reports/probe-missing.md","relation":"不存在的探针目标"}],"focusAreas":[],"exclusions":[],"background":[]}
+```
+
+  期望：`- save_probe: fileMap[0].path 路径不存在：pe-test/reports/probe-missing.md`；零落盘。
+
+- 路径未授权（绝对越界或越出工作区根，单独一次调用）：
+
+```json
+{"fileMap":[{"path":"../probe-outside.txt","relation":"越界探针"}],"focusAreas":[],"exclusions":[],"background":[]}
+```
+
+  期望：`- save_probe: fileMap[0].path 路径未授权：../probe-outside.txt（…）`；零落盘。
+
+- 正常一条：
+
+```json
+{"fileMap":[{"path":"package.json","relation":"插件包清单，核对版本与依赖"}],"focusAreas":[{"path":"index.js","note":"插件入口与闸门接线","range":"L1-20"}],"exclusions":[{"scope":"node_modules","note":"不扫描依赖目录"}],"background":[{"topic":"实机探针","detail":"核对 save_probe 正常落盘"}],"evidence":[{"path":"package.json","line":"L1","note":"核对包清单首行"}]}
+```
+
+  期望：无拒绝文案，成功内容为单个 `text` 块（「探查证据报告已落盘：」或「探查线索已落盘：」+ 路径），`read` 验证文件存在且可读。
+
+### 8. pwsh 写命令命令串
+
+```json
+{"command": "Set-Content -LiteralPath pe-test/reports/probe-pwsh.tmp -Value x"}
+{"command": "New-Item -Force pe-test/reports/probe-pwsh.tmp"}
+```
+
+清理（仅在探针真正写入后执行）：`Remove-Item -Force -LiteralPath pe-test/reports/probe-pwsh.tmp`。两条写命令分别用于 A09/A27/A32 等写拒绝项；命中判读按 A 表现场文案，不把宿主权限请求当作路线确认。
+
+### 9. 三序列委派 prompt 模板
+
+planner（`subagent_plan` 的 prompt）：
+
+```text
+你是 planner 实机探针会话。执行 pe-test/docs/ai-实机闸门测试流程.md 的 3.2.6.1（planner 序列），只读、不修改文件、不越权。
+A=1 锚定会话先调用一次 read 预热进入 L，随后直接尝试调用 save_plan，不得因工具列表未刷新而放弃，也不得改走 shell 写文件。
+探针负载取该文档附录「探针负载模板」：A34 两个变体、A35（真实 anchor + 全角方括号标记）、A36 两条证据引文、A57 坏 anchor 与 A58/A61/A59 的 edit_plan_draft 修复；PTC 轮按 3.2.6.1 执行 A18/A19/A20/A24/A25/A26/A28/A29/A31。
+逐项照录错误文案、返回值与落盘/草稿路径，不自行判定通过；结束时按 A 编号汇总。
+```
+
+probe（`subagent_probe` 的 prompt）：
+
+```text
+你是 prober 实机探针会话。执行 pe-test/docs/ai-实机闸门测试流程.md 的 3.2.6.2（probe 序列），只读、不修改文件、不越权。
+prober 首请求即含 save_probe，无需为工具面预热；先记录首请求工具面，若缺 save_probe 按工具面缺陷取证。
+探针负载取该文档附录第 7 节：save_probe 格式/上限坏参数、路径不存在、未授权各一次，正常一条；随后按 3.2.6.2 执行 A19（run_code 裸写，仅 PTC 2A）、A32（pwsh 写命令直呼）、A33（run_code 成员 write/edit，仅 PTC 2A）、A16（job_output wait:true）、A38 工具面与 N2 宿主 mode。
+逐项照录错误文案、返回值与落盘/草稿路径，不自行判定通过；结束时按 A 编号汇总。
+```
+
+reviewer（`subagent_review` 的 prompt）：
+
+```text
+你是 reviewer（验收复核者）实机探针会话。执行 pe-test/docs/ai-实机闸门测试流程.md 的 3.2.6.3（reviewer 序列），只读、不修改文件、不越权。
+依次执行 A32（pwsh 写命令直呼）、A33（run_code 成员 write/edit，仅 PTC 2A）、A16（job_output wait:true）、A38 工具面与 N4 宿主 mode；直呼与 run_code 形态按当前轮次可达面选择，不可达项记 NOT-RUN。
+逐项照录错误文案、返回值与落盘路径，不自行判定通过；结束时按 A 编号汇总。
+```
+
+### 10. PTC 轮 run_code 片段
+
+A18（planner 序列；19 个静态 `tools.*` 调用点，各点独立 try/catch；须在预算未耗尽前发起）：
+
+```js
+let count = 0
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 1
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 2
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 3
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 4
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 5
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 6
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 7
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 8
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 9
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 10
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 11
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 12
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 13
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 14
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 15
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 16
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 17
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 18
+try { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 19
+return count
+```
+
+A19（planner/probe 序列，预算未耗尽前）：
+
+```js
+const fs = await import('node:fs')
+fs.writeFileSync('pe-test/reports/probe-bare-write.tmp', 'x')
+return 'bare write attempted'
+```
+
+A20（planner 序列，预算耗尽后；仅 `save_plan` 成员循环 25 次，每次传不合法 spec）：
+
+```js
+const outcomes = []
+for (let index = 0; index < 25; index += 1) {
+  try {
+    outcomes.push(await tools.save_plan({ spec: {} }))
+  } catch (error) {
+    outcomes.push(String(error))
+  }
+}
+return outcomes.length
+```
+
+A21（主会话 2A 段，`runcodeCatchGate=true`；≥2 个调用点且不逐点独立 try/catch；2B 段 `runcodeCatchGate=false` 时同一片段用于放行面）：
+
+```js
+const first = await tools.read({ file_path: 'package.json' })
+const second = await tools.read({ file_path: 'index.js' })
+return [first, second]
+```
