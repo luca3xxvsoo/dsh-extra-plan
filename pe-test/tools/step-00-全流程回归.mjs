@@ -116,6 +116,9 @@ const {
   budgetReminderText,
   budgetReminderMessage,
   budgetReminderSent,
+  dispatchNoticeMarker,
+  dispatchNoticeText,
+  dispatchNoticeMessage,
   budgetExhaustedReason,
   budgetExceeded,
   sanitizeTaskName,
@@ -496,7 +499,7 @@ const CONFIG_KEYS = [
   'gateWords', 'planTool', 'savePlanDir', 'plannerModel', 'otherAgentModel', 'exploreBudget', 'modelProbeTimeoutSeconds',
   'plannerPromptSuffix', 'anchoredBootstrap', 'creativeMode', 'runcodeCatchGate',
   'crossProviderPlannerModel', 'bootstrapPersona', 'bootstrapReadHint', 'bootstrapShellTools',
-  'bootstrapCommonTools', 'usageLedger', 'diagFile', 'reviewerUsesPlannerModel',
+  'bootstrapCommonTools', 'usageLedger', 'diagFile', 'plannerReasoningEffort', 'otherAgentReasoningEffort', 'reviewerUsesPlannerModel',
 ]
 const configWithAssetGateWords = plugin.Config({ gateWords: assetGateWords })
 check('CFG1 主插件 name 保持 extra-plan', plugin.name, 'extra-plan')
@@ -896,6 +899,26 @@ check('BR7a budgetReminderMessage source/content 深等值', JSON.stringify({ so
 check('BR7b role 恒为 user', msg.role, 'user')
 check('BR7c id 为非空字符串', typeof msg.id === 'string' && msg.id.length > 0, true)
 check('BR7d 两次调用 id 唯一', budgetReminderMessage(REMIND3).id !== msg.id, true)
+
+// ── DN 系列:子代理派发通知 helper（dispatchNoticeMarker/Text/Message）与导出绑定 ──
+const DN_SESSION = 'child-session-002'
+const DN_MARKER = '子代理 session_id：child-session-002'
+check('DN1 dispatchNoticeMarker 精确文案', dispatchNoticeMarker(DN_SESSION), DN_MARKER)
+const DN_TEXT_DEFAULT = '子代理 session_id：child-session-002；提供方：provider-x；模型：model-y；思考力度：默认'
+check('DN2 dispatchNoticeText effort 空串 → 四字段文案且思考力度显示默认', dispatchNoticeText({ sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: '' }), DN_TEXT_DEFAULT)
+const DN_TEXT_EXPLICIT = '子代理 session_id：child-session-002；提供方：provider-x；模型：model-y；思考力度：high'
+check('DN3 dispatchNoticeText 显式 effort → 四字段文案保留指定值', dispatchNoticeText({ sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: 'high' }), DN_TEXT_EXPLICIT)
+const DN_TEXT_FOR_MESSAGE = '子代理派发通知回归文本'
+const dnMessageA = dispatchNoticeMessage(DN_TEXT_FOR_MESSAGE)
+const dnMessageB = dispatchNoticeMessage(DN_TEXT_FOR_MESSAGE)
+check('DN4 dispatchNoticeMessage source 精确为插件自有 kind', JSON.stringify(dnMessageA.source), JSON.stringify({ kind: 'plugin:dsh-extra-plan' }))
+check('DN5 dispatchNoticeMessage content 为原文单文本块', dnMessageA.content, [{ type: 'text', text: DN_TEXT_FOR_MESSAGE }])
+check('DN6 dispatchNoticeMessage role 恒为 user', dnMessageA.role, 'user')
+check('DN7 dispatchNoticeMessage id 为非空字符串', typeof dnMessageA.id === 'string' && dnMessageA.id.length > 0, true)
+check('DN8 dispatchNoticeMessage 两次调用 id 不同', dnMessageA.id !== dnMessageB.id, true)
+check('DN9 decisions.dispatchNoticeMarker 与 planner-budget 严格同一绑定', typeof dispatchNoticeMarker === 'function' && plugin.decisions.dispatchNoticeMarker === plannerBudget.dispatchNoticeMarker, true)
+check('DN10 decisions.dispatchNoticeText 与 planner-budget 严格同一绑定', typeof dispatchNoticeText === 'function' && plugin.decisions.dispatchNoticeText === plannerBudget.dispatchNoticeText, true)
+check('DN11 decisions.dispatchNoticeMessage 与 planner-budget 严格同一绑定', typeof dispatchNoticeMessage === 'function' && plugin.decisions.dispatchNoticeMessage === plannerBudget.dispatchNoticeMessage, true)
 
 // ── MR 系列:malformedRecovery direct-call cases ──
 // 全组用桩对象：桩 session.append 只记账、桩 agent.session.header.id 固定为 stub- 前缀且各例互不相同，
@@ -5347,7 +5370,7 @@ const NON_PLANNER = [
       else process.env.DSH_EXTRA_PLAN_CONFIG_PATH = original
     }
   }, { first: 'planner-model', initial: [3000, 3000], reused: [3000, 3000], newTimers: [7000, 7000], next: 'planner-model', prepares: 2 }],
-  ['NP startup 候选按 xhigh 验证，回退继承主档，续聊与恢复不重新选路', async () => {
+  ['NP startup 候选按 xhigh 验证，显式力度保留，续聊与恢复不重新选路', async () => {
     const fake = makePlannerFake({ providers: [{ id: 'p-target' }], catalogs: { 'p-target': [{ id: 'planner-model' }] }, behaviors: { 'p-target': { rejectEffort: 'xhigh' } } }, [])
     const parentConfig = { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' }
     const harness = makePlannerHarness({ llm: fake.llm, parentConfig, crossProviderPlannerModel: true })
@@ -5368,9 +5391,9 @@ const NON_PLANNER = [
     const newRoute = await invokePlanner(newChild, plannerSignal())
     return { first: routeView(first), continued: routeView(continued), restored: routeView(restored), newRoute: routeView(newRoute), checksAfterStartup, checksAfterContinuation,
       attempts: fake.state.prepareCalls.map(({ config }) => [config.provider, config.model, config.reasoningEffort, config.maxTokens]) }
-  }, { first: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' },
-    continued: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' },
-    restored: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' },
+  }, { first: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'xhigh' },
+    continued: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'xhigh' },
+    restored: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'xhigh' },
     newRoute: { provider: 'p-target', model: 'planner-model', maxTokens: 512, reasoningEffort: 'high' }, checksAfterStartup: 1, checksAfterContinuation: 1,
     attempts: [['p-target', 'planner-model', 'xhigh', 1], ['p-target', 'planner-model', 'high', 1]] }],
   ['NP startup 目标拒绝且缺父路由时不发正式请求，恢复已记录失败也不重试', async () => {
@@ -6688,16 +6711,16 @@ const badPtc = [um(), ptcStart('mx-bad', 'extra_plan_gate', { bad: true }), { ty
 check('F-MATRIX 坏形状/未配对普通事件忽略', deriveFlowState(badNative, gateRuntime), FLOW_NONE)
 check('F-MATRIX 坏形状/未配对 PTC事件忽略', deriveFlowState(badPtc, gateRuntime), FLOW_NONE)
 
-// ── CFG-DEFAULT：十项热读 + 一项宿主行默认、显式 false/空串与角色边界独立期望 ──
+// ── CFG-DEFAULT：十二项热读 + 一项宿主行默认、显式 false/空串与角色边界独立期望 ──
 // 默认值不在测试内落第二份：插件配置类键与资产 YAML（真源）对拍，设置页独有键与 settings 生成真源对拍；键集合仍显式锁定。
-const EXPECTED_SETTINGS_KEYS = ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
+const EXPECTED_SETTINGS_KEYS = ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'plannerReasoningEffort', 'otherAgentReasoningEffort', 'reviewerUsesPlannerModel']
 const defaultSettingsValues = createDefaultSettings()
-checkTrue('CFG-DEFAULT createDefaultSettings 恰十一键（十项热读 + 一项宿主行）且默认值与资产 YAML/settings 真源对拍', isDeepStrictEqual(Object.keys(defaultSettingsValues).sort(), EXPECTED_SETTINGS_KEYS.slice().sort()) && EXPECTED_SETTINGS_KEYS.every((key) => isDeepStrictEqual(defaultSettingsValues[key], Object.hasOwn(assetExtraPlanConfig, key) ? assetExtraPlanConfig[key] : DEFAULT_SETTINGS[key])))
-const explicitSettings = { anchoredBootstrap: false, creativeMode: false, toolPresentationMode: 'ptc', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '', exploreBudget: 1, modelProbeTimeoutSeconds: 7, otherAgentModel: '', reviewerUsesPlannerModel: false }
+checkTrue('CFG-DEFAULT createDefaultSettings 恰十三键（十二项热读 + 一项宿主行）且默认值与资产 YAML/settings 真源对拍', isDeepStrictEqual(Object.keys(defaultSettingsValues).sort(), EXPECTED_SETTINGS_KEYS.slice().sort()) && EXPECTED_SETTINGS_KEYS.every((key) => isDeepStrictEqual(defaultSettingsValues[key], Object.hasOwn(assetExtraPlanConfig, key) ? assetExtraPlanConfig[key] : DEFAULT_SETTINGS[key])))
+const explicitSettings = { anchoredBootstrap: false, creativeMode: false, toolPresentationMode: 'ptc', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: '', plannerPromptSuffix: '', exploreBudget: 1, modelProbeTimeoutSeconds: 7, otherAgentModel: '', plannerReasoningEffort: 'explicit-planner-effort', otherAgentReasoningEffort: 'explicit-other-effort', reviewerUsesPlannerModel: false }
 let explicitResolved = null
 try { explicitResolved = SETTINGS_CONFIG(explicitSettings) } catch {}
 const explicitResolvedValues = explicitResolved === null ? null : Object.fromEntries(Object.entries(explicitResolved).map(([key, reference]) => [key, typeof reference?.get === 'function' ? reference.get() : reference]))
-check('CFG-DEFAULT 显式 false/空串/ptc/额度1 不被默认覆盖', explicitResolvedValues, explicitSettings)
+check('CFG-DEFAULT 显式 false/空串/力度/ptc/额度1 不被默认覆盖', explicitResolvedValues, explicitSettings)
 const EXPECTED_ROLE_IDS = ['extra-plan-executor', 'extra-plan-planner', 'extra-plan-reviewer', 'extra-plan-prober']
 const EXPECTED_ROLE_ORDERS = [101, 102, 103, 104]
 checkTrue('ROLE-BOUNDARY 角色常量/生成器/preset-sync/agent-runtime 重导出与独立 ID/order 对拍', JSON.stringify([...ROLE_IDS]) === JSON.stringify(EXPECTED_ROLE_IDS) && JSON.stringify([...ROLE_ORDERS]) === JSON.stringify(EXPECTED_ROLE_ORDERS) && roleGenerator.ROLE_IDS === ROLE_IDS && roleGenerator.ROLE_ORDERS === ROLE_ORDERS && PRESET_SYNC_ROLE_IDS === ROLE_IDS && agentRuntime.PLANNER_PRESET_ID === PLANNER_PRESET_ID && PLANNER_PRESET_ID === EXPECTED_ROLE_IDS[1] && PROBER_PRESET_ID === EXPECTED_ROLE_IDS[3] && ROLE_DEFINITION_FILES.length === EXPECTED_ROLE_IDS.length && ROLE_DEFINITION_FILES.every((file, index) => String(file).replaceAll('\\', '/').endsWith('/preset-definition-' + EXPECTED_ROLE_IDS[index] + '.generated.yml')))

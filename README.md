@@ -14,7 +14,7 @@
 
 ### 安装步骤
 
-1. dsh web - 插件 - 添加插件 - dsh-extra-plan@1.8.3 - 立即启用
+1. dsh web - 插件 - 添加插件 - dsh-extra-plan@1.8.4 - 立即启用
 2. **重启 DSH 进程**使插件生效
 3. 新建会话，在预设列表中选择「按需规划模式」
 
@@ -68,7 +68,7 @@ dsh-extra-plan/
 │   ├── path-policy.js                                        # 路径安全策略闸门；含迁移前绝对根规范化 absoluteRoot
 │   ├── plan-draft-tool.js                                    # edit_plan_draft：修改草稿、复验并转正
 │   ├── planner-budget.js                                     # 探查预算：用量计数与提醒/耗尽文案
-│   ├── preset-defaults.generated.js                          # 构建期生成：11 项 DEFAULT_SETTINGS 默认值（含 exploreBudget）
+│   ├── preset-defaults.generated.js                          # 构建期生成：13 项 DEFAULT_SETTINGS 默认值（含 exploreBudget）
 │   ├── preset-settings.js                                    # 设置项 descriptor 与 YAML 处理 facade（供迁移复用）
 │   ├── preset-sync.js                                        # 设置补齐、预设投影与官方适配器挂载
 │   ├── preset-yaml.js                                        # 预设 YAML 解析、定位与保格式改写纯模块
@@ -146,7 +146,7 @@ dsh-extra-plan/
 │       ├── step-07-子代理模型与引导取证.mjs
 │       ├── step-99-用量统计.mjs
 │       └── 代码地图生成.mjs
-├── scripts/generate-runtime-defaults.mjs                     # 构建期生成器：11 项设置默认值 → runtime js、主 definition、4 个角色 definition、client 字段（共 7 个产物）
+├── scripts/generate-runtime-defaults.mjs                     # 构建期生成器：13 项设置默认值 → runtime js、主 definition、4 个角色 definition、client 字段（共 7 个产物）
 ├── cordis.patch.yml
 ├── index.js                                                  # 三级闸门：路由/目的/澄清 + apply 接线
 ├── package.json

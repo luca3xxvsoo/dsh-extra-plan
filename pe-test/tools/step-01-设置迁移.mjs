@@ -51,7 +51,7 @@ const migrationFixture = makeFixtureDir({ label: 'settings-migration' })
 const MIGRATION_PATH_CONTEXT = createPathContext({ hostDataRoot: migrationFixture.root })
 const frozenDefaults = Object.freeze({ ...DEFAULT_SETTINGS })
 const descriptorKeys = SETTING_DEFINITIONS.map((item) => item.key)
-const expectedKeys = 'anchoredBootstrap|creativeMode|toolPresentationMode|runcodeCatchGate|crossProviderPlannerModel|plannerModel|plannerPromptSuffix|exploreBudget|modelProbeTimeoutSeconds|otherAgentModel|reviewerUsesPlannerModel'
+const expectedKeys = 'anchoredBootstrap|creativeMode|toolPresentationMode|runcodeCatchGate|crossProviderPlannerModel|plannerModel|plannerPromptSuffix|exploreBudget|modelProbeTimeoutSeconds|otherAgentModel|plannerReasoningEffort|otherAgentReasoningEffort|reviewerUsesPlannerModel'
 const defaultGlobalAfter = () => ({ ...frozenDefaults, gateWords: structuredClone(gate) })
 const invalidGate = { routeMain: 'not-valid' }
 const complete = {
@@ -65,6 +65,8 @@ const complete = {
   exploreBudget: 31,
   modelProbeTimeoutSeconds: 7,
   otherAgentModel: 'authority-other',
+  plannerReasoningEffort: 'authority-planner-effort',
+  otherAgentReasoningEffort: 'authority-other-effort',
   reviewerUsesPlannerModel: false,
   gateWords: structuredClone(gate),
 }
@@ -226,20 +228,20 @@ function currentOnlyOptions(settingsValues, counters) {
 }
 
 check('M17 当前 mountPresetSync 导出为函数', typeof presetSyncModule.mountPresetSync === 'function')
-check('V04 descriptor 十一键顺序与稳定 settings locator', SETTING_DEFINITIONS.length === 11 && descriptorKeys.join('|') === expectedKeys && SETTING_DEFINITIONS.every((item) => item.rowLocator.rowId === SETTINGS_ROW_ID))
+check('V04 descriptor 十三键顺序与稳定 settings locator', SETTING_DEFINITIONS.length === 13 && descriptorKeys.join('|') === expectedKeys && SETTING_DEFINITIONS.every((item) => item.rowLocator.rowId === SETTINGS_ROW_ID))
 {
   const mode = SETTING_DEFINITIONS.find((item) => item.key === 'toolPresentationMode')
-  check('B6-16 十一项仅由 scalarType 描述类型并保持生成默认值',
-    SETTING_DEFINITIONS.map((item) => item.scalarType).join('|') === 'boolean|boolean|mode|boolean|boolean|string|string|integer|integer|string|boolean'
+  check('B6-16 十三项仅由 scalarType 描述类型并保持生成默认值',
+    SETTING_DEFINITIONS.map((item) => item.scalarType).join('|') === 'boolean|boolean|mode|boolean|boolean|string|string|integer|integer|string|string|string|boolean'
     && SETTING_DEFINITIONS.every((item) => !Object.hasOwn(item, 'type') && Object.is(item.defaultValue, DEFAULT_SETTINGS[item.key])))
   check('B6-17/18 投影仍是单项冻结集合且引用同一个 descriptor',
     mode !== undefined && Object.isFrozen(PROJECTION_SETTING_DEFINITIONS)
     && PROJECTION_SETTING_DEFINITIONS.length === 1 && PROJECTION_SETTING_DEFINITIONS[0] === mode)
-  check('B6-19 十一项权威定位同时匹配 id、规范名和 config 路径',
+  check('B6-19 十三项权威定位同时匹配 id、规范名和 config 路径',
     SETTING_DEFINITIONS.every(({ key, rowLocator }) => isDeepStrictEqual(rowLocator, {
       rowId: SETTINGS_ROW_ID, rowName: SETTINGS_ROW_NAME, path: 'config.' + key,
     })))
-  check('B6-19 十项普通模板定位原样，工具模式源只按执行器行身份定位',
+  check('B6-19 十二项普通模板定位原样，工具模式源只按执行器行身份定位',
     SETTING_DEFINITIONS.filter((item) => item !== mode).every(({ key, sourceLocator }) => isDeepStrictEqual(sourceLocator, {
       rowId: 'extra-plan', path: 'config.' + key,
     })) && isDeepStrictEqual(mode?.sourceLocator, {
@@ -257,7 +259,7 @@ const fullResolved = resolveUnifiedConfig(currentOnlyOptions(complete, fullCount
 check('M18 完整当前值只取settings-row且patch为空', isDeepStrictEqual(fullResolved.values, Object.fromEntries(Object.entries(complete).filter(([key]) => key !== 'gateWords'))) && fullResolved.sources.gateWords === 'settings-row' && Object.keys(fullResolved.patch).length === 0 && fullResolved.diagnostics.length === 0 && fullCounters.declaredPlugins === 0 && fullCounters.readPatch === 0 && fullCounters.legacyState === 0)
 const partialCounters = { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }
 const partialResolved = resolveUnifiedConfig(currentOnlyOptions({ plannerModel: complete.plannerModel }, partialCounters))
-check('M20 部分当前值只取新默认不受旧哨兵影响', partialResolved.values.plannerModel === complete.plannerModel && partialResolved.values.toolPresentationMode === frozenDefaults.toolPresentationMode && partialResolved.values.exploreBudget === frozenDefaults.exploreBudget && partialResolved.sources.plannerModel === 'settings-row' && partialResolved.sources.gateWords === 'default' && Object.keys(partialResolved.patch).length === 11 && partialCounters.readPatch === 0 && partialCounters.declaredPlugins === 0)
+check('M20 部分当前值只取新默认不受旧哨兵影响', partialResolved.values.plannerModel === complete.plannerModel && partialResolved.values.toolPresentationMode === frozenDefaults.toolPresentationMode && partialResolved.values.exploreBudget === frozenDefaults.exploreBudget && partialResolved.sources.plannerModel === 'settings-row' && partialResolved.sources.gateWords === 'default' && Object.keys(partialResolved.patch).length === 13 && partialCounters.readPatch === 0 && partialCounters.declaredPlugins === 0)
 const emptyCurrentCounters = { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }
 const emptyCurrentResolved = resolveUnifiedConfig(currentOnlyOptions({}, emptyCurrentCounters))
 check('M20 空当前设置取默认，诊断为空且旧选项 getter 零触达', isDeepStrictEqual(emptyCurrentResolved.values, frozenDefaults) && emptyCurrentResolved.sources.toolPresentationMode === 'default' && emptyCurrentResolved.sources.gateWords === 'default' && emptyCurrentResolved.diagnostics.length === 0 && emptyCurrentCounters.readPatch === 0 && emptyCurrentCounters.declaredPlugins === 0 && emptyCurrentCounters.legacyState === 0)
@@ -265,9 +267,9 @@ const ordinaryInvalid = { toolPresentationMode: 'old-mode', plannerModel: 7, exp
 const ordinaryInvalidBefore = structuredClone(ordinaryInvalid)
 const ordinaryInvalidResolved = resolveUnifiedConfig(currentOnlyOptions(ordinaryInvalid, { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }))
 check('M20 当前普通非法项只取新默认并生成patch，合法gateWords保留', ordinaryInvalidResolved.values.toolPresentationMode === frozenDefaults.toolPresentationMode && ordinaryInvalidResolved.values.plannerModel === frozenDefaults.plannerModel && ordinaryInvalidResolved.values.exploreBudget === frozenDefaults.exploreBudget && ordinaryInvalidResolved.sources.gateWords === 'settings-row' && isDeepStrictEqual(ordinaryInvalid, ordinaryInvalidBefore) && isDeepStrictEqual(ordinaryInvalidResolved.patch, { ...frozenDefaults }))
-const emptyFalse = { ...complete, creativeMode: false, plannerModel: '', plannerPromptSuffix: '', otherAgentModel: '', gateWords: structuredClone(gate) }
+const emptyFalse = { ...complete, creativeMode: false, plannerModel: '', plannerPromptSuffix: '', otherAgentModel: '', plannerReasoningEffort: '', otherAgentReasoningEffort: '', gateWords: structuredClone(gate) }
 const emptyFalseResolved = resolveUnifiedConfig(currentOnlyOptions(emptyFalse, { declaredPlugins: 0, readPatch: 0, legacyState: 0, assetPlugins: 0 }))
-check('M20 合法空串/false不被当作缺失', emptyFalseResolved.values.creativeMode === false && emptyFalseResolved.values.plannerModel === '' && emptyFalseResolved.values.plannerPromptSuffix === '' && emptyFalseResolved.values.otherAgentModel === '' && emptyFalseResolved.sources.plannerModel === 'settings-row')
+check('M20 合法空串/false不被当作缺失', emptyFalseResolved.values.creativeMode === false && emptyFalseResolved.values.plannerModel === '' && emptyFalseResolved.values.plannerPromptSuffix === '' && emptyFalseResolved.values.otherAgentModel === '' && emptyFalseResolved.values.plannerReasoningEffort === '' && emptyFalseResolved.values.otherAgentReasoningEffort === '' && emptyFalseResolved.sources.plannerModel === 'settings-row' && emptyFalseResolved.sources.plannerReasoningEffort === 'settings-row' && emptyFalseResolved.sources.otherAgentReasoningEffort === 'settings-row')
 const legalRepairInput = { ...complete, gateWords: invalidGate }
 const legalRepairBefore = structuredClone(legalRepairInput)
 const legalRepair = restateSettingsConfig(legalRepairInput, {}, { gateWords: gate })
@@ -286,7 +288,7 @@ for (const [kind, words] of [
   const invalidCurrent = { ...complete, gateWords: structuredClone(words) }
   const invalidCurrentBefore = structuredClone(invalidCurrent)
   const resolved = resolveUnifiedConfig({ settingsValues: invalidCurrent })
-  check('M21 ' + kind + ' resolve回落资产默认：10项保留+patch只补gateWords+诊断可见+输入不变', isDeepStrictEqual(resolved.values, completeWithoutGate) && isDeepStrictEqual(resolved.gateWords, gate) && resolved.sources.gateWords === 'default' && Object.keys(resolved.patch).length === 1 && isDeepStrictEqual(resolved.patch.gateWords, gate) && resolved.diagnostics.length === 1 && String(resolved.diagnostics[0]).includes('gateWords') && isDeepStrictEqual(invalidCurrent, invalidCurrentBefore))
+  check('M21 ' + kind + ' resolve回落资产默认：12项保留+patch只补gateWords+诊断可见+输入不变', isDeepStrictEqual(resolved.values, completeWithoutGate) && isDeepStrictEqual(resolved.gateWords, gate) && resolved.sources.gateWords === 'default' && Object.keys(resolved.patch).length === 1 && isDeepStrictEqual(resolved.patch.gateWords, gate) && resolved.diagnostics.length === 1 && String(resolved.diagnostics[0]).includes('gateWords') && isDeepStrictEqual(invalidCurrent, invalidCurrentBefore))
 
   // 补丁键取仍受管的 creativeMode（默认 false）：验证整组重述后补丁值生效且不引入不受管键。
   const restated = restateSettingsConfig(invalidCurrent, {}, { creativeMode: true })
@@ -321,7 +323,7 @@ for (const [kind, words] of [
 const completeRun = await runSync(complete)
 check('M20 完整当前值sync idle且真实editor零edit', completeRun.result.action === 'idle' && completeRun.applyCount === 0 && completeRun.editor.state.edits.length === 0 && Object.values(completeRun.counters).every((value) => value === 0))
 const partialRun = await runSync({ plannerModel: complete.plannerModel })
-check('M22 部分当前值只补新默认且单次edit当前settings行', partialRun.result.action === 'written' && partialRun.applyCount === 1 && partialRun.editor.state.edits.length === 1 && partialRun.editor.state.edits[0].id === SETTINGS_ROW_ID && Object.keys(partialRun.editor.state.edits[0].config).filter((key) => key !== 'gateWords').length === 11 && partialRun.editor.state.edits[0].config.gateWords !== undefined && Object.values(partialRun.counters).every((value) => value === 0))
+check('M22 部分当前值只补新默认且单次edit当前settings行', partialRun.result.action === 'written' && partialRun.applyCount === 1 && partialRun.editor.state.edits.length === 1 && partialRun.editor.state.edits[0].id === SETTINGS_ROW_ID && Object.keys(partialRun.editor.state.edits[0].config).filter((key) => key !== 'gateWords').length === 13 && partialRun.editor.state.edits[0].config.gateWords !== undefined && Object.values(partialRun.counters).every((value) => value === 0))
 const oldTimeoutMissing = { ...complete }
 delete oldTimeoutMissing.modelProbeTimeoutSeconds
 const oldTimeoutRun = await runSync(oldTimeoutMissing)
@@ -354,7 +356,7 @@ try {
       const exact = isDeepStrictEqual(actual, expected)
       const oldUntouched = isDeepStrictEqual(run.legacyBefore, run.legacyAfter)
       output.structured('K03', { case: caseName, expectedGlobalAfter: expected, actualGlobalAfter: actual, editCount: run.editor.state.edits.length, expectedEditCount, editedIds, oldUntouched, retiredTouches: run.counters }, { case: caseName, editCount: run.editor.state.edits.length, expectedEditCount, editedIds, oldUntouched, deepEqual: exact }, { failure: !exact })
-      check('M22 ' + caseName + ' 全局10+6独立期望deep-equal', exact)
+      check('M22 ' + caseName + ' 全局12+6独立期望deep-equal', exact)
       check('M22 ' + caseName + ' edit次数/目标仅当前settings行', run.editor.state.edits.length === expectedEditCount && editedIds.every((id) => id === SETTINGS_ROW_ID) && run.applyCount === expectedEditCount)
       check('M22 ' + caseName + ' 旧行原始store前后deep-equal且fixture树准确', oldUntouched && configTreeOk && run.editor.state.rejectedEdits.length === 0 && Object.values(run.counters).every((value) => value === 0))
     } catch (error) {

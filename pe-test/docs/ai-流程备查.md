@@ -100,4 +100,4 @@ PTC C=0/C=1 必须各用干净 A=1 顶层会话取 F→首个 tool/call→L→�
 
 ## 设置与默认链交接
 
-10 项热读设置与 1 项宿主行设置（`toolPresentationMode`）的权威值都走 `dsh-extra-plan-settings` 唯一 settings 行；保存只 edit 该行并保留其它字段；只认当前规范 id/name，两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，也不编辑/删除真实旧行。11 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）。package.json 只导出 `./locale/*.json` 与 `./settings/locale/*` 两条 locale 通道；`lib/preset-sync.js` 仍由 settings owner 内部相对调用。`toolPresentationMode` 为装载期值，`runcodeCatchGate` 按配置热读。默认作者值来自 `agent.cordis.yml`，生成器产物不可手改；坏模板保持 last-known-good。
+12 项热读设置与 1 项宿主行设置（`toolPresentationMode`）的权威值都走 `dsh-extra-plan-settings` 唯一 settings 行；保存只 edit 该行并保留其它字段；只认当前规范 id/name，两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，也不编辑/删除真实旧行。13 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）。package.json 只导出 `./locale/*.json` 与 `./settings/locale/*` 两条 locale 通道；`lib/preset-sync.js` 仍由 settings owner 内部相对调用。`toolPresentationMode` 为装载期值，`runcodeCatchGate` 按配置热读。默认作者值来自 `agent.cordis.yml`，生成器产物不可手改；坏模板保持 last-known-good。

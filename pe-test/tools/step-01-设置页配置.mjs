@@ -66,7 +66,7 @@ const INSTALL_ANCHOR = OFFICIAL_ROOT === undefined ? undefined : (existsSync(joi
 
 const patchText = readFileSync(join(REPO_ROOT, 'cordis.patch.yml'), 'utf8')
 const clientText = readFileSync(join(REPO_ROOT, 'lib/client.js'), 'utf8')
-const keys = ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
+const keys = ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'plannerReasoningEffort', 'otherAgentReasoningEffort', 'reviewerUsesPlannerModel']
 
 let pass = 0
 let fail = 0
@@ -140,7 +140,7 @@ const configKeySetMatches = JSON.stringify([...configKeys].sort()) === JSON.stri
 check('V03 patch 顶层公开 insert 恰一行且稳定 id=dsh-extra-plan-settings', Array.isArray(patch) && patch.length === 1 && Array.isArray(patch[0].insert) && patch[0].insert.length === 1 && patch[0].insert[0].id === 'dsh-extra-plan-settings')
 
 
-check('V03 descriptor 与 Config 实际字段集合均恰11项且包含十项热读与一项宿主值', descriptorKeys.length === 11 && configKeys.length === 11 && configKeySetMatches && JSON.stringify([...configKeys].sort()) === JSON.stringify(keys.slice().sort()) && descriptorKeys.includes('toolPresentationMode'))
+check('V03 descriptor 与 Config 实际字段集合均恰13项且包含十二项热读与一项宿主值', descriptorKeys.length === 13 && configKeys.length === 13 && configKeySetMatches && JSON.stringify([...configKeys].sort()) === JSON.stringify(keys.slice().sort()) && descriptorKeys.includes('toolPresentationMode'))
 
 
 
@@ -188,7 +188,7 @@ if (TARGET_INSTALL_ROOT === undefined) {
 }
 
 const gateWords = { routeMain: '甲', routeExecutor: '丁', routePlan: '乙', routeDisagree: '丙', purposeRefine: '己', purposeRedo: '庚' }
-const initial = { anchoredBootstrap: true, creativeMode: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'stable-model', plannerPromptSuffix: 'suffix', exploreBudget: 19, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false, gateWords }
+const initial = { anchoredBootstrap: true, creativeMode: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'stable-model', plannerPromptSuffix: 'suffix', exploreBudget: 19, modelProbeTimeoutSeconds: 3, otherAgentModel: '', plannerReasoningEffort: '', otherAgentReasoningEffort: '', reviewerUsesPlannerModel: false, gateWords }
 function makeEditor(config = initial, documentPath = '', options = {}) {
   const layers = options.layers
   const inherited = structuredClone(layers?.inherited ?? {})
@@ -548,7 +548,7 @@ function createFsAccessProbe(entries) {
   }
   return { install, restore, count: (name) => counts[name] || 0, capture: (log, fn) => capture.run(log, fn) }
 }
-const syncValues = { anchoredBootstrap: false, creativeMode: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'planner-sync-test', plannerPromptSuffix: 'sync-suffix-test', exploreBudget: 37, modelProbeTimeoutSeconds: 5, otherAgentModel: 'other-sync-test', reviewerUsesPlannerModel: true }
+const syncValues = { anchoredBootstrap: false, creativeMode: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'planner-sync-test', plannerPromptSuffix: 'sync-suffix-test', exploreBudget: 37, modelProbeTimeoutSeconds: 5, otherAgentModel: 'other-sync-test', plannerReasoningEffort: 'sync-planner-effort', otherAgentReasoningEffort: 'sync-other-effort', reviewerUsesPlannerModel: true }
 const syncGateWords = { routeMain: '甲', routeExecutor: '丁', routePlan: '乙', routeDisagree: '丙', purposeRefine: '己', purposeRedo: '庚' }
 
 
@@ -560,8 +560,8 @@ const liveDir = join(liveRoot, 'profiles', 'web')
 mkdirSync(liveDir, { recursive: true })
 const livePath = join(liveDir, 'cordis.patch.yml')
 const liveCapability = (name) => ({ name, path: livePath, type: 'file', purpose: 'config-editor', access: 'read' })
-const hotKeys = ['anchoredBootstrap', 'creativeMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel']
-const hotNext = { anchoredBootstrap: true, creativeMode: false, runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'hot-model', plannerPromptSuffix: 'hot-suffix', exploreBudget: 47, modelProbeTimeoutSeconds: 7, otherAgentModel: 'hot-other', reviewerUsesPlannerModel: false }
+const hotKeys = ['anchoredBootstrap', 'creativeMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'plannerReasoningEffort', 'otherAgentReasoningEffort', 'reviewerUsesPlannerModel']
+const hotNext = { anchoredBootstrap: true, creativeMode: false, runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'hot-model', plannerPromptSuffix: 'hot-suffix', exploreBudget: 47, modelProbeTimeoutSeconds: 7, otherAgentModel: 'hot-other', plannerReasoningEffort: 'hot-planner-effort', otherAgentReasoningEffort: 'hot-other-effort', reviewerUsesPlannerModel: false }
 const liveMatrixRoot = makeWRoot('settings-live-config-matrix')
 const liveMatrixWarnings = []
 const liveMatrixWarn = console.warn
@@ -588,7 +588,7 @@ try {
   writeFileSync(liveMatrixPath, JSON.stringify([{ id: 'dsh-extra-plan-settings', name: 'dsh-extra-plan/settings', config: { ...syncValues, ...hotNext } }]), 'utf8')
   const matrixRecovered = Object.fromEntries(hotKeys.map((key) => [key, liveMatrixConfig.get(key, { session: { header: { cwd: liveMatrixRoot } } })]))
   const matrixRecoveredOk = hotKeys.every((key) => Object.is(matrixRecovered[key], hotNext[key]))
-  check('G5 A可读→B缺失→B可读：10项回退/恢复且缺失最多一次告警', matrixHotReadOk && matrixFallbackOk && matrixRecoveredOk && matrixWarningsAfterMissing === 1 && liveMatrixWarnings.length === 1)
+  check('G5 A可读→B缺失→B可读：12项回退/恢复且缺失最多一次告警', matrixHotReadOk && matrixFallbackOk && matrixRecoveredOk && matrixWarningsAfterMissing === 1 && liveMatrixWarnings.length === 1)
 } finally {
   console.warn = liveMatrixWarn
   rmSync(liveMatrixRoot, { recursive: true, force: true })
@@ -643,7 +643,7 @@ try {
   const restoredOk = hotValuesEqual(restoredValues, hotNext)
   const evidence = { path: livePath, bytesSha256: liveBytesSha256, bytes: liveBytes.length, stamp: liveOriginalStamp, reads: { initial: readsAfterInitial, sameIdentity: readsAfterSameIdentity, capabilityChange: readsAfterCapabilityChange, sameCapability: readsAfterSameCapability, revoke: readsAfterRevoke, restore: readsAfterRestore }, warnings: liveWarnings.length, values: { initial: initialValues, capabilityChanged: capabilityChangedValues, revoked: revokedValues, restored: restoredValues } }
   output.structured('G5_LIVE_CONFIG_EVIDENCE', evidence, { path: livePath, bytes: liveBytes.length, stamp: liveOriginalStamp, reads: evidence.reads, warningCount: liveWarnings.length }, { failure: !(readCountsOk && bytesUnchanged && stampUnchanged && sameIdentityOk && capabilityChangedOk && revokedOk && restoredOk) })
-  check('G5 10热读键同路径同stamp能力切换/撤权/恢复、真实read计数且字节stamp不变', readCountsOk && bytesUnchanged && stampUnchanged && sameIdentityOk && capabilityChangedOk && revokedOk && restoredOk && liveWarnings.length === 1)
+  check('G5 12热读键同路径同stamp能力切换/撤权/恢复、真实read计数且字节stamp不变', readCountsOk && bytesUnchanged && stampUnchanged && sameIdentityOk && capabilityChangedOk && revokedOk && restoredOk && liveWarnings.length === 1)
 } finally {
   fs.readFileSync = liveOriginalReadFileSync
   syncBuiltinESMExports()
@@ -766,10 +766,10 @@ const generatedDefinition = parsePresetYaml(readFileSync(join(REPO_ROOT, 'assets
 const restartRows = generatedDefinition.plugins || []
 const restartWeb = restartRows.find((row) => row && row.id === 'tool-web')
 const restartPresentation = restartRows.find((row) => row && (row.id === 'tool-executor-native' || row.id === 'tool-executor-ptc'))
-// 热读键集合取 settings contract 的 EXTRA_PLAN 组（10 项）；toolPresentationMode 属装载期宿主行投影。
+// 热读键集合取 settings contract 的 EXTRA_PLAN 组（12 项）；toolPresentationMode 属装载期宿主行投影。
 const restartHotKeys = presetSettings.EXTRA_PLAN_SETTING_DEFINITIONS.map((item) => item.key)
 const restartOk = restartWeb !== undefined && restartWeb.config !== undefined && restartWeb.config.fetch === true && restartPresentation !== undefined && restartPresentation.config === undefined &&
-  restartHotKeys.length === 10 && !restartHotKeys.includes('toolPresentationMode')
+  restartHotKeys.length === 12 && !restartHotKeys.includes('toolPresentationMode')
 check('RESTART_1_DEFINITION_PROJECTION_REMAINS_LOAD_TIME', restartOk)
 const oldRuntime = createGateRuntime(syncGateWords)
 const restartGate = Object.fromEntries(GATE_WORD_FIELDS.map((item, index) => [item.field, '重词' + index]))
@@ -1123,7 +1123,7 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
   Object.defineProperty(result, 'recoveryReadAttempts', { get: () => recoveryReadAttempts })
   return result
 }
-const values = { anchoredBootstrap: true, creativeMode: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'm', plannerPromptSuffix: 's', exploreBudget: 18, modelProbeTimeoutSeconds: 3, otherAgentModel: '', reviewerUsesPlannerModel: false }
+const values = { anchoredBootstrap: true, creativeMode: false, toolPresentationMode: 'native', runcodeCatchGate: false, crossProviderPlannerModel: false, plannerModel: 'm', plannerPromptSuffix: 's', exploreBudget: 18, modelProbeTimeoutSeconds: 3, otherAgentModel: '', plannerReasoningEffort: '', otherAgentReasoningEffort: '', reviewerUsesPlannerModel: false }
 function walkTree(node, output = []) {
   if (node === null || node === undefined) return output
   if (Array.isArray(node)) { for (const child of node) walkTree(child, output); return output }
@@ -1140,12 +1140,12 @@ function fieldRowsOf(view) {
 }
 const UI_FIELD_ORDER = {
   generalSection: ['anchoredBootstrap', 'creativeMode', 'toolPresentationMode', 'runcodeCatchGate'],
-  proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'reviewerUsesPlannerModel', 'modelProbeTimeoutSeconds'],
+  proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerReasoningEffort', 'plannerPromptSuffix', 'exploreBudget', 'otherAgentModel', 'otherAgentReasoningEffort', 'reviewerUsesPlannerModel', 'modelProbeTimeoutSeconds'],
 }
 // 只调整可见顺序；批量提交仍使用原字段顺序。
 const SETTINGS_OP_ORDER = {
   generalSection: UI_FIELD_ORDER.generalSection,
-  proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'reviewerUsesPlannerModel'],
+  proSection: ['crossProviderPlannerModel', 'plannerModel', 'plannerPromptSuffix', 'exploreBudget', 'modelProbeTimeoutSeconds', 'otherAgentModel', 'plannerReasoningEffort', 'otherAgentReasoningEffort', 'reviewerUsesPlannerModel'],
 }
 function showTab(harness, label) {
   const view = harness.renderDetail()
@@ -1168,6 +1168,7 @@ function hintScopeOf(hint) {
   return HINT_SCOPE_SUFFIXES.find((suffix) => hint.endsWith(suffix)) || ''
 }
 const MODEL_KEYS = new Set(['plannerModel', 'otherAgentModel'])
+const EFFORT_KEYS = new Set(['plannerReasoningEffort', 'otherAgentReasoningEffort'])
 const rowOf = (harness, key) => fieldRowsOf(harness.renderDetail()).find((row) => row.key === key)
 const modelTrigger = (row) => walkTree(row?.control).find((node) => node?.props?.['aria-haspopup'] === 'listbox')
 const modelInput = (row) => walkTree(row?.control).find((node) => node?.props?.role === 'combobox')
@@ -1211,7 +1212,8 @@ const keyEvent = (key, shiftKey = false) => ({
   stopPropagation() { this.propagationStopped = true },
 })
 const remoteOk = (value) => ({ ok: true, value })
-const catalog = (...groups) => ({ groups: groups.map((models) => ({ models: models.map((id) => ({ id, name: 'display-' + id })) })), failures: [] })
+const CATALOG_EFFORTS = [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }]
+const catalog = (...groups) => ({ groups: groups.map((models) => ({ models: models.map((id) => ({ id, name: 'display-' + id, reasoning: { efforts: CATALOG_EFFORTS } })) })), failures: [] })
 function uiFieldContractOk(rows, label) {
   if (!isDeepStrictEqual(rows.map((row) => row.key), UI_FIELD_ORDER[label])) return false
   const booleanKeys = new Set(['anchoredBootstrap', 'creativeMode', 'runcodeCatchGate', 'crossProviderPlannerModel', 'reviewerUsesPlannerModel'])
@@ -1228,6 +1230,15 @@ function uiFieldContractOk(rows, label) {
     } else if (MODEL_KEYS.has(row.key)) {
       const trigger = modelTrigger(row)
       if (trigger?.type !== 'button' || trigger.props['aria-expanded'] !== false || modelInput(row)?.type !== 'input' || walkTree(row.control).filter((node) => node?.type === 'input').length !== 1) return false
+    } else if (EFFORT_KEYS.has(row.key)) {
+      const control = row.control
+      const catalogState = control?.props?.catalogState
+      const offered = catalogState?.reasoningByModel instanceof Map ? catalogState.reasoningByModel.get(control?.props?.model) : undefined
+      if (typeof control?.type !== 'function' || control.type.name !== 'ReasoningEffortSelect' || typeof control.props.onChange !== 'function' || control.props.disabled !== false) return false
+      if (!Array.isArray(offered) || offered.length === 0) return false
+      const rendered = control.type(control.props)
+      const effortOptions = (rendered?.children || []).flatMap((child) => Array.isArray(child) ? child : [child]).map((option) => option?.props?.value)
+      if (rendered?.type !== 'select' || rendered.props?.disabled !== false || rendered.props?.value !== control.props.value || !isDeepStrictEqual(effortOptions, ['', ...offered.map((effort) => effort.id)])) return false
     } else if (row.key === 'plannerPromptSuffix') {
       if (row.control?.type !== 'textarea') return false
     } else if (row.key === 'exploreBudget' || row.key === 'modelProbeTimeoutSeconds') {
@@ -1238,7 +1249,7 @@ function uiFieldContractOk(rows, label) {
   return isDeepStrictEqual(restartScopeKeys, label === 'generalSection' ? RESTART_SCOPE_KEYS : [])
 }
 async function exerciseInteractiveControls(snapshot, label, options = {}) {
-  const target = options.target === undefined ? { anchoredBootstrap: false, creativeMode: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'interactive-model', plannerPromptSuffix: 'changed\n"suffix\\path', exploreBudget: 27, modelProbeTimeoutSeconds: 7, otherAgentModel: 'child-model', reviewerUsesPlannerModel: true } : options.target
+  const target = options.target === undefined ? { anchoredBootstrap: false, creativeMode: true, toolPresentationMode: 'ptc', runcodeCatchGate: true, crossProviderPlannerModel: true, plannerModel: 'interactive-model', plannerPromptSuffix: 'changed\n"suffix\\path', exploreBudget: 27, modelProbeTimeoutSeconds: 7, otherAgentModel: 'child-model', plannerReasoningEffort: 'high', otherAgentReasoningEffort: 'low', reviewerUsesPlannerModel: true } : options.target
   const harness = makeClientHarness(snapshot, true, false, false, { ...options, modelCatalog: () => remoteOk(catalog(['interactive-model', 'child-model'])) })
   const rows = fieldRowsOf(showTab(harness, label))
   for (const row of rows) {
@@ -1247,6 +1258,8 @@ async function exerciseInteractiveControls(snapshot, label, options = {}) {
       await modelTrigger(rowOf(harness, row.key)).props.onClick()
       const label = target[row.key] === '' ? 'modelDefault' : target[row.key]
       modelOptions(rowOf(harness, row.key)).find((option) => option.children[0] === label).props.onClick()
+    } else if (EFFORT_KEYS.has(row.key)) {
+      row.control.props.onChange(String(target[row.key]))
     } else row.control.props.onChange({ target: { value: String(target[row.key]) } })
   }
   const changedView = harness.renderDetail()
@@ -1287,7 +1300,7 @@ check('三个控件类的未聚焦边框保持原令牌与宽度', ['.esp-input'
   return extra.length === 0 && decl?.split(';').includes('border:.5px solid var(--dsw-alias-border-l4)')
 }))
 for (const [label, exercise] of [['generalSection', interactive], ['proSection', interactivePro]]) {
-  check('V05 ' + label + ' 字段顺序、控件类型、选项、min/step 与 hint', uiFieldContractOk(exercise.rows, label))
+  check('V05 ' + label + ' 字段顺序、控件类型、选项、min/step 与 hint', uiFieldContractOk(fieldRowsOf(exercise.harness.renderDetail()), label))
   check('V05 ' + label + ' 一次提交本页变更与正确类型', exercise.harness.calls.length === 1 && exercise.call.revision === 42 && isDeepStrictEqual(exercise.call.ops.map((op) => op.path[0]), SETTINGS_OP_ORDER[label]) && isDeepStrictEqual(opValues(exercise.call), exercise.target))
 }
 
@@ -1348,7 +1361,7 @@ await modelTrigger(rowOf(remoteCatalogContract, 'plannerModel')).props.onClick()
 check('RemoteResult 回包成功时列出目录模型而非误报不可用', isDeepStrictEqual(modelLabels(rowOf(remoteCatalogContract, 'plannerModel')), ['modelDefault', 'rc5-model']))
 
 const partial = { ...catalog(['z', 'a', ''], ['a', 'b']), failures: [{ id: 'bad' }] }
-const directoryReplies = [remoteOk(partial), remoteOk(catalog(['new-model', 'b'])), remoteOk(catalog(['child-model'])), remoteOk(catalog())]
+const directoryReplies = [remoteOk(catalog()), remoteOk(partial), remoteOk(catalog(['new-model', 'b'])), remoteOk(catalog(['child-model'])), remoteOk(catalog())]
 const directories = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => directoryReplies.shift() })
 showTab(directories, 'proSection')
 const plannerRow = () => rowOf(directories, 'plannerModel')
@@ -1356,14 +1369,14 @@ const otherRow = () => rowOf(directories, 'otherAgentModel')
 const valueOf = (row) => modelInput(row).props.value
 const statusOf = (row) => walkTree(row.control).find((node) => node?.props?.role === 'status')?.children[0]
 const inputText = (row, value) => modelInput(row).props.onChange({ target: { value } })
-check('模型下拉未展开不查询且保留已存 ID', valueOf(plannerRow()) === 'm' && directories.modelCatalogCalls === 0)
+check('进页预载力度目录后，模型下拉未展开不额外查询且保留已存 ID', valueOf(plannerRow()) === 'm' && directories.modelCatalogCalls === 1)
 await modelTrigger(plannerRow()).props.onClick()
 check('部分 provider 失败仍显示去重排序的 ID，不改原值', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'a', 'b', 'z']) && valueOf(plannerRow()) === 'm' && statusOf(plannerRow()) === undefined)
 modelInput(plannerRow()).props.onKeyDown(keyEvent('Escape'))
 await modelInput(plannerRow()).props.onKeyDown(keyEvent('ArrowDown'))
-check('键盘重开重新查询并显示新增 ID', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'b', 'new-model']) && directories.modelCatalogCalls === 2)
+check('键盘重开重新查询并显示新增 ID', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'b', 'new-model']) && directories.modelCatalogCalls === 3)
 await inputText(plannerRow(), 'NEW-MODEL')
-check('输入按 ID 忽略大小写筛选，读取不回写手填内容', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'new-model']) && valueOf(plannerRow()) === 'NEW-MODEL' && directories.modelCatalogCalls === 2)
+check('输入按 ID 忽略大小写筛选，读取不回写手填内容', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault', 'new-model']) && valueOf(plannerRow()) === 'NEW-MODEL' && directories.modelCatalogCalls === 3)
 await inputText(plannerRow(), 'display-new-model')
 check('不匹配模型 name；无候选保留手填值', isDeepStrictEqual(modelLabels(plannerRow()), ['modelDefault']) && valueOf(plannerRow()) === 'display-new-model')
 await inputText(plannerRow(), 'NEW-MODEL')
@@ -1373,7 +1386,7 @@ modelInput(plannerRow()).props.onKeyDown({ ...keyEvent('Enter'), nativeEvent: { 
 check('输入法合成中的 Enter 不选择、不保存', valueOf(plannerRow()) === 'NEW-MODEL' && modelInput(plannerRow()).props['aria-expanded'] === true && directories.calls.length === 0)
 modelOptions(plannerRow())[1].props.onClick()
 await modelTrigger(otherRow()).props.onClick()
-check('其他子代理下拉独立刷新，打开与选中不调用保存', directories.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(otherRow()), ['modelDefault', 'child-model']) && directories.calls.length === 0)
+check('其他子代理下拉独立刷新，打开与选中不调用保存', directories.modelCatalogCalls === 4 && isDeepStrictEqual(modelLabels(otherRow()), ['modelDefault', 'child-model']) && directories.calls.length === 0)
 modelOptions(otherRow())[1].props.onClick()
 await directories.renderDetail().button.props.onClick()
 check('选具体模型后只经原保存提交准确 ID', directories.calls.length === 1 && opValues(directories.calls[0]).plannerModel === 'new-model' && opValues(directories.calls[0]).otherAgentModel === 'child-model')
@@ -1418,6 +1431,8 @@ for (const key of MODEL_KEYS) {
   const replies = []
   const h = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => new Promise((resolve) => replies.push(resolve)) })
   showTab(h, 'proSection')
+  replies[0](remoteOk(catalog(['initial-model'])))
+  replies.length = 0
   const row = () => rowOf(h, key)
   const initial = valueOf(row())
   const focus = observeModelBlur(row, h)
@@ -1427,7 +1442,7 @@ for (const key of MODEL_KEYS) {
   const opening = inputClick()
   inputClick() // 同一份未重绘的 DOM handler，不只是依赖 React 状态刷新
   await modelInput(row()).props.onClick()
-  check(key + ' 首次文本点击打开，原 handler 和加载期连点都不重查', h.modelCatalogCalls === 1 && statusOf(row()) === 'loading' && valueOf(row()) === initial)
+  check(key + ' 首次文本点击打开，原 handler 和加载期连点都不重查', h.modelCatalogCalls === 2 && statusOf(row()) === 'loading' && valueOf(row()) === initial)
   replies[0](remoteOk(catalog(['gpt-6.2-sol', 'z-other'])))
   await opening
   check(key + ' 点文本框不按当前保存值预筛，显示完整目录', isDeepStrictEqual(modelLabels(row()), ['modelDefault', 'gpt-6.2-sol', 'z-other']))
@@ -1438,10 +1453,10 @@ for (const key of MODEL_KEYS) {
   modelInput(row()).props.onKeyDown(keyEvent('Enter'))
   check(key + ' 有活动项时 Enter 仍只失焦、收起、保留手填值且不保存', focus.count === 1 && valueOf(row()) === 'gpt-6.2' && modelInput(row()).props['aria-expanded'] === false && h.calls.length === 0)
   modelInput(row()).props.onKeyDown(keyEvent('Enter'))
-  check(key + ' 下拉已关闭时 Enter 也只失焦保值', focus.count === 2 && valueOf(row()) === 'gpt-6.2' && h.modelCatalogCalls === 1)
+  check(key + ' 下拉已关闭时 Enter 也只失焦保值', focus.count === 2 && valueOf(row()) === 'gpt-6.2' && h.modelCatalogCalls === 2)
   const pending = modelInput(row()).props.onClick()
   await inputText(row(), 'gpt-6.2')
-  check(key + ' 关后再点会刷新，手填重置候选活动状态', h.modelCatalogCalls === 2 && modelInput(row()).props['aria-activedescendant'] === undefined)
+  check(key + ' 关后再点会刷新，手填重置候选活动状态', h.modelCatalogCalls === 3 && modelInput(row()).props['aria-activedescendant'] === undefined)
   modelInput(row()).props.onKeyDown({ ...keyEvent('Enter'), nativeEvent: { isComposing: true } })
   check(key + ' 输入法 Enter 不会失焦或关掉还在加载的目录', focus.count === 2 && statusOf(row()) === 'loading' && valueOf(row()) === 'gpt-6.2')
   modelInput(row()).props.onKeyDown(keyEvent('Enter'))
@@ -1451,7 +1466,7 @@ for (const key of MODEL_KEYS) {
   const reloaded = modelInput(row()).props.onClick()
   replies[2](remoteOk(catalog(['fresh'])))
   await reloaded
-  check(key + ' 回车关闭后重开仍重新获取新目录', h.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(row()), ['modelDefault', 'fresh']))
+  check(key + ' 回车关闭后重开仍重新获取新目录', h.modelCatalogCalls === 4 && isDeepStrictEqual(modelLabels(row()), ['modelDefault', 'fresh']))
   focus.focus()
   await inputText(row(), 'Tab/Manual')
   const tab = focus.tab()
@@ -1585,9 +1600,11 @@ for (const key of MODEL_KEYS) {
 const resolveReplies = []
 const racing = makeClientHarness(readySnapshot, true, false, false, { modelCatalog: () => new Promise((resolve) => resolveReplies.push(resolve)) })
 showTab(racing, 'proSection')
+resolveReplies[0](remoteOk(catalog(['initial-model'])))
+resolveReplies.length = 0
 const racingRow = () => rowOf(racing, 'plannerModel')
 const slow = inputText(racingRow(), 'custom/Model')
-check('键入首次展开，目录还在加载也可手填', racing.modelCatalogCalls === 1 && statusOf(racingRow()) === 'loading' && valueOf(racingRow()) === 'custom/Model')
+check('键入首次展开，目录还在加载也可手填', racing.modelCatalogCalls === 2 && statusOf(racingRow()) === 'loading' && valueOf(racingRow()) === 'custom/Model')
 await racing.renderDetail().button.props.onClick()
 check('目录挂起不阻塞保存，未确认手填退回进页值', racing.calls.length === 0 && valueOf(racingRow()) === values.plannerModel && modelInput(racingRow()).props['aria-expanded'] === false)
 resolveReplies[0](remoteOk(catalog(['late-after-save'])))
@@ -1601,7 +1618,7 @@ resolveReplies[2](remoteOk(catalog(['fresh'])))
 await fast
 resolveReplies[1](remoteOk(catalog(['stale'])))
 await escPending
-check('Esc 后旧回包不能覆盖新目录或已恢复的原值', racing.modelCatalogCalls === 3 && isDeepStrictEqual(modelLabels(racingRow()), ['modelDefault', 'fresh']) && valueOf(racingRow()) === values.plannerModel)
+check('Esc 后旧回包不能覆盖新目录或已恢复的原值', racing.modelCatalogCalls === 4 && isDeepStrictEqual(modelLabels(racingRow()), ['modelDefault', 'fresh']) && valueOf(racingRow()) === values.plannerModel)
 modelInput(racingRow()).props.onKeyDown(keyEvent('Escape'))
 const afterUnmount = modelTrigger(racingRow()).props.onClick()
 showTab(racing, 'generalSection')

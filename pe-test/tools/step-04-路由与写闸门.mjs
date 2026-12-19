@@ -254,7 +254,7 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
   const effortChild = (id) => ({ session: { header: { ...planner.session.header, id } } })
   const plannerFallback = await effortRouting.resolvePlannerEntry(effortChild('effort-fallback'), undefined, 'xhigh').catch(() => undefined)
   const defaultCandidate = await effortRouting.resolveOtherAgentEntry(effortChild('effort-default'), undefined, false)
-  check('MR 目标不支持实际档位则直接继承主路由及主档', [plannerFallback?.provider ?? null, plannerFallback?.model ?? null, plannerFallback?.reasoningEffort ?? null, defaultCandidate.provider], ['parent-provider', 'parent-model', 'low', 'p-target'])
+  check('MR 目标不支持实际档位则继承主路由并保留当前有效档位', [plannerFallback?.provider ?? null, plannerFallback?.model ?? null, plannerFallback?.reasoningEffort ?? null, defaultCandidate.provider], ['parent-provider', 'parent-model', 'xhigh', 'p-target'])
   check('MR 唯一变体验证实际档位，缺省省略，探针仍限额 1 且不探测主回退', effortConfigs.map(c => [c.provider, c.model, c.maxTokens, c.reasoningEffort ?? null, Object.hasOwn(c, 'reasoningEffort')]), [
     ['p-target', 'target', 1, 'xhigh', true], ['p-target', 'target', 1, null, false],
   ])
@@ -4364,8 +4364,8 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
 }
 
 // ── ⑰ T9-3 契约硬门槛：isolate / volatile / 写链 / 声明行覆盖 ────────
-// 四组断言全部机械可核对：isolate 名单（预设挂载必过审计）、settings 行 Config 11 字段
-// 全 volatile（11 项 extra-plan + 1 项装载期宿主行）、1 项装载期宿主行写链（声明行 plugins 整体重述）、
+// 四组断言全部机械可核对：isolate 名单（预设挂载必过审计）、settings 行 Config 13 字段
+// 全 volatile（12 项 extra-plan + 1 项装载期宿主行）、1 项装载期宿主行写链（声明行 plugins 整体重述）、
 // 声明行与生成产物一致性。
 {
   // ① isolate：三组名单 ⊇ {subagentModelSelection, toolResultPruner} 且值全 true。
@@ -4395,7 +4395,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const genPluginsText = generatedDefinitionText.slice(generatedDefinitionText.indexOf('plugins:\n') + 9).replace(/\n+$/, '')
   const stripped = genPluginsText.split('\n').map((line) => (line.startsWith('  ') ? line.slice(2) : line)).join('\n')
   checkTrue('T9-3k definition plugins 文本逐字保留作者源注释/缩进语义', stripped === assetTop)
-  // ③ settings 行 Config：12 字段全 volatile（源码文本静态核对，10 项 extra-plan + 1 项装载期宿主行）+ 1 项装载期宿主行 descriptor 分组
+  // ③ settings 行 Config：13 项 descriptor 全映射（源码文本静态核对，12 项 extra-plan + 1 项装载期宿主行）+ 1 项装载期宿主行 descriptor 分组
   const settingsText = readFileSyncE(fileURLToPath(new URL('../../lib/settings.js', import.meta.url)), 'utf8')
   // 宿主字段链（default/volatile/step/min）的唯一实现已收进 lib/host/schema.js 的 fieldOf：
   // settings.js 只做「descriptor → schemaField → fieldOf」的委托，故两段源码都要核对（同样只取代码行）。
@@ -4408,10 +4408,10 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const hostPluginMountCodeOnly = codeLinesOf(hostPluginMountText)
   const extraDefinitions = SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.EXTRA_PLAN)
   const exploreDefinition = SETTING_DEFINITIONS_E.find((item) => item.key === 'exploreBudget')
-  // 11 项 descriptor 逐个经 schemaField 映射成宿主字段，默认值取 descriptor、字段仍 volatile；
+  // 13 项 descriptor 逐个经 schemaField 映射成宿主字段，默认值取 descriptor、字段仍 volatile；
   // 只是 default/volatile 的字段链改由 lib/host/schema.js 的 fieldOf 承接（settings.js 内不得再出现第二份字段链）。
-  checkTrue('T9-3l settings 行 Config 由 11 项 descriptor 映射构造，extra-plan 10 项均经 schemaField volatile',
-    extraDefinitions.length === 10 &&
+  checkTrue('T9-3l settings 行 Config 由 13 项 descriptor 映射构造，extra-plan 12 项均经 schemaField volatile',
+    extraDefinitions.length === 12 &&
     settingsCodeOnly.includes('function schemaField(definition)') &&
     settingsCodeOnly.includes('SETTING_DEFINITIONS.map') &&
     /\breturn\s+fieldOf\(definition\)/.test(settingsCodeOnly) &&
@@ -4440,7 +4440,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     !settingsCode.includes('child.settings.configure(') &&
     hostPluginMountCodeOnly.includes('const fiber = rawScope.fiber') &&
     hostPluginMountCodeOnly.includes('return settingsService.configure(presentation, fiber)'))
-  check('T9-3o descriptor 分组：extra-plan 恰 10 项、host-rows 恰 1 项', EXTRA_PLAN_SETTING_DEFINITIONS_E.length + '|' + SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.HOST_ROWS).length, '10|1')
+  check('T9-3o descriptor 分组：extra-plan 恰 12 项、host-rows 恰 1 项', EXTRA_PLAN_SETTING_DEFINITIONS_E.length + '|' + SETTING_DEFINITIONS_E.filter((item) => item.group === SETTING_GROUPS_E.HOST_ROWS).length, '12|1')
   checkTrue('T9-3p 新载体行 id/name 常量与当前规范一致', SETTINGS_ROW_ID_E === 'dsh-extra-plan-settings' && SETTINGS_ROW_NAME_E === 'dsh-extra-plan/settings')
   // ④ 读取 preset-sync 源码，供下方官方 adapter 接线核对。
   const presetSyncSource = readFileSyncE(fileURLToPath(new URL('../../lib/preset-sync.js', import.meta.url)), 'utf8')
@@ -4557,7 +4557,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     } })
     let inherited
     try { inherited = await mrUnsupported.resolveReviewerEntry(mr10Child('mr10-unsupported', 'mr10-parent-a'), undefined, 'xhigh') } catch {}
-    check('MR 验收者候选不支持 xhigh 时直接继承主模型及主档', [inherited?.provider ?? null, inherited?.model ?? null, inherited?.reasoningEffort ?? null, inheritedAttempts], ['mr10-provider', 'mr10-model-a', 'high', ['mr10-pro-fail']])
+    check('MR 验收者候选不支持 xhigh 时继承主模型并保留当前有效档位', [inherited?.provider ?? null, inherited?.model ?? null, inherited?.reasoningEffort ?? null, inheritedAttempts], ['mr10-provider', 'mr10-model-a', 'xhigh', ['mr10-pro-fail']])
     checkTrue('MR11 普通失败兜底仍取各自父模型',
       mr10FailA !== null && mr10FailB !== null && mr10FailA.provider === 'mr10-provider' && mr10FailA.model === 'mr10-model-a' && mr10FailB.provider === 'mr10-provider' && mr10FailB.model === 'mr10-model-b')
   }

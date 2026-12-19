@@ -55,6 +55,9 @@ export const decisions = {
   budgetReminderSent,
   budgetExhaustedReason,
   budgetExceeded,
+  dispatchNoticeMarker,
+  dispatchNoticeText,
+  dispatchNoticeMessage,
   routeDenyReason,
   planDenyReason,
   executorDenyReason,
@@ -120,7 +123,7 @@ import { createGateToolFactories } from './lib/extra-plan-gate-tool.js'
 import { RUNCODE_MUTATION_HINTS, codeMutationHints } from './lib/run-code-static.js'
 import { PWSH_MUTATION, BASH_MUTATION, PWSH_BARE_WORDS, BASH_BARE_WORDS, pwshCommandOf, bashCommandOf, pwshMutationMatches, bashMutationMatches } from './lib/shell-mutation.js'
 import { DEFAULT_SETTINGS } from './lib/preset-defaults.generated.js'
-import { toolCallCount, toolCallsSinceUser, withPlannerPromptSuffix, BUDGET_REMINDER_THRESHOLD, budgetNoticeText, withBudgetNotice, budgetReminderText, budgetReminderMessage, budgetReminderSent, budgetExhaustedReason, budgetExceeded } from './lib/planner-budget.js'
+import { toolCallCount, toolCallsSinceUser, withPlannerPromptSuffix, BUDGET_REMINDER_THRESHOLD, budgetNoticeText, withBudgetNotice, budgetReminderText, budgetReminderMessage, budgetReminderSent, budgetExhaustedReason, budgetExceeded, dispatchNoticeMarker, dispatchNoticeText, dispatchNoticeMessage } from './lib/planner-budget.js'
 import { causeChainOf } from './lib/runtime-static.js'
 import { createAgentRuntime, isLiveDelegation } from './lib/agent-runtime.js'
 import { sessionEvents, isSubagentChild, observeSessionLeaseOf } from './lib/agent-session.js'
@@ -139,13 +142,15 @@ import { createHostPort, onCommittedStepEnd } from './lib/host/port.js'
 const DEFAULT_DIAG_FILE = 'extra-plan-request-errors.jsonl'
 
 // 主插件 Config 对应 id=extra-plan；lib/settings.js 的 Config 对应 id=dsh-extra-plan-settings。
-// 二者不复用、不互相导入；settings Config 仍独立维护 12 个 volatile 字段。
+// 二者不复用、不互相导入；settings Config 仍独立维护 13 个 volatile 字段。
 export const Config = toHostSchema(F.objectOf({
   gateWords: F.stringDict().required(),
   planTool: F.string().default('subagent_plan'),
   savePlanDir: F.string().default('.extra-plan'),
   plannerModel: F.string().default(DEFAULT_SETTINGS.plannerModel),
   otherAgentModel: F.string().default(DEFAULT_SETTINGS.otherAgentModel),
+  plannerReasoningEffort: F.string().default(DEFAULT_SETTINGS.plannerReasoningEffort),
+  otherAgentReasoningEffort: F.string().default(DEFAULT_SETTINGS.otherAgentReasoningEffort),
   reviewerUsesPlannerModel: F.boolean().default(DEFAULT_SETTINGS.reviewerUsesPlannerModel),
   exploreBudget: F.number({ min: 1, step: 1 }).default(DEFAULT_SETTINGS.exploreBudget),
   modelProbeTimeoutSeconds: F.number({ min: 1, step: 1, max: 30 }).default(DEFAULT_SETTINGS.modelProbeTimeoutSeconds),
@@ -302,7 +307,7 @@ export function apply(ctx, config) {
     atomicReplace,
     getPathContext: (cwd) => pathContextFor(host, cwd),
   })
-  // ── 配置热读：10 项设置在消费点现场取值 ──────
+  // ── 配置热读：12 项设置在消费点现场取值 ──────
   // 设置页改 YAML 后同会话即时生效（无需重启）；取值经 mtime+size 变更检测缓存，
   // 文件未变时零读盘零解析，详见 lib/live-config.js。fallbackDefaults = apply 期
   // cfg 快照：既是磁盘不可用/解析失败时的兜底，也是本实例初始值（生产上与该
@@ -315,6 +320,8 @@ export function apply(ctx, config) {
     fallbackDefaults: {
       plannerModel: typeof cfg.plannerModel === 'string' ? cfg.plannerModel : DEFAULT_SETTINGS.plannerModel,
       otherAgentModel: typeof cfg.otherAgentModel === 'string' ? cfg.otherAgentModel.trim() : DEFAULT_SETTINGS.otherAgentModel,
+      plannerReasoningEffort: typeof cfg.plannerReasoningEffort === 'string' ? cfg.plannerReasoningEffort.trim() : DEFAULT_SETTINGS.plannerReasoningEffort,
+      otherAgentReasoningEffort: typeof cfg.otherAgentReasoningEffort === 'string' ? cfg.otherAgentReasoningEffort.trim() : DEFAULT_SETTINGS.otherAgentReasoningEffort,
       reviewerUsesPlannerModel: typeof cfg.reviewerUsesPlannerModel === 'boolean' ? cfg.reviewerUsesPlannerModel : DEFAULT_SETTINGS.reviewerUsesPlannerModel,
       exploreBudget: Number.isInteger(cfg.exploreBudget) && cfg.exploreBudget > 0 ? cfg.exploreBudget : DEFAULT_SETTINGS.exploreBudget,
       modelProbeTimeoutSeconds: DEFAULT_SETTINGS.modelProbeTimeoutSeconds,
@@ -325,9 +332,11 @@ export function apply(ctx, config) {
       crossProviderPlannerModel: typeof cfg.crossProviderPlannerModel === 'boolean' ? cfg.crossProviderPlannerModel : DEFAULT_SETTINGS.crossProviderPlannerModel,
     },
   })
-  // ── 10 项热读：消费点现场取值（全部加括号调用） ──
+  // ── 12 项热读：消费点现场取值（全部加括号调用） ──
   const plannerModel = (agent) => liveConfig.get('plannerModel', agent)
   const otherAgentModel = (agent) => liveConfig.get('otherAgentModel', agent)
+  const plannerReasoningEffort = (agent) => liveConfig.get('plannerReasoningEffort', agent)
+  const otherAgentReasoningEffort = (agent) => liveConfig.get('otherAgentReasoningEffort', agent)
   const reviewerUsesPlannerModel = (agent) => liveConfig.get('reviewerUsesPlannerModel', agent)
   const exploreBudget = (agent) => liveConfig.get('exploreBudget', agent)
   const plannerPromptSuffix = (agent) => liveConfig.get('plannerPromptSuffix', agent)
@@ -508,6 +517,37 @@ export function apply(ctx, config) {
     return resolveCachedRoute(childStartupRoutes, agent, signal, () => resolveChildModelOnCreate(agent, signal))
   }
 
+  // 派发通知登记（仅 startup 模型解析路径调用）：按（主会话 sessionId → 子会话 sessionId）暂存一条待通知。
+  // 登记失败只留痕，不影响子代理创建；真正的注入由主会话下一次 pre-step 完成。
+  function recordDispatchNotice(agent, provider, model, effort) {
+    try {
+      const header = agent !== undefined && agent !== null && agent.session !== undefined && agent.session !== null ? agent.session.header : undefined
+      const parentSession = header !== undefined && header !== null ? header.parentSession : undefined
+      const sessionId = header !== undefined && header !== null ? header.id : undefined
+      if (typeof parentSession !== 'string' || parentSession === '') {
+        console.warn('extra-plan: 子代理派发通知登记跳过（缺少 parentSession）')
+        return
+      }
+      if (typeof sessionId !== 'string' || sessionId === '') {
+        console.warn('extra-plan: 子代理派发通知登记跳过（缺少子会话 session_id）')
+        return
+      }
+      let notices = runtimeLifecycle.dispatchNotices.get(parentSession)
+      if (notices === undefined) {
+        notices = new Map()
+        runtimeLifecycle.dispatchNotices.set(parentSession, notices)
+      }
+      notices.set(sessionId, {
+        sessionId,
+        provider: typeof provider === 'string' ? provider : '',
+        model: typeof model === 'string' ? model : '',
+        effort: typeof effort === 'string' ? effort : '',
+      })
+    } catch (error) {
+      console.warn('extra-plan: 子代理派发通知登记失败（不阻断会话创建）：' + (error instanceof Error ? error.message : String(error)))
+    }
+  }
+
   async function resolveChildModelOnCreate(agent, signal) {
     throwIfRouteAborted(signal)
     const startupRoute = {}
@@ -534,22 +574,31 @@ export function apply(ctx, config) {
       if (!planner && parentConfig !== null) {
         const optProvider = agent.options !== undefined && agent.options !== null && typeof agent.options.provider === 'string' ? agent.options.provider : ''
         const optModel = agent.options !== undefined && agent.options !== null && typeof agent.options.model === 'string' ? agent.options.model : ''
-        if (isExplicitRoute(optProvider, optModel, parentConfig.provider, parentConfig.model)) return
+        if (isExplicitRoute(optProvider, optModel, parentConfig.provider, parentConfig.model)) {
+          // 显式路由不 select：按 options 力度登记，空串回落父会话力度（与实际生效力度同口径）。
+          const explicitEffort = agent.options !== undefined && agent.options !== null && typeof agent.options.reasoningEffort === 'string' ? agent.options.reasoningEffort : ''
+          const registeredEffort = explicitEffort !== '' ? explicitEffort : (typeof parentConfig.reasoningEffort === 'string' ? parentConfig.reasoningEffort : '')
+          recordDispatchNotice(agent, optProvider, optModel, registeredEffort)
+          return
+        }
       }
       // probe 判定改用角色预设身份：创建期 toolSchemasOf 可能尚未就绪。
       const presetOfAgent = agent.session !== undefined && agent.session !== null && agent.session.header !== undefined && agent.session.header !== null
         ? agent.session.header.agentPreset
         : undefined
       const probe = presetOfAgent === PROBER_PRESET_ID
-      // 探针和正式选择使用同一个力度（options 优先，否则取直接父，而不是顶层父）。
+      // 探针和正式选择使用同一个 effectiveEffort（角色设置优先，空串回落 options 优先、否则取直接父，而不是顶层父）。
       const optionEffort = agent.options !== undefined && agent.options !== null && typeof agent.options.reasoningEffort === 'string' ? agent.options.reasoningEffort : ''
       const parentEffort = parentConfig !== null && typeof parentConfig.reasoningEffort === 'string' ? parentConfig.reasoningEffort : ''
       const selectedEffort = optionEffort !== '' ? optionEffort : parentEffort
+      // 角色力度：planner 与「模型跟规划者」的 reviewer 取规划者力度，其余子代理取其他代理力度；空串回落原 selectedEffort。
+      const roleEffort = planner || reviewerRoute ? plannerReasoningEffort(agent) : otherAgentReasoningEffort(agent)
+      const effectiveEffort = roleEffort !== '' ? roleEffort : selectedEffort
       let entry
       try {
-        if (planner) entry = await resolvePlannerEntry(agent, signal, selectedEffort)
-        else if (reviewerRoute) entry = await resolveReviewerEntry(agent, signal, selectedEffort)
-        else entry = await resolveOtherAgentEntry(agent, signal, probe, selectedEffort)
+        if (planner) entry = await resolvePlannerEntry(agent, signal, effectiveEffort)
+        else if (reviewerRoute) entry = await resolveReviewerEntry(agent, signal, effectiveEffort)
+        else entry = await resolveOtherAgentEntry(agent, signal, probe, effectiveEffort)
       } catch (error) {
         throwIfRouteAborted(signal)
         startupRoute.failure = error
@@ -561,10 +610,11 @@ export function apply(ctx, config) {
       const model = typeof entry.model === 'string' ? entry.model : ''
       if (provider === '' || model === '') return startupRoute
       const selection = { provider, model }
-      const effort = Object.hasOwn(entry, 'reasoningEffort') ? entry.reasoningEffort : selectedEffort
+      const effort = Object.hasOwn(entry, 'reasoningEffort') ? entry.reasoningEffort : effectiveEffort
       if (effort !== '') selection.reasoningEffort = effort
       throwIfRouteAborted(signal)
       agent.model.select(selection)
+      recordDispatchNotice(agent, provider, model, effort)
     } catch (error) {
       throwIfRouteAborted(signal)
       console.warn('extra-plan: agent/created 模型选择失败（不阻断会话创建）：' + (error instanceof Error ? error.message : String(error)))
@@ -911,6 +961,57 @@ export function apply(ctx, config) {
     const child = isChild(agent)
     return bootstrapOn(agent) && isBootstrapPhase(agent, events) && (planner || !child)
   }
+  // 主会话派发通知注入：只走 pre-step decision.messages 追加（user 消息，source.kind 由消息工厂固定）。
+  // 无待通知条目时原样返回 decision（零副作用）；会话事件已含 marker 的直接消费，不重复注入。
+  async function appendDispatchNotices(agent, decision) {
+    if (isSubagentChild(agent)) return decision
+    const header = agent !== undefined && agent !== null && agent.session !== undefined && agent.session !== null ? agent.session.header : undefined
+    const mainSessionId = header !== undefined && header !== null ? header.id : undefined
+    if (typeof mainSessionId !== 'string' || mainSessionId === '') return decision
+    const pending = runtimeLifecycle.dispatchNotices.get(mainSessionId)
+    if (pending === undefined || pending.size === 0) return decision
+    if (!Array.isArray(decision.messages)) return decision
+    let lease
+    try {
+      lease = await observeSessionLeaseOf(agent)
+      const events = lease === undefined ? undefined : lease.events
+      // 去重必须基于同一份会话事件快照；租约不可用时不注入也不消费条目，留待下一次 pre-step。
+      if (!Array.isArray(events)) return decision
+      let agentsService
+      try { agentsService = serviceGetUncaught(host, SERVICES.agents) } catch (error) { agentsService = undefined }
+      const notices = []
+      const consumed = []
+      for (const [childId, entry] of [...pending.entries()]) {
+        if (budgetReminderSent(events, dispatchNoticeMarker(childId))) {
+          consumed.push(childId)
+          continue
+        }
+        let provider = entry.provider
+        let model = entry.model
+        let effort = entry.effort
+        try {
+          const child = agentsService !== undefined && agentsService !== null && typeof agentsService.get === 'function' ? agentsService.get(childId) : undefined
+          const childHeader = child !== undefined && child !== null && child.session !== undefined && child.session !== null && typeof child.session.requestHeader === 'function' ? child.session.requestHeader() : undefined
+          const config = childHeader !== undefined && childHeader !== null && childHeader.config !== undefined && childHeader.config !== null ? childHeader.config : undefined
+          if (config !== undefined) {
+            if (typeof config.provider === 'string' && config.provider !== '') provider = config.provider
+            if (typeof config.model === 'string' && config.model !== '') model = config.model
+            if (typeof config.reasoningEffort === 'string') effort = config.reasoningEffort
+          }
+        } catch (error) {
+          // 实时配置读取失败时沿用登记值，不阻断通知注入。
+        }
+        notices.push(dispatchNoticeMessage(dispatchNoticeText({ sessionId: childId, provider, model, effort })))
+        consumed.push(childId)
+      }
+      for (const childId of consumed) pending.delete(childId)
+      if (notices.length === 0) return decision
+      return { ...decision, messages: [...decision.messages, ...notices] }
+    } finally {
+      if (pending.size === 0 && runtimeLifecycle.dispatchNotices.get(mainSessionId) === pending) runtimeLifecycle.dispatchNotices.delete(mainSessionId)
+      if (lease !== undefined && typeof lease[Symbol.dispose] === 'function') lease[Symbol.dispose]()
+    }
+  }
   let preStepWarned = false
   function warnPreStepFailure(error) {
     if (preStepWarned) return
@@ -998,7 +1099,10 @@ export function apply(ctx, config) {
     if (initializationFailed) return decision
     try {
       if (decision.kind !== 'enter') return decision
-      if (agent === undefined || !isPlannerChild(agent)) return decision
+      if (agent === undefined) return decision
+      // 先分派主会话分支：派发通知只挂在主会话下一次 pre-step 上；子代理仍走下方规划者预算分支或早退。
+      if (!isSubagentChild(agent)) return await appendDispatchNotices(agent, decision)
+      if (!isPlannerChild(agent)) return decision
       if (!Array.isArray(decision.messages)) return decision
       let lease = await observeSessionLeaseOf(agent)
       try {
