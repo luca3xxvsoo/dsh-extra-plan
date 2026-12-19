@@ -78,7 +78,7 @@ import { GATE_WORD_FIELDS, createGateRuntime, validateGateWords } from '../../li
 import { probePathOf } from '../../lib/save-probe-validation.js'
 import { validateSavePlanContract as validateRealSavePlanContract } from '../../lib/save-plan-validation.js'
 import { SAVE_PLAN_LIMITS as REAL_SAVE_PLAN_LIMITS, formatSavePlanSummary as formatRealSavePlanSummary, renderSavePlan as renderRealSavePlan } from '../../lib/save-contract.js'
-import { createSaveToolFactories } from '../../lib/save-tool-factories.js'
+import { createSaveToolFactories, specDiagnosticsMessage } from '../../lib/save-tool-factories.js'
 // save_plan 新契约：spec 规范化/渲染/解析/锚点反查是公开纯函数，测试按真实执行口径复用而不复制实现。
 import { normalizeSpec as normalizeSavePlanSpec } from '../../lib/save-plan-spec.js'
 import { renderPlanMarkdown as renderSavePlanPlanMarkdown, renderChecklistMarkdown as renderSavePlanChecklistMarkdown } from '../../lib/save-plan-render.js'
@@ -7928,6 +7928,21 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
   } finally {
     rmSync(m8CliFixtureDir, { recursive: true, force: true })
   }
+}
+
+// spec 诊断折叠渲染回归：直接调用 lib 导出，九组逐字比对输出。
+{
+  const prefix = 'spec 结构规范失败：\n'
+  const undeclared = '未声明字段，删除或改名后重提'
+  checkTrue('折叠01 单条原样', specDiagnosticsMessage(['spec.tasks[0].title：任务标题不能为空']) === prefix + '- spec.tasks[0].title：任务标题不能为空')
+  checkTrue('折叠02 同父多字段合并且字段保序', specDiagnosticsMessage(['spec.tasks[0].foo：' + undeclared, 'spec.tasks[0].bar：' + undeclared]) === prefix + '- ' + undeclared + '（2 处）：\n  spec.tasks[0]：foo、bar')
+  checkTrue('折叠03 并列下标合并与标题说明', specDiagnosticsMessage(['spec.tasks[0].files[0].expectations：' + undeclared, 'spec.tasks[0].files[1].expectations：' + undeclared]) === prefix + '- ' + undeclared + '（2 处，方括号内为并列的多个下标，逐个各一条）：\n  spec.tasks[0].files[0,1]：expectations')
+  checkTrue('折叠04 字段列表不同不并集但同组', specDiagnosticsMessage(['spec.tasks[0].files[0].path：' + undeclared, 'spec.tasks[0].files[1].path：' + undeclared, 'spec.tasks[0].files[2].action：' + undeclared]) === prefix + '- ' + undeclared + '（3 处，方括号内为并列的多个下标，逐个各一条）：\n  spec.tasks[0].files[0,1]：path\n  spec.tasks[0].files[2]：action')
+  checkTrue('折叠05 末段是下标整组退回逐条原样', specDiagnosticsMessage(['spec.tasks[0].dependsOn[1]：依赖任务不得重复：1', 'spec.tasks[1].dependsOn[1]：依赖任务不得重复：1']) === prefix + '- spec.tasks[0].dependsOn[1]：依赖任务不得重复：1\n- spec.tasks[1].dependsOn[1]：依赖任务不得重复：1')
+  checkTrue('折叠06 父路径为根spec整组退回逐条原样', specDiagnosticsMessage(['spec.dispatchNote：值类型必须是 string', 'spec.tasks[0].title：值类型必须是 string']) === prefix + '- spec.dispatchNote：值类型必须是 string\n- spec.tasks[0].title：值类型必须是 string')
+  checkTrue('折叠07 首次出现保序', specDiagnosticsMessage(['spec.tasks[0].title：任务标题不能为空', 'spec.checks[0].title：检查标题不能为空', 'spec.tasks[1].title：任务标题不能为空']) === prefix + '- 任务标题不能为空（2 处，方括号内为并列的多个下标，逐个各一条）：\n  spec.tasks[0,1]：title\n- spec.checks[0].title：检查标题不能为空')
+  checkTrue('折叠08 说明含全角冒号按第一个冒号切分', specDiagnosticsMessage(['spec.checks[0].id：检查 id 重复：C1', 'spec.checks[1].id：检查 id 重复：C1']) === prefix + '- 检查 id 重复：C1（2 处，方括号内为并列的多个下标，逐个各一条）：\n  spec.checks[0,1]：id')
+  checkTrue('折叠09 空数组只返回前缀加一个换行', specDiagnosticsMessage([]) === prefix)
 }
 
 output.summary(pass, fail, { skip })
