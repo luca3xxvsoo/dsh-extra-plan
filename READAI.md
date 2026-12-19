@@ -32,7 +32,7 @@
 - 当前路径采用两种 W 口径：维护 W 取可信源树布局（按已知 `pe-test` 目录与仓库根包身份锚定，绝不取 `process.cwd`、插件安装目录或普通文件 `dirname`）；部署/会话 W 取保存方案的运行时 `session.header.cwd`。数据 H 的授权来源、拒绝规则与 H/W 重叠分类见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（双根合同 B1）。Web 设置页按详情项的 bundle 身份（`subject.pkg.name`）和槽位判断；维护/测试默认零 Host 写。详见 [ai-机制设计](pe-test/docs/ai-机制设计.md) 与 [ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)。
 - AI 不执行生产部署；仓库验收通过后由用户操作部署与实测。工作区外写入被委派边界拒绝时，不逐条尝试，不设置 `sandbox_permissions`，只在汇报中列越界清单。
 
-- 当前设置共 13 项（12 项热读 + 1 项装载期）：`plannerReasoningEffort` / `otherAgentReasoningEffort` 为空串时跟随主会话力度，非空时原样作为该角色最终 `reasoningEffort`，同一值用于 strict 探针与最终选择；`reviewerUsesPlannerModel=true` 时验收者模型与力度都跟随规划者；不做能力校验或升降档。子代理派发通知：startup 子代理 `model.select` 成功后按主会话登记，主会话 pre-step 以 `userMessageOf(source.kind=plugin:dsh-extra-plan)` 生成 user 消息追加进 `decision.messages`：文案为「角色(id) 提供方:provider 模型:model 思考力度:effort|默认」，角色为规划者/执行者/验收者/探查者（按子会话 `agentPreset` 映射，未知或缺失回落「子代理」），id 为子代理 session_id，力度为空串或缺失显示「默认」；同一 pre-step 的 N 条待通知合并为一条 user 消息、每行一个子代理（单条时无多余换行），按子代理 id 的 marker `(id)` 去重；不触碰 inbox、不唤醒、不改三锚点、不重置计数。详见[ai-机制设计](pe-test/docs/ai-机制设计.md)。
+- 当前设置共 13 项（12 项热读 + 1 项装载期）：`plannerReasoningEffort` / `otherAgentReasoningEffort` 为空串时跟随主会话推理等级，非空时原样作为该角色最终 `reasoningEffort`，同一值用于 strict 探针与最终选择；`reviewerUsesPlannerModel=true` 时验收者模型与推理等级都跟随规划者；不做能力校验或升降档。子代理派发通知：startup 子代理 `model.select` 成功后按主会话登记，主会话 pre-step 以 `userMessageOf(source.kind=plugin:dsh-extra-plan)` 生成 user 消息追加进 `decision.messages`：文案为「角色(id) 提供方:provider 模型:model 推理等级:effort|默认」，角色为规划者/执行者/验收者/探查者（按子会话 `agentPreset` 映射，未知或缺失回落「子代理」），id 为子代理 session_id，推理等级为空串或缺失显示「默认」；同一 pre-step 的 N 条待通知合并为一条 user 消息、每行一个子代理（单条时无多余换行），按子代理 id 的 marker `(id)` 去重；不触碰 inbox、不唤醒、不改三锚点、不重置计数。详见[ai-机制设计](pe-test/docs/ai-机制设计.md)。
 
 ## 真相源短表
 

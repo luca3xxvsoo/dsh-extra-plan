@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-19 13:10:39（脚本自动更新时间戳行）
+> 上次同步：2026-12-19 13:24:18（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -69,7 +69,7 @@
 | 预设核对／纯 definition／首启只读注册／启用后自动补写／按需快照／同一 owner 保留已登记组 | lib/preset-sync.js | syncPreset、assetDefinition、definitionWithProjection、resolveUnifiedConfig、restateSettingsConfig、pluginRows、pluginRowIds、requireExecutorRow、activeSettingsRow、backfillSettings、onBundleOperation、structuralFingerprint、mountPresetSync、initialMount、settledSettingsUpdate、requestMount、reportSettledError |
 | 同页双 Tab、切页丢草稿重读快照、仅保存本页实改字段／仅经 detail.section 渲染于 bundle 详情页行列表之后（自绘标题；字段常量只来自生成器标记区块；不注册 bundle.config/row/item/tab，本包 bundle.config 槽被任何一方注册条目时 detail.section 让位） | lib/client.js、scripts/generate-runtime-defaults.mjs | apply、SettingsCard、ExtraPlanForm、SettingsTabForm、savePage、DetailSettingsSection、registerClientSurfaces |
 | 两个可编辑模型下拉／点文本或箭头展开刷新 RemoteResult／非合成 Enter、Tab、Shift+Tab 收起并保留手填，不选候选、不自动保存，Tab 按原生顺序切焦／Esc、框外、普通失焦或直接保存均撤销未确认手填，恢复进页值或本页最近保存成功的模型值，点选不回退／模型 ID 去重升序、空串继承 | lib/client.js | loadModelCatalog、ModelSelect、ReasoningEffortSelect、onInputKeyDown、onOutsideMouseDown、SettingsTabForm、savePage |
-| 力度设置与派发通知（plannerReasoningEffort/otherAgentReasoningEffort 设置与 reasoning-effort 动态下拉；主会话 pre-step 追加派发通知 user 消息） | lib/settings-contract.js、lib/client.js、lib/planner-budget.js | isEffortSetting、ReasoningEffortSelect、dispatchNoticeMarker、dispatchNoticeText、dispatchNoticeMessage |
+| 推理等级设置与派发通知（plannerReasoningEffort/otherAgentReasoningEffort 设置与 reasoning-effort 动态下拉；主会话 pre-step 追加派发通知 user 消息） | lib/settings-contract.js、lib/client.js、lib/planner-budget.js | isEffortSetting、ReasoningEffortSelect、dispatchNoticeMarker、dispatchNoticeText、dispatchNoticeMessage |
 | 模型 ID 原样优先、唯一大小写变体／跨提供方分轮验证／候选全败直接继承主路由 | lib/model-routing.js | matchCatalogModelId、uniqueCaseVariant、collectStrictProbeCandidates |
 | 十二个设置叶值 + 执行器行身份 → 13 项 DEFAULT_SETTINGS（12 项热读 + 1 项装载期）／兼容别名／消费者；纯 definition、四角色 definition 与 client 标记区块生成／last-known-good／事务发布（默认仓库七输出；自定义 client 默认关闭；--check 零写） | lib/preset-settings.js、lib/settings-contract.js、scripts/generate-runtime-defaults.mjs、lib/preset-defaults.generated.js、lib/client.js、assets/presets/extra-plan/preset-definition.generated.yml | resolveTemplateSettingDefault、runtimeDefaultsFromTemplate、renderRuntimeDefaults、renderClientFieldBlock、renderClientFields、renderPresetDefinition、topLevelRowsOf、generateRuntimeDefaults、normalizedOutputEntries、publishGeneratedOutputs、checkOutput |
 | 闸门关键词单一来源／6 键唯一手工编辑位／prompt variable 注册／旧词拒绝／严格校验（gateWords/extra_plan_*） | assets/presets/extra-plan/agent.cordis.yml、lib/gate-words.js、index.js | validateGateWords、createGateRuntime、normalizeGateLabel、deriveFlowState、mainGateReason |

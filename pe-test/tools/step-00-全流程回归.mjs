@@ -904,9 +904,9 @@ check('BR7d 两次调用 id 唯一', budgetReminderMessage(REMIND3).id !== msg.i
 const DN_SESSION = 'child-session-002'
 const DN_MARKER = '(child-session-002)'
 check('DN1 dispatchNoticeMarker 精确文案', dispatchNoticeMarker(DN_SESSION), DN_MARKER)
-const DN_TEXT_DEFAULT = '规划者(child-session-002) 提供方:provider-x 模型:model-y 思考力度:默认'
-check('DN2 dispatchNoticeText role=规划者 effort 空串 → 新格式文案且思考力度显示默认', dispatchNoticeText({ role: '规划者', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: '' }), DN_TEXT_DEFAULT)
-const DN_TEXT_EXPLICIT = '规划者(child-session-002) 提供方:provider-x 模型:model-y 思考力度:high'
+const DN_TEXT_DEFAULT = '规划者(child-session-002) 提供方:provider-x 模型:model-y 推理等级:默认'
+check('DN2 dispatchNoticeText role=规划者 effort 空串 → 新格式文案且推理等级显示默认', dispatchNoticeText({ role: '规划者', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: '' }), DN_TEXT_DEFAULT)
+const DN_TEXT_EXPLICIT = '规划者(child-session-002) 提供方:provider-x 模型:model-y 推理等级:high'
 check('DN3 dispatchNoticeText role=规划者 显式 effort → 新格式文案保留指定值', dispatchNoticeText({ role: '规划者', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: 'high' }), DN_TEXT_EXPLICIT)
 const DN_TEXT_FOR_MESSAGE = '子代理派发通知回归文本'
 const dnMessageA = dispatchNoticeMessage(DN_TEXT_FOR_MESSAGE)
@@ -920,9 +920,9 @@ check('DN9 decisions.dispatchNoticeMarker 与 planner-budget 严格同一绑定'
 check('DN10 decisions.dispatchNoticeText 与 planner-budget 严格同一绑定', typeof dispatchNoticeText === 'function' && plugin.decisions.dispatchNoticeText === plannerBudget.dispatchNoticeText, true)
 check('DN11 decisions.dispatchNoticeMessage 与 planner-budget 严格同一绑定', typeof dispatchNoticeMessage === 'function' && plugin.decisions.dispatchNoticeMessage === plannerBudget.dispatchNoticeMessage, true)
 // DN12/DN13（新增）：entry.role 缺失或为空串时，角色前缀回落「子代理」；其余字段与显式 role 时同格式。
-const DN_TEXT_FALLBACK = '子代理(child-session-002) 提供方:provider-x 模型:model-y 思考力度:默认'
+const DN_TEXT_FALLBACK = '子代理(child-session-002) 提供方:provider-x 模型:model-y 推理等级:默认'
 check('DN12 dispatchNoticeText entry.role 缺失 → 前缀回落子代理', dispatchNoticeText({ sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: '' }), DN_TEXT_FALLBACK)
-check('DN13 dispatchNoticeText entry.role 空串 → 前缀回落子代理', dispatchNoticeText({ role: '', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: 'high' }), '子代理(child-session-002) 提供方:provider-x 模型:model-y 思考力度:high')
+check('DN13 dispatchNoticeText entry.role 空串 → 前缀回落子代理', dispatchNoticeText({ role: '', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: 'high' }), '子代理(child-session-002) 提供方:provider-x 模型:model-y 推理等级:high')
 
 // ── MR 系列:malformedRecovery direct-call cases ──
 // 全组用桩对象：桩 session.append 只记账、桩 agent.session.header.id 固定为 stub- 前缀且各例互不相同，

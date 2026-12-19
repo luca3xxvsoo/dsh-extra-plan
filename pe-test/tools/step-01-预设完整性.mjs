@@ -207,7 +207,7 @@ const plannerDefinition = SETTING_DEFINITIONS.find((item) => item.key === 'plann
 check('plannerModel descriptor 动态下拉且仍为原字符串合同', plannerDefinition?.ui.control === 'model-select' && plannerDefinition.scalarType === 'string' && plannerDefinition.validator('') && !plannerDefinition.validator(123) && plannerDefinition.normalize(' explicit-id ') === 'explicit-id')
 if (defaults.plannerModel === '' && defaults.crossProviderPlannerModel === false && defaults.creativeMode === false && defaults.exploreBudget === 18 && defaults.modelProbeTimeoutSeconds === 3 && defaults.otherAgentModel === '' && defaults.plannerReasoningEffort === '' && defaults.otherAgentReasoningEffort === '' && defaults.anchoredBootstrap === true && defaults.runcodeCatchGate === false && defaults.toolPresentationMode === 'native' && defaults.reviewerUsesPlannerModel === false && defaults.plannerPromptSuffix === '你的深度思考部分需要以"好了，现在我以全局视角来看待这个问题"开头') {
   pass += 1
-  if (!COMPACT) console.log('PASS  新版模板 13 项默认值来自实际叶值（creativeMode=false，跨提供商=false，otherAgentModel=空串，两模型力度=空串，验收者pro=false）')
+  if (!COMPACT) console.log('PASS  新版模板 13 项默认值来自实际叶值（creativeMode=false，跨提供商=false，otherAgentModel=空串，两推理等级=空串，验收者pro=false）')
 } else {
   fail += 1
   console.log('FAIL  新版模板默认值不符合验收锚点')
