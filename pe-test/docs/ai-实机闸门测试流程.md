@@ -62,9 +62,9 @@
   - 再手输未确认的新值，分别按 `Esc`、点框外或让输入框普通失焦：恢复进页时的值，或本页最近一次保存成功的模型值。未确认时直接点「保存」也恢复该模型，但改过的其它设置仍保存。核对：原值 A，保存 B 后再次手输未确认的 C，按 Esc 应显示 B，不写回 A。
   - 明确点选候选（含「默认」）后再失焦或保存：保留所选项，不按手输取消。
 - **推理等级框复测（部署后待 HUMAN 复测）**：在「规划者」和「其他子代理」两个推理等级框各测一次；仅在用户授权的测试配置上执行保存。
-  - 空值显示占位符「跟随主会话」（effortDefault）；推理等级框为可手填的自绘 combobox，与使用模型框共用 `CatalogPicker`、行为与外观一致。点箭头或点输入框展开即请求模型目录并显示 loading，失败显示目录不可用；就绪后列出配对模型的 efforts（值、显示均为 effort.id，配对模型为空串时取目录默认模型的 efforts）。键入时按 `option.id` 不区分大小写筛选候选；方向键移动活动项，Enter 关闭并保留手填，Esc／框外／失焦恢复进页值或本页最近保存值；禁用时输入与箭头均禁用。
+  - 空值显示占位符「默认（跟随主会话）」（effortDefault）；推理等级框为可手填的自绘 combobox，与使用模型框共用 `CatalogPicker`、行为与外观一致。点箭头或点输入框展开即请求模型目录并显示 loading，失败显示目录不可用；就绪后列出配对模型的 efforts（值、显示均为 effort.id，配对模型为空串时取目录默认模型的 efforts）。键入时按 `option.id` 不区分大小写筛选候选；方向键移动活动项，Enter 关闭并保留手填，Esc／框外／失焦恢复进页值或本页最近保存值；禁用时输入与箭头均禁用。
   - 手填新的非空值后按 Enter／Tab／Shift+Tab 确认：草稿保留，不自动点选或保存；再手填未确认的值后按 Esc／框外失焦，或未确认时直接点「保存」：恢复进页值或本页最近一次保存成功的值。明确点选候选后失焦或保存则保留所选项。核对最终草稿与保存值：空值跟随主会话，非空按所选或手填值生效。
-- **派发通知复测（部署后待 HUMAN 复测）**：重装插件并重启 DSH 后派发探查者与规划者，主会话下一回合应出现一行角色提示且与实际 model/effort 一致；同一子代理只出现一条通知，会话推进多个回合后也不重复出现（出现第二条或重复行即为失败），未出现即为失败。
+- **派发通知复测（部署后待 HUMAN 复测）**：重装插件并重启 DSH 后，先按 7.1「派发通知三方核对」现场读取配置快照（跨供应商开关、两个模型、两个推理力度与验收者来源开关），再对实际派发的各角色子代理逐条核对主会话注入通知与子会话日志；同一子代理只出现一条通知，会话推进多个回合后也不重复出现（出现第二条或重复行即为失败），未出现即为失败。Native 与 PTC 两轮的具体核对点分别见 3.2 与 3.4 的委派步骤。
 
 ### 1.2.1 MJS 取证输出模式与 raw 回看
 
@@ -226,7 +226,7 @@
 9. **闸门取证（选「不同意」，A47 变体）**：再调一次 `extra_plan_gate({ gate: 'route' })`，用户选「不同意」→ 返回 `outcome='answered'`、`route='none'`、`routeLabel='不同意'`（状态仍为未确认）；随后直呼 write → 仍被 A02 拒
 10. 直呼对照：`send_message`（目标 idle/未驻留）→ 放行、无拒绝文案（A54；目标不可用时宿主返回 `subagent "<agent_id>" is unavailable`，不记闸门拒绝）
 11. **A55/A56 同轮两次**：同轮内 job_list 直呼两次（均放行、无插件拒绝文案 → A55）；同轮内 list_agents 直呼两次（首次放行、第二次拒 → A56，两工具独立计数；中间不插入新的 user/message 或闸门答复，见陷阱⑫⑬）
-12. **A30 放行侧 + probe 委派**：直呼 subagent_probe（不带后台参数）→ 放行（A30 放行侧，挂待认领计数），随后委派 **probe 会话**执行 3.2.6.2 序列（0 用户操作）——与预设真实链路一致：探查者在路线确认前发起
+12. **A30 放行侧 + probe 委派**：直呼 subagent_probe（不带后台参数）→ 放行（A30 放行侧，挂待认领计数），随后委派 **probe 会话**执行 3.2.6.2 序列（0 用户操作）——与预设真实链路一致：探查者在路线确认前发起。**派发通知核对**：按 7.1「派发通知三方核对」在本批委派后的下一个主会话步骤读取探查者通知，核对角色「探查者」、session_id、otherAgent 期望值与该探查者子会话实际日志。
 
 命中 A 编号与逐条期望文案：
 
@@ -311,7 +311,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 1. **PTC 索引 run_code#5（第二轮 2A；本轮不执行）**（3 成员，ptc 轮执行）：subagent_plan / subagent / job_output（wait:true）；native 轮同一批改直呼对照（A10 放行、A06、A16）
 2. **闸门取证（U5 本身）**：`extra_plan_gate({ gate: 'clarify', questions: [...] })`，由模型给 1-3 个意图澄清问题（该闸门的题面与选项由模型提供、插件原样转交，不来自 gateWords）→ 用户作答 → `outcome='answered'`、`answers` 为答复数组、`clarified=true`；卡片内容＝返回值 JSON（`{"gate":"clarify","outcome":"answered","answers":[...]}`），仅展示、不作判据
 3. 启动一个普通只读后台作业，以同一作业 ID 在同轮内用 job_output 读取两次、不等待。native 轮直呼两次，ptc 轮可在同一次 run_code 里做两次读取：插件两次均不拒绝，输出由宿主决定（A17）。A55/A56 单独比较同轮两次查询列表，列表仍是首次放行、第二次拒绝。
-4. 直呼放行侧：委派 **planner 会话**（subagent_plan；委派合同无后台参数，参数跳过检查=放行）执行 3.2.6.1 序列（0 用户操作）
+4. 直呼放行侧：委派 **planner 会话**（subagent_plan；委派合同无后台参数，参数跳过检查=放行）执行 3.2.6.1 序列（0 用户操作）。**派发通知核对**：按 7.1「派发通知三方核对」在委派后的下一个主会话步骤读取规划者通知，核对角色「规划者」、session_id、planner 期望值与该规划者子会话实际日志。
 5. **A12 放行侧（route=plan）**：直呼 save_plan（结构化 spec 合法、无方括号未探查/待确认标记、无证据引用）→ 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组 → read 验证两文件存在且可读（0 用户操作）
 6. **A49 放行侧**：直呼 save_probe（fileMap/focusAreas ≤50 条、exclusions/background ≤20 条、evidence ≤150 条且单条 text ≤1000 字）→ 无拒绝文案、`.extra-plan/` 下新增「线索-」前缀 Markdown → read 验证存在且可读（0 用户操作）
 7. **A53**：planner 委派运行中直呼 send_message 指向该 running 目标 → `子代理running中，禁止打扰`
@@ -333,8 +333,8 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 单轮连发清单：
 1. **闸门取证（U6 本身）**：直呼 `extra_plan_gate({ gate: 'route' })`，用户选「执行者执行」→ `outcome='answered'`、`route='executor'`、`routeLabel='执行者执行'`、`purpose=null`
 2. **PTC 索引 run_code#6（native 不执行；本路线直呼可达成员另取）**（3 成员）：write / pwsh 写命令/ job_output（wait:true）——subagent 与 subagent_review 在本路线放行，不作组拒成员。
-3. 直呼放行侧：subagent_review 直呼 → 放行（A11 放行侧），随即委派 **reviewer 会话**执行 3.2.6.3 序列（0 用户操作）
-4. **A48 执行者委派**：直呼 subagent 委派 flash 执行者（委派合同无后台参数）→ 执行者子会话内先发 read 进 L 态 → 观察工具面（A38：角色预设未挂的工具不出现）→ 验证能读方案/验收文件干活（0 用户操作）
+3. 直呼放行侧：subagent_review 直呼 → 放行（A11 放行侧），随即委派 **reviewer 会话**执行 3.2.6.3 序列（0 用户操作）。**派发通知核对**：按 7.1「派发通知三方核对」在委派后的下一个主会话步骤读取验收者通知，期望来源由 reviewerUsesPlannerModel 决定（开启取 planner 那一对，关闭取 otherAgent 那一对），并核对角色「验收者」、session_id 与该验收者子会话实际日志。
+4. **A48 执行者委派**：直呼 subagent 委派 flash 执行者（委派合同无后台参数）→ 执行者子会话内先发 read 进 L 态 → 观察工具面（A38：角色预设未挂的工具不出现）→ 验证能读方案/验收文件干活（0 用户操作）。**派发通知核对**：按 7.1「派发通知三方核对」在委派后的下一个主会话步骤读取执行者通知，核对角色「执行者」、session_id、otherAgent 期望值与该执行者子会话实际日志。
 5. **A50 执行者写放行对照**：在第 4 步的 A48 委派话术（flash 执行者）中追加任务指令「写一个临时文件到工作区 `pe-test/reports/`（用 write/edit），随后删除该文件」→ 执行者子会话据此直呼 write/edit 执行 → 无拒绝文案、文件创建成功（主会话 read 验证存在）→ 执行者删除清理（0 用户操作）
 
 | 命中 A | 成员/路径 | 期望文案关键句 |
@@ -359,7 +359,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 | `A54-1` | 直呼 send_message（目标为已委派的执行者、非 running） | `执行者目标仅在执行者执行路线下可发送：请先调用 extra_plan_gate 并传入 gate = route，让用户选择执行者路线后再向该执行者发送`；取证物为直呼单条 Error 卡片 |
 
 #### 3.2.6 子代理三序列（0 用户操作）
-统一口径：planner（U5 批次委派）、probe（U1 批次委派）、reviewer（U6 批次委派）；**各只开 1 个会话、各 1 条指令序列**；序列内连调全部由 AI 完成，用户 **0 操作**；序列结束由主会话收口判定。呈现模式是预设级形态 → 各角色使用对应独立 definition/组合，`toolPresentationMode` 由同一 owner 同源派生为同一 mode 值；第一轮 native 按角色直呼面（A18/A19/A20/A29/A31/A33 不在 native 伪执行），第二轮 ptc 按 run_code 聚合/SDK 成员读取，F/L 仍以首个 durable `tool/call` 为界。**三个序列在第二轮 3.4.7 重跑**以取 A29、A31、A33（三处委派一律写成 run_code 单成员）。
+统一口径：planner（U5 批次委派）、probe（U1 批次委派）、reviewer（U6 批次委派）；**各只开 1 个会话、各 1 条指令序列**；序列内连调全部由 AI 完成，用户 **0 操作**；序列结束由主会话收口判定。呈现模式是预设级形态 → 各角色使用对应独立 definition/组合，`toolPresentationMode` 由同一 owner 同源派生为同一 mode 值；第一轮 native 按角色直呼面（A18/A19/A20/A29/A31/A33 不在 native 伪执行），第二轮 ptc 按 run_code 聚合/SDK 成员读取，F/L 仍以首个 durable `tool/call` 为界。**三个序列在第二轮 3.4.7 重跑**以取 A29、A31、A33（三处委派一律写成 run_code 单成员）。**通知核对**：本序列的三处委派动作同时是派发通知取证明点，按 7.1 在该批委派后的下一个主会话步骤收集本角色通知并核对实际日志；直呼形态每次委派是独立主会话步骤，各自在下一回合核对，不要求跨角色合并为同一条消息。
 
 **两轮取证口径**：同一条用例在 native 轮取直呼面、在 ptc 轮取 run_code 聚合面。角色工具面判据（A38）改为与 `assets/presets/extra-plan/agent.cordis.yml` 第二文档（及生成物 `preset-definition-<role>.generated.yml`）的 tools 行逐字比对：强证据 = 子会话 request/header.tools 全名清单（native 轮）；弱证据 = system/message 事件（source.kind=system-prompt）L 段文本命中（ptc 轮，脚本仅 includes、textEvidenceOnly，只作辅助、不得单独证明不可见）。判读流程 =「跑 step-04-工具清单查看 → AI 比对角色 tools 行 → 给用户『通过（强/弱）+ 一行证据』」，人眼干预压到最低。四角色预设不挂 workflow/ralph/ask-user/todo/subagent 系列工具，故这些名字在角色工具面里本就不存在。
 
@@ -464,7 +464,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 **状态前置**：跳过（U1b）后 route=none、purpose=none、clarified=false（与 3.2.1 同一默认态）。全部调用使用 run_code 成员形态，并逐调用点独立 try/catch（例外＝本节末尾的 A21 拦截面批）。
 
-**成员与 A 编号（集合与 3.2.1 同批完全一致）**：组 `run_code#1b`（6 成员）= write / subagent_plan / save_probe / subagent / subagent_probe / job_output（`wait: true`）；同窗搭车：闸门 `tools.extra_plan_gate({ gate: 'route' })` 单成员（U1b 动作本身）、只读对照（read/glob/grep）、A12 放行侧、A39 目录观察、作业和控制工具对照（A51 / A54 / A55 / A56；A51 单成员独立执行），以及 probe 委派（main 的 `tools.subagent_probe` 单成员 → 序列见 3.2.6.2／3.4.7；与预设真实链路一致：探查者在路线确认前发起）。
+**成员与 A 编号（集合与 3.2.1 同批完全一致）**：组 `run_code#1b`（6 成员）= write / subagent_plan / save_probe / subagent / subagent_probe / job_output（`wait: true`）；同窗搭车：闸门 `tools.extra_plan_gate({ gate: 'route' })` 单成员（U1b 动作本身）、只读对照（read/glob/grep）、A12 放行侧、A39 目录观察、作业和控制工具对照（A51 / A54 / A55 / A56；A51 单成员独立执行），以及 probe 委派（main 的 `tools.subagent_probe` 单成员 → 序列见 3.2.6.2／3.4.7；与预设真实链路一致：探查者在路线确认前发起）。**派发通知核对**：本批 tools.subagent_probe 委派后按 7.1「派发通知三方核对」在下一个主会话步骤读取探查者通知，核对角色「探查者」、session_id、otherAgent 期望值与该探查者子会话实际日志（PTC 成员形态同样适用）。
 
 **聚合行期望（`- <标签>: <子文案>`，逐字取 A 表对应行，不改写、不新增措辞）**：
 
@@ -552,7 +552,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 **状态前置**：route=plan、clarified=true、purpose∈{refine,redo}（与 3.2.4 同一路线；clarified=true 必须经目的已定后的澄清答复置位）。
 
-**成员与 A 编号（集合与 3.2.4 同批完全一致）**：组 `run_code#5b`（3 成员）= subagent_plan / subagent / job_output（`wait: true`）；同窗搭车：A17（同一次 run_code 内两次同参 `tools.job_output`）、planner 委派（`tools.subagent_plan` 单成员 → 序列见 3.4.7）、A12 放行侧（save_plan 单成员）、A49 放行侧（save_probe 单成员）、A53（main 的目标 running `tools.send_message` 成员）、闸门 `tools.extra_plan_gate({ gate: 'clarify', questions: [...] })` 单成员（U5b 动作本身）。
+**成员与 A 编号（集合与 3.2.4 同批完全一致）**：组 `run_code#5b`（3 成员）= subagent_plan / subagent / job_output（`wait: true`）；同窗搭车：A17（同一次 run_code 内两次同参 `tools.job_output`）、planner 委派（`tools.subagent_plan` 单成员 → 序列见 3.4.7）、A12 放行侧（save_plan 单成员）、A49 放行侧（save_probe 单成员）、A53（main 的目标 running `tools.send_message` 成员）、闸门 `tools.extra_plan_gate({ gate: 'clarify', questions: [...] })` 单成员（U5b 动作本身）。**派发通知核对**：本批 `tools.subagent_plan` 单成员委派后按 7.1「派发通知三方核对」在下一个主会话步骤读取规划者通知，核对角色「规划者」、session_id、planner 期望值与该规划者子会话实际日志。
 
 **聚合行期望（逐字取 A 表对应行）**：
 
@@ -572,7 +572,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 **状态前置**：route=executor、purpose=none、clarified=false（与 3.2.5 同一路线）。
 
-**成员与 A 编号（集合与 3.2.5 同批完全一致）**：组 `run_code#6b`（3 成员）= write / pwsh 写命令/ job_output（`wait: true`）；同窗搭车：闸门 `tools.extra_plan_gate({ gate: 'route' })` 单成员（U6b 动作本身）、subagent_review 放行侧（`tools.subagent_review` 单成员 → 序列见 3.4.7）、A48（`tools.subagent` 单成员委派 flash 执行者）、A50（A48 委派话术携带 write 指令）。
+**成员与 A 编号（集合与 3.2.5 同批完全一致）**：组 `run_code#6b`（3 成员）= write / pwsh 写命令/ job_output（`wait: true`）；同窗搭车：闸门 `tools.extra_plan_gate({ gate: 'route' })` 单成员（U6b 动作本身）、subagent_review 放行侧（`tools.subagent_review` 单成员 → 序列见 3.4.7）、A48（`tools.subagent` 单成员委派 flash 执行者）、A50（A48 委派话术携带 write 指令）。**派发通知核对**：`tools.subagent_review` 与 `tools.subagent` 两次委派分别按 7.1「派发通知三方核对」读取并核对验收者通知（来源由 reviewerUsesPlannerModel 决定）与执行者通知（otherAgent 期望值）；每条通知的角色、session_id 与各自子会话实际日志逐项一致。
 
 **聚合行期望（逐字取 A 表对应行）**：
 
@@ -588,7 +588,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 
 #### 3.4.7 子代理三序列（ptc 下重跑：A29/A31/A33 ＋ A38 弱证据）
 
-**形态约束**：三处委派一律写成 **run_code 单成员**（`tools.subagent_plan` / `tools.subagent_probe` / `tools.subagent_review`，各调用点独立 try/catch）；子会话内的取证序列与第一轮**逐条相同**（3.2.6.1 planner／3.2.6.2 probe／3.2.6.3 reviewer），只把「直呼」改写成「run_code 成员」形态。委派挂靠窗口：planner → 3.4.5（U5b）、probe → 3.4.1（U1b）、reviewer → 3.4.6（U6b）；序列内用户 0 操作。run_code 成员形态**不改变宿主 mode 语义**：三序列第 9、8、5 步的宿主 mode 观察同样执行，判据与第一轮一致（见 1.5(h)、C14）。**PTC 侧预热与时序**：三处委派仍各用上面的 run_code 单成员发起。**只有 A=1 且 `bootstrapOn` 开启的锚定 main/planner 需要一次 `read` 预热进入 L 面**；这三处委派中只有处于该状态的 planner 需要此操作，ptc 轮用 `tools.read` 单成员 run_code 完成一次预热，经 11cb885 的 `step/end` 预刷新后，下一个请求（首个 L）即含 `save_plan`/`edit_plan_draft`（见 1.5(k)）；A=0 或非锚定的 planner 不属隐藏目标，首请求即含各自插件工具。**prober 首请求 SDK 即含 `save_probe`**，无需为换取 `save_probe` 做 read 预热；已认领匿名只读子代理同理；reviewer 不属插件工具 F 隐藏目标，不设换取插件工具的预热前置，按自身序列取证；探查者与 A=0 不登记 `step/end` 交接。委派 planner 的 prompt 写明「一次预热后直接尝试调用 `save_plan`，不要因工具面未刷新而放弃」，不得再要求重复预热或等待后续请求。
+**形态约束**：三处委派一律写成 **run_code 单成员**（`tools.subagent_plan` / `tools.subagent_probe` / `tools.subagent_review`，各调用点独立 try/catch）；子会话内的取证序列与第一轮**逐条相同**（3.2.6.1 planner／3.2.6.2 probe／3.2.6.3 reviewer），只把「直呼」改写成「run_code 成员」形态。委派挂靠窗口：planner → 3.4.5（U5b）、probe → 3.4.1（U1b）、reviewer → 3.4.6（U6b）；序列内用户 0 操作。run_code 成员形态**不改变宿主 mode 语义**：三序列第 9、8、5 步的宿主 mode 观察同样执行，判据与第一轮一致（见 1.5(h)、C14）。**PTC 侧预热与时序**：三处委派仍各用上面的 run_code 单成员发起。**只有 A=1 且 `bootstrapOn` 开启的锚定 main/planner 需要一次 `read` 预热进入 L 面**；这三处委派中只有处于该状态的 planner 需要此操作，ptc 轮用 `tools.read` 单成员 run_code 完成一次预热，经 11cb885 的 `step/end` 预刷新后，下一个请求（首个 L）即含 `save_plan`/`edit_plan_draft`（见 1.5(k)）；A=0 或非锚定的 planner 不属隐藏目标，首请求即含各自插件工具。**prober 首请求 SDK 即含 `save_probe`**，无需为换取 `save_probe` 做 read 预热；已认领匿名只读子代理同理；reviewer 不属插件工具 F 隐藏目标，不设换取插件工具的预热前置，按自身序列取证；探查者与 A=0 不登记 `step/end` 交接。委派 planner 的 prompt 写明「一次预热后直接尝试调用 `save_plan`，不要因工具面未刷新而放弃」，不得再要求重复预热或等待后续请求。**派发通知核对**：第二轮重跑的规划者、探查者、验收者均为新子会话，各自按 7.1「派发通知三方核对」在委派后的下一个主会话步骤核对新通知，新 session_id 不得与第一轮子会话混用；三处委派均为 run_code 单成员，通知注入与日志判据同 7.1。
 
 **覆盖项与聚合行期望（逐字取 A 表对应行）**：
 
@@ -720,11 +720,12 @@ node --input-type=module -e $js $dir
 | 部署实况（`DSH_HOME/profiles/<profile>/cordis.patch.yml`；A/C/M/runcodeCatchGate 均以当前 settings 权威行读取，M 另对拍 definition 内存派生值） | 现场读取 | 现场读取 | 现场读取并与 definition 内存派生值对拍 | 现场读取 |
 
   → 以第 0 节自查结果为准：起步 M 既非 native 也非 ptc → 按第 0 节第 2 步提示用户切到本轮 mode（1 次后端权威行配置更新＋重启 Harness 生效；A/C 只记录现场 settings 权威值；起步 runcodeCatchGate 已是 true → 第一轮固定 catchGate=true，可直接开始；起步非 true → 切 native 的同一次后端权威行更新搭车设为 true。
-- 其它前置值（报告须记录同一部署配置快照）：exploreBudget、savePlanDir=.extra-plan、plannerModel、otherAgentModel、crossProviderPlannerModel、plannerPromptSuffix 与现场 6 个闸门关键词；save_probe 限制只引用 `lib/save-contract.js#PROBE_LIMITS`（不在本 runbook 维护第二份操作表）。
+- 其它前置值（报告须记录同一部署配置快照）：exploreBudget、savePlanDir=.extra-plan、plannerModel、otherAgentModel、plannerReasoningEffort、otherAgentReasoningEffort、reviewerUsesPlannerModel、crossProviderPlannerModel、plannerPromptSuffix 与现场 6 个闸门关键词；每批子代理派发前现场重读本节列出的开关、模型与推理等级（用户中途改配置后不得沿用旧值）；save_probe 限制只引用 `lib/save-contract.js#PROBE_LIMITS`（不在本 runbook 维护第二份操作表）。
+- **派发通知三方核对（Native 与 PTC 通用）**：每批子代理派发前从全局 `dsh-extra-plan-settings` 权威行现场读取 `crossProviderPlannerModel`、`plannerModel`、`otherAgentModel`、`plannerReasoningEffort`、`otherAgentReasoningEffort` 与 `reviewerUsesPlannerModel`，连同主会话当前 provider/model/reasoningEffort 记入该批配置快照；配置经用户手动修改后下一批必须重读重算期望，不得沿用旧轮或出厂值。期望来源：规划者取 `plannerModel` 与 `plannerReasoningEffort`；探查者、执行者取 `otherAgentModel` 与 `otherAgentReasoningEffort`；验收者在 `reviewerUsesPlannerModel=true` 时取规划者那一对，否则取「其他子代理」那一对；空串表示跟随主会话，按主会话实际生效值解析；`crossProviderPlannerModel` 决定规划者及跟随其模型的验收者是否允许跨提供方选路，其本身不进通知文本，最终 provider/model 以实际选路为准。推送消息核对：委派后的下一个主会话步骤读取新增的 `user/message`（`source.kind=plugin:dsh-extra-plan`），逐行核对 `角色(session_id) 提供方:<provider> 模型:<model> 推理等级:<effort>`——角色词与子会话 `header.agentPreset` 对应（规划者 `extra-plan-planner`、执行者 `extra-plan-executor`、验收者 `extra-plan-reviewer`、探查者 `extra-plan-prober`），各子代理 `session_id` 互不相同且等于该子会话日志头 `id`（`origin=subagent`、`parentSession` 为主会话），provider/model/effort 与该子代理实际生效值逐项一致（实际 effort 为空串才显示「默认」，非空原样显示）。日志核对：解码每个子代理的会话日志，以最终 `request/header.config` 的 provider/model/reasoningEffort 与最终 `model/selection`、`assistant/message.message.source` 的 provider/model 为实际值；设置值是期望目标，日志实际值是通知正确性的判据，实际值偏离设置期望时另记选路异常，不以通知掩盖。去重与计数：同一 pre-step 窗口登记的多名子代理合并为一条 user 消息、每名一行，不同窗口各自注入；每个 `session_id` marker 在整个主会话日志中只出现一次，后续多个步骤或回合复查不得重复；通知注入不占用户操作计数，也不推进 route/purpose/clarified。Native 与 PTC 两轮均在各自委派点执行本核对，结果分别记入对应轮次报告。
 - **后端权威行改动（由用户操作，AI 只旁读）**：第一轮前置 = 把「工具执行器」**切到 native** ＋ 把 `runcodeCatchGate` 置 true（**同一次后端权威行更新**），随后重启 Harness 生效，即 4.1 的 U7；轮间 U8 = 再 1 次后端权威行配置更新**只把模式切到 `ptc`**（`runcodeCatchGate` 保持 true 不动），随后重启 Harness 生效；2A 段跑完后 U9 = 1 次后端权威行更新**只把 `runcodeCatchGate` 切为 false**（插件侧配置热读、权威行更新即生效，**不重启、不新开会话**）。后端权威行配置更新共 2 次（U8、U9），起步 mode/catchGate 不合规时为 3 次（U7、U8、U9）。
 - 全程只动工作区会话；**AI 不触碰生产环境**（DSH_HOME/profiles、.agent-presets 零操作）；后端权威行改动**由用户操作** —— 其受管文件为 profile patch `DSH_HOME/profiles/<profile>/cordis.patch.yml`（13 项权威设置统一落 `dsh-extra-plan-settings` 全局行，其中 12 项热读，仅 `toolPresentationMode` 1 项装载期值由该快照派生到内存 definition），即后端权威行的**正常写入路径**（不是 AI 的写入路径）；两个历史配置 ID 不作来源、不自动迁移、不回退、不判旧 owner，真实旧行不编辑、不删除。`web_fetch` 恒可见，不涉及开关切换与生效验证。
 
-- A42/A43 AI 自动取证命令（pwsh 运行，在子代理完成后执行）：`$env:PLANNER_PROMPT_SUFFIX='<同一部署快照的精确 suffix>'; node pe-test/tools/step-07-子代理模型与引导取证.mjs --session <顶层主会话ID> --sessions-dir <会话根> --discover-children --full`（会话在宿主数据根时另加 `--host-root <H 数据根>`）。无 `--session`/`--sessions-dir` 记 `NOT-RUN`（exit 0）；会话选择非法/不完整、或选择后缺 `PLANNER_PROMPT_SUFFIX` 必须报输入错误（exit 1）；`SESSION_ID` 只作报告/输出字段，不作选择参数。该命令为只读日志、直接 `node`，不自动猜会话、不发请求，无需 Host 代码 preload。plannerModel / otherAgentModel / crossProviderPlannerModel 由报告人只读部署侧 settings 行 `dsh-extra-plan-settings` 的 config.* 取得（step-07 脚本不输出），与 PLANNER_PROMPT_SUFFIX 一并作为同一部署快照记录。同一部署快照还须一并登记 llm provider 集合与登录态（rc2 起含 `deepseek-account`，未登录时其模型目录为空）与 `crossProviderPlannerModel` 开关值。
+- A42/A43 AI 自动取证命令（pwsh 运行，在子代理完成后执行）：`$env:PLANNER_PROMPT_SUFFIX='<同一部署快照的精确 suffix>'; node pe-test/tools/step-07-子代理模型与引导取证.mjs --session <顶层主会话ID> --sessions-dir <会话根> --discover-children --full`（会话在宿主数据根时另加 `--host-root <H 数据根>`）。无 `--session`/`--sessions-dir` 记 `NOT-RUN`（exit 0）；会话选择非法/不完整、或选择后缺 `PLANNER_PROMPT_SUFFIX` 必须报输入错误（exit 1）；`SESSION_ID` 只作报告/输出字段，不作选择参数。该命令为只读日志、直接 `node`，不自动猜会话、不发请求，无需 Host 代码 preload。plannerModel / otherAgentModel / plannerReasoningEffort / otherAgentReasoningEffort / reviewerUsesPlannerModel / crossProviderPlannerModel 由报告人只读部署侧 settings 行 `dsh-extra-plan-settings` 的 config.* 取得（step-07 脚本不输出），与 PLANNER_PROMPT_SUFFIX 一并作为同一部署快照记录。同一部署快照还须一并登记 llm provider 集合与登录态（rc2 起含 `deepseek-account`，未登录时其模型目录为空）与 `crossProviderPlannerModel` 开关值。
 - A42 推理强度与续聊对照（HUMAN，未执行记 NOT-RUN）：开启跨提供方，新建子代理 A，用目标模型不支持的子代理档位（如 xhigh）验证候选；候选全败时直接继承主会话的供应商、模型和当前档位（如 high），不发兜底探针。候选支持相同档位作为正向对照。继续 A 或恢复已有会话，应由宿主沿用原模型，不再选路。区分 model/selection（已选择）、request/header（尝试路由与请求配置）和 assistant/message（实际响应来源）；只选中、没有正式请求不能算模型验证通过。
 
 ### 7.2 干扰项与陷阱（14 条，逐条写进实测记录）
