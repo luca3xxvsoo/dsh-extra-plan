@@ -6,8 +6,8 @@
 
 1. **先读与登记**：先读方案和验收文件，再读所有目标文件；按原章节建立迁移矩阵。没有矩阵证据的段落默认保留。维护 dsh-extra-plan 项目时，每次派遣执行者或验收者都要让 prompt、方案和验收工件显式携带项目专属当前态/历史归档约束及适用范围。
 2. **唯一备份**：修改前把实际改动文件按原目录镜像到唯一 `.extra-plan/backup-dsh-extra-plan-<任务名>-<YYYYMMDDHHMMSS>/`；同一任务续跑沿用对应目录，不覆盖原始镜像。文件镜像和子块独立回退是人工纪律，不声称已有自动闸门。
-3. **范围**：仅修改用户真实需求对应且已批准方案列明的工作区文件；根 `README.md`、官方 dsh/官方预设、生产环境、profile、`$DSH_HOME`、真实会话、reports、backup 与 context fixture 不作源改动。`agent.cordis.yml` 的非引导词说明/工具行仅在用户明确授权且批准方案列明时有限修改；persona、四角色 personaPrefix、bootstrapPersona/bootstrapReadHint/plannerPromptSuffix、gateWords 与其它引导词原文冻结，单次授权不延续，其他文件按任务批准范围执行。不得执行 `git reset`、`git checkout`、`git clean`。
-4. **备份后再改**：改预设时只改作者源并由生成器重建，生成物不得手改；作者源非引导词只按当前明确授权和批准方案有限修改，全部引导词逐字对拍冻结。生产部署由用户执行，仓库验收不是部署许可。
+3. **范围**：仅修改用户真实需求对应且已批准方案列明的工作区文件；根 `README.md`、官方 dsh/官方预设、生产环境、profile、`$DSH_HOME`、真实会话、reports、backup 与 context fixture 不作源改动。`agent.cordis.yml` 的非引导词说明/工具行仅在用户明确授权且批准方案列明时有限修改；persona、四角色 personaPrefix、bootstrapPersona/bootstrapReadHint/plannerPromptSuffix、gateWords 与其它引导词原文同样仅在用户明确授权且批准方案列明时修改，两者均单次授权不延续，其他文件按任务批准范围执行。不得执行 `git reset`、`git checkout`、`git clean`。
+4. **备份后再改**：改预设时只改作者源并由生成器重建，生成物不得手改；作者源非引导词与引导词一律仅在用户明确授权且批准方案列明时修改（单次授权不延续），改完全部引导词逐字对拍。生产部署由用户执行，仓库验收不是部署许可。
 5. **嵌套命令纪律**：涉及 `run_code`/PowerShell/字符串拼接时，先按最终语言写正确文本，再逐层转义，写后解析回放；Markdown 不伪造代码语法结果。
 
 ## save_plan 并行交接、冻结与复验

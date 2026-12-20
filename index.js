@@ -6,13 +6,13 @@
 // 配置值来自宿主 live source；此处注释不是第二个真源。
 
 
-// tool:read 的内置兜底文案（= 预设 agent.cordis.yml 的 bootstrapReadHint 示例，逐字一致）。
+// tool:read 的内置兜底文案（预设 agent.cordis.yml 无该键；这是 F 段 read 文案的唯一活源）。
 // 除代码外用中文；要点保留：工具名 read 与程序内 tools.read(...) 调用形态、file_path 必填。
 // 参数默认值与返回形状由宿主 read 契约（dsh-tool-fs）单独承载，不写进本文案。
 // 与宿主 read 契约的人工核对见台账 HS26。
 const BOOTSTRAP_READ_HINT_FALLBACK = [
   'run_code 调用 read 示例：',
-  "try {return await tools.read({file_path:'README.md'})} catch (e) {console.log(String(e))}"
+  "try {inspect(await tools.read({file_path:'README.md'}))} catch (e) {inspect(String(e))}"
 ].join('\n')
 
 // 路由/目的 ask 的关键词唯一真源是 YAML（config.gateWords，见 agent.cordis.yml）：

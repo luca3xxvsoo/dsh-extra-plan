@@ -127,6 +127,7 @@ function hintReadOk(text) {
     && text.includes('run_code')
     && text.trim() !== ''
     && !text.includes('interface ToolArgsMap') && !text.includes('declare const tools') && !text.includes('Use the read tool')
+    && !text.includes('return await') && !text.includes('console.')
 }
 
 let pass = 0
@@ -3030,7 +3031,7 @@ checkTrue('UC20 空转 safe (p=>p) → 拒且含「已保护 0 个」', (() => {
 checkTrue('UC21 非白名单包装（花括号 body）→ 拒且含「已保护 0 个」', (() => { const got = runCodeCatchGateReason("const wrap = (p) => { return p.catch((e) => ({})) }\nawait wrap(tools.read({ file_path: 'x' }))\nawait tools.read({ file_path: 'y' })"); return typeof got === 'string' && got.includes('已保护 0 个') })())
 checkTrue('UC22 命名任意→拒（只认逐点 try/catch）', (() => { const got = runCodeCatchGateReason("const guard = (p) => p.catch((e) => ({ _error: String(e).slice(0, 200) }))\nawait guard(tools.read({ file_path: 'x' }))\ntry { await tools.read({ file_path: 'y' }) } catch (e) {}"); return typeof got === 'string' && got.includes('已保护 1 个') })())
 checkTrue('UC23 嵌套 safe→拒（只认逐点 try/catch）', (() => { const got = runCodeCatchGateReason("const safe = (p) => p.catch((e) => ({ _error: String(e).slice(0, 200) }))\nawait safe(safe(tools.read({ file_path: 'x' })))\ntry { await tools.read({ file_path: 'y' }) } catch (e) {}"); return typeof got === 'string' && got.includes('已保护 1 个') })())
-checkTrue('UC24 教学文案只讲逐点 try/catch', (() => { const got = runCodeCatchGateReason("await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })"); return typeof got === 'string' && got.includes('请给每个调用点各写一个独立 try/catch') && got.includes('写法示例：try { await tools.read({ file_path: "x" }) } catch (e) {}') })())
+checkTrue('UC24 教学文案只讲逐点 try/catch', (() => { const got = runCodeCatchGateReason("await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })"); return typeof got === 'string' && got.includes('请给每个调用点各写一个独立 try/catch') && got.includes('写法示例：try { inspect(await tools.read({ file_path: "x" })) } catch (e) { inspect(String(e)) }') })())
 checkTrue('UC25 runCodeSiteCount：2 调用→2 / 只计根站点→2', runCodeSiteCount("await tools.read({ file_path: 'x' })\nawait tools.read({ file_path: 'y' })") === 2 && runCodeSiteCount(String.raw`await tools.run_code({ "code": "await tools.read({ file_path: 'a' })\nawait tools.read({ file_path: 'b' })" })\nawait tools.read({ file_path: 'c' })`) === 2)
 checkTrue('UC26 isRunCodeSubCall：parent→true / sub:true→true / 普通→false', isRunCodeSubCall({ parent: Symbol('p') }) === true && isRunCodeSubCall({ sub: true }) === true && isRunCodeSubCall({ name: 'read' }) === false)
 
@@ -3424,7 +3425,7 @@ checkTrue('R106 planner run_code write+subagent_probe → 聚合两项拒绝且�
   const order = preExecute(harnessCatchOn, budgetPlanner, 'run_code', { code: rcBridgePlannerCode + '\n' + long })
   const denyLines = String(order.reason).split('\n').slice(1)
   const budget = budgetExhaustedText + ' 预算耗尽后 run_code 仅可调用 save_plan/edit_plan_draft，其他工具均不放行'
-  checkTrue('R106b 普通组保留成员、容错、点数、预算四阶段原文顺序', order.kind === 'deny' && denyLines.length === 5 && denyLines[0] === '- write: 规划子代理只读：方案经 save_plan 落盘，其余写入一律禁止（toolFilter 之外的第二道防线）' && denyLines[1].startsWith('- subagent_probe:') && denyLines[1].includes('仅主会话可用') && denyLines[2].startsWith('- run_code: run_code 内 ' + (DEFAULT_EXPLORE_BUDGET + 2) + ' 个工具调用未全部独立容错') && denyLines[3] === '- run_code: run_code 静态调用点 ' + (DEFAULT_EXPLORE_BUDGET + 2) + ' 处超过单实例子调用上限 ' + DEFAULT_EXPLORE_BUDGET + '（exploreBudget）：请拆分多个 run_code 或减少单次调用点' && denyLines[4] === '- run_code: ' + budget)
+  checkTrue('R106b 普通组保留成员、容错、点数、预算四阶段原文顺序', order.kind === 'deny' && denyLines.length === 5 && denyLines[0] === '- write: 规划子代理只读：方案经 save_plan 落盘，其余写入一律禁止' && denyLines[1].startsWith('- subagent_probe:') && denyLines[1].includes('仅主会话可用') && denyLines[2].startsWith('- run_code: run_code 内 ' + (DEFAULT_EXPLORE_BUDGET + 2) + ' 个工具调用未全部独立容错') && denyLines[3] === '- run_code: run_code 静态调用点 ' + (DEFAULT_EXPLORE_BUDGET + 2) + ' 处超过单实例子调用上限 ' + DEFAULT_EXPLORE_BUDGET + '（exploreBudget）：请拆分多个 run_code 或减少单次调用点' && denyLines[4] === '- run_code: ' + budget)
 }
 r = preExecute(harness, noneMain, 'run_code', { code: 'await tools.save_plan({})\nawait tools.write({})', description: 'R107 noneMain 组判定：save_plan 放行 + write 仍拒' })
 const rc107Reason = r.kind === 'deny' ? String(r.reason) : ''
