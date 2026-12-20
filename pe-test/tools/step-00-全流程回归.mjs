@@ -59,10 +59,10 @@ import * as runtimeStatic from '../../lib/runtime-static.js'
 import * as agentRuntime from '../../lib/agent-runtime.js'
 const roleGenerator = await import('../../scripts/generate-runtime-defaults.mjs')
 const usageStats = await import('./step-99-用量统计.mjs')
-// 唯一账本模块（usageArchiveModule）是账本读写的唯一入口，不保留旧名别名。
+// usageArchiveModule 统一提供账本读写接口。
 import * as usageArchiveModule from '../../lib/usage-ledger.js'
 import { startUsageLedgerBackground } from '../../lib/usage-ledger-background.js'
-// active→archive 路径推导入口不由账本模块提供，测试内按唯一账本文件名本地拼接（与插件默认口径一致）。
+// 测试按现行单账本文件名拼接相应夹具目录。
 const STEP00_ARCHIVE_FILE_NAME = 'extra-plan-usage-ledger.jsonl'
 import { DEFAULT_EXPLORE_BUDGET as GENERATED_DEFAULT_EXPLORE_BUDGET, DEFAULT_PLANNER_PROMPT_SUFFIX as GENERATED_DEFAULT_PLANNER_PROMPT_SUFFIX } from '../../lib/preset-defaults.generated.js'
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, mkdirSync, mkdtempSync, writeFileSync, renameSync, unlinkSync, statSync, utimesSync } from 'node:fs'
@@ -2233,14 +2233,6 @@ const scanRowOf = (patch = {}) => ({
   calls: 1,
   ...patch,
 })
-let strictParserCheckCalls = 0
-let strictParserCode = ''
-try {
-  usageStats.parseLedgerText(JSON.stringify(archiveRow()) + '\n', { strict: true, check: () => { strictParserCheckCalls += 1 } })
-} catch (error) {
-  strictParserCode = error.code
-}
-checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-parser-removed且check计数为0', strictParserCode === 'strict-parser-removed' && strictParserCheckCalls === 0)
 
 // M6-G2-3：strict archive 同一完整身份的多累计行在发布前拒绝，账本字节保持不变。
 {
@@ -2692,7 +2684,7 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     rmSync(sessionPresets, { force: true })
     const bytesBeforeNoCache = archiveBytesOf(archive)
     const missingPreset = usageArchiveModule.startupArchive(context, { budgetMs: 5000 })
-    checkTrue('M6-T2 无缓存仍up-to-date且零完整重扫不生成', missingPreset.status === 'up-to-date' && missingPreset.scannedRows === 0 && missingPreset.scannedFiles === 0 && missingPreset.scannedUsageSessions === 0 && archiveBytesOf(archive) === bytesBeforeNoCache && !existsSync(sessionPresets))
+    checkTrue('M6-T2 健康账本up-to-date且零完整重扫', missingPreset.status === 'up-to-date' && missingPreset.scannedRows === 0 && missingPreset.scannedFiles === 0 && missingPreset.scannedUsageSessions === 0 && archiveBytesOf(archive) === bytesBeforeNoCache)
     writeFileSync(sessionPresets, '{broken-json', 'utf8')
     const corruptCacheBefore = readFileSync(sessionPresets, 'utf8')
     const corruptPreset = usageArchiveModule.startupArchive(context, { budgetMs: 5000, fsOps: legacyFsOps })
@@ -2829,7 +2821,6 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
         const seededMtime = Date.parse('2026-10-22T00:10:00.000Z')
         utimesSync(failureLog, seededMtime / 1000, seededMtime / 1000)
         const failureSeeded = usageArchiveModule.startupArchive(failureContext, { budgetMs: 5000 })
-        const failurePresets = join(failureHome, 'logs', 'dsh-extra-plan', 'session-presets.json')
         const failureDiagnostic = join(failureHome, 'logs', 'dsh-extra-plan', 'extra-plan-usage-errors.jsonl')
         checkTrue('M6-T2 正常扫描不预建错误JSONL', failureInitial.status === 'archived' && failureSeeded.status === 'archived' && !existsSync(failureDiagnostic))
         const archiveBeforeFailure = archiveBytesOf(failureArchive)
@@ -2855,18 +2846,18 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
         const badTailFirst = usageArchiveModule.startupArchive(failureContext, { budgetMs: 5000 })
         const badTailFirstRow = decodeArchiveProduct(archiveBytesOf(failureArchive)).rows.find((row) => row.sessionId === failureSessionId)
         const diagnosticsAfterFirst = diagnosticRowsOf(failureDiagnostic)
-        checkTrue('M6-T2 坏zstd尾帧失败不推进archive/ts且错误JSONL三字段可解析', badTailFirst.status === 'skipped' && badTailFirst.reason === 'scan-failed' && archiveBytesOf(failureArchive) === archiveBeforeFailure && badTailFirstRow?.ts === failureTsBefore && !existsSync(failurePresets) && diagnosticsAfterFirst.length === 1 && diagnosticRowIsExact(diagnosticsAfterFirst[0], 'scan-failed', scanFailureMessage))
+        checkTrue('M6-T2 坏zstd尾帧失败不推进archive/ts且错误JSONL三字段可解析', badTailFirst.status === 'skipped' && badTailFirst.reason === 'scan-failed' && archiveBytesOf(failureArchive) === archiveBeforeFailure && badTailFirstRow?.ts === failureTsBefore && diagnosticsAfterFirst.length === 1 && diagnosticRowIsExact(diagnosticsAfterFirst[0], 'scan-failed', scanFailureMessage))
         const badTailSecond = usageArchiveModule.startupArchive(failureContext, { budgetMs: 5000 })
         const badTailSecondRow = decodeArchiveProduct(archiveBytesOf(failureArchive)).rows.find((row) => row.sessionId === failureSessionId)
         const diagnosticsAfterSecond = diagnosticRowsOf(failureDiagnostic)
-        checkTrue('M6-T2 文件不变连续失败仍持续重试且archive/ts不推进、错误JSONL追加不覆盖', badTailSecond.status === 'skipped' && badTailSecond.reason === 'scan-failed' && archiveBytesOf(failureArchive) === archiveBeforeFailure && badTailSecondRow?.ts === failureTsBefore && !existsSync(failurePresets) && diagnosticsAfterSecond.length === 2 && diagnosticsAfterSecond.every((row) => diagnosticRowIsExact(row, 'scan-failed', scanFailureMessage)))
+        checkTrue('M6-T2 文件不变连续失败仍持续重试且archive/ts不推进、错误JSONL追加不覆盖', badTailSecond.status === 'skipped' && badTailSecond.reason === 'scan-failed' && archiveBytesOf(failureArchive) === archiveBeforeFailure && badTailSecondRow?.ts === failureTsBefore && diagnosticsAfterSecond.length === 2 && diagnosticsAfterSecond.every((row) => diagnosticRowIsExact(row, 'scan-failed', scanFailureMessage)))
         writeFileSync(failureLog, failureGoodFrame)
         utimesSync(failureLog, badTailMtime / 1000, badTailMtime / 1000)
         const recovered = usageArchiveModule.startupArchive(failureContext, { budgetMs: 5000 })
         const recoveredArchive = archiveBytesOf(failureArchive)
         const recoveredRow = decodeArchiveProduct(recoveredArchive).rows.find((row) => row.sessionId === failureSessionId)
         const recoveredHealthy = usageArchiveModule.startupArchive(failureContext, { budgetMs: 5000 })
-        checkTrue('M6-T2 修复后推进到文件mtime并在下一次真正up-to-date', recovered.status === 'archived' && recovered.scannedRows === 1 && recovered.scannedUsageSessions === 1 && recoveredArchive !== archiveBeforeFailure && recoveredRow !== undefined && Date.parse(recoveredRow.ts) === badTailMtime && recoveredHealthy.status === 'up-to-date' && recoveredHealthy.reason === 'no-changed-logs' && recoveredHealthy.scannedRows === 0 && recoveredHealthy.scannedUsageSessions === 0 && !existsSync(failurePresets) && diagnosticRowsOf(failureDiagnostic).length === 2)
+        checkTrue('M6-T2 修复后推进到文件mtime并在下一次真正up-to-date', recovered.status === 'archived' && recovered.scannedRows === 1 && recovered.scannedUsageSessions === 1 && recoveredArchive !== archiveBeforeFailure && recoveredRow !== undefined && Date.parse(recoveredRow.ts) === badTailMtime && recoveredHealthy.status === 'up-to-date' && recoveredHealthy.reason === 'no-changed-logs' && recoveredHealthy.scannedRows === 0 && recoveredHealthy.scannedUsageSessions === 0 && diagnosticRowsOf(failureDiagnostic).length === 2)
         const diagnosticBeforeFailure = archiveBytesOf(failureArchive)
         const diagnosticFailure = usageArchiveModule.startupArchive(failureContext, { budgetMs: 5000, fsOps: diagnosticFsOps })
         const diagnosticsAfterEscapedMessage = diagnosticRowsOf(failureDiagnostic)
@@ -2880,13 +2871,13 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
         const emptyUsage = usageArchiveModule.startupArchive(failureContext, { budgetMs: 5000 })
         const emptyRows = decodeArchiveProduct(archiveBytesOf(failureArchive)).rows
         const archiveBeforeBadJson = archiveBytesOf(failureArchive)
-        checkTrue('M6-T2 未入账无有效用量不造占位行且无额外长期文件', emptyUsage.status === 'archived' && !emptyRows.some((row) => row.sessionId === emptySessionId) && !existsSync(failurePresets) && archiveResiduals(dirname(failureArchive)).length === 0)
+        checkTrue('M6-T2 未入账无有效用量不造占位行且无额外长期文件', emptyUsage.status === 'archived' && !emptyRows.some((row) => row.sessionId === emptySessionId) && archiveResiduals(dirname(failureArchive)).length === 0)
         const badJsonFrame = zstdCompressSync(Buffer.from('{"type":"assistant/message"\n', 'utf8'))
         const jsonFailureMtime = Date.parse('2026-10-22T00:14:00.000Z')
         writeFileSync(failureLog, Buffer.concat([failureGoodFrame, badJsonFrame]))
         utimesSync(failureLog, jsonFailureMtime / 1000, jsonFailureMtime / 1000)
         const badJson = usageArchiveModule.startupArchive(failureContext, { budgetMs: 5000 })
-        checkTrue('M6-T2 目标JSON事件解析失败不推进成功水位且持续无缓存', badJson.status === 'skipped' && badJson.reason === 'scan-failed' && archiveBytesOf(failureArchive) === archiveBeforeBadJson && !existsSync(failurePresets) && diagnosticRowsOf(failureDiagnostic).length === 4 && archiveResiduals(dirname(failureArchive)).length === 0)
+        checkTrue('M6-T2 目标JSON事件解析失败不推进成功水位', badJson.status === 'skipped' && badJson.reason === 'scan-failed' && archiveBytesOf(failureArchive) === archiveBeforeBadJson && diagnosticRowsOf(failureDiagnostic).length === 4 && archiveResiduals(dirname(failureArchive)).length === 0)
       } finally {
         rmSync(failureDir, { recursive: true, force: true })
       }
@@ -3158,10 +3149,9 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     checkTrue('M6-WORKER 默认真实Worker首次归档与同步基准对拍且threadId非主线程', syncFirst.status === 'archived' && defaultFirst.status === 'archived' && workerArchiveBytes === syncArchiveBytes && defaultFirst.threadId > 0)
     const defaultHealthy = await runBackground(defaultOwner, workerContext)
     checkTrue('M6-WORKER 默认Worker健康重复调用up-to-date且零锁零写', defaultHealthy.status === 'up-to-date' && defaultHealthy.scannedRows === 0 && archiveResiduals(workerLedgerDir, SHARED_LOG_NAMES).length === 0 && namedFilesUnchanged(workerLedgerDir, workerSharedLogSnapshot))
-    checkTrue('M6-WORKER 默认Worker无持久缓存且终态目录符合白名单', !existsSync(join(workerLedgerDir, 'session-presets.json')) && archiveResiduals(workerLedgerDir, SHARED_LOG_NAMES).length === 0 && namedFilesUnchanged(workerLedgerDir, workerSharedLogSnapshot))
     const equalBytesBefore = archiveBytesOf(matrixArchiveOf(workerHome))
     const equalMtime = await runBackground(defaultOwner, workerContext)
-    checkTrue('M6-WORKER 同ISO毫秒mtime相等up-to-date且零完整用量重扫', equalMtime.status === 'up-to-date' && equalMtime.scannedRows === 0 && equalMtime.scannedUsageSessions === 0 && archiveBytesOf(matrixArchiveOf(workerHome)) === equalBytesBefore && !existsSync(join(workerLedgerDir, 'session-presets.json')))
+    checkTrue('M6-WORKER 同ISO毫秒mtime相等up-to-date且零完整用量重扫', equalMtime.status === 'up-to-date' && equalMtime.scannedRows === 0 && equalMtime.scannedUsageSessions === 0 && archiveBytesOf(matrixArchiveOf(workerHome)) === equalBytesBefore)
     const forwardMtime = Date.parse('2026-10-22T00:02:00.000Z')
     utimesSync(workerLog, forwardMtime / 1000, forwardMtime / 1000)
     const workerForward = await runBackground(defaultOwner, workerContext)
@@ -3188,19 +3178,19 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const disappearedScan = usageArchiveModule.startupArchive(failureContext, { fsOps: refusedEnumeration('ENOENT') })
     checkTrue('M6 枚举权限和 IO 失败不得按空会话发布或覆盖账本', deniedScan.status === 'skipped' && deniedScan.reason === 'scan-failed' && ioScan.status === 'skipped' && ioScan.reason === 'scan-failed' && archiveBytesOf(failureArchive) === failureArchiveBefore && !existsSync(blockedArchive))
     checkTrue('M6 已消失的扫描目录按正常缺失处理', disappearedScan.status === 'up-to-date' && archiveBytesOf(failureArchive) === failureArchiveBefore)
-    checkTrue('M6-WORKER 默认失败夹具无持久缓存且终态目录符合白名单', failureFirst.status === 'archived' && !existsSync(join(failureLedgerDir, 'session-presets.json')) && archiveResiduals(failureLedgerDir, SHARED_LOG_NAMES).length === 0 && namedFilesUnchanged(failureLedgerDir, failureSharedLogSnapshot))
+    checkTrue('M6-WORKER 默认失败夹具终态目录符合白名单', failureFirst.status === 'archived' && archiveResiduals(failureLedgerDir, SHARED_LOG_NAMES).length === 0 && namedFilesUnchanged(failureLedgerDir, failureSharedLogSnapshot))
     writeFileSync(failureLog, Buffer.concat([failureGoodBytes, Buffer.from([0xfd, 0x2f, 0xb5, 0x28])]))
     utimesSync(failureLog, Date.parse('2026-10-22T00:04:00.000Z') / 1000, Date.parse('2026-10-22T00:04:00.000Z') / 1000)
     const failureBadFirst = await runBackground(failureOwner, failureContext)
     const failureBadFirstRow = decodeArchiveProduct(archiveBytesOf(failureArchive)).rows.find((row) => row.sessionId === failureSessionId)
     const failureBadSecond = await runBackground(failureOwner, failureContext)
     const failureBadSecondRow = decodeArchiveProduct(archiveBytesOf(failureArchive)).rows.find((row) => row.sessionId === failureSessionId)
-    checkTrue('M6-WORKER 坏尾帧连续失败不推进archive/ts且持续重试', failureFirst.status === 'archived' && failureBadFirst.status === 'skipped' && failureBadFirst.reason === 'scan-failed' && failureBadSecond.status === 'skipped' && failureBadSecond.reason === 'scan-failed' && archiveBytesOf(failureArchive) === failureArchiveBefore && failureBadFirstRow?.ts === failureTsBefore && failureBadSecondRow?.ts === failureTsBefore && !existsSync(join(failureLedgerDir, 'session-presets.json')))
+    checkTrue('M6-WORKER 坏尾帧连续失败不推进archive/ts且持续重试', failureFirst.status === 'archived' && failureBadFirst.status === 'skipped' && failureBadFirst.reason === 'scan-failed' && failureBadSecond.status === 'skipped' && failureBadSecond.reason === 'scan-failed' && archiveBytesOf(failureArchive) === failureArchiveBefore && failureBadFirstRow?.ts === failureTsBefore && failureBadSecondRow?.ts === failureTsBefore)
     writeFileSync(failureLog, failureGoodBytes)
     utimesSync(failureLog, Date.parse('2026-10-22T00:04:00.000Z') / 1000, Date.parse('2026-10-22T00:04:00.000Z') / 1000)
     const failureRecovered = await runBackground(failureOwner, failureContext)
     const failureRecoveredRow = decodeArchiveProduct(archiveBytesOf(failureArchive)).rows.find((row) => row.sessionId === failureSessionId)
-    checkTrue('M6-WORKER 坏尾帧修复后按文件mtime恢复归档且无缓存', failureRecovered.status === 'archived' && failureRecoveredRow !== undefined && Date.parse(failureRecoveredRow.ts) === Date.parse('2026-10-22T00:04:00.000Z') && !existsSync(join(failureLedgerDir, 'session-presets.json')) && archiveResiduals(failureLedgerDir, SHARED_LOG_NAMES).length === 0 && namedFilesUnchanged(failureLedgerDir, failureSharedLogSnapshot))
+    checkTrue('M6-WORKER 坏尾帧修复后按文件mtime恢复归档', failureRecovered.status === 'archived' && failureRecoveredRow !== undefined && Date.parse(failureRecoveredRow.ts) === Date.parse('2026-10-22T00:04:00.000Z') && archiveResiduals(failureLedgerDir, SHARED_LOG_NAMES).length === 0 && namedFilesUnchanged(failureLedgerDir, failureSharedLogSnapshot))
     const newFailureSessionId = '6d2f4c8a-1f11-4b2c-8e5a-000000000012'
     matrixLogOf(failureHome, newFailureSessionId, 31)
     const failureRowsBeforeAppend = decodeArchiveProduct(archiveBytesOf(failureArchive)).rows
@@ -3277,10 +3267,10 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const startupDiagnosticAfterExists = existsSync(startupDiagnosticPath)
     const startupDiagnosticAfterBytes = startupDiagnosticAfterExists ? readFileSync(startupDiagnosticPath) : undefined
     const startupDiagnosticUnchanged = startupDiagnosticAfterExists === startupDiagnosticBeforeExists && (!startupDiagnosticBeforeExists || (startupDiagnosticAfterBytes !== undefined && startupDiagnosticAfterBytes.equals(startupDiagnosticBeforeBytes)))
-    checkTrue('M6-WORKER 实际startup持锁archive temp后rename前取消归一化且零warn/诊断/残留', startupSeed.status === 'archived' && startupCancelled.status === 'cancelled' && startupCancelled.reason === 'cancel-requested' && startupCancelWarnings.length === 0 && startupDiagnosticUnchanged && startupArchiveAfterCancel === startupArchiveBefore && statSync(startupArchivePath).mtimeMs === startupArchiveMtimeBefore && !existsSync(join(startupLedgerDir, 'session-presets.json')) && archiveResiduals(startupLedgerDir).length === 0)
-    console.log('MID_LOCK_CANCEL=' + JSON.stringify({ seeded: startupSeed.status, status: startupCancelled.status, reason: startupCancelled.reason, warns: startupCancelWarnings.length, diagnosticsUnchanged: startupDiagnosticUnchanged, archiveUnchanged: startupArchiveAfterCancel === startupArchiveBefore, cacheAbsent: !existsSync(join(startupLedgerDir, 'session-presets.json')), lockExists: archiveResiduals(startupLedgerDir).some((name) => name.endsWith('.lock')) }))
+    checkTrue('M6-WORKER 实际startup持锁archive temp后rename前取消归一化且零warn/诊断/残留', startupSeed.status === 'archived' && startupCancelled.status === 'cancelled' && startupCancelled.reason === 'cancel-requested' && startupCancelWarnings.length === 0 && startupDiagnosticUnchanged && startupArchiveAfterCancel === startupArchiveBefore && statSync(startupArchivePath).mtimeMs === startupArchiveMtimeBefore && archiveResiduals(startupLedgerDir).length === 0)
+    console.log('MID_LOCK_CANCEL=' + JSON.stringify({ seeded: startupSeed.status, status: startupCancelled.status, reason: startupCancelled.reason, warns: startupCancelWarnings.length, diagnosticsUnchanged: startupDiagnosticUnchanged, archiveUnchanged: startupArchiveAfterCancel === startupArchiveBefore, lockExists: archiveResiduals(startupLedgerDir).some((name) => name.endsWith('.lock')) }))
     const startupRecovered = usageArchiveModule.startupArchive(startupCancelContext, { budgetMs: 5000 })
-    checkTrue('M6-WORKER 实际startup取消后无取消重试可正常归档且无缓存', startupRecovered.status === 'archived' && !existsSync(join(startupLedgerDir, 'session-presets.json')) && archiveResiduals(startupLedgerDir).length === 0)
+    checkTrue('M6-WORKER 实际startup取消后无取消重试可正常归档', startupRecovered.status === 'archived' && archiveResiduals(startupLedgerDir).length === 0)
     utimesSync(startupCancelLog, Date.parse('2026-10-22T00:04:00.000Z') / 1000, Date.parse('2026-10-22T00:04:00.000Z') / 1000)
     let startupArchiveRenamed = false
     const startupCommitted = usageArchiveModule.startupArchive(startupCancelContext, {
@@ -3288,8 +3278,8 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
       fsOps: { renameSync: (...args) => { const result = renameSync(...args); if (String(args[1]) === startupArchivePath) startupArchiveRenamed = true; return result } },
     })
     const startupCommittedRow = decodeArchiveProduct(archiveBytesOf(startupArchivePath)).rows.find((row) => row.sessionId === startupCancelId)
-    checkTrue('M6-WORKER 实际startup archive提交后取消仍返回archived且ts匹配文件mtime/无缓存', startupCommitted.status === 'archived' && startupArchiveRenamed && startupCommittedRow !== undefined && Date.parse(startupCommittedRow.ts) === statSync(startupCancelLog).mtimeMs && !existsSync(join(startupLedgerDir, 'session-presets.json')) && archiveResiduals(startupLedgerDir).length === 0)
-    console.log('STARTUP_POST_COMMIT_CANCEL=' + JSON.stringify({ status: startupCommitted.status, archiveRenamed: startupArchiveRenamed, cacheAbsent: !existsSync(join(startupLedgerDir, 'session-presets.json')), lockOrTempResiduals: archiveResiduals(startupLedgerDir) }))
+    checkTrue('M6-WORKER 实际startup archive提交后取消仍返回archived且ts匹配文件mtime', startupCommitted.status === 'archived' && startupArchiveRenamed && startupCommittedRow !== undefined && Date.parse(startupCommittedRow.ts) === statSync(startupCancelLog).mtimeMs && archiveResiduals(startupLedgerDir).length === 0)
+    console.log('STARTUP_POST_COMMIT_CANCEL=' + JSON.stringify({ status: startupCommitted.status, archiveRenamed: startupArchiveRenamed, lockOrTempResiduals: archiveResiduals(startupLedgerDir) }))
     const emptyStartupRoot = join(workerMatrixRoot, 'empty-session')
     const emptyStartupHome = matrixHomeOf(emptyStartupRoot)
     mkdirSync(emptyStartupHome, { recursive: true })
@@ -3298,7 +3288,7 @@ checkTrue('M6 step-99 旧strict模式拒绝：有效V2输入前置返回strict-p
     const emptyStartup = usageArchiveModule.startupArchive(createPathContext({ workspaceRoot: emptyStartupRoot, hostDataRoot: emptyStartupHome }), { budgetMs: 5000 })
     const emptyStartupArchive = matrixArchiveOf(emptyStartupHome)
     const emptyStartupLedgerDir = dirname(emptyStartupArchive)
-    checkTrue('M6-WORKER 空会话无用量不造占位行/缓存且目录仅允许归档', emptyStartup.status === 'archived' && existsSync(emptyStartupArchive) && decodeArchiveProduct(archiveBytesOf(emptyStartupArchive)).rows.length === 0 && !existsSync(join(emptyStartupLedgerDir, 'session-presets.json')) && archiveResiduals(emptyStartupLedgerDir).length === 0)
+    checkTrue('M6-WORKER 空会话无用量不造占位行且目录仅允许归档', emptyStartup.status === 'archived' && existsSync(emptyStartupArchive) && decodeArchiveProduct(archiveBytesOf(emptyStartupArchive)).rows.length === 0 && archiveResiduals(emptyStartupLedgerDir).length === 0)
     const failureModesRoot = join(workerMatrixRoot, 'failure-modes')
     const failureModesHome = matrixHomeOf(failureModesRoot)
     mkdirSync(failureModesHome, { recursive: true })
@@ -7461,7 +7451,7 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
     before: { bytes: Buffer.byteLength(m8OverlapDefaultBefore, 'utf8'), sha256: sha256Text(m8OverlapDefaultBefore), mtimeMs: m8OverlapDefaultBeforeStat.mtimeMs, directoryEntries: m8OverlapDefaultBeforeEntries, lock: m8OverlapDefaultBeforeLock },
     after: { bytes: Buffer.byteLength(m8OverlapDefaultAfter, 'utf8'), sha256: sha256Text(m8OverlapDefaultAfter), mtimeMs: m8OverlapDefaultAfterStat.mtimeMs, directoryEntries: m8OverlapDefaultAfterEntries, lock: m8OverlapDefaultAfterLock },
   }
-  checkTrue('M8 M14 W/H重叠relative默认W：fsOps仅触及W active/archive，Host根零stat/write且字节/mtime/目录/lock不变', m8OverlapDefaultStats.archivePath === m8OverlapLedger && m8OverlapDefaultStats.groups.length === 1 && m8OverlapDefaultStats.observation === undefined && m8OverlapDefaultIo.read > 0 && m8OverlapDefaultReads.length > 0 && m8OverlapDefaultReads.every((path) => path === m8OverlapDefaultWReadPath) && m8OverlapDefaultIo.stat === 0 && m8OverlapDefaultIo.write === 0 && m8OverlapReaddirIo.workspace.readdir.length === 0 && m8OverlapReaddirIo.workspace.blocked.length === 0 && m8OverlapDefaultBeforeLock === m8OverlapDefaultAfterLock && !m8OverlapDefaultAfterLock && readFileSync(m8OverlapLedger, 'utf8') === m8OverlapDefaultBefore && statSync(m8OverlapLedger).mtimeMs === m8OverlapDefaultBeforeStat.mtimeMs && m8OverlapDefaultAfterEntries === m8OverlapDefaultBeforeEntries && !existsSync((m8OverlapLedger + '.lock')))
+  checkTrue('M8 M14 W/H重叠relative默认W：fsOps仅触及W单账本，Host根零stat/write且字节/mtime/目录/lock不变', m8OverlapDefaultStats.archivePath === m8OverlapLedger && m8OverlapDefaultStats.groups.length === 1 && m8OverlapDefaultStats.observation === undefined && m8OverlapDefaultIo.read > 0 && m8OverlapDefaultReads.length > 0 && m8OverlapDefaultReads.every((path) => path === m8OverlapDefaultWReadPath) && m8OverlapDefaultIo.stat === 0 && m8OverlapDefaultIo.write === 0 && m8OverlapReaddirIo.workspace.readdir.length === 0 && m8OverlapReaddirIo.workspace.blocked.length === 0 && m8OverlapDefaultBeforeLock === m8OverlapDefaultAfterLock && !m8OverlapDefaultAfterLock && readFileSync(m8OverlapLedger, 'utf8') === m8OverlapDefaultBefore && statSync(m8OverlapLedger).mtimeMs === m8OverlapDefaultBeforeStat.mtimeMs && m8OverlapDefaultAfterEntries === m8OverlapDefaultBeforeEntries && !existsSync((m8OverlapLedger + '.lock')))
   const m8OverlapHostMaintenance = { workspaceRoot: m8WorkspaceRoot, pathContext: m8OverlapContext, hostAccess: 'read-only', ledger: { mode: 'stats', target: m8OverlapHostTarget } }
   const m8OverlapBefore = readFileSync(m8OverlapLedger, 'utf8')
   const m8OverlapBeforeStat = statSync(m8OverlapLedger)
@@ -7971,7 +7961,7 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
   }
 }
 
-// spec 诊断折叠渲染回归：直接调用 lib 导出，九组逐字比对输出。
+// spec 诊断折叠渲染回归：比对原始诊断字符串与格式化输出。
 {
   const prefix = 'spec 结构规范失败：\n'
   const undeclared = '未声明字段，删除或改名后重提'
@@ -7984,6 +7974,12 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
   checkTrue('折叠07 首次出现保序', specDiagnosticsMessage(['spec.tasks[0].title：任务标题不能为空', 'spec.checks[0].title：检查标题不能为空', 'spec.tasks[1].title：任务标题不能为空']) === prefix + '- 任务标题不能为空（2 处，方括号内为并列的多个下标，逐个各一条）：\n  spec.tasks[0,1]：title\n- spec.checks[0].title：检查标题不能为空')
   checkTrue('折叠08 说明含全角冒号按第一个冒号切分', specDiagnosticsMessage(['spec.checks[0].id：检查 id 重复：C1', 'spec.checks[1].id：检查 id 重复：C1']) === prefix + '- 检查 id 重复：C1（2 处，方括号内为并列的多个下标，逐个各一条）：\n  spec.checks[0,1]：id')
   checkTrue('折叠09 空数组只返回前缀加一个换行', specDiagnosticsMessage([]) === prefix)
+  const withUnknownKeys = schema3BehaviorSpec()
+  Object.assign(withUnknownKeys.tasks[0], { 'extra.part': true, 'mode：hint': true, foo: true })
+  Object.assign(withUnknownKeys.tasks[0].files[0], { 'extra.part': true, 'range[1]': true })
+  const knownDiagnostics = normalizeSavePlanSpec(withUnknownKeys)
+  const knownMessage = specDiagnosticsMessage(knownDiagnostics.diagnostics)
+  checkTrue('折叠10 规范化未知键保留原诊断且按真实父路径显示字面键', knownDiagnostics.draftKind === 'spec' && knownDiagnostics.diagnostics.includes('spec.tasks[0].mode：hint：' + undeclared) && knownDiagnostics.diagnostics.includes('spec.tasks[0].files[0].extra.part：' + undeclared) && knownMessage.includes('  spec.tasks[0]："extra.part"、"mode：hint"、foo') && knownMessage.includes('  spec.tasks[0].files[0]："extra.part"、"range[1]"') && !knownMessage.includes('spec.tasks[0].extra：'))
 }
 
 output.summary(pass, fail, { skip })

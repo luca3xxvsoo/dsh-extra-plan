@@ -3371,8 +3371,6 @@ const captureFilteredSdkWarnings = async (fn) => {
   return messages
 }
 
-// P4-0/P4-2：行为层不变量——账本无灌表/单计数入口等事实由 P4-0、P4-2 的 disposed/fold 行为用例
-// 覆盖，测试不读 .js 源码做文本匹配。
 checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id 幂等', (() => {
   const behaviorHarness = makeHarness({ anchoredBootstrap: false })
   const events = []
@@ -3386,6 +3384,48 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   const duplicate = preExecute(behaviorHarness, agent, 'list_agents', {})
   return first.kind === 'allow' && warmDeny.kind === 'deny' && released.kind === 'allow' && duplicate.kind === 'deny' && events.length === 0
 })())
+
+{
+  const parentId = 'dispatch-notice-parent'
+  const events = []
+  let wakeCalls = 0
+  let inboxCalls = 0
+  let nextCalls = 0
+  let listed = []
+  const parent = {
+    session: { ...makeRouteSession({ id: parentId, cwd: 'C:/work' }, events), requestHeader: () => ({ config: { provider: 'parent-provider', model: 'parent-model' } }) },
+    ctx: { get: (name) => name === 'sessionQuery' ? { observeSession: () => ({ events, [Symbol.dispose]() {} }) } : undefined },
+    options: {},
+    wake: () => { wakeCalls += 1 },
+    inbox: { send: () => { inboxCalls += 1 } },
+  }
+  const agents = { get: (id) => id === parentId ? parent : undefined, list: () => listed }
+  const notificationHarness = makeHarness({ anchoredBootstrap: false, agents })
+  const startChild = (id, parentSession = parentId) => ({ ...childAgent(id, 'extra-plan-executor', [], { parentSession }), options: { provider: 'notice-provider', model: 'notice-model', reasoningEffort: 'high' } })
+  const runStartup = async (child) => { for (const listener of notificationHarness['agent/created']) await listener({ agent: child, source: 'startup' }) }
+  const originalMessage = { role: 'user', source: { kind: 'user-message' }, content: [{ type: 'text', text: 'task' }] }
+  const step = () => runWaterfall(notificationHarness, 'agent/pre-step', { agent: parent }, () => { nextCalls += 1; return { kind: 'enter', messages: [originalMessage] } })
+  const childIds = Array.from({ length: 128 }, (_, index) => 'notice-child-' + index)
+  for (const id of childIds) await runStartup(startChild(id))
+  await runStartup(startChild('notice-foreign', 'other-notice-parent'))
+  const first = await step()
+  const notice = first.messages[1]
+  const lines = notice?.content?.[0]?.text?.split('\n') ?? []
+  const expected = childIds.map((id) => '执行者(' + id + ') 提供方:notice-provider 模型:notice-model 推理等级:high')
+  checkTrue('DN128 startup登记128项在同一pre-step追加单条完整通知且不靠驻留重建', first.messages.length === 2 && first.messages[0] === originalMessage && notice?.role === 'user' && notice?.source?.kind === 'plugin:dsh-extra-plan' && isDeepStrictEqual(lines, expected) && nextCalls === 1)
+  events.push({ type: 'user/message', data: notice })
+  const duplicate = startChild(childIds[0])
+  const fallback = startChild('notice-from-list')
+  await runStartup(duplicate)
+  await runStartup(startChild('notice-registered'))
+  listed = [duplicate, fallback, fallback, startChild('notice-foreign-list', 'other-notice-parent')]
+  const mixed = await step()
+  const mixedText = mixed.messages[1]?.content?.[0]?.text
+  checkTrue('DN129 驻留补登记与启动重合和历史marker去重且隔离父会话', mixed.messages.length === 2 && mixedText === ['执行者(notice-registered) 提供方:notice-provider 模型:notice-model 推理等级:high', '执行者(notice-from-list) 提供方:notice-provider 模型:notice-model 推理等级:high'].join('\n') && nextCalls === 2)
+  events.push({ type: 'user/message', data: mixed.messages[1] })
+  const drained = await step()
+  checkTrue('DN130 已注入批次不重复且不写事件、不入inbox、不唤醒', drained.messages.length === 1 && nextCalls === 3 && parent.session.snapshotEvents().length === 2 && wakeCalls === 0 && inboxCalls === 0)
+}
 
 // P4-3：两个 session 同 rootCallId 各自 cap 内 allow、cap+1 次 deny（cap = DEFAULT_EXPLORE_BUDGET；计数按 session 隔离）
 {

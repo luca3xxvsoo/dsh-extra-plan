@@ -560,7 +560,6 @@ export function apply(ctx, config) {
         model: typeof model === 'string' ? model : '',
         effort: typeof effort === 'string' ? effort : '',
       })
-      if (notices.size > 32) notices.delete(notices.keys().next().value)
     } catch (error) {
       console.warn('extra-plan: 子代理派发通知登记失败（不阻断会话创建）：' + (error instanceof Error ? error.message : String(error)))
     }

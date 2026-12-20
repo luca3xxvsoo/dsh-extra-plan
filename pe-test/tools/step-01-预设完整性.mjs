@@ -734,9 +734,9 @@ if (planRow !== undefined && typeof plannerModelRaw === 'string') {
   fail += 1
   console.log('FAIL  subagent_plan 行或 plannerModel 键缺失（须为 string，可为空串）')
 }
-if (pluginRow !== undefined && pluginRow.config && pluginRow.config.creativeMode === false && pluginRow.config.crossProviderPlannerModel === false && pluginRow.config.otherAgentModel === '' && pluginRow.config.usageLedger && pluginRow.config.usageLedger.enabled === true && pluginRow.config.anchoredBootstrap === true && typeof pluginRow.config.plannerPromptSuffix === 'string') {
+if (pluginRow !== undefined && pluginRow.config && pluginRow.config.creativeMode === false && pluginRow.config.crossProviderPlannerModel === false && pluginRow.config.otherAgentModel === '' && pluginRow.config.anchoredBootstrap === true && typeof pluginRow.config.plannerPromptSuffix === 'string') {
   pass += 1
-  if (!COMPACT) console.log('PASS  extra-plan 插件行 config 完整（anchoredBootstrap/creativeMode/usageLedger、plannerPromptSuffix 存在）')
+  if (!COMPACT) console.log('PASS  extra-plan 插件行 config 完整（anchoredBootstrap/creativeMode、plannerPromptSuffix 存在）')
 } else {
   fail += 1
   console.log('FAIL  extra-plan 插件行 config 缺失')

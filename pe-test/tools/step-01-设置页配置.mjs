@@ -1676,6 +1676,45 @@ for (const key of ['plannerReasoningEffort', 'otherAgentReasoningEffort']) {
   check('推理等级选中后输入框显示 effort.id（小写），草稿与提交仍为 effort.id，空值显示占位符 effortDefault', effortDisplayed.every(Boolean) && effortDraftIds.every(Boolean) && isDeepStrictEqual(submittedEfforts, { plannerReasoningEffort: 'high', otherAgentReasoningEffort: 'low' }) && emptyEffortsShowPlaceholder)
 }
 {
+  const start = { ...values, plannerModel: 'm', otherAgentModel: 'child-model', plannerReasoningEffort: 'low', otherAgentReasoningEffort: 'high' }
+  const pairs = [['plannerModel', 'plannerReasoningEffort', 'otherAgentReasoningEffort'], ['otherAgentModel', 'otherAgentReasoningEffort', 'plannerReasoningEffort']]
+  for (const [modelKey, effortKey, otherEffort] of pairs) {
+    for (const scenario of ['reset', 'keyboard', 'typed', 'typed-after-arrow']) {
+      const h = makeClientHarness({ ...readySnapshot, value: start }, true, false, false, { modelCatalog: () => remoteOk(catalog(['m', 'child-model', 'new-model'])) })
+      showTab(h, 'proSection')
+      const model = () => rowOf(h, modelKey)
+      const effort = () => rowOf(h, effortKey)
+      await inputText(model(), start[modelKey])
+      modelInput(model()).props.onKeyDown(keyEvent('Enter'))
+      await inputText(model(), 'unconfirmed')
+      modelInput(model()).props.onKeyDown(keyEvent('Escape'))
+      check(modelKey + ' 同值确认和取消模型输入均保留推理等级', valueOf(model()) === start[modelKey] && valueOf(effort()) === start[effortKey])
+      await modelTrigger(model()).props.onClick()
+      modelOptions(model()).find((option) => option.props.key === 'new-model').props.onClick()
+      check(modelKey + ' 模型切换后只重置配对推理等级', valueOf(model()) === 'new-model' && valueOf(effort()) === '' && valueOf(rowOf(h, otherEffort)) === start[otherEffort])
+      let expected = ''
+      if (scenario === 'reset') {
+        await inputText(effort(), 'unconfirmed-effort')
+        modelInput(effort()).props.onKeyDown(keyEvent('Escape'))
+      } else {
+        await modelTrigger(effort()).props.onClick()
+        if (scenario !== 'typed') {
+          modelInput(effort()).props.onKeyDown(keyEvent('ArrowUp'))
+          if (start[effortKey] === 'high') modelInput(effort()).props.onKeyDown(keyEvent('ArrowUp'))
+        }
+        if (scenario !== 'keyboard') await inputText(effort(), 'custom-effort')
+        modelInput(effort()).props.onKeyDown(keyEvent('Enter'))
+        expected = scenario === 'keyboard' ? (start[effortKey] === 'high' ? 'low' : 'high') : 'custom-effort'
+      }
+      check(effortKey + ' 草稿提交意图 ' + scenario, valueOf(effort()) === expected)
+      await h.renderDetail().button.props.onClick()
+      const ops = h.calls.length === 1 ? opValues(h.calls[0]) : {}
+      check(effortKey + ' 保存意图 ' + scenario, ops[modelKey] === 'new-model' && ops[effortKey] === expected && !Object.hasOwn(ops, otherEffort))
+      h.unmount()
+    }
+  }
+}
+{
   const effortValues = { ...values, plannerModel: 'm', otherAgentModel: 'child-model', plannerReasoningEffort: 'low', otherAgentReasoningEffort: 'high' }
   for (const key of EFFORT_KEYS) {
     const replies = []
