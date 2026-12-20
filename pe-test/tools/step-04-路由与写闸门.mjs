@@ -1525,10 +1525,9 @@ function makeArmAgent(id, toolsStub, withAppend) {
       return { agent, records, filters, rebind: (isTarget) => { target = isTarget }, failOneRelease: () => { throwOnRelease = true },
         capture: () => ({ schemas: all().map((schema) => schema.name), bindings: ptc ? bindings() : [] }) }
     }
+    // 该事件 emit 首参是 sessionId 字符串、无作用域载体，宿主按作用域过滤为空，作用域内监听本就能收到，所以不再按 global 选项筛选。
     const emitSelection = (fixture, preset) => {
-      for (const apply of [oldApply, newApply]) for (const listener of apply['agent-preset/selected']) {
-        if (apply.listenerOptions.get(listener)?.global) listener(fixture.agent.session.header.id, preset)
-      }
+      for (const apply of [oldApply, newApply]) for (const listener of apply['agent-preset/selected']) listener(fixture.agent.session.header.id, preset)
     }
     const select = (fixture, preset) => {
       fixture.rebind(preset === 'cordis')
@@ -1553,6 +1552,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
     directTarget.rebind(true)
     const peerFirst = peer.capture()
     check('PS ' + label + ' 创建时独立限制数量', roundTrip.records.length, expectedCount)
+    checkTrue('PS ' + label + ' agent-preset/selected 订阅不带 global（该事件无作用域载体）', [oldApply, newApply].every((apply) => (apply['agent-preset/selected'] ?? []).length === 1 && apply.listenerOptions.get(apply['agent-preset/selected'][0])?.global !== true))
     emitSelection(roundTrip, 'cordis') // 没有已提交日志（例如选择失败）
     checkTrue('PS ' + label + ' 无提交时不撤任何限制', roundTrip.records.every((record) => record.disposed === 0))
     if (expectedCount === 3) away.failOneRelease()

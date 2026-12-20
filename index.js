@@ -911,7 +911,7 @@ export function apply(ctx, config) {
   }
 
   // 已提交的切换只重绑预设父层，Agent 自己的 restrict 仍在。各 apply 只撤自己的句柄；
-  // 即使预设 ID 不变，只要宿主确有重新装配并提交，也是同样的交接。
+  // 即使预设 ID 不变，只要宿主确有重新装配并提交，也是同样的交接。该事件 emit 首参是 sessionId 字符串、无作用域载体，过滤为空，作用域内监听本来就能收到，故不加 global 选项。
   host.on('agent-preset/selected', (sessionId, preset) => {
     if (typeof sessionId !== 'string' || sessionId === '' || typeof preset !== 'string' || preset === '') return
     try {
@@ -933,7 +933,7 @@ export function apply(ctx, config) {
     } catch (error) {
       console.warn('extra-plan: 切换预设时清理工具限制失败：' + (error instanceof Error ? error.message : String(error)))
     }
-  }, { global: true })
+  })
 
   // 必须按 Agent 当前作用域分发（不要 global）。running 同步发出后宿主才捕获首轮工具快照；
   // pre-step 已太晚，且不应重发 agent/created 或重跑创建期路由、沙箱等副作用。
