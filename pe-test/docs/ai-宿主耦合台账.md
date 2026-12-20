@@ -149,6 +149,7 @@
 | 编号 | 当前本仓位置/钩子 | 当前合同与风险 | 状态 |
 |:--|:--|:--|:--|
 | HK1 | `agent/created` | serial；模型只在 `source=startup` 选路；续聊及已有会话恢复沿用宿主选择；启动注册错误处理不变；`agent/session-start` 不在当前事件面 | 【已核实·静态】 |
+| HK1a | `agent-preset/selected` / `agent/status` | rc.2 实装：`select` 先 rebind 并发 `tools/change`，再提交事件并同步发 `agent-preset/selected(sessionId,preset)`。仅按当前驻留 Agent 与同步日志释放本 apply 自有句柄。非全局 `agent/status` 的 `running` 由当前 Agent scope 分发，早于首轮 `ToolStep.capture`，只恢复待重挂项。首次 `tools/change` 的暂态或 rebind 后提交失败不是成功切换合同。 | 【rc.2 实装源码＋受控夹具；该链其余声明版本与实机未执行】 |
 | HK2 | 两处 `agent/pre-step` | waterfall（瀑布式处理）；prepend gate 在最终 decision 写入 durable user/message 前过滤 F 的两类 source，再走 C 投影/按 source.kind 的 context 去重；引导与注册兜底必须各自保留 | 【已核实·静态+集成】 |
 | HK3 | `agent/request-error` | waterfall retry（瀑布式重试）；MALFORMED 限次恢复与诊断 | 【已核实·静态】 |
 | HK4 | `agent/disposed` | emit/void（发出/无返回）；监听器必须同步完成状态回收（该钩子不读事件、不写账本） | 【已核实·静态】 |

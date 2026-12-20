@@ -654,6 +654,7 @@ export function apply(ctx, config) {
   const WAIT_AGENT_TOOL_NAME = 'wait_agent'
   // 单一存储：agent → (source → { disposer, filter })；同 agent 同 source 已 arm 即幂等返回。
   const toolRestrictions = new WeakMap()
+  const pendingPresetRestrictionArm = new WeakSet()
   const anchoredDiagState = new WeakMap()
   // 工具面收编：tools 服务取数、可收窄名快照、注册与 restrict 取用一律经 lib/host/tools.js，
   // 本文件不再出现 register/view/restrict 方法名。取数口径与 lib/host/tools.js 一致：
@@ -903,6 +904,50 @@ export function apply(ctx, config) {
     armToolRestriction(agent, { source: WAIT_AGENT_SOURCE, trigger, filter: { deny: [WAIT_AGENT_TOOL_NAME] } })
   }
 
+  function armPresetToolRestrictions(agent, trigger) {
+    armAnchoredToolRestriction(agent, trigger)
+    armCordisPresentationRestriction(agent, trigger)
+    armWaitAgentRestriction(agent, trigger)
+  }
+
+  // 已提交的切换只重绑预设父层，Agent 自己的 restrict 仍在。各 apply 只撤自己的句柄；
+  // 即使预设 ID 不变，只要宿主确有重新装配并提交，也是同样的交接。
+  host.on('agent-preset/selected', (sessionId, preset) => {
+    if (typeof sessionId !== 'string' || sessionId === '' || typeof preset !== 'string' || preset === '') return
+    try {
+      const agent = serviceGetUncaught(host, SERVICES.agents)?.get(sessionId)
+      const session = agent?.session
+      const header = session?.header
+      if (agent?.status !== 'idle' || header?.id !== sessionId || header.isSeeded === true || header.parentSession
+        || (header.origin !== undefined && header.origin !== 'main') || typeof session.snapshotEvents !== 'function') return
+      const events = sessionEvents(session)
+      if (events.some((event) => event?.type === 'turn/start') || isSubagentChild(agent, events)) return
+      // 只处理这个驻留对象日志中最新的提交；忽略失效通知或尚未发布的 Agent。
+      if (events.findLast((event) => event?.type === 'agent-preset/selected')?.data?.agentPreset !== preset) return
+      pendingPresetRestrictionArm.delete(agent)
+      releaseAnchoredToolRestriction(agent)
+      releaseCordisPresentationRestriction(agent)
+      releaseToolRestriction(agent, WAIT_AGENT_SOURCE)
+      if (preset === 'extra-plan' || preset === PLANNER_PRESET_ID || preset === EXECUTOR_PRESET_ID
+        || preset === REVIEWER_PRESET_ID || preset === PROBER_PRESET_ID) pendingPresetRestrictionArm.add(agent)
+    } catch (error) {
+      console.warn('extra-plan: 切换预设时清理工具限制失败：' + (error instanceof Error ? error.message : String(error)))
+    }
+  }, { global: true })
+
+  // 必须按 Agent 当前作用域分发（不要 global）。running 同步发出后宿主才捕获首轮工具快照；
+  // pre-step 已太晚，且不应重发 agent/created 或重跑创建期路由、沙箱等副作用。
+  host.on('agent/status', (payload) => {
+    const agent = payload?.agent
+    if (payload?.status !== 'running' || !pendingPresetRestrictionArm.delete(agent)) return
+    try {
+      applyToolSubset(agent, toolSubset)
+      armPresetToolRestrictions(agent, 'preset-first-running')
+    } catch (error) {
+      console.warn('extra-plan: 首轮前恢复预设工具限制失败：' + (error instanceof Error ? error.message : String(error)))
+    }
+  })
+
   host.on('agent/created', async (payload) => {
     const agent = payload !== undefined && payload !== null ? payload.agent : undefined
     if (agent === undefined) return
@@ -931,9 +976,7 @@ export function apply(ctx, config) {
         }
       } catch {}
     }
-    armAnchoredToolRestriction(agent, 'agent-created')
-    armCordisPresentationRestriction(agent, 'agent-created')
-    armWaitAgentRestriction(agent, 'agent-created')
+    armPresetToolRestrictions(agent, 'agent-created')
   })
 
   // 2) pre-step：消息投影；规划子代理初始任务与
@@ -1243,6 +1286,7 @@ export function apply(ctx, config) {
   //    重复 disposed 幂等；其它 session 的同名 rootCallId 与计数均不受影响。
   host.on('agent/disposed', (payload) => {
     const agent = payload.agent
+    pendingPresetRestrictionArm.delete(agent)
     anchoredDiagState.delete(agent)
     if (agent !== undefined && agent !== null && anchoredStepEndAgents.get(agent.session) === agent) anchoredStepEndAgents.delete(agent.session)
     const sessionId = agent?.session?.header?.id

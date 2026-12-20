@@ -551,6 +551,7 @@ for (const [rowId, toolName, presetId] of [['tool-subagent', 'subagent', 'extra-
 // 行 config.bundledSkillDir 静态注册——测试侧因此不需要 agentPresets/skills mock，也不为其设断言。
 function makeHarness(config = {}) {
   const listeners = {}
+  const listenerOptions = new Map()
   const variables = []
   const systemPrompt = { variable: (name, provider) => { variables.push({ name, provider }); return () => {} } }
   const sandboxPolicy = {
@@ -614,6 +615,7 @@ function makeHarness(config = {}) {
       return undefined
     },
     on: (name, fn, options) => {
+      listenerOptions.set(fn, options)
       if (listeners[name] === undefined) listeners[name] = []
       if (options !== null && typeof options === 'object' && options.prepend === true) listeners[name].unshift(fn)
       else listeners[name].push(fn)
@@ -624,6 +626,7 @@ function makeHarness(config = {}) {
     provide: (name, value) => { ctx[name] = value },
   }
   plugin.apply(ctx, withGateWords(config))
+  listeners.listenerOptions = listenerOptions
   listeners.variables = variables
   // 收编的 subset（用例据此按 agent 观察名字集：subset.getAll(agent) 即该 agent 被 set 过的定义）
   listeners.includedSubsets = includedSubsets
@@ -1187,7 +1190,8 @@ function makeArmAgent(id, toolsStub, withAppend) {
   const directoryLeaf = join(w, 'logs', 'directory.jsonl')
   mkdirSync(directoryLeaf, { recursive: true })
   const expectedHooks = [
-    ['agent/inbox/claimed', false], ['agent/created', false], ['agent/pre-step', true], ['agent/pre-step', false],
+    ['agent/inbox/claimed', false], ['agent-preset/selected', false], ['agent/status', false],
+    ['agent/created', false], ['agent/pre-step', true], ['agent/pre-step', false],
     ['agent/request-error', false], ['agent/error', false], ['agent/disposed', false], ['system-prompt/assemble', false],
     ['agent/request', false], ['tools/pre-execute', false], ['tools/post-execute', false],
   ]
@@ -1484,6 +1488,99 @@ function makeArmAgent(id, toolsStub, withAppend) {
   const sharedNormal = g2NormalRows(sharedRows)
   checkTrue('G2 新Agent同sessionId仍按WeakMap隔离：F/L各两条且每Agent查询两次', sharedNormal.length === 4 && sharedNormal.filter((row) => row.keypoint === 'first-assembly').length === 2 && sharedNormal.filter((row) => row.keypoint === 'first-after-tool-call').length === 2 && sharedQueryA.observes === 2 && sharedQueryB.observes === 2 && g2FailureRows(sharedRows).length === 0)
   checkTrue('G2 新Agent tools/sections/persona/SDK与同配置业务等价', isDeepStrictEqual(g2AssemblySignature(sharedFA), g2AssemblySignature(sharedFB)) && isDeepStrictEqual(g2AssemblySignature(sharedLA), g2AssemblySignature(sharedLB)))
+
+  // 同一 Agent 重绑只换父预设；已注册的 Agent 自层限制保留，候选按各层限制取交集。
+  for (const { label, ptc, anchoredBootstrap, creativeMode, expectedCount } of [
+    { label: 'native三项', ptc: false, anchoredBootstrap: true, creativeMode: false, expectedCount: 3 },
+    { label: '关闭引导/开启创意', ptc: false, anchoredBootstrap: false, creativeMode: true, expectedCount: 1 },
+    { label: 'PTC折叠', ptc: true, anchoredBootstrap: true, creativeMode: false, expectedCount: 2 },
+  ]) {
+    const live = new Map()
+    const options = { agents: { get: (id) => live.get(id) }, anchoredBootstrap, creativeMode, ptcRuntime: ptc ? undefined : null }
+    const oldApply = makeHarness(options)
+    const newApply = makeHarness(options)
+    const inherited = ['read', 'pwsh', 'write', 'cordis_inspect', 'wait_agent']
+    const program = g2Tool('run_code')
+    function makeSwitchAgent(suffix) {
+      const filters = new Set()
+      const records = []
+      let target = false
+      let throwOnRelease = false
+      const bindings = () => inherited.filter((name) => (!target || name !== 'write') && [...filters].every(({ allow, deny }) =>
+        (allow === undefined || allow.includes(name)) && !deny?.includes(name)))
+      const all = () => ptc ? [program] : bindings().map(g2Tool)
+      const tools = { registrations: { getAll: all }, names: () => ({ restrictable: new Set(inherited) }), restrict(filter) {
+        filters.add(filter)
+        const record = { filter, disposed: 0 }
+        records.push(record)
+        return () => {
+          record.disposed += 1
+          filters.delete(filter)
+          if (throwOnRelease) { throwOnRelease = false; throw new Error('fixture release after undo') }
+        }
+      } }
+      const agent = makeG2Agent(G2_SESSION_PREFIX + 'switch-' + suffix + '-' + label, 'main', { tools }, {})
+      agent.status = 'idle'
+      live.set(agent.session.header.id, agent)
+      return { agent, records, filters, rebind: (isTarget) => { target = isTarget }, failOneRelease: () => { throwOnRelease = true },
+        capture: () => ({ schemas: all().map((schema) => schema.name), bindings: ptc ? bindings() : [] }) }
+    }
+    const emitSelection = (fixture, preset) => {
+      for (const apply of [oldApply, newApply]) for (const listener of apply['agent-preset/selected']) {
+        if (apply.listenerOptions.get(listener)?.global) listener(fixture.agent.session.header.id, preset)
+      }
+    }
+    const select = (fixture, preset) => {
+      fixture.rebind(preset === 'cordis')
+      fixture.agent.session.append('agent-preset/selected', { agentPreset: preset })
+      emitSelection(fixture, preset)
+    }
+    const begin = (fixture, activeApply) => {
+      fixture.agent.status = 'running'
+      for (const apply of [oldApply, newApply]) for (const listener of apply['agent/status']) {
+        if (apply === activeApply || apply.listenerOptions.get(listener)?.global) listener({ status: 'running', agent: fixture.agent })
+      }
+      // 与宿主顺序一致：这里拿快照，尚未执行任意 pre-step。
+      return fixture.capture()
+    }
+    const roundTrip = makeSwitchAgent('round-trip')
+    const away = makeSwitchAgent('away')
+    const peer = makeSwitchAgent('peer')
+    const direct = makeSwitchAgent('fresh-extra')
+    const directTarget = makeSwitchAgent('fresh-target')
+    for (const fixture of [roundTrip, away, peer]) await fireAgentCreatedForArm(oldApply, fixture.agent)
+    await fireAgentCreatedForArm(newApply, direct.agent)
+    directTarget.rebind(true)
+    const peerFirst = peer.capture()
+    check('PS ' + label + ' 创建时独立限制数量', roundTrip.records.length, expectedCount)
+    emitSelection(roundTrip, 'cordis') // 没有已提交日志（例如选择失败）
+    checkTrue('PS ' + label + ' 无提交时不撤任何限制', roundTrip.records.every((record) => record.disposed === 0))
+    if (expectedCount === 3) away.failOneRelease()
+    select(away, 'cordis')
+    emitSelection(away, 'cordis')
+    checkTrue('PS ' + label + ' 切离逐项仅撤一次，保留目标自身限制', away.records.every((record) => record.disposed === 1))
+    check('PS ' + label + ' 目标首轮原生或PTC工具绑定等于直建目标', begin(away), directTarget.capture())
+    select(roundTrip, 'cordis')
+    select(roundTrip, 'extra-plan')
+    emitSelection(roundTrip, 'cordis') // 旧目标通知不可清除回切标记
+    check('PS ' + label + ' 切回前只解除旧代句柄', roundTrip.records.length, expectedCount)
+    check('PS ' + label + ' 当前预设在pre-step前恢复首轮工具绑定', begin(roundTrip, newApply), direct.capture())
+    begin(roundTrip, newApply)
+    checkTrue('PS ' + label + ' 重复running不重挂且旧代不重挂', roundTrip.records.length === 2 * expectedCount
+      && roundTrip.records.slice(0, expectedCount).every((record) => record.disposed === 1)
+      && roundTrip.records.slice(expectedCount).every((record) => record.disposed === 0))
+    check('PS ' + label + ' 并行会话工具面不变', peer.capture(), peerFirst)
+    const replacement = makeSwitchAgent('peer')
+    await fireAgentCreatedForArm(oldApply, replacement.agent)
+    emitSelection(peer, 'cordis')
+    checkTrue('PS ' + label + ' 同ID新Agent不消费旧对象通知', replacement.records.every((record) => record.disposed === 0))
+    if (expectedCount === 3) checkTrue('PS 单项disposer异常有诊断不阻断其他两项', g2FailureRows(g2RowsFor(away.agent.session.header.id)).some((row) => row.event === 'release-failed'))
+    // 同 ID 发生真正的代际重绑并提交（同代成功短路不发事件）。
+    select(replacement, 'extra-plan')
+    check('PS ' + label + ' 同ID提交移交给实际当前代', begin(replacement, newApply), direct.capture())
+    checkTrue('PS ' + label + ' 同ID旧代句柄撤销且只由新代补挂', replacement.records.length === 2 * expectedCount
+      && replacement.records.slice(0, expectedCount).every((record) => record.disposed === 1))
+  }
 
   const applyId = G2_SESSION_PREFIX + 'new-apply'
   const applyQuery = { gets: 0, observes: 0, disposes: 0 }
