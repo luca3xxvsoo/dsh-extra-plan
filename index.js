@@ -126,6 +126,7 @@ import { PWSH_MUTATION, BASH_MUTATION, PWSH_BARE_WORDS, BASH_BARE_WORDS, pwshCom
 import { DEFAULT_SETTINGS } from './lib/preset-defaults.generated.js'
 import { toolCallCount, toolCallsSinceUser, withPlannerPromptSuffix, BUDGET_REMINDER_THRESHOLD, budgetNoticeText, withBudgetNotice, budgetReminderText, budgetReminderMessage, budgetReminderSent, budgetExhaustedReason, budgetExceeded, dispatchNoticeMarker, dispatchNoticeText, dispatchNoticeMessage, dispatchNoticeSent } from './lib/planner-budget.js'
 import { causeChainOf } from './lib/runtime-static.js'
+import { gateStateNoticeMessage, gateStateNoticeTextsForEvents } from './lib/gate-state-notice.js'
 import { createAgentRuntime, isLiveDelegation } from './lib/agent-runtime.js'
 import { sessionEvents, isSubagentChild, observeSessionLeaseOf } from './lib/agent-session.js'
 import { createModelRouting, resolveCachedRoute, throwIfRouteAborted, isExplicitRoute, isExplicitEffort, resolveAgentRouteSources, decidePlannerModelUse, PLANNER_PROBE_TIMEOUT_MS, PLANNER_BLOCKED_REASON, NON_PLANNER_BLOCKED_REASON, sortPlannerCandidates } from './lib/model-routing.js'
@@ -1110,6 +1111,24 @@ export function apply(ctx, config) {
       if (lease !== undefined && typeof lease[Symbol.dispose] === 'function') lease[Symbol.dispose]()
     }
   }
+  // 主会话闸门状态增量注入：只在主会话 pre-step 调用（主会话分支在前，子代理不进本函数）。
+  // 会话事件取租约不可变快照，与派发通知同一口径；无未通知变化时原样返回 decision（零副作用）。
+  // 租约拿不到 / events 不可用 / decision.messages 非数组时原样返回，租约一旦拿到始终释放；不消费任何队列。
+  async function appendGateStateNotices(agent, decision) {
+    let lease
+    try {
+      lease = await observeSessionLeaseOf(agent)
+      const events = lease === undefined ? undefined : lease.events
+      if (!Array.isArray(events)) return decision
+      const messages = decision !== null && decision !== undefined ? decision.messages : undefined
+      if (!Array.isArray(messages)) return decision
+      const texts = gateStateNoticeTextsForEvents(events, gateRuntime)
+      if (texts.length === 0) return decision
+      return { ...decision, messages: [...messages, ...texts.map((text) => gateStateNoticeMessage(text))] }
+    } finally {
+      if (lease !== undefined && typeof lease[Symbol.dispose] === 'function') lease[Symbol.dispose]()
+    }
+  }
   let preStepWarned = false
   function warnPreStepFailure(error) {
     if (preStepWarned) return
@@ -1199,7 +1218,16 @@ export function apply(ctx, config) {
       if (decision.kind !== 'enter') return decision
       if (agent === undefined) return decision
       // 先分派主会话分支：派发通知只挂在主会话下一次 pre-step 上；子代理仍走下方规划者预算分支或早退。
-      if (!isSubagentChild(agent)) return await appendDispatchNotices(agent, decision)
+      if (!isSubagentChild(agent)) {
+        const dispatched = await appendDispatchNotices(agent, decision)
+        // 派发通知先追加、闸门状态通知后追加；闸门注入异常只告警，不使 pre-step 失败，也不丢已生成的派发通知。
+        try {
+          return await appendGateStateNotices(agent, dispatched)
+        } catch (error) {
+          warnPreStepFailure(error)
+          return dispatched
+        }
+      }
       if (!isPlannerChild(agent)) return decision
       if (!Array.isArray(decision.messages)) return decision
       let lease = await observeSessionLeaseOf(agent)

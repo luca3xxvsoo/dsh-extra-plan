@@ -323,7 +323,7 @@ const BASELINE = {
       'lib/agent-session.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SESSION_ORIGIN', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/port.js:scopedPortOf'],
       'lib/assembly-presentation.js': ['lib/host/assembly.js:assemblyPresentationInputOf', 'lib/host/assembly.js:dshToolsEntryPath', 'lib/host/assembly.js:loadSdkRendererModule', 'lib/host/assembly.js:sdkRenderFunctionOf', 'lib/host/assembly.js:toolRegistryOf', 'lib/host/assembly.js:toolSchemaSourceOf', 'lib/host/assembly.js:withPresentationParts'],
       'lib/extra-plan-gate-tool.js': ['lib/host/tool-execution.js:toolExecutionOf'],
-      'lib/gate-decisions.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:EVENT_KINDS', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDto', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
+      'lib/gate-decisions.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDto', 'lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
       'lib/planner-budget.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/llm-message.js:userMessageOf'],
       'lib/run-code-static.js': ['lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
       'lib/runtime-lifecycle.js': ['lib/host/tool-execution.js:toolExecutionOf'],
@@ -335,6 +335,8 @@ const BASELINE = {
       'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf', 'lib/host/tool-subset.js:createToolSubset', 'lib/host/tools.js:includeRegistry', 'lib/host/agent-identity.js:targetAgentPresetOf', 'lib/host/services.js:userQuestionsOf', 'lib/host/port.js:onCommittedStepEnd', 'lib/host/dispatch-notice-bus.js:dispatchNoticeBusOf'],
       'lib/model-routing.js': ['lib/host/llm-message.js:userMessageOf'],
       'lib/preset-sync.js': ['lib/host/agent-preset.js:loadAgentPresetAdapter', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/services.js:SERVICES'],
+      'lib/gate-state-notice.js': ['lib/host/contract.js:EVENT', 'lib/host/llm-message.js:userMessageOf'],
+      'lib/session-event-dtos.js': ['lib/host/contract.js:EVENT_KINDS', 'lib/host/session-events.js:toSessionEventDtos'],
     },
   },
   R8: {

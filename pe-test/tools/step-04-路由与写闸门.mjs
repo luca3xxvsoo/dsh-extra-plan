@@ -3525,6 +3525,42 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   checkTrue('DN130 已注入批次不重复且不写事件、不入inbox、不唤醒', drained.messages.length === 1 && nextCalls === 3 && parent.session.snapshotEvents().length === 2 && wakeCalls === 0 && inboxCalls === 0)
 }
 
+
+// ── GS11-GS13：主会话闸门状态增量注入（pre-step 集成）──
+// 持久化模拟：pre-step 返回的通知消息由用例写回会话事件流（与宿主在步边界落盘同形），
+// 下一次 pre-step 以事件流为去重依据；租约夹具沿用 sessionQuery.observeSession 契约。
+{
+  // 宿主契约：observeSession/snapshotEvents 交回不可变快照（新数组），闸门 DTO 归一化按数组引用缓存；
+  // 因此每次持久化通知后换新数组，模拟宿主在步边界落盘后重新观察。
+  const gsLeaseCtx = (holder) => ({ get: (name) => name === 'sessionQuery' ? { observeSession: () => ({ events: holder.current, [Symbol.dispose]() {} }) } : undefined })
+  const gsMainAgent = (id, holder) => ({ session: makeRouteSession({ id, cwd: 'C:/work' }, () => holder.current), options: {}, ctx: gsLeaseCtx(holder) })
+  const gsHarness = makeHarness({ anchoredBootstrap: false })
+  const gsOriginal = { role: 'user', source: { kind: 'user-message' }, content: [{ type: 'text', text: 'task' }] }
+  let gsNextCalls = 0
+  const gsStep = (agent) => runWaterfall(gsHarness, 'agent/pre-step', { agent }, async () => { gsNextCalls += 1; return { kind: 'enter', messages: [gsOriginal] } })
+
+  // GS11：主会话 pre-step 追加一条 source=plugin:dsh-extra-plan 的闸门状态消息，原 decision 消息保留。
+  const gs11Holder = { current: [umE(), ...routeGateE('plan', 'gs11-1')] }
+  const gs11Main = gsMainAgent('gs11-main', gs11Holder)
+  const gs11Result = await gsStep(gs11Main)
+  const gs11Notice = gs11Result.messages[1]
+  checkTrue('GS11 主会话 pre-step 追加闸门状态通知且保留原 decision 消息', gs11Result.messages.length === 2 && gs11Result.messages[0] === gsOriginal && gs11Notice?.role === 'user' && gs11Notice?.source?.kind === 'plugin:dsh-extra-plan' && gs11Notice?.content?.length === 1 && gs11Notice?.content?.[0]?.type === 'text' && gs11Notice?.content?.[0]?.text === '闸门状态更新：route=plan' && gsNextCalls === 1)
+
+  // GS12：通知消息持久化进事件流后，同状态不重复；新增 purpose 变化只追加 purpose=refine。
+  gs11Holder.current = gs11Holder.current.concat([{ type: 'user/message', data: gs11Notice }])
+  const gs12Repeat = await gsStep(gs11Main)
+  checkTrue('GS12 通知写入会话事件后同状态不再重复', gs12Repeat.messages.length === 1 && gs12Repeat.messages[0] === gsOriginal && gsNextCalls === 2)
+  gs11Holder.current = gs11Holder.current.concat(purposeGateE('refine', 'gs12-2'))
+  const gs12Second = await gsStep(gs11Main)
+  checkTrue('GS12 后续 purpose 变化只追加 purpose=refine', gs12Second.messages.length === 2 && gs12Second.messages[0] === gsOriginal && gs12Second.messages[1]?.source?.kind === 'plugin:dsh-extra-plan' && gs12Second.messages[1]?.content?.length === 1 && gs12Second.messages[1]?.content?.[0]?.text === '闸门状态更新：purpose=refine' && gsNextCalls === 3)
+
+  // GS13：执行者子代理即使事件流含闸门结果也不追加 gate 状态通知。
+  const gs13Holder = { current: [umE(), ...routeGateE('plan', 'gs13-1')] }
+  const gs13Child = { ...childAgent('gs13-child', 'extra-plan-executor', () => gs13Holder.current), ctx: gsLeaseCtx(gs13Holder) }
+  const gs13Result = await gsStep(gs13Child)
+  checkTrue('GS13 执行者子代理 pre-step 不追加闸门状态通知', gs13Result.messages.length === 1 && gs13Result.messages[0] === gsOriginal && gs13Result.messages.every((message) => message?.source?.kind !== 'plugin:dsh-extra-plan') && gsNextCalls === 4)
+}
+
 // P4-3：两个 session 同 rootCallId 各自 cap 内 allow、cap+1 次 deny（cap = DEFAULT_EXPLORE_BUDGET；计数按 session 隔离）
 {
   // 上限由 DEFAULT_EXPLORE_BUDGET 派生；拒句逐字对拍 runCodeDispatchCapText(rid, cap+1, cap)（不再匹配文案片段）。
