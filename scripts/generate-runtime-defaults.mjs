@@ -212,13 +212,13 @@ function quoteYamlSingle(value) {
 
 function assertDefinition(definition, label) {
   // delegation 组固定子行数：作者源增删子行时只改这一处。
-  const EXPECTED_DELEGATION_CHILD_ROWS = 5
+  const EXPECTED_DELEGATION_CHILD_ROWS = 7
   if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) throw new Error(label + ' definition 不是对象')
   if (definition.id !== PRESET_ID) throw new Error(label + ' id 必须为 ' + PRESET_ID)
   if (typeof definition.name !== 'string' || definition.name === '') throw new Error(label + ' 缺少 name')
   if (typeof definition.description !== 'string' || definition.description === '') throw new Error(label + ' 缺少 description')
   if (!Number.isInteger(definition.order)) throw new Error(label + ' order 必须为整数')
-  if (!Array.isArray(definition.plugins) || definition.plugins.length !== 17) throw new Error(label + ' plugins 顶层必须恰有 17 条')
+  if (!Array.isArray(definition.plugins)) throw new Error(label + ' plugins 顶层必须为数组')
   if (definition.plugins.some((row) => row === null || typeof row !== 'object' || row.insert !== undefined)) throw new Error(label + ' plugins 不得含 Loader insert wrapper')
   const delegationRow = findRowById(definition.plugins, 'delegation')
   if (delegationRow === null) throw new Error(label + ' 缺少 delegation 组行')

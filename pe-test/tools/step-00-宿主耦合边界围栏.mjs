@@ -376,7 +376,7 @@ const BASELINE = {
       'lib/live-config.js': ['readFileSync/member', 'statSync/variable', 'statSync/variable'],
       'lib/log-retention.js': ['createReadStream/member', 'createReadStream/variable', 'createWriteStream/member', 'existsSync/member', 'readdirSync/member', 'renameSync/member', 'statSync/variable', 'unlinkSync/member'],
       'lib/model-routing.js': ['appendFileSync/variable'],
-      'lib/path-policy.js': ['lstatSync/variable', 'realpathSync/member', 'realpathSync/member', 'realpathSync/variable', 'statSync/member', 'statSync/variable'],
+      'lib/path-policy.js': ['lstatSync/variable', 'realpathSync/member', 'realpathSync/member', 'realpathSync/variable', 'statSync/member', 'statSync/variable', 'lstatSync/member', 'realpathSync/member', 'statSync/member'],
       'lib/plan-draft-tool.js': ['readFileSync/variable', 'unlinkSync/variable'],
       'lib/preset-sync.js': ['readFileSync/call', 'readFileSync/call', 'readFileSync/call'],
       'lib/runtime-diagnostics.js': ['appendFileSync/variable', 'mkdirSync/member'],

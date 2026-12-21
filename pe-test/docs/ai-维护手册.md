@@ -100,6 +100,7 @@
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置迁移.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置页配置.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-预设完整性.mjs`
+   - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-宿主工具挂载对齐.mjs`（宿主工具行对齐：三分法核对主预设包集合——standard 动态基准（宿主 dsh-web-app/presets/standard.patch.yml 展开后的全部包）／本插件白名单／本插件开关组（toolPresentationMode 派生的执行器包），缺包与多挂报红；同包 disabled 状态集合须与 standard 一致（按包收集，undefined 视为启用、!!js 保留原文），禁用写法不一致也报红；只对主预设执行；只读，缺 DSH_INSTALL_ROOT 时结构化 SKIP）
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-00-全流程回归.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-00-跨平台写拦截.mjs`
    - `node pe-test/tools/step-00-宿主耦合边界围栏.mjs`（纯 W：不带 DSH_INSTALL_ROOT 与 host-preload）
@@ -133,6 +134,7 @@
 | 模型路由、usage、会话形状 | step-00、step-04 P4、step-07 HUMAN 取证；静态结果不替代实机 |
 | 代码地图 | W 内运行 `node pe-test/tools/代码地图生成.mjs` → 人工描述复核 → `node pe-test/tools/代码地图生成.mjs --check`；纯文档改动不生成正式地图，一键测试也内置 `--check` |
 | 宿主升级 | [ai-宿主耦合台账](ai-宿主耦合台账.md) 的当前 checklist（核对清单）；SKIP 不销账，HUMAN 不伪造通过 |
+| 宿主工具行对齐 | `step-01-宿主工具挂载对齐.mjs`（standard 动态基准 + 本插件白名单 + 本插件开关三分法，缺包与多挂报红，含同包 disabled 写法一致性检查；需 DSH_INSTALL_ROOT 只读前缀） |
 | 宿主耦合边界 | `step-00-宿主耦合边界围栏.mjs`（纯 W 直接 node）；改围栏基线必须同改台账 ⑯ 节 |
 | 实机闸门 | [ai-实机闸门测试流程](ai-实机闸门测试流程.md)；保持单文件顺序，不拆表/改编号 |
 

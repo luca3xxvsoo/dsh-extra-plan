@@ -138,7 +138,7 @@
 
 | 场景 | 允许动作 | 禁止/失败语义 | 状态 |
 |:--|:--|:--|:--|
-| 首次启动 | 读取唯一规范 settings 行，以合法值和默认值派生 17 条主 definition，按主 1 份 + 角色 4 份的顺序交给官方 AgentPreset | 不调用 `ConfigEditor.edit`，不依赖本地覆写或启用通知；同 ID 冲突仍可能导致挂载失败 | 【静态+隔离回归；Desktop HUMAN/NOT-RUN】 |
+| 首次启动 | 读取唯一规范 settings 行，以合法值和默认值派生主 definition，按主 1 份 + 角色 4 份的顺序交给官方 AgentPreset | 不调用 `ConfigEditor.edit`，不依赖本地覆写或启用通知；同 ID 冲突仍可能导致挂载失败 | 【静态+隔离回归；Desktop HUMAN/NOT-RUN】 |
 | 启用后自动补写 | `plugin-manager/operation` 的 `dsh-extra-plan` 成功启用通知（`settled` + `enable`，`bundle` 或 `install`，`enabled: true` 且 `applied`）在宿主管理事务和文件锁退出后送达；独立通过官方 ConfigEditor 写入，锁内重新核对 owner 与有效值 | 在途重复通知合并，完整或失效的变更在写前取消；`saved` 仅在 edit 兑现后报告，另有 `skipped`/`failed` 和耗时，不输出配置值。无通知、仅要求重启、提前退出或保存失败均不阻断预设注册，不自动重试 | 【宿主契约静态+隔离回归；Desktop HUMAN/NOT-RUN】 |
 | 已注册 owner 收到通知 | 显式保存仍经官方 ConfigEditor；仅有订阅者时构造并串行交付完整 13 项 + 6 键 gateWords 快照 | Settings 与非 settings 通知都保留五份已登记预设；增量 0/0。宿主仍可经正规生命周期重载 owner | 【真 adapter/registry 隔离专项通过；生产未验证】 |
 | 安全首挂补试 | 缺活动规范行或注册调用前的失败待后续通知触发；在途只做一次，不依赖结构指纹，不等待后台补写或订阅回调 | 注册开始后异常只清理已获句柄，不自动再试、不按 ID 抢占；initialMount 诊断消息含出错 ID，补偿清理异常标 rollback:<presetId> | 【项目模拟；真实故障恢复和重载未执行】 |
@@ -266,7 +266,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 ### 当前部署复测项
 
 - 首轮工具收窄、提示词投影和真实模型请求按实机流程复测；未验证的项保持 HUMAN。宿主按 `dsh-agent-loop/lib/index.js` 的 `prepareRequest` 等包路径和符号定位。
-- `save_probe` 已支持 `pathContextFor` 注册的只读 `installRoot`，仅用于证据引用，不授权宿主写入。旧首测与修复过程见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。
+- `save_probe` 的绝对路径引用不按授权根划界，只核实存在、可读与文件类型（相对路径仍按工作区解析）；`pathContextFor` 在可信 `installAnchor` 非空时注册只读 `installRoot` 能力，不授权宿主写入。旧首测与修复过程见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。
 
 ### 当前验证状态
 
@@ -299,11 +299,11 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 ## ⑨ 升级 checklist（核对清单，顺序固定）
 
-- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于该版本的只读依赖前缀。完整矩阵必须在源码、文档与地图冻结后，按 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本分别取证（各版本使用各自只读依赖前缀，不得串用），依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 12（11 个脚本加 1 项代码地图 --check）；正式最终回归按维护手册执行 11 个 step 脚本加 2 项独立 check，随后另跑一键 runner。
+- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于该版本的只读依赖前缀。完整矩阵必须在源码、文档与地图冻结后，按 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本分别取证（各版本使用各自只读依赖前缀，不得串用），依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 13（12 个脚本加 1 项代码地图 --check）；正式最终回归按维护手册执行 12 个 step 脚本加 2 项独立 check，随后另跑一键 runner。
 
 1. 针对 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 分别按 `dsh` 命令和安装 `package.json` 只读取得绝对依赖前缀后设置 `DSH_INSTALL_ROOT`（只写占位，不写死机器盘符）；版本声明范围为 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`（四版本精确并集），逐版本先核实际 `dsh`/解析到的 `dsh-llm` 版本与之一致，各版本使用各自前缀，没有对应依赖前缀记 `NOT-RUN`，证据不完整记 `INCOMPLETE`；不得借用其它版本的结果。真实 Web/GUI/Provider/模型/消息/重启与 PTC 实机仍 HUMAN/NOT-RUN。既有安装专用 `--dsh-root` 若表示应用包根，不与 `DSH_INSTALL_ROOT` 混用。静态先行，SKIP/HUMAN 不销账。
 2. `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置页配置.mjs` 与同前缀的 `step-04-路由与写闸门.mjs`；确认全局 owner/configEditor 后端合同、detail.section 同页唯一表单（行列表之后）、A09/A10/A11 与工具执行器设置。
-3. `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`；AUTO 数量按实际数组为 12（11 个脚本加 1 项代码地图 --check），与正式回归的 11 个 step 脚本及 2 项独立 check 区分；HUMAN/参数项按四态判读。
+3. `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`；AUTO 数量按实际数组为 13（12 个脚本加 1 项代码地图 --check），与正式回归的 12 个 step 脚本及 2 项独立 check 区分；HUMAN/参数项按四态判读。
 4. 按 HS/HK/SD/CF 当前表，先钩子 mode，再服务方法，再事件/Session 形状，再 bundle/exports/patch/isolate 契约；旧 API 只作负向核对。
 5. `node pe-test/tools/代码地图生成.mjs --check`，退出码必须为 0；地图只读 W roots，临时测试 map 也在 W，人工描述/固定尾部另做对拍；纯文档改动不生成正式地图。
 6. 逐条复核 ⑧ 的 HUMAN 清单；未核实状态保持，部署后由用户确认。
@@ -311,7 +311,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 ## ⑩ P2-4 与 gateWords 当前合同
 
 - `agent.cordis.yml` 的十三项设置叶值由 `SETTING_DEFINITIONS` 的 sourceLocator 唯一定位；`generate-runtime-defaults.mjs#runtimeDefaultsFromTemplate/renderRuntimeDefaults` 生成 `DEFAULT_SETTINGS` 与兼容别名，运行时由 settings contract、Config/fallback、快照和 preset-sync 统一消费，不解析作者 YAML。
-- 角色作者源与主预设同文件（`---` 分隔多文档）：第一文档=主预设 17 条顶层条目，第二文档=4 角色定义；人工真源收敛为 1 个文件，生成器按首个 `---` 行切分（主 definition 边界止于分隔行，角色数据取自第二文档）；`parsePresetYaml` 只取首文档，角色侧另走第二文档读取。
+- 角色作者源与主预设同文件（`---` 分隔多文档）：第一文档=主预设顶层条目，第二文档=4 角色定义；人工真源收敛为 1 个文件，生成器按首个 `---` 行切分（主 definition 边界止于分隔行，角色数据取自第二文档）；`parsePresetYaml` 只取首文档，角色侧另走第二文档读取。
 - `SETTING_DEFINITIONS` 的 validator/合法性与 UI metadata 仍是合同手工来源；`createDefaultSettings()` 提供非共享默认快照；`preset-yaml#hostRowDefaultsFromTemplate` 与 `preset-yaml#readProjectedValue` 均不在当前作者 YAML 读取入口，不作为 settings/sync 的作者 YAML 读取入口，判定侧只按当前资产默认参与比较。
 - `client.js` 的三组字段常量只允许生成器在成对标记区块内更新；七产物的构成与校验/发布规则见 [ai-维护手册](ai-维护手册.md#p2-4-生成链)，自定义 source/output 默认关闭仓库 client，显式 client source/output 才启用。
 - 迁移顺序固定为先生成并验证新导出，再切换消费者；生成器先完整 parse/validate/编译，再同目录暂存、备份、顺序发布和逆序有限回滚。`--check` 零写；失败不保留新版本，恢复失败保留首错、阶段和残留诊断。

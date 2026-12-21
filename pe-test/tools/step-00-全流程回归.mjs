@@ -3642,6 +3642,20 @@ const pr36 = validateProbe({ ...validProbe(), fileMap: [{ path: prInstallFile, r
 checkTrue('PR36 installRoot 下既有文件（绝对路径）→ 过', pr36 === null)
 const pr37 = validateProbe({ ...validProbe(), fileMap: [{ path: join(prInstallRoot, 'missing.json'), relation: 'r' }] }, prFixtureRoot, PR_INSTALL_CONTEXT)
 checkTrue('PR37 installRoot 下不存在路径 → 拒并指明路径不存在', typeof pr37 === 'string' && pr37.includes('路径不存在'))
+// ── PR40-PR44：工作区外绝对路径改为无根只读核实（相对路径口径未放宽） ──
+const prOutsideRoot = makeWTemp('dsh-pr-outside')
+const prOutsideFile = join(prOutsideRoot, 'outside.md')
+writeFileSync(prOutsideFile, 'outside fixture\n', 'utf8')
+const pr40 = validateProbe({ ...validProbe(), fileMap: [{ path: prOutsideFile, relation: '外部文件' }] }, prFixtureRoot, PR_PATH_CONTEXT)
+checkTrue('PR40 工作区外真实绝对路径 → 过', pr40 === null)
+const pr41 = validateProbe({ ...validProbe(), fileMap: [{ path: join(prOutsideRoot, 'missing.md'), relation: '缺失' }] }, prFixtureRoot, PR_PATH_CONTEXT)
+checkTrue('PR41 工作区外不存在的绝对路径 → 拒并指明路径不存在', typeof pr41 === 'string' && pr41.includes('路径不存在'))
+const pr42 = validateProbe({ ...validProbe(), fileMap: [{ path: prOutsideRoot, relation: '目录' }] }, prFixtureRoot, PR_PATH_CONTEXT)
+checkTrue('PR42 工作区外目录绝对路径 → 拒并指明目标不是文件', typeof pr42 === 'string' && pr42.includes('目标不是文件'))
+const pr43 = validateProbe({ ...validProbe(), fileMap: [{ path: 'D:\\$HOME\\probe-var.md', relation: '变量' }] }, prFixtureRoot, PR_PATH_CONTEXT)
+checkTrue('PR43 绝对路径含变量字面量 → 拒并指明路径不可用与 VARIABLE_PATH', typeof pr43 === 'string' && pr43.includes('路径不可用') && pr43.includes('VARIABLE_PATH'))
+const pr44 = validateProbe({ ...validProbe(), fileMap: [{ path: join('..', 'outside.txt'), relation: '越界' }] }, prFixtureRoot, PR_PATH_CONTEXT)
+checkTrue('PR44 相对路径越出工作区 → 拒并指明路径不可用与 ROOT_ESCAPE', typeof pr44 === 'string' && pr44.includes('路径不可用') && pr44.includes('ROOT_ESCAPE'))
 // ── B2：validateProbe 空 cwd 路径门禁、单次调用局部 IO 缓存回归 ──
 const b2EmptyCwdMissingPath = 'b2-empty-cwd-missing.md'
 const b2EmptyCwdMissingArgs = { ...validProbe(), fileMap: [{ path: b2EmptyCwdMissingPath, relation: 'r' }] }

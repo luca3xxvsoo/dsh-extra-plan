@@ -4506,18 +4506,21 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
 // 全 volatile（12 项 extra-plan + 1 项装载期宿主行）、1 项装载期宿主行写链（声明行 plugins 整体重述）、
 // 声明行与生成产物一致性。
 {
-  // ① isolate：三组名单 ⊇ {subagentModelSelection, toolResultPruner} 且值全 true。
-  const requiredIsolate = ['subagentModelSelection', 'toolResultPruner']
+  // ① isolate：四组名单 ⊇ {subagentModelSelection, toolResultPruner, planMode, workflowEngine} 且值全 true。
+  const requiredIsolate = ['subagentModelSelection', 'toolResultPruner', 'planMode', 'workflowEngine']
   const isolateGroups = all.filter((row) => row.group === true)
   const isolateEntries = isolateGroups.flatMap((row) => Object.entries(row.isolate ?? {}).map(([name, value]) => ({ group: row.id, name, value })))
   const isolateNames = new Set(isolateEntries.map(({ name }) => name))
-  checkTrue('T9-3f 预设三组 isolate 名单 ⊇ {subagentModelSelection, toolResultPruner}', requiredIsolate.every((name) => isolateNames.has(name)))
+  checkTrue('T9-3f 预设四组 isolate 名单 ⊇ {subagentModelSelection, toolResultPruner, planMode, workflowEngine}', requiredIsolate.every((name) => isolateNames.has(name)))
   check('T9-3g 各组 isolate 项均严格为 true', isolateEntries.filter(({ value }) => value !== true), [])
   const delegationRow = all.find((row) => row.id === 'delegation')
   const compactionRow = all.find((row) => row.id === 'compaction')
+  const planningRow = all.find((row) => row.id === 'planning')
   const extraPlanGroupRow = all.find((row) => row.id === 'extra-plan-group')
-  checkTrue('T9-3h 三组带 isolate 且覆盖必要项',
+  checkTrue('T9-3h 四组带 isolate 且覆盖必要项',
     delegationRow?.isolate?.subagentModelSelection === true &&
+    delegationRow?.isolate?.workflowEngine === true &&
+    planningRow?.isolate?.planMode === true &&
     compactionRow?.isolate?.toolResultPruner === true &&
     extraPlanGroupRow?.isolate !== undefined && extraPlanGroupRow.isolate !== null && Object.keys(extraPlanGroupRow.isolate).length > 0)
 
@@ -4526,7 +4529,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const generatedDoc = yaml.load(generatedDefinitionText, { schema })
   checkTrue('T9-3i 生成资产是纯 definition（无 insert wrapper/旧公开行）', generatedDoc.id === 'extra-plan' && !generatedDefinitionText.includes('insert:') && !generatedDefinitionText.includes('preset-extra-plan') && !generatedDefinitionText.includes("name: '@deepseek-ai/dsh-agent-preset'"))
   const generatedPlugins = generatedDoc.plugins
-  checkTrue('T9-3j definition plugins 顶层 17 条且与作者源 parsed plugins 深等', Array.isArray(generatedPlugins) && generatedPlugins.length === 17 && JSON.stringify(generatedPlugins) === JSON.stringify(rows))
+  checkTrue('T9-3j definition plugins 顶层为数组且与作者源 parsed plugins 深等', Array.isArray(generatedPlugins) && JSON.stringify(generatedPlugins) === JSON.stringify(rows))
   // 作者源是多文档：取第一文档（分隔行之前）再比，第二文档（角色）不属于主 definition。
   const assetFirstDocument = presetText.slice(0, presetText.search(/^---\s*$/m) === -1 ? presetText.length : presetText.search(/^---\s*$/m))
   const assetTop = assetFirstDocument.slice(assetFirstDocument.indexOf('- id: persona')).replace(/\n+$/, '')

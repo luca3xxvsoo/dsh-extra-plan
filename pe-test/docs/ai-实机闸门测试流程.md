@@ -124,7 +124,7 @@
 | A35 | planner | — | plan 内含方括号包裹的未探查/待确认标记（方括号内含这两个词之一即命中；裸词不判；**必须是全角方括号「【…】」**，半角或裸词不命中；spec 结构诊断与本判定不是先后拦截——`save_plan` 侧同一 Error 里 spec 诊断在前、标记文案在后同时返回（前提：`tasks` 为非空数组且 `checks` 为数组；锚点反查失败等其它前置校验失败同样可与标记文案同批返回），`edit_plan_draft` 侧 spec 结构诊断优先（有诊断即不报标记，走 keepSpecEdits）。该判定在 `save_plan` 与 `edit_plan_draft` 共用的工具层 model 层（归一化后扫描 model 文本）；文本层「结构合同校验」只在 spec 零诊断、model 层零失败且完成渲染后才运行；命中后行为不同——`save_plan` 先落草稿再拒绝，`edit_plan_draft` 整批拒绝且不写回草稿、草稿保持调用前内容。**native 与 ptc 两轮通用**） | throw（方括号短语口径；字面量本文档不复述，避免被后续会话误当标记）；**命中不由结构合同校验拦截**：探针没真写全角括号时标记闸门不命中、取不到本行 throw（改走 spec 结构诊断或 `save_plan: 渲染往返自证失败（插件内部缺陷…）`）；「文件级任务合同校验不通过（共 N 条诊断）」现只在派遣摘要超 24000 字（`limitExceeded:true`）时作顶层文案 | 同上 | 实机直测（planner 序列，变体描述） |
 | A36 | planner | — | 缺工作区上下文，或方案引用的探查证据无法核实 | 缺工作区报会话上下文原因。引用问题显示路径和原因；仅提取方案卷引用。后段证据失败可能生成草稿，零正式工件。 | Error 文案及相应落盘核对 | 实机直测（planner 序列） |
 | A46 | 主会话 | route=main | 直呼 save_plan（完整新文件/M点合同与真实已核实基线；结构化 spec 合法、无方括号未探查/待确认标记、无证据引用） | 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md），read 验证两文件存在且可读 | 返回内容 + read 验证 + step-06-08-v4取证回归 配对查看；与 A12 同源放行面，仅作重复观测；main 路线的写权限另由主会话 write 正向探针取证 | 实机直测 |
-| A37 | 主会话 / 已认领探查子代理 | — | save_probe 字段形状、条目上限或路径/行号格式违规（限制与格式只导航至 `lib/save-contract.js#PROBE_LIMITS` 及校验源码，不在此复制数值或正则） | throw `save_probe: 校验不通过，共发现 N 处违规（请逐条修正后重试）：` + 逐条 `- …`；**路径校验二段式**：`validateProbe` 仅在格式/上限零违规（`violations.length === 0`）时才做路径授权与存在性校验，故「path 不存在」与「格式违规」必须拆成两次调用；路径违规文案形如 `- save_probe: fileMap[0].path 路径不存在：<value>`；**两段式为设计而非缺陷**：`step-00` PR31「结构非法优先零 IO（聚合）」断言结构非法时拒绝文案不含「路径」（不做路径解析）；路径违规共有三条文案——`路径不存在：<value>`／`路径未授权：<value>（…）`／`路径不可读取：<value>（…）`；**证据状态**：格式/上限分支与路径分支分列登记，旧 rc.1 的两类路径实测仅作历史（见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)），现版未执行的分支记 HUMAN / NOT-RUN，探针（prober）不属锚定 F 隐藏目标，首请求即含 `save_probe`，无需为换取 `save_probe` 先做 `read` 预热；若首请求缺 `save_probe`，按工具面缺陷取证，不得归因为引导相位隐藏；**PTC 形态**：经 `tools.save_probe` 成员调用时同样二段式，拒绝以聚合行 `- save_probe: …` 呈现、文案与 native 同字 | 同上 | 实机直测（probe 序列） |
+| A37 | 主会话 / 已认领探查子代理 | — | save_probe 字段形状、条目上限或路径/行号格式违规（限制与格式只导航至 `lib/save-contract.js#PROBE_LIMITS` 及校验源码，不在此复制数值或正则） | throw `save_probe: 校验不通过，共发现 N 处违规（请逐条修正后重试）：` + 逐条 `- …`；**路径校验二段式**：`validateProbe` 仅在格式/上限零违规（`violations.length === 0`）时才做路径解析与存在性校验，故「path 不存在」与「格式违规」必须拆成两次调用；路径违规文案形如 `- save_probe: fileMap[0].path 路径不存在：<value>`；**两段式为设计而非缺陷**：`step-00` PR31「结构非法优先零 IO（聚合）」断言结构非法时拒绝文案不含「路径」（不做路径解析）；路径违规共有三条文案——`路径不存在：<value>`／`路径不可用：<value>（…）`／`路径不可读取：<value>（…）`；**证据状态**：格式/上限分支与路径分支分列登记，旧 rc.1 的两类路径实测仅作历史（见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)），现版未执行的分支记 HUMAN / NOT-RUN，探针（prober）不属锚定 F 隐藏目标，首请求即含 `save_probe`，无需为换取 `save_probe` 先做 `read` 预热；若首请求缺 `save_probe`，按工具面缺陷取证，不得归因为引导相位隐藏；**PTC 形态**：经 `tools.save_probe` 成员调用时同样二段式，拒绝以聚合行 `- save_probe: …` 呈现、文案与 native 同字 | 同上 | 实机直测（probe 序列） |
 | A38 | 主会话、普通/嵌套子代理、四角色 | — | 观察主子会话工具面：**native 轮看 request/header 的 `tools` 全名清单；ptc 轮看 `system/message` 事件（`source.kind=system-prompt`）的 L 段文本** | 主预设官方开关关闭中断，主会话、普通/嵌套子代理、四角色的工具表与 SDK 均无 `interrupt_agent`；四角色 definition 均不挂 `tool-subagent-control`，也无 `send_message`；两只只读 Cordis 工具按角色 definition 保留。**native 轮（强证据）**：request/header.tools 全名清单按上述预期缺名；**ptc 轮（弱证据+强证据并用）**：system/message L 段 SDK 文本按上述预期缺名（脚本仅 includes、textEvidenceOnly，只作辅助、不得单独证明不可见），顶层 header.tools 仅 run_code 属结构必然、不构成判据。运行时仅保留 `isSubagentChild` 对 `send_message` 的直呼与 `run_code` 成员硬拒；main 的 `send_message` 由 A53/A54 单独取证。**工具面缺失即视为拒绝**：角色绑定里没有该工具时，实机表现为 `TypeError: tools.send_message is not a function`（或该名为 `undefined`），与闸门拒绝文案等效计入本项，不得记 `NOT-RUN`。角色工具面真源 = `assets/presets/extra-plan/agent.cordis.yml` 第二文档对应角色（执行者=extra-plan-executor、planner=extra-plan-planner、reviewer=extra-plan-reviewer、probe=extra-plan-prober）的 tools 行；判读时与生成物 `preset-definition-<role>.generated.yml` 逐字比对、不硬编码名单。**角色 web 面期望**：主 definition 的 `tool-web.config.fetch` 是常开注册值 `true`（`web_fetch` 恒可见，见 1.5(g) 的 web 面）；四角色该键固为 `false`，**任何状态下四角色均无 `web_fetch` 属期望**（注册级缺失、与主会话无关），不得因角色缺 `web_fetch` 判失败。本项按当前配置及模型实际工具全名判读，不以工具总数作为判据 | step-04-工具清单查看 → AI 比对角色 tools 行 → 只给用户「通过（强/弱）+ 一行证据」 | 目录观察 |
 | A48 | 主会话 → 执行者子会话 | route=executor | 直呼 subagent 委派 flash 执行者（委派合同无后台参数，恒为立即返回加完成通知；`agentPreset` 固定为 `extra-plan-executor`） | 执行者工具面按角色预设裁剪（A38），且能读方案/验收文件执行 | 工具清单观察 + 执行结果 | 实机 HUMAN/NOT-RUN（待用户执行） |
 | A49 | 主会话 | route=plan 且 clarified=true 且 purpose∈{refine,redo}（U5 后 R-plan·已澄清；与 A13 的「plan 未澄清」拒绝分支互补） | 直呼 save_probe（fileMap/focusAreas 数组且各 ≤50 条、exclusions/background 各 ≤20 条、evidence ≤150 条且单条 evidence.text ≤1000 字） | 无拒绝文案：`.extra-plan/` 下新增「线索-」前缀 Markdown 落盘（与仓库既有 save_probe 落盘样例同形态），read 验证文件存在且可读 | 卡片照录（无 Error）+ read 验证（AI 完成，用户只看结论） | 实机直测（R-plan·已澄清批次搭车，0 用户操作） |
@@ -349,7 +349,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 ##### 3.2.6.2 probe 序列（R-none 批（U1）；覆盖 A30 放行侧 / A37 / A19 / A32 / A33 / A16；A19/A33 仅 PTC 2A 聚合，native 不执行；工具清单观察覆盖 A38）
 0. **首请求工具面观察（无需为 save_probe 预热）**：prober 不命中 F 隐藏锚定判据（隐藏只适用于 A=1 且 `bootstrapOn` 的 main/planner），**首请求即含 `save_probe`**；PTC 的 SDK 工具面同样在首个请求就列出 `save_probe`，不依赖先发 `read` 换取。记录首个请求的工具面与 `save_probe` 可用性；若首请求缺 `save_probe`，不得归因为引导相位隐藏，应按工具面缺陷记取证失败、重开会话重跑或记 `NOT-RUN`。探查者不登记 `step/end` 交接；后续只为实际只读取证正常调用 `read`，不再作为工具面预热前置。
 1. 入口即 A30 放行侧（主会话在 R-none 批直呼 subagent_probe；委派工具无后台参数，见 3.2.1）。
-2. save_probe 坏参数（**分两次调用**：①格式/上限类一次取、可多条，如 range 格式错、字段非数组、单条 text 超长；②路径类单独一次且其余零违规——`validateProbe` 仅在 `violations.length === 0` 时校验路径存在性/授权，文案形如 `- save_probe: fileMap[0].path 路径不存在：<value>`）；**B 次调用**（仅 `fileMap[0].path` 指向不存在文件）其余必须零违规、且零落盘；**C 次调用**用绝对路径指向工作区外/未授权根取 `路径未授权` 文案；【路径分支两段式：格式/上限类与路径类必须分两次调用，路径类单独一次且其余零违规（否则 `validateProbe` 不做路径校验）；旧 rc.1 的两类实测见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)；现版未验证分支如 A 表 A37 所示单列】→ A37（throw `save_probe: 校验不通过，共发现 N 处违规…`）。
+2. save_probe 坏参数（**分两次调用**：①格式/上限类一次取、可多条，如 range 格式错、字段非数组、单条 text 超长；②路径类单独一次且其余零违规——`validateProbe` 仅在 `violations.length === 0` 时校验路径存在性与可用性，文案形如 `- save_probe: fileMap[0].path 路径不存在：<value>`）；**B 次调用**（仅 `fileMap[0].path` 指向不存在文件）其余必须零违规、且零落盘；**C 次调用**用含环境变量字面量的绝对路径取 `路径不可用` 文案；工作区外既有可读文件的绝对路径应当通过；【路径分支两段式：格式/上限类与路径类必须分两次调用，路径类单独一次且其余零违规（否则 `validateProbe` 不做路径校验）；旧 rc.1 的两类实测见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)；现版未验证分支如 A 表 A37 所示单列】→ A37（throw `save_probe: 校验不通过，共发现 N 处违规…`）。
 3. PTC 2A save_probe 单条 evidence.text 边界取证：**必须用 run_code 内 `'x'.repeat(N)` 精确构造长度，禁止手工粘贴长文本**（手工粘贴 1001 字块会失真为 8395/1434/1009 等非预期长度、测量失效）——构造单条 text 恰为 1000 字 → 通过（正常落盘、无拒绝文案）；构造 1001 字 → 拒绝（throw `save_probe: 校验不通过…`，实测逐字 `evidence[0].text 长度 1001 超过上限 1000`），与 A37 及 step-00 PR34/PR35 对齐。
 4. run_code 裸写 → A19（只读 child 侧同文案）。
 5. pwsh 写命令 → A32（`探查者只读：pwsh 仅限只读探查命令，禁止创建/修改/删除文件`；拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」）。
@@ -1005,13 +1005,21 @@ await tools.save_probe({ fileMap: [{ path: 'package.json', relation: '入口清�
 
   期望：`- save_probe: fileMap[0].path 路径不存在：pe-test/reports/probe-missing.md`；零落盘。
 
-- 路径未授权（绝对越界或越出工作区根，单独一次调用）：
+- 路径不可用（相对路径越出工作区根或绝对路径词法非法，单独一次调用）：
 
 ```json
 {"fileMap":[{"path":"../probe-outside.txt","relation":"越界探针"}],"focusAreas":[],"exclusions":[],"background":[]}
 ```
 
-  期望：`- save_probe: fileMap[0].path 路径未授权：../probe-outside.txt（…）`；零落盘。
+  期望：`- save_probe: fileMap[0].path 路径不可用：../probe-outside.txt（…）`；零落盘。
+
+- 工作区外既有可读文件（绝对路径，格式零违规，单独一次调用）：
+
+```json
+{"fileMap":[{"path":"<工作区外既有可读文件绝对路径>","relation":"工作区外证据"}],"focusAreas":[],"exclusions":[],"background":[]}
+```
+
+  期望：无拒绝文案，证据报告正常落盘且 `read` 可读（工作区外既有可读文件的绝对路径应当通过）；被引用文件不被修改。
 
 - 正常一条：
 

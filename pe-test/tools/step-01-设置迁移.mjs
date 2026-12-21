@@ -250,7 +250,7 @@ check('V04 descriptor 十三键顺序与稳定 settings locator', SETTING_DEFINI
 }
 check('V04 合法 gateWords 恰六键且输入不可变', (() => { const before = structuredClone(gate); const after = validateGateWords(gate); return Object.keys(after).length === 6 && isDeepStrictEqual(gate, before) })())
 const definition = assetDefinition()
-check('M21 主资产可解析且保留17条插件行', Array.isArray(definition.plugins) && definition.plugins.length === 17)
+check('M21 主资产可解析且顶层 plugins 为数组', Array.isArray(definition.plugins))
 check('M21 全部角色definition可解析且每份至少3行、前两行为persona/extra-plan', (() => { try { const roles = roleDefinitionsWithPresentation(definition); return roles.length === 4 && roles.every((item) => Array.isArray(item.plugins) && item.plugins.length >= 3 && item.plugins.slice(0, 2).map((row) => row?.id).join('|') === 'persona|extra-plan') } catch { return false } })())
 check('M21 缺失角色资产严格失败', throws(() => roleDefinitionOf('__missing-role__'), '未知角色预设'))
 

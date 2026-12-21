@@ -14,7 +14,7 @@
 
 ### 安装步骤
 
-1. dsh web - 插件 - 添加插件 - dsh-extra-plan@1.8.4 - 立即启用
+1. dsh web - 插件 - 添加插件 - dsh-extra-plan@1.8.5 - 立即启用
 2. **重启 DSH 进程**使插件生效
 3. 新建会话，在预设列表中选择「按需规划模式」
 
@@ -66,7 +66,7 @@ dsh-extra-plan/
 │   ├── live-config.js                                        # 热修改支持模块
 │   ├── log-retention.js                                      # 日志裁剪：除账本外的日志2天前数据删除
 │   ├── model-routing.js                                      # 子代理模型选择：planner/非 planner 路由解析
-│   ├── path-policy.js                                        # 路径安全策略闸门；含迁移前绝对根规范化 absoluteRoot
+│   ├── path-policy.js                                        # 路径策略：工作区读写；探查只读可访问外部文件
 │   ├── plan-draft-tool.js                                    # edit_plan_draft：修改草稿、复验并转正
 │   ├── planner-budget.js                                     # 探查预算：用量计数与提醒/耗尽文案
 │   ├── preset-defaults.generated.js                          # 构建期生成：13 项 DEFAULT_SETTINGS 默认值（含 exploreBudget）
@@ -133,6 +133,7 @@ dsh-extra-plan/
 │       ├── step-00-跨平台写拦截.mjs
 │       ├── step-00-全流程回归.mjs
 │       ├── step-00-宿主耦合边界围栏.mjs
+│       ├── step-01-宿主工具挂载对齐.mjs
 │       ├── step-01-设置迁移.mjs
 │       ├── step-01-设置页配置.mjs
 │       ├── step-01-预设完整性.mjs

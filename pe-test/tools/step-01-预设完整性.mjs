@@ -218,20 +218,22 @@ const definitionText = definitionGeneratedText
 check('T1 生成资产是纯 definition（无 insert wrapper/官方独立公开行）',
   !definitionText.includes('insert:') && !definitionText.includes('preset-extra-plan') && !definitionText.includes("name: '@deepseek-ai/dsh-agent-preset'"))
 const definitionIsObject = definitionDoc !== null && typeof definitionDoc === 'object' && !Array.isArray(definitionDoc)
-check('T1 definition 元数据与 preset.yml 一致、plugins 顶层恰 17 条' + (definitionParseError === null ? '' : '，YAML解析异常: ' + definitionParseError),
+check('T1 definition 元数据与 preset.yml 一致、plugins 顶层为数组' + (definitionParseError === null ? '' : '，YAML解析异常: ' + definitionParseError),
   definitionIsObject && definitionDoc.id === 'extra-plan' && definitionDoc.name === preset?.name && definitionDoc.description === preset?.description && definitionDoc.order === 100 && Array.isArray(definitionDoc?.plugins))
-check('T1 作者源保留 17 条顶层结构、主包 specifier', Array.isArray(rows) && rows.length === 17 && (agentText.match(/name: 'dsh-extra-plan'/g) || []).length === 1)
+check('T1 作者源 plugins 为数组、主包 specifier', Array.isArray(rows) && (agentText.match(/name: 'dsh-extra-plan'/g) || []).length === 1)
 check('T1 definition 与作者源 parsed plugins 深等、主包 specifier 且无旧运行时 specifier', Array.isArray(definitionDoc?.plugins) && JSON.stringify(definitionPlugins) === JSON.stringify(rows) && all.filter((row) => row?.name === 'dsh-extra-plan').length === 1 && !definitionText.includes('@local/dsh-extra-plan'))
 const groupIds = definitionPlugins.filter((row) => row?.group === true).map((row) => row?.id)
 const delegationGroup = definitionPlugins.find((row) => row?.id === 'delegation')
 const compactionGroup = definitionPlugins.find((row) => row?.id === 'compaction')
+const planningGroup = definitionPlugins.find((row) => row?.id === 'planning')
 const extraPlanGroup = definitionPlugins.find((row) => row?.id === 'extra-plan-group')
-check('T1 三组 group/子行数量保持 1/3/5', groupIds.join('|') === 'extra-plan-group|compaction|delegation' && Array.isArray(extraPlanGroup?.config) && extraPlanGroup.config.length === 1 && Array.isArray(compactionGroup?.config) && compactionGroup.config.length === 3 && Array.isArray(delegationGroup?.config) && delegationGroup.config.length === 5)
+check('T1 四组 group/子行数量保持 1/1/3/7', groupIds.join('|') === 'extra-plan-group|planning|compaction|delegation' && Array.isArray(extraPlanGroup?.config) && extraPlanGroup.config.length === 1 && Array.isArray(planningGroup?.config) && planningGroup.config.length === 1 && Array.isArray(compactionGroup?.config) && compactionGroup.config.length === 3 && Array.isArray(delegationGroup?.config) && delegationGroup.config.length === 7)
 const delegationIsolate = delegationGroup?.isolate !== null && typeof delegationGroup?.isolate === 'object' && !Array.isArray(delegationGroup?.isolate) ? delegationGroup.isolate : {}
 const compactionIsolate = compactionGroup?.isolate !== null && typeof compactionGroup?.isolate === 'object' && !Array.isArray(compactionGroup?.isolate) ? compactionGroup.isolate : {}
+const planningIsolate = planningGroup?.isolate !== null && typeof planningGroup?.isolate === 'object' && !Array.isArray(planningGroup?.isolate) ? planningGroup.isolate : {}
 const extraPlanIsolate = extraPlanGroup?.isolate !== null && typeof extraPlanGroup?.isolate === 'object' && !Array.isArray(extraPlanGroup?.isolate) ? extraPlanGroup.isolate : {}
-const groupIsolatesAreObjects = [delegationGroup, compactionGroup, extraPlanGroup].every((group) => group?.isolate !== null && typeof group?.isolate === 'object' && !Array.isArray(group?.isolate))
-check('T1 isolate 全部为 true、保留模型选择隔离', groupIsolatesAreObjects && delegationIsolate.subagentModelSelection === true && compactionIsolate.toolResultPruner === true && Object.values(delegationIsolate).concat(Object.values(compactionIsolate), Object.values(extraPlanIsolate)).every((value) => value === true))
+const groupIsolatesAreObjects = [delegationGroup, compactionGroup, planningGroup, extraPlanGroup].every((group) => group?.isolate !== null && typeof group?.isolate === 'object' && !Array.isArray(group?.isolate))
+check('T1 四组 isolate 全部为 true、保留模型选择隔离与 workflowEngine/planMode 隔离', groupIsolatesAreObjects && delegationIsolate.subagentModelSelection === true && delegationIsolate.workflowEngine === true && planningIsolate.planMode === true && compactionIsolate.toolResultPruner === true && Object.values(delegationIsolate).concat(Object.values(compactionIsolate), Object.values(planningIsolate), Object.values(extraPlanIsolate)).every((value) => value === true))
 check('T1 definition 保留 raw !!js marker 文本与官方技能表达式', definitionText.includes('!!js') && definitionText.includes("createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')") && definitionText.includes("'skills')"))
 check('T1 官方适配器与技能文件未复制进本仓', !existsSync(join(PRESET_DIR, 'skills')) && !existsSync(join(PRESET_DIR, 'agent.cordis.official.yml')))
 // skill-filesystem 作者真源仍需保留 watch:false/bundledSkillDir。
@@ -805,7 +807,7 @@ if (executorRows.length === 1 && executorRows[0].config === undefined) {
   console.log('FAIL  T1 主 definition executor 行应无 config（期望 undefined），实际: ' + executorRowsActual)
 }
 
-// 四组负例走实际运行时 parser；替换非 group 行，保持 17 顶层、三组及 YAML 标签。
+// 四组负例走实际运行时 parser；替换非 group 行，保持顶层、四组及 YAML 标签。
 const { dump } = createRequire(import.meta.url)('js-yaml')
 let healthyDefinition = null
 let healthyDefinitionError = null
@@ -830,7 +832,7 @@ if (healthyDefinitionError !== null) {
     if (modes.length === 2) fixture.plugins[otherIndex] = executorRowFor(modes[1])
     let message
     try { parseFixture(fixture) } catch (error) { message = error.message }
-    check('T1 runtime parser rejects ' + label + ' with actual executor count', fixture.plugins.length === 17 && fixture.plugins.filter((row) => row.group === true).length === 3 && message === 'preset definition extra-plan 必须恰有一条执行器行：实际 ' + modes.length + '（native=' + native + '，ptc=' + ptc + '）')
+    check('T1 runtime parser rejects ' + label + ' with actual executor count', fixture.plugins.length === healthyDefinition.plugins.length && fixture.plugins.filter((row) => row.group === true).length === healthyDefinition.plugins.filter((row) => row.group === true).length && message === 'preset definition extra-plan 必须恰有一条执行器行：实际 ' + modes.length + '（native=' + native + '，ptc=' + ptc + '）')
   }
 }
 

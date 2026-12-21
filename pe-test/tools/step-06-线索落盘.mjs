@@ -473,6 +473,11 @@ const cachedProofPath = 'evidence-head-long-body.md'
 checkTrue('G5 证据头复用且不污染完整源缓存', headEvidenceError(cachedProofPath) === '' && headState.cache.size === 0)
 unlinkSync(join(work, cachedProofPath))
 checkTrue('G5 已缓存证据仍要核实路径与存在性', headEvidenceError(cachedProofPath).startsWith('save_plan: 【探查者已核实】证据文件不存在：'))
+// 证据引用仍限工作区：工作区之外的证据报告即使带正确标题也必须按 ROOT_ESCAPE 拒绝。
+const outsideEvidenceReport = join(g3TmpRoot, 'outside-evidence-report.md')
+writeFileSync(outsideEvidenceReport, '# ' + proofHeading + '\n', 'utf8')
+const outsideEvidenceMessage = headEvidenceError(outsideEvidenceReport)
+checkTrue('G5 工作区外证据报告仍限工作区并报 ROOT_ESCAPE', outsideEvidenceMessage.includes('[path-policy:ROOT_ESCAPE]'))
 // G5 任务11：旧「证据：」与推荐「证据来源：」均实际走 save_plan 校验；
 // 缺失推荐证据必须在 atomicCommit 前拒绝，不能以存在性字符串断言替代实现调用。
 const evidenceBase = g3FixtureCases[0][1]

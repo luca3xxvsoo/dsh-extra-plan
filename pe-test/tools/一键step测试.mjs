@@ -54,6 +54,8 @@ const AUTO = [
   ['step-04-context-gate宿主回归.mjs', '受控adapter/工作区JSONL集成；真实provider与HUMAN另列NOT-RUN'],
   ['step-06-线索落盘.mjs', ''],
   ['step-05-角色预设宿主回归.mjs', ''],
+  // 宿主工具行对齐（只读；缺 DSH_INSTALL_ROOT 时结构化 SKIP）
+  ['step-01-宿主工具挂载对齐.mjs', ''],
   // 代码地图一致性（--check：不写盘；地图过期/漏检/导航失效 → 退出码 1）
   ['代码地图生成.mjs', '', ['--check', '--full']],
 ]

@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-20 18:01:22（脚本自动更新时间戳行）
+> 上次同步：2026-12-21 21:57:49（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -42,7 +42,7 @@
 | 落盘单次提交／有限清理（atomic/commit） | lib/save-persistence.js、index.js | atomicCommit |
 | 线索落盘／save_probe／证据报告（probe/evidence；限制值唯一来自 `save-contract.js#PROBE_LIMITS`；step-00 PR23/PR34/PR35 回归；主会话侧放行条件保持现状——route=plan + 目的已定 + 澄清完成；证据预览中的含空格路径用单反引号包裹，复制后单条精确读取；旧裸路径与列表仍按原方式提取和去重） | lib/save-contract.js、lib/save-probe-validation.js、lib/save-tool-factories.js、index.js | validateProbe、renderProbeMarkdown、extractProbeEvidenceRefs |
 | save_plan 限制值／内部确定性 summary／双路径 ContentBlock 投影（SAVE_PLAN_LIMITS；formatSavePlanSummary 保留内部摘要口径，renderSavePlan 只把 paths 投影为唯一 text ContentBlock；并保留 save_probe 合同） | lib/save-contract.js | sanitizeTaskName、timestamp、sessionTagOf、saveArtifactBase、formatSavePlanSummary、renderSavePlan、renderProbeMarkdown、renderSaveProbe、extractProbeEvidenceRefs |
-| save_probe 校验／路径存在性与聚合拒绝 | lib/save-probe-validation.js | validateProbe、probePathOf |
+| save_probe 校验／绝对路径无根只读核实／相对路径按工作区／聚合拒绝 | lib/save-probe-validation.js | validateProbe、probePathOf |
 | save 工具工厂／严格校验顺序／paths-only | lib/save-tool-factories.js | createSaveToolFactories、defineSavePlan、resolveSaveContext、preparePlanDocuments、verifyPlanDocuments、defineSaveProbe |
 | 保存与草稿共用核实／会话工作区上下文／源文件、证据引用、未探查标记／锚点反查回填修改位置 | lib/save-source-verification.js | cwdOf、pathContextOf、resolveWorkspaceEntry、anchorLookupPoint、verifyPlanSources、verifyProbeEvidenceRef、unexploredMarkerOf |
 | edit_plan_draft／同一对 spec 待修区 JSON 复验与 jsonPath 续修（所有可修结构错在方案卷 JSON 待修区续修（含缺理由、超任务数），每次结构复验；正文与解析不一致按渲染器缺陷拒绝、不再落草稿，摘要超限仍按待修区保留；全链通过才转正清理）；error 为完整权威失败说明且工具名前缀至多一层，diagnostics 仅留 error 未含的独有明细（待修区 JSON 语法错误位置、未探查标记），spec 结构诊断不回显模型原始字符串 | lib/plan-draft-tool.js、lib/save-contract.js | createPlanDraftToolFactories、defineEditPlanDraft、applyJsonPathEdits、draftBaseOf、encodeSpecDraft、readSpecDraftPair |
@@ -78,7 +78,7 @@
 | runtime-static 纯 helper（cause-chain；字符串根因） | lib/runtime-static.js | causeChainOf |
 | extra_plan_gate 结果解码／gate 与 outcome 分派／状态推进（answered 推进、skipped 与 channel-error 不改字段、cancelled 清 route/purpose/clarified；取消判别含取消类错误码与 cancel/abort 文案） | lib/gate-decisions.js、lib/extra-plan-gate-tool.js | gateOfArgs、eventDtosOf、resultOfText、applyGateOutcome、deriveFlowState、isCancelError |
 | 代码地图自身维护／口径／严格模式 | pe-test/tools/代码地图生成.mjs（不在索引范围，读文件头注释） |  |
-| 新载体选型与 isolate 审计（纯 definition／官方 adapter／三组 isolate 名单：extra-plan-group.extraPlan · compaction.compaction+toolResultPruner · delegation.subagentModelSelection） | assets/presets/extra-plan/agent.cordis.yml、assets/presets/extra-plan/preset-definition.generated.yml、READAI.md（「当前兼容与安全边界」「真相源短表」） |  |
+| 新载体选型与 isolate 审计（纯 definition／官方 adapter／四组 isolate 名单：extra-plan-group.extraPlan · planning.planMode · compaction.compaction+toolResultPruner · delegation.subagentModelSelection+workflowEngine） | assets/presets/extra-plan/agent.cordis.yml、assets/presets/extra-plan/preset-definition.generated.yml、READAI.md（「当前兼容与安全边界」「真相源短表」） |  |
 | 创造 skill 静态注册／bundledSkillDir／物理技能静态检查：物理技能为 dsh-doc 与 dsh-upgrade-plugin（0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4）；插件隐藏集合只有 dsh-doc 一名／C=0 与 C=1 的 catalog 语义／C 热读与 A/F 优先／展示隐藏不等绑定隔离 | assets/presets/extra-plan/agent.cordis.yml、lib/assembly-presentation.js、index.js | shouldHideCreativeCatalog、projectSkillCatalogDecision、skillCatalogEntriesOf、renderSkillCatalogText |
 | ptcRuntime／SDK renderer 语言取值 | index.js、lib/assembly-presentation.js | apply、resolveToolsSdkRenderer、renderFilteredToolsSdk、sdkSchemasForRendering |
 | tool-jobs 完成通知解除当前会话的列表守卫；同步 claimed 和 durable fallback 按消息 ID 幂等，锚点变化不清通知 ID，销毁才回收 | index.js | consumeToolJobsNotice、apply、pollGuardGateReason |
@@ -133,7 +133,7 @@
 | lib/live-config.js | 315 | 配置热读：12 项运行时 getter；1 项装载期权威设置（toolPresentationMode）只读并派生到内存 definition，不暴露为 getter；构造期读盘一次，后续按增强 stamp（dev/ino/size/mtimeNs/ctimeNs，兼容 ino/size/mtimeMs/ctimeMs）重读；未读到正文时整组回退并限频按需重试，已读到的解析/校验结果按版本缓存，不读 DSH_HOME 旧目录 |
 | lib/log-retention.js | 191 | 诊断日志保留期裁剪：只处理 <host 根>/logs/dsh-extra-plan 下 .jsonl 普通文件并排除 usage-ledger；该 H 目录下符合条件的诊断 JSONL（不含 W 兜底日志） 统一按固定 UTC+8 北京时间昨日零点保留今天/昨天两个自然日；前缀边界算法两遍式（分界扫描+自分界起字节流复制）经临时文件原子替换，支持背压且源版本变化时不覆盖，分界线=首个可解析且 cutoff<=ts<=now 的行，坏行/空行/未来行随前缀删除，按原始字节保留分界后尾部（含乱序过期行，随保留窗口自然收敛），零写=文件0行或分界为0，全前缀候选清空为空文件；不 import index.js。 |
 | lib/model-routing.js | 673 | planner/非 planner 子代理模型路由：顶层纯判定函数 + createModelRouting per-apply 工厂（per-instance WeakMap、惰性 llm/agents getter；单 Provider 目录有截止，取消不缓存；不 import index.js） |
-| lib/path-policy.js | 485 | 核心包双根路径策略入口：H/W 用途判定、变量与链接边界、只读能力与写入预检，供各工具复用 |
+| lib/path-policy.js | 558 | 核心包双根路径策略入口：H/W 用途判定、变量与链接边界、只读能力与写入预检，供各工具复用 |
 | lib/plan-draft-tool.js | 427 | edit_plan_draft 工具工厂：校验本次 save_plan 返回的成对 .md_mid 路径；只在方案卷的 spec JSON 待修区按 jsonPath + value 改字段，拒绝行级编辑，空 edits 只复验。可保留错误时写回有效编辑；复验通过时可先写回编辑，随后转正并尝试清理草稿；输出 not-saved、saved-with-errors、promoted。error 是完整权威失败说明（可多行），工具名前缀至多一层；error 已含同批明细的校验失败（spec 结构诊断、合同/源核实等 failures、转正失败）diagnostics=[]，仅待修区 JSON 语法错误位置与未探查标记这两类独有明细留在 diagnostics；spec 结构诊断不回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名路径除外）。 |
 | lib/planner-budget.js | 176 | planner 工具计数、消息后缀/预算提示/耗尽文案；**预算提醒消息经宿主 createUserMessage 构造，source 用生产者自有 kind `plugin:dsh-extra-plan`（v4 行准入禁旧包裹 `plugin`，违者会话当场终止）**；默认预算由生成模块提供，FREE_TOOLS 定义在 lib/gate-decisions.js |
 | lib/preset-defaults.generated.js | 19 | 由 YAML 模板生成的十三键 `DEFAULT_SETTINGS` 与兼容别名 runtime fallback（回退）常量；generated（生成）/do not edit（勿手改） |
@@ -155,7 +155,7 @@
 | lib/save-plan-spec.js | 823 | 结构化 spec 的 schema 与规范化：先检查任务上限，派生任务、执行组、M 编号和正式检查引用；失败返回字段路径与草稿分流类型。spec 结构诊断不回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名的字段路径除外）。 |
 | lib/save-plan-validation-diagnostics.js | 69 | 解析器与校验器共享的诊断对象构造与默认修复模板；不控制输出顺序、截断或格式化。 |
 | lib/save-plan-validation.js | 881 | save_plan 文本合同校验与统一编排：模式/任务/路径所有权/依赖与执行组 DAG/资源/检查引用与验收组/收尾全局/摘要早拒；调用共享 Markdown 解析器，并兼容转发原解析导出；不启动代理或执行命令。 |
-| lib/save-probe-validation.js | 188 | save_probe 参数校验：数组/条目/长度/总量/path 存在性/range/evidence 聚合拒绝 |
+| lib/save-probe-validation.js | 164 | save_probe 参数校验：数组/条目/长度/总量/path 存在性/range/evidence 聚合拒绝 |
 | lib/save-source-verification.js | 352 | 核实源文件、证据和路径上下文；反查及后验按命中行定位，同一行重复不拦，已授权的同请求源版本稳定才复用。 |
 | lib/save-tool-factories.js | 602 | 创建保存工具；规范化先于上下文，按行定位后渲染和核实；正式输出两路径，后段失败可写当次渲染草稿。 |
 | lib/sdk-text-cache.js | 160 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
@@ -689,18 +689,20 @@
 | lib/path-policy.js | relativeInput | L220-226 | 核心包路径归一：明确绝对路径归一化返回，相对路径拼授权根，歧义绝对路径直接拒绝且不猜 |  |
 | lib/path-policy.js | makeTarget | L228-276 | 核心包目标装配：定根、核能力用途与范围、校验精确文件能力，产出冻结目标并缓存用途来源 |  |
 | lib/path-policy.js | absoluteRoot | L280-287 | 宿主无关的绝对根规范化：非字符串或空白返回 null，其余走 createPathContext 的 workspaceRoot 口径，抛错折叠为 null；只做规范化、不接触宿主事实，故不 import lib/host。 |  |
-| lib/path-policy.js | resolveWorkspacePath | L289-293 | 核心包工作区入口：固定 workspace 类别，携带 capability 参数即判非法 |  |
-| lib/path-policy.js | resolveHostPath | L295-299 | 核心包宿主入口：固定 host 类别，能力缺失报 ROOT_REQUIRED，不回退工作区根 |  |
-| lib/path-policy.js | targetInput | L301-325 | 核心包入参归一：裸值走指定类别，已解析目标复用其类别、能力与用途，类别缺失即抛错 |  |
-| lib/path-policy.js | assertAllowedPath | L327-334 | 核心包放行断言：仅做词法与能力校验不探磁盘，返回附 allowed 标记的冻结目标 |  |
-| lib/path-policy.js | isMissing | L336-338 | 核心包缺失判定：仅 ENOENT 与 ENOTDIR 算不存在，其余错误码一律不算缺失 |  |
-| lib/path-policy.js | sameOrChildReal | L340-342 | 核心包真实越界断言：真实路径不隶属根即抛 REALPATH_ESCAPE，堵住链接逃逸 |  |
-| lib/path-policy.js | physicalRoot | L344-359 | 核心包物理根：realpath 后必须是目录，区分不可解析、不可读取与非目录三类错误码 |  |
-| lib/path-policy.js | inspectChain | L361-407 | 核心包父链探查：自目标逐级回溯至授权根（根的尾分隔符不影响身份），收集候选与最近父级真实路径，写模式拒绝非根链接 |  |
-| lib/path-policy.js | expectedType | L409-413 | 核心包期望类型：file、directory、any 之外取值抛 TYPE_INVALID，缺省用调用方回退值 |  |
-| lib/path-policy.js | checkType | L415-419 | 核心包类型核对：any 跳过，file 与 directory 不符时抛 TARGET_TYPE 并附目标路径 |  |
-| lib/path-policy.js | validateReadTarget | L421-450 | 核心包读校验：目标缺失即 TARGET_MISSING，读后核对类型，返回含真实路径的只读快照 |  |
-| lib/path-policy.js | prepareWriteTarget | L452-485 | 核心包写校验：宿主写须显式用途且能力可写，目标不得是符号链接，目录缺失时不隐式创建 |  |
+| lib/path-policy.js | resolveAbsoluteReadTarget | L291-309 | 无根绝对路径解析：词法拒绝变量/URI/NUL/drive-relative，要求明确绝对路径后归一化返回无根目标，不访问磁盘 |  |
+| lib/path-policy.js | resolveWorkspacePath | L311-315 | 核心包工作区入口：固定 workspace 类别，携带 capability 参数即判非法 |  |
+| lib/path-policy.js | resolveHostPath | L317-321 | 核心包宿主入口：固定 host 类别，能力缺失报 ROOT_REQUIRED，不回退工作区根 |  |
+| lib/path-policy.js | targetInput | L323-347 | 核心包入参归一：裸值走指定类别，已解析目标复用其类别、能力与用途，类别缺失即抛错 |  |
+| lib/path-policy.js | assertAllowedPath | L349-356 | 核心包放行断言：仅做词法与能力校验不探磁盘，返回附 allowed 标记的冻结目标 |  |
+| lib/path-policy.js | isMissing | L358-360 | 核心包缺失判定：仅 ENOENT 与 ENOTDIR 算不存在，其余错误码一律不算缺失 |  |
+| lib/path-policy.js | sameOrChildReal | L362-364 | 核心包真实越界断言：真实路径不隶属根即抛 REALPATH_ESCAPE，堵住链接逃逸 |  |
+| lib/path-policy.js | physicalRoot | L366-381 | 核心包物理根：realpath 后必须是目录，区分不可解析、不可读取与非目录三类错误码 |  |
+| lib/path-policy.js | inspectChain | L383-429 | 核心包父链探查：自目标逐级回溯至授权根（根的尾分隔符不影响身份），收集候选与最近父级真实路径，写模式拒绝非根链接 |  |
+| lib/path-policy.js | expectedType | L431-435 | 核心包期望类型：file、directory、any 之外取值抛 TYPE_INVALID，缺省用调用方回退值 |  |
+| lib/path-policy.js | checkType | L437-441 | 核心包类型核对：any 跳过，file 与 directory 不符时抛 TARGET_TYPE 并附目标路径 |  |
+| lib/path-policy.js | validateAbsoluteReadTarget | L445-492 | 无根只读校验：lstat→realpath→stat 并核对类型，报错沿用 TARGET_MISSING/REALPATH_FAILED/TARGET_UNREADABLE/TARGET_TYPE，不检查授权根 |  |
+| lib/path-policy.js | validateReadTarget | L494-523 | 核心包读校验：目标缺失即 TARGET_MISSING，读后核对类型，返回含真实路径的只读快照 |  |
+| lib/path-policy.js | prepareWriteTarget | L525-558 | 核心包写校验：宿主写须显式用途且能力可写，目标不得是符号链接，目录缺失时不隐式创建 |  |
 | lib/plan-draft-tool.js | pathKey | L25-28 | 仅用于白名单比较的平台归一化键：反斜杠转正斜杠，Windows 下再转小写；落盘路径一律取 resolveWorkspacePath 的 target.path，不用此 key。 |  |
 | lib/plan-draft-tool.js | draftBaseOf | L31-40 | 归一化绝对路径还原成草稿 base：父目录须等于期望草稿目录、后缀恰为 .md_mid、去掉 方案-/验收- 前缀后非空，任一不符返回 null 由调用方一律拒绝。 |  |
 | lib/plan-draft-tool.js | readText | L42-48 | 按 utf8 读取文件，失败统一改抛「edit_plan_draft: 文件读取失败」并附错误文本，供上层转成可读诊断。 |  |
@@ -759,10 +761,10 @@
 | lib/preset-sync.js | validDefinitionValue | L179-181 | 直接用设置定义校验传入值是否合法，只返回布尔值，既不抛错也不做任何归一化与改写处理 |  |
 | lib/preset-sync.js | resolveUnifiedConfig | L197-229 | 按当前 settings 行值解析 13 项与 gateWords；缺失/非法普通项取新默认，缺失或非法词表都回落当前资产默认并进 patch 补齐（回落原因进 diagnostics），资产自身损坏仍抛错。 |  |
 | lib/preset-sync.js | restateSettingsConfig | L235-273 | 合并当前与继承配置后按 patch 重述全局设置行并整组删旧键；13 项非法键/值直接抛错且不落盘，gateWords 缺失/非法回落当前资产默认后补齐。 |  |
-| lib/preset-sync.js | assertPresetDefinition | L275-290 | 校验主 definition 的身份、17 条顶层、三组及实际执行器行恰一；先于缓存。 |  |
+| lib/preset-sync.js | assertPresetDefinition | L275-290 | 校验主 definition 的身份、plugins 数组、四组及实际执行器行恰一；先于缓存。 |  |
 | lib/preset-sync.js | parsePresetDefinition | L292-294 | 把 YAML 文本解析成 definition 并套用主预设契约校验，失败时向外抛错 |  |
 | lib/preset-sync.js | assetDefinition | L299-304 | 读取生成的主 definition 并缓存，缓存对象视为只读，后续调用直接返回不再校验 |  |
-| lib/preset-sync.js | assertRoleDefinition | L307-319 | 校验角色 definition 的 id、名称与固定首两行，不套用主预设 17 条契约 |  |
+| lib/preset-sync.js | assertRoleDefinition | L307-319 | 校验角色 definition 的 id、名称与固定首两行，不套用主预设顶层契约 |  |
 | lib/preset-sync.js | roleDefinitionOf | L321-326 | 按角色 id 取对应 definition 文件解析并校验，未知角色直接抛错不兜底 |  |
 | lib/preset-sync.js | assetDefinitions | L329-331 | 返回主 definition 加四个角色 definition 的有序列表，主定义在前角色在后 |  |
 | lib/preset-sync.js | requireExecutorRow | L334-344 | 展开插件行，按两个执行器 ID 实际计数；恰一则返回该行，否则报出定义标识、总数及 native/PTC 分项。 |  |
@@ -1030,33 +1032,32 @@
 | lib/save-plan-validation.js | sameBackupKeys | L758-761 | 按顺序比较两个键序列是否完全相等：长度不同直接返回 false，逐位比较，不排序也不去重。 |  |
 | lib/save-plan-validation.js | validateBackupBlock | L763-838 | 备份块合同校验：以操作是修改或删除的文件为期望集，逐条点名方案缺块、目录行数量不符或备份目录不是工作区内相对路径（复用 pathIssue 拒盘符、绝对路径、反斜杠、点段）、清单缺多，以及验收缺块、目录与清单不一致；诊断写入 diagnostics 而不抛错。 |  |
 | lib/save-plan-validation.js | validateSavePlanContract | L840-879 | 对外校验入口；解析双卷后优先判断每卷任务数，超限先提示拆分，再对未超限输入校验其余合同。 |  |
-| lib/save-probe-validation.js | contextOf | L8-12 | 优先用传入的路径上下文，否则以当前目录建工作区上下文；两者都缺时返回 null 不抛错。 |  |
-| lib/save-probe-validation.js | resolveAbsoluteProbeTarget | L14-39 | 绝对探查路径先试工作区根，再试宿主根与已注册能力，全部失败才抛错，不试探其它根。 |  |
-| lib/save-probe-validation.js | resolveProbeTarget | L41-47 | 解析探查目标：缺上下文或非字符串即抛错，相对路径按工作区解析，绝对路径走多根匹配。 |  |
-| lib/save-probe-validation.js | pathViolation | L49-63 | 解析探查路径并验证为可读文件，将失败归为未授权、不存在或不可读；成功返回 null。 |  |
-| lib/save-probe-validation.js | validateProbe | L65-181 | 先校验结构、容量、区间端点顺序及证据字段，再逐个核对路径。 |  |
-| lib/save-probe-validation.js | probePathOf | L184-188 | 兼容旧调用：无上下文只做词法拼接返回路径，有上下文则走受控解析并校验授权与归属。 |  |
-| lib/save-source-verification.js | probeRefDecorationHint | L17-19 | 证据引用疑似含 Markdown 装饰时的附加提示，裸路径引用返回空串不阻断校验 |  |
-| lib/save-source-verification.js | cwdOf | L22-28 | 只读会话头部的 cwd 字符串，缺失或非字符串一律返回空串，不计算目录、短名与工件基准 |  |
-| lib/save-source-verification.js | pathContextOf | L30-36 | 优先使用外部注入的路径上下文工厂，未提供或返回空时按会话 cwd 新建工作区上下文 |  |
-| lib/save-source-verification.js | resolveMissingWorkspaceIdentity | L38-53 | 目标缺失时逐级上溯已存在的父目录，拼出规范化的身份路径供存在性判定，不创建任何文件 |  |
-| lib/save-source-verification.js | sourceVersion | L56-64 | 核实普通文件身份和版本，不能确认时不复用。 |  |
-| lib/save-source-verification.js | resolveWorkspaceEntry | L66-95 | 核实并缓存授权后的文件身份和存在性；仅正文消费者读字节。 |  |
-| lib/save-source-verification.js | strictTextEntry | L97-114 | 按需读已授权源文件；拒非法 UTF-8 和 NUL，去 BOM 并归一化换行。 |  |
-| lib/save-source-verification.js | matchingSourceLines | L117-126 | 统计区间内的锚点命中行并收集有限样例。 |  |
-| lib/save-source-verification.js | createSourceEntryResolver | L128-138 | 按路径上下文建一个带 Map 缓存的解析器，暴露 resolve 与 verify：前者读文件条目，后者按同一缓存复核方案源，同文件不重复读盘。 |  |
-| lib/save-source-verification.js | resolve | L131-133 | 单行转发：把相对路径连同闭包内共享缓存交给 resolveWorkspaceEntry，返回带存在性与身份的条目，自身不读正文。 |  |
-| lib/save-source-verification.js | verify | L134-136 | 终检重新授权，稳定才复用本次反查内容。 |  |
-| lib/save-source-verification.js | similarityRatio | L141-157 | 按最长公共子序列长度除以较长串长度算 0~1 相似度，两串皆空返回 0，供锚点未命中时给候选行打分排序。 |  |
-| lib/save-source-verification.js | closestSourceLines | L159-175 | 在行区间内以双方前 160 个 UTF-16 码元评分、共用两行评分缓冲区，跳过空行，按分数降序（同分取小行号）只保留最优三行候选。 |  |
-| lib/save-source-verification.js | anchorLookupPoint | L178-218 | 指定范围内或全文件仅命中一行才回填；重复词同一行仍是一行，错误候选不回填。 |  |
-| lib/save-source-verification.js | verifyModificationPoint | L220-237 | 校验真实行区间及单行原文；必须命中一行，不要求同行匹配次数唯一。 |  |
-| lib/save-source-verification.js | verifyPlanSources | L240-242 | 逐个文件记录校验存在性与操作合法性，并拦下多个记录指向同一真实目标，返回共享读缓存 |  |
-| lib/save-source-verification.js | verifyPlanSourcesWithEntries | L244-279 | 执行源文件核实，可用时复用本请求的稳定读取状态。 |  |
-| lib/save-source-verification.js | verifyFile | L247-275 | 新建、删除和生成只核对存在及身份；修改按需严格核对正文；生成来源不得指向实际产物。 |  |
-| lib/save-source-verification.js | isProbeEvidenceReport | L284-293 | 只以文首一级标题判断报告类型，不校验作者身份或结论。 |  |
-| lib/save-source-verification.js | readProbeEvidenceReport | L295-311 | 通过只读描述符最多读取文件前 4096 字节，利用同一描述符区分完整末行和截断，最后关闭描述符。 |  |
-| lib/save-source-verification.js | verifyProbeEvidenceRef | L313-342 | 每次先授权再查询本阶段独立的证据分类缓存，按文首报告标题核实，缺失、不可读、缺标题分开报。 |  |
+| lib/save-probe-validation.js | contextOf | L9-13 | 优先用传入的路径上下文，否则以当前目录建工作区上下文；两者都缺时返回 null 不抛错。 |  |
+| lib/save-probe-validation.js | resolveProbeTarget | L15-22 | 非字符串即抛错；绝对路径走无根只读解析（不按授权根划界）；相对路径按工作区解析 |  |
+| lib/save-probe-validation.js | pathViolation | L24-39 | 解析探查路径后按类别做读校验：绝对路径走无根只读校验、工作区路径走根内读校验；失败归为路径不可用、路径不存在或路径不可读取；成功返回 null |  |
+| lib/save-probe-validation.js | validateProbe | L41-157 | 先校验结构、容量、区间端点顺序及证据字段，再逐个核对路径。 |  |
+| lib/save-probe-validation.js | probePathOf | L160-164 | 无上下文只做词法拼接；有上下文时走与校验同源的路径解析（绝对路径无根、相对路径按工作区） |  |
+| lib/save-source-verification.js | probeRefDecorationHint | L16-18 | 证据引用疑似含 Markdown 装饰时的附加提示，裸路径引用返回空串不阻断校验 |  |
+| lib/save-source-verification.js | cwdOf | L21-27 | 只读会话头部的 cwd 字符串，缺失或非字符串一律返回空串，不计算目录、短名与工件基准 |  |
+| lib/save-source-verification.js | pathContextOf | L29-35 | 优先使用外部注入的路径上下文工厂，未提供或返回空时按会话 cwd 新建工作区上下文 |  |
+| lib/save-source-verification.js | resolveMissingWorkspaceIdentity | L37-52 | 目标缺失时逐级上溯已存在的父目录，拼出规范化的身份路径供存在性判定，不创建任何文件 |  |
+| lib/save-source-verification.js | sourceVersion | L55-63 | 核实普通文件身份和版本，不能确认时不复用。 |  |
+| lib/save-source-verification.js | resolveWorkspaceEntry | L65-94 | 核实并缓存授权后的文件身份和存在性；仅正文消费者读字节。 |  |
+| lib/save-source-verification.js | strictTextEntry | L96-113 | 按需读已授权源文件；拒非法 UTF-8 和 NUL，去 BOM 并归一化换行。 |  |
+| lib/save-source-verification.js | matchingSourceLines | L116-125 | 统计区间内的锚点命中行并收集有限样例。 |  |
+| lib/save-source-verification.js | createSourceEntryResolver | L127-137 | 按路径上下文建一个带 Map 缓存的解析器，暴露 resolve 与 verify：前者读文件条目，后者按同一缓存复核方案源，同文件不重复读盘。 |  |
+| lib/save-source-verification.js | resolve | L130-132 | 单行转发：把相对路径连同闭包内共享缓存交给 resolveWorkspaceEntry，返回带存在性与身份的条目，自身不读正文。 |  |
+| lib/save-source-verification.js | verify | L133-135 | 终检重新授权，稳定才复用本次反查内容。 |  |
+| lib/save-source-verification.js | similarityRatio | L140-156 | 按最长公共子序列长度除以较长串长度算 0~1 相似度，两串皆空返回 0，供锚点未命中时给候选行打分排序。 |  |
+| lib/save-source-verification.js | closestSourceLines | L158-174 | 在行区间内以双方前 160 个 UTF-16 码元评分、共用两行评分缓冲区，跳过空行，按分数降序（同分取小行号）只保留最优三行候选。 |  |
+| lib/save-source-verification.js | anchorLookupPoint | L177-217 | 指定范围内或全文件仅命中一行才回填；重复词同一行仍是一行，错误候选不回填。 |  |
+| lib/save-source-verification.js | verifyModificationPoint | L219-236 | 校验真实行区间及单行原文；必须命中一行，不要求同行匹配次数唯一。 |  |
+| lib/save-source-verification.js | verifyPlanSources | L239-241 | 逐个文件记录校验存在性与操作合法性，并拦下多个记录指向同一真实目标，返回共享读缓存 |  |
+| lib/save-source-verification.js | verifyPlanSourcesWithEntries | L243-278 | 执行源文件核实，可用时复用本请求的稳定读取状态。 |  |
+| lib/save-source-verification.js | verifyFile | L246-274 | 新建、删除和生成只核对存在及身份；修改按需严格核对正文；生成来源不得指向实际产物。 |  |
+| lib/save-source-verification.js | isProbeEvidenceReport | L283-292 | 只以文首一级标题判断报告类型，不校验作者身份或结论。 |  |
+| lib/save-source-verification.js | readProbeEvidenceReport | L294-310 | 通过只读描述符最多读取文件前 4096 字节，利用同一描述符区分完整末行和截断，最后关闭描述符。 |  |
+| lib/save-source-verification.js | verifyProbeEvidenceRef | L312-342 | 每次先授权再查询本阶段独立的证据分类缓存，按文首报告标题核实，缺失、不可读、缺标题分开报。 |  |
 | lib/save-source-verification.js | unexploredMarkerOf | L348-352 | 方括号包裹的未探查/待确认标记判定：非字符串返回 null，命中返回匹配文本；save_plan 与 edit_plan_draft 共用同一判定与同一时机（合同校验之前），否则草稿工具会旁路未探查拒绝 |  |
 | lib/save-tool-factories.js | specDiagnosticsMessage | L15-37 | 格式化 spec 结构诊断：按说明原文全等分组，组与组内条目均按首次出现顺序渲染；单条原样输出；同说明多条折叠为组标题加两空格缩进子行（父路径：字段列表，字段按首次出现顺序去重），相邻子行父路径形状与字段列表相同且仅一个下标位数值不同时合并为并列下标，标题注明方括号内为并列的多个下标、逐个各一条；组内含下标末段或根 spec 条目时整组退回逐条原样；只折叠文案，不动 model.diagnostics。 |  |
 | lib/save-tool-factories.js | parseSpecDiagnostic | L40-45 | 把 spec 诊断串按第一个全角冒号切成字段路径与说明原文；非字符串或切不出时返回 null，由调用方按行原样输出。 |  |
@@ -1381,7 +1382,7 @@
 | scripts/generate-runtime-defaults.mjs | shiftBlock | L182-190 | 把整块文本按指定缩进量整体平移，返回新数组而不改动原块，平移后缩进为负即抛错终止。 |  |
 | scripts/generate-runtime-defaults.mjs | rawBlockFrom | L196-207 | 从起始行起取其下更深缩进的连续行组成整块，遇同级行即结束，尾部空行一律剔除干净。 |  |
 | scripts/generate-runtime-defaults.mjs | quoteYamlSingle | L209-211 | 用单引号包裹 YAML 标量并转义内部单引号，不做双引号或其它引号形态的判断与回退。 |  |
-| scripts/generate-runtime-defaults.mjs | assertDefinition | L213-229 | 校验主 definition 结构：id、名称、插件恰 17 条且 delegation 组 5 子行，不符即抛错。 |  |
+| scripts/generate-runtime-defaults.mjs | assertDefinition | L213-229 | 校验主 definition 结构：id、名称、插件及 delegation 组 7 子行，不符即抛错。 |  |
 | scripts/generate-runtime-defaults.mjs | renderPresetDefinition | L231-233 | 渲染并校验主预设 definition；公开入口仅返回文本。 |  |
 | scripts/generate-runtime-defaults.mjs | renderMainDefinition | L235-255 | 单次解析 preset.yml 与生成的主 definition，校验结构后返回文本及已解析对象。 |  |
 | scripts/generate-runtime-defaults.mjs | mainExtraPlanRowBlock | L258-269 | 从主 definition 取出 extra-plan 子行的原文块与 config 块，缺行或缺 config 抛错。 |  |

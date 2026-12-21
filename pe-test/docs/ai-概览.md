@@ -8,7 +8,7 @@
 
 根与角色口径：维护 W 取可信源树布局，不取 `process.cwd`、插件安装根或普通文件 `dirname`；部署/会话 W 取保存方案的 `session.header.cwd`，部署脚本仍把工件、fixture、报告等写在 W，不是只能访问 H。H 仅由真实 Host context/精确能力或测试显式 `--host-root` 与精确目标授权；`DSH_HOME`/`DSH_PROFILE`/`SESSION_ID` 的存在不授根，`DSH_INSTALL_ROOT`+host-preload 只授只读代码根，扩展名也不代表授权。标准 Web 由可信 `profileContext.name`/`startedBundles` 识别，不适用返回 `not-applicable`，不误启动跨 profile；缺根、Other、非法/冲突来源均在 IO 前拒绝，H/W 重叠按用途分类，隔离 fixture 不等于实机。
 
-- `save_probe` 的宿主证据可引用只读代码根 `installRoot`（形态与派生见 [ai-机制设计](ai-机制设计.md) 双根合同 B1a）；它与既有「`DSH_INSTALL_ROOT`+host-preload 只授只读代码根、不是数据 H」同口径，不授写权限。
+- `save_probe` 的路径引用不限授权根：绝对路径只核实真实存在、可读与文件类型，相对路径按工作区解析；`installRoot` 作为只读能力注册、不授写权限，注册条件与形态见 [ai-机制设计](ai-机制设计.md) 双根合同 B1a。它与既有「`DSH_INSTALL_ROOT`+host-preload 只授只读代码根、不是数据 H」同口径。
 
 高层闭环：主会话按复杂度自行只读探查或委派探查者，有多个独立方向时可并行。只读需求直接答复；涉及改动时，由用户通过 route 选择主会话直行、委派执行者、交规划者分析或不同意。规划路线按需确认目的和澄清，落盘方案/验收后再选路线；委派执行后由验收者复核，生产部署与实测由用户完成。已有方案直接确认 route，不预设执行路线。
 

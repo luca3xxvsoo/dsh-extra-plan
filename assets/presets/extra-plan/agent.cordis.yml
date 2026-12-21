@@ -11,11 +11,9 @@
 # 闸门入口是专用工具 extra_plan_gate（gate 取 route / purpose / clarify），选项由插件按 gateWords 生成。
 # 规划子代理只读 + 探查硬上限 + save_plan 落盘，力度完全继承主会话。
 #
-# 防坑（R2 教训，历史）：toolFilter deny 只列本预设实际注册的工具名——本预设没有 fork 行、
-# goal 行、plan-mode 行，因此 deny 不列 subagent_fork / create_goal / update_goal /
-# get_goal / exit_plan_mode（列了会 tools.restrict 抛错、子代理无法创建）。当前兼容宿主起
-# tool-subagent 不再接受 persona/toolFilter，四角色的 deny 与只读面改由角色预设
-# （本文件第二文档）承载。
+# 防坑（R2 教训，历史）：toolFilter deny 旧机制不再由 tool-subagent 接受（tool-subagent 已不收 persona/toolFilter）；
+# 四角色的 deny 与只读面由角色预设（本文件第二文档）承载。
+# 主预设已按宿主 standard 挂载 goal 行与 plan-mode 行，fork 行仍不挂（只保留 spawn 四行）。
 # save_plan 注册于主会话与规划子代理层（主会话层 scoped：仅可写 cwd/.extra-plan）；
 # 执行者与验收者不是持有者，仍不可见、无需 deny。
 
@@ -113,6 +111,9 @@
   config:
     maxBytes: 65536
 
+- id: time-context
+  name: '@deepseek-ai/dsh-time-context'
+
 # ── shell ───────────────────────────────────────────────────────────────────
 
 - id: tool-bash
@@ -137,6 +138,9 @@
 
 - id: tool-jobs
   name: '@deepseek-ai/dsh-tool-jobs'
+
+- id: tool-schedule
+  name: '@deepseek-ai/dsh-tool-schedule'
 
 # ── skills ──────────────────────────────────────────────────────────────────
 
@@ -233,6 +237,34 @@
     # 内则要「预设已就位并开会话」才触发，兜底死锁）。两行均位于插件 bundle patch
     # （cordis.patch.yml insert 列表），随安装自动就位。
 
+- id: command-goal
+  name: '@deepseek-ai/dsh-command-goal'
+
+- id: tool-goal
+  name: '@deepseek-ai/dsh-tool-goal'
+
+- id: planning
+  name: cordis:group
+  group: true
+  isolate:
+    planMode: true
+  config:
+    - id: plan-mode
+      name: '@deepseek-ai/dsh-plan-mode'
+      config:
+        section: |
+          You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+          Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+          The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+          Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+          Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+          When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+
 # ── compaction ──────────────────────────────────────────────────────────────
 
 - id: compaction
@@ -267,6 +299,7 @@
   # 预设挂载抛 'Preset services require isolate realms: subagentModelSelection'。
   isolate:
     subagentModelSelection: true
+    workflowEngine: true
   config:
     - id: tool-subagent-control
       name: '@deepseek-ai/dsh-tool-subagent-control'
@@ -315,6 +348,14 @@
         agentPreset: extra-plan-prober
         # 人设与工具面由角色预设 extra-plan-prober 承载（作者源：本文件第二文档）。
 
+    - id: workflow-ptc
+      name: '@deepseek-ai/dsh-workflow-ptc'
+      config:
+        provider: spawn
+
+    - id: tool-workflow
+      name: '@deepseek-ai/dsh-tool-workflow'
+
 
 # ── remaining model-facing rows ─────────────────────────────────────────────
 
@@ -331,6 +372,20 @@
   config:
     fetch: true
     searchTimeoutMs: 60000
+
+- id: present
+  name: '@deepseek-ai/dsh-tool-present'
+
+- id: tool-document
+  name: '@deepseek-ai/dsh-tool-document'
+
+- id: tool-plugin-manager
+  name: '@deepseek-ai/dsh-plugin-manager/tools'
+  disabled: !!js "!ctx.get('profileContext')"
+
+- id: tool-plugin-market
+  name: '@deepseek-ai/dsh-plugin-market/tools'
+  disabled: true
 
 # 执行器行按 toolPresentationMode 派生（native→tool-registry-native / ptc→tool-registry-ptc），同 scope 只允许一行
 - id: tool-executor-native

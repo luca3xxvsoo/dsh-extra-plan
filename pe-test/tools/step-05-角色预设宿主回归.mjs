@@ -192,7 +192,7 @@ async function runMode(mode, defaultSandboxMode) {
     const resolutionBase = pathToFileURL(join(loaderRoot, 'fixture-entry.mjs')).href
     root.baseUrl = resolutionBase
     root.provide('dshHomePath', (...parts) => join(modeHome, ...parts.map((part) => String(part))))
-    root.provide('profileContext', { home: modeHome, dir: modeHome, patchPath: join(modeHome, 'cordis.patch.yml'), installAnchor: INSTALL_ANCHOR })
+    root.provide('profileContext', { home: modeHome, dir: modeHome, patchPath: join(modeHome, 'cordis.patch.yml'), startedBundles: [], installAnchor: INSTALL_ANCHOR })
     mkdirSync(join(loaderRoot, 'node_modules'), { recursive: true })
     try { symlinkSync(ROOT, join(loaderRoot, 'node_modules', 'dsh-extra-plan'), 'junction') } catch { /* 已存在 */ }
     await root.plugin(Loader, { baseUrl: resolutionBase })
@@ -202,6 +202,7 @@ async function runMode(mode, defaultSandboxMode) {
       // dsh-base 的真实 Host 服务：主预设的 ask-user / compaction / compact 依赖这些提供方。
       { id: 'user-questions', name: '@deepseek-ai/dsh-user-questions' },
       { id: 'commands', name: '@deepseek-ai/dsh-commands' },
+      { id: 'goal', name: '@deepseek-ai/dsh-goal' },
       { id: 'token-meter', name: '@deepseek-ai/dsh-token-meter' },
       { id: 'session', name: '@deepseek-ai/dsh-session-store' },
       { id: 'session-data-persisted', name: '@deepseek-ai/dsh-session-data-persisted' },
@@ -234,6 +235,7 @@ async function runMode(mode, defaultSandboxMode) {
       { id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop' },
       { id: 'subagent', name: '@deepseek-ai/dsh-subagent' },
       { id: 'subagent-spawn', name: '@deepseek-ai/dsh-subagent-spawn-in-process' },
+      { id: 'plugin-manager', name: '@deepseek-ai/dsh-plugin-manager' },
       { id: 'agent-preset-registry', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'extra-plan' } },
     ]
     for (const row of rows) await root.loader.create(row)
@@ -293,7 +295,7 @@ async function runMode(mode, defaultSandboxMode) {
     const projectedRecords = definitions.map((item) => ({ id: item.id, order: item.order, name: item.name }))
     check('组1 ' + mode + ' source definition 的主名/四角色 ID-order 保持冻结', JSON.stringify(sourceDefinitions.map((item) => ({ id: item.id, order: item.order, name: item.name }))) === JSON.stringify(EXPECTED_ROSTER_RECORDS))
     check('组1 ' + mode + ' 内存投影不改主/角色 ID-name-order', JSON.stringify(projectedRecords) === JSON.stringify(EXPECTED_ROSTER_RECORDS), JSON.stringify(projectedRecords))
-    check('组1 ' + mode + ' 主 definition 顶层 17 条、角色首两行为 persona/extra-plan', definitions[0].plugins.length === 17 && definitions.slice(1).every((item) => JSON.stringify(item.plugins.slice(0, 2).map((row) => row.id)) === JSON.stringify(['persona', 'extra-plan'])))
+    check('组1 ' + mode + ' 主 definition 顶层行数与源一致、角色首两行为 persona/extra-plan', definitions[0].plugins.length === sourceDefinitions[0].plugins.length && definitions.slice(1).every((item) => JSON.stringify(item.plugins.slice(0, 2).map((row) => row.id)) === JSON.stringify(['persona', 'extra-plan'])))
     check('组1 ' + mode + ' 仅内存切换全部 executor 行 id 且无 config', definitions.every((item) => { const ids = item.plugins.filter((row) => row.id === 'tool-executor-native' || row.id === 'tool-executor-ptc'); return ids.length === 1 && ids[0].id === (mode === 'native' ? 'tool-executor-native' : 'tool-executor-ptc') && ids[0].config === undefined }))
 
     if (scenarioKey === 'native-read-only') {
