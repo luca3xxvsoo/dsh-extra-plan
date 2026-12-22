@@ -1108,11 +1108,11 @@ export function apply(ctx, config) {
       if (pending.size === 0 && runtimeLifecycle.dispatchNotices.get(mainSessionId) === pending) runtimeLifecycle.dispatchNotices.delete(mainSessionId)
     }
   }
-  // 主会话闸门状态增量注入：只在主会话 pre-step 调用（主会话分支在前，子代理不进本函数）。
-  // 已接纳但尚未落盘的真人消息已经开启新的闸门状态窗口。
+  // 主会话闸门状态重置提醒只在真人新消息被接纳的 pre-step 注入；同轮工具调用后的步骤不注入；
+  // 新消息开启新状态窗，上一窗口末态复位为初始态，有实际变化才注入。
   function appendGateStateNotices(decision, events) {
     const messages = decision.messages
-    if (!Array.isArray(events) || !Array.isArray(messages) || hasAdmittedHumanMessage(messages)) return decision
+    if (!Array.isArray(events) || !Array.isArray(messages) || !hasAdmittedHumanMessage(messages)) return decision
     const texts = gateStateNoticeTextsForEvents(events, gateRuntime)
     if (texts.length === 0) return decision
     return { ...decision, messages: [...messages, ...texts.map(gateStateNoticeMessage)] }

@@ -62,7 +62,7 @@ dsh-extra-plan/
 │   ├── client.js                                             # 设置页前端 UI
 │   ├── extra-plan-gate-tool.js                               # 闸门工具：extra_plan_gate，选项由插件按词表生成
 │   ├── gate-decisions.js                                     # 闸门纯决策：路由/目的/澄清与只读判定
-│   ├── gate-state-notice.js                                  # 闸门状态增量通知
+│   ├── gate-state-notice.js                                  # 闸门状态重置提醒
 │   ├── gate-words.js                                         # 闸门词契约：字段规格/整组校验/运行时派生
 │   ├── live-config.js                                        # 热修改支持模块
 │   ├── log-retention.js                                      # 日志裁剪：除账本外的日志2天前数据删除
@@ -93,7 +93,6 @@ dsh-extra-plan/
 │   ├── save-source-verification.js                           # 保存与草稿共用：源文件与证据引用核实
 │   ├── save-tool-factories.js                                # save_plan/save_probe：工具定义
 │   ├── sdk-text-cache.js                                     # tools:sdk缓存复用
-│   ├── session-event-dtos.js                                 # 共享会话事件入参归一化
 │   ├── settings-contract.js                                  # 设置项单一合同：键、默认值、校验与元数据
 │   ├── settings.js                                           # 设置页宿主端
 │   ├── shell-mutation.js                                     # 写操作判定：跨平台命令解码与写形态

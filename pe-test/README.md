@@ -28,20 +28,20 @@
 node pe-test/tools/一键step测试.mjs
 ```
 → 自动跑一键脚本 AUTO 数组中的全部自动判定项（项数以 runner 的 AUTO 数组实际项为准），按实际结果分级为通过/部分执行/未执行/失败，结果保存到 `pe-test/reports/测试报告-<时间>.md`；历史批次数字不作为当前通过数。
-→ 涉及 Host 代码依赖项时，须由调用者显式前置 `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`（仅授只读代码根，不授数据 H）；纯 W/只读取证工具直接 `node`；AUTO 不透传真实 Host 选择，实机/provider 项按 HUMAN/NOT-RUN 单列，不自动执行。
+→ 涉及 Host 代码依赖项时，须由调用者显式前置 `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`（仅授只读依赖前缀，不授数据 H；依赖前缀 = 能从其解析 `node_modules/@deepseek-ai/*` 的目录，如 npm 全局前缀，含 `node_modules/@deepseek-ai/dsh/package.json`；不是 `node_modules/@deepseek-ai/dsh` 应用包根（绝对路径形如 `…/node_modules/@deepseek-ai/dsh`），也不是数据根 `DSH_HOME`；误把应用包根当依赖前缀会让 `installAnchor` 解析失败（step-04-context-gate / step-05 失败或不完整））；纯 W/只读取证工具直接 `node`；AUTO 不透传真实 Host 选择，实机/provider 项按 HUMAN/NOT-RUN 单列，不自动执行。
 → 判读：中文「未完成」与英文 `INCOMPLETE` 均计入未完成；`NOT-RUN`/`HUMAN`/`SKIP` 正数不计 PASS；一键脚本正常生成报告时，退出码只由 AUTO 失败数决定，不包括人眼项自身状态；exit 0 不等于全量执行。目录不完整或运行器自身异常时，按结构化状态及原始输出判读。「保真断言」（唯一入口 = `step-06-08-v4取证回归.mjs` 的 `checkFidelity`）只验证取证工具对畸形或异常输入如实呈现且不崩，成功只计入 fidelity 独立赛道、不计入通过数，失败仍计入失败并使脚本退出码非零。
 → 跑之前先确认：**在完整目录（仓库根含 index.js 与 pe-test）下运行**才有完整结果
 → 报告末尾会列出「人眼项/需参数项」——那些需要你自己跑并人工判读，不是自动的；HUMAN 独立报告保留 stdout/stderr 全量原文
 
-**step-07 实机子代理取证（HUMAN，不能无参运行）**：显式传会话参数对 `--session <顶层主会话ID>` 与 `--sessions-dir <会话根>`，并在同一部署配置快照下提供 `PLANNER_PROMPT_SUFFIX`（空串也要显式设置）；`SESSION_ID` 只作报告/输出字段，不作选择参数；纯 W 工具可直接 `node`，需要 Host 代码的完整 P 取证必须带 `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs`，裸 node 不等同完整 P：
+**step-07 实机子代理取证（HUMAN，不能无参运行）**：显式传会话参数对 `--session <顶层主会话ID>` 与 `--sessions-dir <会话根>`，并在同一部署配置快照下提供 `PLANNER_PROMPT_SUFFIX`（空串也要显式设置）；`SESSION_ID` 只作报告/输出字段，不作选择参数；纯 W 工具可直接 `node`，需要 Host 代码的完整 P 取证必须带 `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs`，裸 node 不等同完整 P：
 ```powershell
 $env:PLANNER_PROMPT_SUFFIX='<同一部署快照的精确 suffix>'
-$env:DSH_INSTALL_ROOT='<本次真实代码根>'
+$env:DSH_INSTALL_ROOT='<本次真实代码依赖前缀>'
 node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-07-子代理模型与引导取证.mjs --session <顶层主会话ID> --sessions-dir <会话根> --discover-children --full
 ```
 共享 `session-finder/logPath` 按顺序兼容定位三代候选日志：`session.v4.jsonl.zstd` / `session.v3.jsonl.zstd` / `session.jsonl.zstd`；step-06/07 两个独立查看器只接受 `session.v4.jsonl.zstd`。`step-06-08-v4取证回归` 使用 W 内隔离夹具进入 AUTO，覆盖 v4 与旧名负例，不接收真实会话。脚本分开报告 request/header（attempted route，尝试路由）和 assistant/message.data.message.source（actual provenance，实际产出），只区分 pro规划/非pro规划；完整 planner 文本、budgetNotice、宿主 guidance、header.system 与 suffix 等级照实输出（对应 C11/C12）。会话在宿主数据根（H）时另加 `--host-root <H 数据根>`；无会话选择 = `NOT-RUN`（exit 0）；会话选择非法/不完整、或选择后缺 `PLANNER_PROMPT_SUFFIX` = 输入错误（exit 1）。
 
-单文件涉及 Host 代码或 Host 版本核验时，也须先显式设置 `DSH_INSTALL_ROOT=<本次真实代码根>`，并用 `node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-预设完整性.mjs` 运行；完整原文应使用 `--full` 或分流文件捕获，这些输出方式不能解决 `MODULE_NOT_FOUND`。纯 W 工具仍可直接 `node`，保留该既有边界。
+单文件涉及 Host 代码或 Host 版本核验时，也须先显式设置 `DSH_INSTALL_ROOT=<本次真实代码依赖前缀>`，并用 `node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-预设完整性.mjs` 运行；完整原文应使用 `--full` 或分流文件捕获，这些输出方式不能解决 `MODULE_NOT_FOUND`。纯 W 工具仍可直接 `node`，保留该既有边界。
 
 
 **看结果的通用规则**：step-00 类回归脚本看退出码与统计行——出现 FAIL 或退出码≠0 = 有问题，记下 FAIL 行的内容；无 FAIL 只表示无失败，是否全过按报告的通过/部分执行/未执行/失败分级判读，不等于全量执行；代码地图 --check 看退出码（exit=0 且含「地图与代码一致」= 全过，其他输出=有问题）。

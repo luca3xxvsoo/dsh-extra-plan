@@ -25,7 +25,7 @@
 - 退役叙述纪律——除两份历史归档（ai-历史故障与机制归档、ai-宿主耦合历史归档）外，仓库内 js/mjs/md 一律只描述当前状态：
   不得用「已X」式措辞记录功能退役、开关下线、能力移除或兼容区间收窄；功能退役时同步改写或删除对应测试用例，不保留判断该能力不存在的用例；退役清理代码允许存在，但其注释只描述当前行为；细则见[ai-维护手册](pe-test/docs/ai-维护手册.md)。
 
-- save_probe 的证据引用根为 W 工作区、H 数据根与已注册 Host capability；宿主只读代码根 `installRoot` 的形态与注册条件见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（双根合同 B1a）。该根仅用于引用宿主源码作为证据，不授予任何写权限。该口径与「`DSH_INSTALL_ROOT`+host-preload 只是独立只读代码根许可，不是数据 H」一致。
+- save_probe 的证据引用根为 W 工作区、H 数据根与已注册 Host capability；宿主只读代码根 `installRoot` 的形态与注册条件见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（双根合同 B1a）（`installRoot` 为 `installAnchor` 的 dirname，即应用包目录；`DSH_INSTALL_ROOT` 为依赖前缀，含 `node_modules/@deepseek-ai/*`，二者不是同一个根）。该根仅用于引用宿主源码作为证据，不授予任何写权限。该口径与「`DSH_INSTALL_ROOT`+host-preload 只是独立只读依赖前缀许可，不是数据 H」一致。
 
 - 当前声明范围为 dsh 四版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`（精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：版本真源为核心插件以[核心插件 package.json](<package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 仍为 `~3.20.0`。历史版本见[宿主耦合历史归档](pe-test/docs/ai-宿主耦合历史归档.md)。当前版本证据等级、NOT-RUN/HUMAN 状态与待复测项统一见[ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)的当前验证状态；局部静态/隔离证据不替代完整矩阵或生产实测，未执行项保持 `NOT-RUN`；生产、真实消息、`/preset`、question/approval、GUI 与模型行为仍需部署后 HUMAN 复测。
 - 五角色：主会话、探查者、规划子代理、执行者、验收者。main 保留官方 `send_message`/`list_agents`；官方 `interrupt: false` 不注册 `interrupt_agent`，中断由用户操作。四角色 definition 不挂 control 包，运行时按原始 `isSubagentChild` 硬拒 `send_message` 的直呼和 `run_code` 成员（含 unknown/断链 child）；自动最终结果正常返回。main 的消息目标限直属父子，不打扰 running 子代理；向已知执行者预设目标发送（含 idle 续轮）须 `route=executor`。四角色按预设保留一个只读 Cordis 工具 `cordis_inspect`，省略 `query` 即列目录。`job_kill` 不受插件路线限制，`FREE_TOOLS` 为 `save_plan` 与 `edit_plan_draft`。状态锚点为 `route`、`purpose`、`clarified`；主会话的普通写入按 `route=main` 直行，执行者委派按 `route=executor`。
@@ -34,7 +34,7 @@
 - AI 不执行生产部署；仓库验收通过后由用户操作部署与实测。工作区外写入被委派边界拒绝时，不逐条尝试，不设置 `sandbox_permissions`，只在汇报中列越界清单。
 
 - 当前设置共 13 项（12 项热读 + 1 项装载期）：`plannerReasoningEffort` / `otherAgentReasoningEffort` 为空串时跟随主会话推理等级，非空时原样作为该角色最终 `reasoningEffort`，同一值用于 strict 探针与最终选择；`reviewerUsesPlannerModel=true` 时验收者模型与推理等级都跟随规划者；不做能力校验或升降档。子代理派发通知：登记表进程级共享（经 [dispatch-notice-bus.js](lib/host/dispatch-notice-bus.js) 的 `dispatchNoticeBusOf`，跨 preset 实例可见）；startup 子代理 `model.select` 成功后按主会话登记，主会话 pre-step 注入前用 `agents.list()` 兜底补齐 `header.parentSession` 为本主会话、`header.origin=subagent` 且未登记的驻留子代理，待通知不因条数淘汰；主会话 pre-step 以 `userMessageOf(source.kind=plugin:dsh-extra-plan)` 生成 user 消息追加进 `decision.messages`：文案为「角色(id) 提供方:provider 模型:model 推理等级:effort|默认」，角色为规划者/执行者/验收者/探查者（按子会话 `agentPreset` 映射，未知或缺失回落「子代理」），id 为子代理 session_id，推理等级为空串或缺失显示「默认」；同一 pre-step 的 N 条待通知合并为一条 user 消息、每行一个子代理（单条时无多余换行），按子代理 id 的 marker `(id)` 去重；不触碰 inbox、不唤醒、不改三锚点、不重置计数。详见[ai-机制设计](pe-test/docs/ai-机制设计.md)。
-- 主会话闸门状态增量通知：主会话在 `extra_plan_gate` 结果造成实际字段变化后的下一次 `agent/pre-step` 追加 user 消息（经 `decision.messages`，`userMessageOf` 构造，source 固定 `plugin:dsh-extra-plan`），只报实际变化字段（route、purpose、clarified 顺序），同一结果多字段合并一条、不同结果各自一条，取消不设特例，三项原本全空或无变化不注入；仅主会话，当前步骤已接纳真人输入时不补发旧窗口通知，按最近一条本插件通知事件幂等；入口见 [gate-state-notice.js](lib/gate-state-notice.js) 与[ai-机制设计](pe-test/docs/ai-机制设计.md)。
+- 主会话闸门状态重置提醒：只在已接纳真人新消息的 `agent/pre-step` 注入；真人新消息开启新状态窗，把上一窗口末态复位为初始态（route=none、purpose=none、clarified=false），只列实际变化字段（route、purpose、clarified 顺序）；工具调用后的同轮步骤不注入、子代理不注入、无变化不注入；消息经 `decision.messages` 追加、`userMessageOf` 构造，source 固定 `plugin:dsh-extra-plan`；入口见 [gate-state-notice.js](lib/gate-state-notice.js) 与[ai-机制设计](pe-test/docs/ai-机制设计.md)。
 
 ## 真相源短表
 

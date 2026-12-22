@@ -3526,12 +3526,13 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
 }
 
 
-// ── GS11-GS16：主会话闸门状态增量与真人消息边界（pre-step 集成）──
-// 持久化模拟：pre-step 返回的通知消息由用例写回会话事件流（与宿主在步边界落盘同形），
-// 下一次 pre-step 以事件流为去重依据；租约夹具沿用 sessionQuery.observeSession 契约。
+// ── GS11-GS16：主会话闸门状态重置提醒与真人消息边界（pre-step 集成）──
+// 口径：提醒只在已接纳真人消息（decision.messages 含 source.kind=user）的 pre-step 注入，
+// 取上一窗口末态（真人新消息尚未进事件流）与初始态的复位差量；同轮工具调用后的 pre-step 不注入。
+// 持久化模拟：通知消息由用例写回会话事件流（与宿主在步边界落盘同形）；租约夹具沿用 sessionQuery.observeSession 契约。
 {
   // 宿主契约：observeSession/snapshotEvents 交回不可变快照（新数组），闸门 DTO 归一化按数组引用缓存；
-  // 因此每次持久化通知后换新数组，模拟宿主在步边界落盘后重新观察。
+  // 因此每次持久化消息后换新数组，模拟宿主在步边界落盘后重新观察。
   const gsLeaseCtx = (holder) => ({ get: (name) => name === 'sessionQuery' ? { observeSession: () => {
     holder.observed = (holder.observed ?? 0) + 1
     return { events: holder.current, [Symbol.dispose]() { holder.disposed = (holder.disposed ?? 0) + 1 } }
@@ -3545,39 +3546,57 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   let gsNextCalls = 0
   const gsStep = (agent, accepted = [gsOriginal], proposed = accepted) => runWaterfall(gsHarness, 'agent/pre-step', { agent, messages: proposed }, async () => { gsNextCalls += 1; return { kind: 'enter', messages: accepted } })
 
-  // GS11：主会话 pre-step 追加一条 source=plugin:dsh-extra-plan 的闸门状态消息，原 decision 消息保留。
+  // GS11：同轮工具调用后的 pre-step 未接纳真人新消息，不注入复位提醒。
   const gs11Holder = { current: [umE(), ...routeGateE('plan', 'gs11-1')] }
   const gs11Main = gsMainAgent('gs11-main', gs11Holder)
   const gs11Result = await gsStep(gs11Main)
-  const gs11Notice = gs11Result.messages[1]
-  checkTrue('GS11 主会话 pre-step 追加闸门状态通知且保留原 decision 消息', gs11Result.messages.length === 2 && gs11Result.messages[0] === gsOriginal && gs11Notice?.role === 'user' && gs11Notice?.source?.kind === 'plugin:dsh-extra-plan' && gs11Notice?.content?.length === 1 && gs11Notice?.content?.[0]?.type === 'text' && gs11Notice?.content?.[0]?.text === '闸门状态更新：route=plan' && gsNextCalls === 1)
+  checkTrue('GS11 无真人新消息的 pre-step（工具调用后）不注入闸门状态提醒', gs11Result.messages.length === 1 && gs11Result.messages[0] === gsOriginal && gs11Result.messages.every((message) => message?.source?.kind !== 'plugin:dsh-extra-plan') && gsNextCalls === 1)
 
-  // GS12：通知消息持久化进事件流后，同状态不重复；新增 purpose 变化只追加 purpose=refine。
-  gs11Holder.current = gs11Holder.current.concat([{ type: 'user/message', data: gs11Notice }])
-  const gs12Repeat = await gsStep(gs11Main)
-  checkTrue('GS12 通知写入会话事件后同状态不再重复', gs12Repeat.messages.length === 1 && gs12Repeat.messages[0] === gsOriginal && gsNextCalls === 2)
-  gs11Holder.current = gs11Holder.current.concat(purposeGateE('refine', 'gs12-2'))
-  const gs12Second = await gsStep(gs11Main)
-  checkTrue('GS12 后续 purpose 变化只追加 purpose=refine', gs12Second.messages.length === 2 && gs12Second.messages[0] === gsOriginal && gs12Second.messages[1]?.source?.kind === 'plugin:dsh-extra-plan' && gs12Second.messages[1]?.content?.length === 1 && gs12Second.messages[1]?.content?.[0]?.text === '闸门状态更新：purpose=refine' && gsNextCalls === 3)
+  // GS12：已接纳真人消息的 pre-step 注入复位提醒（上一窗口 route=plan → route=none），原 decision 消息顺序保留。
+  const gs12Result = await gsStep(gs11Main, [gsHuman])
+  const gs12Notice = gs12Result.messages[1]
+  checkTrue('GS12 已接纳真人消息的 pre-step 注入复位提醒且保留原 decision.messages 顺序', gs12Result.messages.length === 2 && gs12Result.messages[0] === gsHuman && gs12Notice?.role === 'user' && gs12Notice?.source?.kind === 'plugin:dsh-extra-plan' && gs12Notice?.content?.length === 1 && gs12Notice?.content?.[0]?.type === 'text' && gs12Notice?.content?.[0]?.text === '闸门状态更新：route=none' && gsNextCalls === 2)
 
-  // GS13：执行者子代理即使事件流含闸门结果也不追加 gate 状态通知。
+  // GS13：执行者子代理即使接纳真人消息也不追加闸门状态提醒。
   const gs13Holder = { current: [umE(), ...routeGateE('plan', 'gs13-1')] }
   const gs13Child = { ...childAgent('gs13-child', 'extra-plan-executor', () => gs13Holder.current), ctx: gsLeaseCtx(gs13Holder) }
-  const gs13Result = await gsStep(gs13Child)
-  checkTrue('GS13 执行者子代理 pre-step 不追加闸门状态通知', gs13Result.messages.length === 1 && gs13Result.messages[0] === gsOriginal && gs13Result.messages.every((message) => message?.source?.kind !== 'plugin:dsh-extra-plan') && gsNextCalls === 4)
+  const gs13Result = await gsStep(gs13Child, [gsHuman])
+  checkTrue('GS13 执行者子代理 pre-step 即使接纳真人消息也不追加闸门状态提醒', gs13Result.messages.length === 1 && gs13Result.messages[0] === gsHuman && gs13Result.messages.every((message) => message?.source?.kind !== 'plugin:dsh-extra-plan') && gsNextCalls === 3)
 
+  // GS14：已接纳真人消息与待派发探查者共存：先追加派发通知，再追加复位提醒，原真人消息在前。
   const gs14Holder = { current: [umE(), ...routeGateE('plan', 'gs14-old')] }
   const gs14Main = gsMainAgent('gs14-main', gs14Holder)
   const gs14Result = await gsStep(gs14Main, [gsHuman])
   const dispatchNotice = gs14Result.messages[1]
-  checkTrue('GS14 已接纳但未落盘的真人消息只挡旧闸门通知，派发通知照发', gs14Result.messages.length === 2 && gs14Result.messages[0] === gsHuman && dispatchNotice?.content?.[0]?.text === '探查者(gs-prober) 提供方:gs-provider 模型:gs-model 推理等级:默认')
+  const gs14GateNotice = gs14Result.messages[2]
+  checkTrue('GS14 已接纳真人消息的 pre-step 顺序为真人消息、派发通知、复位提醒', gs14Result.messages.length === 3 && gs14Result.messages[0] === gsHuman && dispatchNotice?.source?.kind === 'plugin:dsh-extra-plan' && dispatchNotice?.content?.[0]?.text === '探查者(gs-prober) 提供方:gs-provider 模型:gs-model 推理等级:默认' && gs14GateNotice?.role === 'user' && gs14GateNotice?.source?.kind === 'plugin:dsh-extra-plan' && gs14GateNotice?.content?.[0]?.text === '闸门状态更新：route=none')
   checkTrue('GS14 入口两项既有观察加通知共用一次观察，租约各释放一次', gs14Holder.observed === 3 && gs14Holder.disposed === 3)
-  gs14Holder.current = gs14Holder.current.concat([{ type: 'user/message', data: gsHuman }, { type: 'user/message', data: dispatchNotice }], routeGateE('main', 'gs14-new'))
-  const gs15Result = await gsStep(gs14Main, [])
-  checkTrue('GS15 进入新状态窗口后，新闸门结果正常通知且不重发派发', gs15Result.messages.length === 1 && gs15Result.messages[0]?.content?.[0]?.text === '闸门状态更新：route=main')
+
+  // GS15：上一窗口为初始态时，即使接纳真人消息也不注入。
+  const gs15Holder = { current: [umE()] }
+  const gs15Main = gsMainAgent('gs15-main', gs15Holder)
+  const gs15Result = await gsStep(gs15Main, [gsHuman])
+  checkTrue('GS15 上一窗口为初始态时不注入复位提醒', gs15Result.messages.length === 1 && gs15Result.messages[0] === gsHuman && gs15Result.messages.every((message) => message?.source?.kind !== 'plugin:dsh-extra-plan') && gsNextCalls === 5)
+  checkTrue('GS15 租约每次 pre-step 观察一次并释放一次', gs15Holder.observed === 3 && gs15Holder.disposed === 3)
+
+  // GS15b：拟议消息含真人但最终接纳批次只有插件消息时，按最终接纳为准，不注入复位提醒。
+  const gs15bHolder = { current: [umE(), ...routeGateE('plan', 'gs15b-1')] }
+  const gs15bResult = await gsStep(gsMainAgent('gs15b-main', gs15bHolder), [gsPlugin], [gsHuman, gsPlugin])
+  checkTrue('GS15b 拟议含真人但最终接纳批次只有插件消息时不注入复位提醒', gs15bResult.messages.length === 1 && gs15bResult.messages[0] === gsPlugin && !gs15bResult.messages.some((message) => String(message?.content?.[0]?.text ?? '').startsWith('闸门状态更新：')) && gsNextCalls === 6)
+
+  // GS16：幂等：同轮工具调用后的 pre-step 不重复注入；新窗口闸门结果不注入；下一条真人消息只按新窗口末态出一条提醒。
   const gs16Holder = { current: [umE(), ...routeGateE('plan', 'gs16-1')] }
-  const gs16Result = await gsStep(gsMainAgent('gs16-main', gs16Holder), [gsPlugin], [gsHuman, gsPlugin])
-  checkTrue('GS16 下游未接纳真人消息且批中只有插件消息，不挡原闸门状态', gs16Result.messages.length === 2 && gs16Result.messages[0] === gsPlugin && gs16Result.messages[1]?.content?.[0]?.text === '闸门状态更新：route=plan')
+  const gs16Main = gsMainAgent('gs16-main', gs16Holder)
+  const gs16First = await gsStep(gs16Main, [gsHuman])
+  const gs16FirstNotice = gs16First.messages[1]
+  gs16Holder.current = gs16Holder.current.concat([{ type: 'user/message', data: gsHuman }, { type: 'user/message', data: gs16FirstNotice }])
+  const gs16AfterTool = await gsStep(gs16Main, [gsOriginal])
+  gs16Holder.current = gs16Holder.current.concat(routeGateE('main', 'gs16-2'))
+  const gs16NewWindow = await gsStep(gs16Main, [gsOriginal])
+  const gs16Second = await gsStep(gs16Main, [gsHuman])
+  checkTrue('GS16 同轮工具调用后的 pre-step 不重复注入，新窗口闸门结果不注入', gs16First.messages.length === 2 && gs16FirstNotice?.content?.[0]?.text === '闸门状态更新：route=none' && gs16AfterTool.messages.length === 1 && gs16AfterTool.messages[0] === gsOriginal && gs16NewWindow.messages.length === 1 && gs16NewWindow.messages[0] === gsOriginal && gsNextCalls === 10)
+  checkTrue('GS16 下一条真人消息只注入一条按新窗口末态计算的复位提醒且不累加', gs16Second.messages.length === 2 && gs16Second.messages[0] === gsHuman && gs16Second.messages[1]?.source?.kind === 'plugin:dsh-extra-plan' && gs16Second.messages[1]?.content?.[0]?.text === '闸门状态更新：route=none' && gs16Second.messages.filter((message) => message?.source?.kind === 'plugin:dsh-extra-plan').length === 1 && gsNextCalls === 10)
+  checkTrue('GS16 租约观察与释放次数按 pre-step 次数计数', gs16Holder.observed === 12 && gs16Holder.disposed === 12)
 }
 
 // P4-3：两个 session 同 rootCallId 各自 cap 内 allow、cap+1 次 deny（cap = DEFAULT_EXPLORE_BUDGET；计数按 session 隔离）

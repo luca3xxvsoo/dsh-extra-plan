@@ -6,9 +6,9 @@
 
 `dsh-extra-plan` 是 dsh 的按需规划预设：AI 先只读理解，经一道 route 闸门（可多次出现，`purpose` 与 `clarify` 是同一工具的另两个分支）完成路由、目的与澄清确认后执行；`save_plan` 是受限的方案/验收双文件写例外。当前声明支持范围为 dsh 四版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`（精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 是版本真源，`schemastery` peer 为 `~3.20.0`。历史版本见[宿主耦合历史归档](ai-宿主耦合历史归档.md)。当前版本实测状态、证据等级与待核实项统一见[ai-宿主耦合台账](ai-宿主耦合台账.md)；局部静态/隔离证据不等于完整矩阵或生产实测，未执行项保持 `NOT-RUN`。生产及真实交互仍单独标记 HUMAN。
 
-根与角色口径：维护 W 取可信源树布局，不取 `process.cwd`、插件安装根或普通文件 `dirname`；部署/会话 W 取保存方案的 `session.header.cwd`，部署脚本仍把工件、fixture、报告等写在 W，不是只能访问 H。H 仅由真实 Host context/精确能力或测试显式 `--host-root` 与精确目标授权；`DSH_HOME`/`DSH_PROFILE`/`SESSION_ID` 的存在不授根，`DSH_INSTALL_ROOT`+host-preload 只授只读代码根，扩展名也不代表授权。标准 Web 由可信 `profileContext.name`/`startedBundles` 识别，不适用返回 `not-applicable`，不误启动跨 profile；缺根、Other、非法/冲突来源均在 IO 前拒绝，H/W 重叠按用途分类，隔离 fixture 不等于实机。
+根与角色口径：维护 W 取可信源树布局，不取 `process.cwd`、插件安装根或普通文件 `dirname`；部署/会话 W 取保存方案的 `session.header.cwd`，部署脚本仍把工件、fixture、报告等写在 W，不是只能访问 H。H 仅由真实 Host context/精确能力或测试显式 `--host-root` 与精确目标授权；`DSH_HOME`/`DSH_PROFILE`/`SESSION_ID` 的存在不授根，`DSH_INSTALL_ROOT`+host-preload 只授只读依赖前缀（须能解析 `node_modules/@deepseek-ai/*`，不是 `…/@deepseek-ai/dsh` 应用包根），扩展名也不代表授权。标准 Web 由可信 `profileContext.name`/`startedBundles` 识别，不适用返回 `not-applicable`，不误启动跨 profile；缺根、Other、非法/冲突来源均在 IO 前拒绝，H/W 重叠按用途分类，隔离 fixture 不等于实机。
 
-- `save_probe` 的路径引用不限授权根：绝对路径只核实真实存在、可读与文件类型，相对路径按工作区解析；`installRoot` 作为只读能力注册、不授写权限，注册条件与形态见 [ai-机制设计](ai-机制设计.md) 双根合同 B1a。它与既有「`DSH_INSTALL_ROOT`+host-preload 只授只读代码根、不是数据 H」同口径。
+- `save_probe` 的路径引用不限授权根：绝对路径只核实真实存在、可读与文件类型，相对路径按工作区解析；`installRoot` 作为只读能力注册、不授写权限，注册条件与形态见 [ai-机制设计](ai-机制设计.md) 双根合同 B1a。它与既有「`DSH_INSTALL_ROOT`+host-preload 只授只读依赖前缀、不是数据 H」同口径。
 
 高层闭环：主会话按复杂度自行只读探查或委派探查者，有多个独立方向时可并行。只读需求直接答复；涉及改动时，由用户通过 route 选择主会话直行、委派执行者、交规划者分析或不同意。规划路线按需确认目的和澄清，落盘方案/验收后再选路线；委派执行后由验收者复核，生产部署与实测由用户完成。已有方案直接确认 route，不预设执行路线。
 

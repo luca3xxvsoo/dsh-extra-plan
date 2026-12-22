@@ -50,9 +50,8 @@ const { interpolate } = await import('@deepseek-ai/cordis-plugin-loader')
 const plannerBudget = await import('../../lib/planner-budget.js')
 const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
 const plugin = await import(pathToFileURL(PLUGIN_PATH).href)
-const { FREE_TOOLS, deriveFlowStateChanges } = await import('../../lib/gate-decisions.js')
+const { FREE_TOOLS, deriveFlowStateChanges, eventDtosOf } = await import('../../lib/gate-decisions.js')
 const { gateStateNoticeTextsForEvents, gateStateNoticeMessage } = await import('../../lib/gate-state-notice.js')
-const { eventDtosOf } = await import('../../lib/session-event-dtos.js')
 const { Config: SETTINGS_CONFIG } = await import('../../lib/settings.js')
 import { createRunCodeStatic, parseStaticLiteral } from '../../lib/run-code-static.js'
 import * as runCodeScanner from '../../lib/run-code-scanner.js'
@@ -8131,11 +8130,12 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
 }
 
 
-// ── GS 系列:闸门状态增量注入(deriveFlowStateChanges / gateStateNoticeTextsForEvents / gateStateNoticeMessage) ──
-// 口径:按事件顺序只记录状态确有变化的 gate 结果;每个未通知结果各一条文本,同结果多字段合并,
-// 字段按 route、purpose、clarified 顺序并用『、』分隔;取消不设特例,不写 cancelled 或已清空文案;
-// 去重以持久化到事件流中的本插件通知消息为界,不依赖内部计数。
+// ── GS 系列:闸门状态重置提醒(deriveFlowStateResetChange / deriveFlowStateChanges / gateStateNoticeTextsForEvents / gateStateNoticeMessage) ──
+// 口径:真人新消息开启新状态窗,上一窗口末态复位为初始态(route=none、purpose=none、clarified=false);
+// 提醒只列实际变化字段,按 route、purpose、clarified 顺序合并为一条文本,上一窗口已为初始态时不注入;
+// deriveFlowStateChanges 的逐结果差量单测保留并带『逐结果差量』标签,与通知口径区分。
 const GS_PREFIX = '闸门状态更新：'
+const GS_INITIAL_TEXT = GS_PREFIX + 'route=none、purpose=none、clarified=false'
 const gsChangesOf = (events) => deriveFlowStateChanges(events, gateRuntime)
 const gsTextsOf = (events) => gateStateNoticeTextsForEvents(events, gateRuntime)
 const gsFullStateEvents = (prefix) => [
@@ -8147,74 +8147,71 @@ const gsFullStateEvents = (prefix) => [
 {
   const events = [um(), ...gateEvents('gs1-1', routePayload('plan'))]
   const changes = gsChangesOf(events)
-  check('GS1 初次 route=plan 只报 route', gsTextsOf(events), [GS_PREFIX + 'route=plan'])
-  check('GS1b 状态差量只含 route 且 resultIndex 指向结果事件', { count: changes.length, fields: changes.map((change) => change.changedFields), resultIndex: changes.map((change) => change.resultIndex), after: changes.map((change) => change.after) }, { count: 1, fields: [['route']], resultIndex: [2], after: [{ route: 'plan', purpose: 'none', clarified: false }] })
+  check('GS1 上一窗口末态 route=plan 的复位提醒只报 route', gsTextsOf(events), [GS_PREFIX + 'route=none'])
+  check('GS1b 逐结果差量：状态差量只含 route 且 resultIndex 指向结果事件', { count: changes.length, fields: changes.map((change) => change.changedFields), resultIndex: changes.map((change) => change.resultIndex), after: changes.map((change) => change.after) }, { count: 1, fields: [['route']], resultIndex: [2], after: [{ route: 'plan', purpose: 'none', clarified: false }] })
 }
 {
   const events = [um(), ...gateEvents('gs2-1', routePayload('plan')), ...gateEvents('gs2-2', purposePayload('refine'))]
-  check('GS2 后续 purpose 只报 purpose', gsTextsOf(events), [GS_PREFIX + 'route=plan', GS_PREFIX + 'purpose=refine'])
+  check('GS2 上一窗口末态 route=plan、purpose=refine 的复位提醒合并一条', gsTextsOf(events), [GS_PREFIX + 'route=none、purpose=none'])
 }
 {
   const events = [um(), ...gateEvents('gs3-1', routePayload('plan')), ...gateEvents('gs3-2', purposePayload('refine')), ...gateEvents('gs3-3', clarifyPayload())]
-  check('GS3 后续 clarified 只报 clarified', gsTextsOf(events), [GS_PREFIX + 'route=plan', GS_PREFIX + 'purpose=refine', GS_PREFIX + 'clarified=true'])
-  check('GS3b clarified 结果只记录 clarified 字段', gsChangesOf(events)[2].changedFields, ['clarified'])
+  check('GS3 完整阶段态复位提醒合并三项', gsTextsOf(events), [GS_INITIAL_TEXT])
+  check('GS3b 逐结果差量：clarified 结果只记录 clarified 字段', gsChangesOf(events)[2].changedFields, ['clarified'])
 }
 for (const route of ['main', 'executor', 'none']) {
   const events = gsFullStateEvents('gs4-' + route).concat(gateEvents('gs4-' + route + '-switch', routePayload(route)))
   const changes = gsChangesOf(events)
   const last = changes[changes.length - 1]
-  const texts = gsTextsOf(events)
-  check('GS4 route 由 plan 全阶段态改为 ' + route + '：单条变化含三项（隐式复位 purpose/clarified）', { fields: last.changedFields, after: last.after, outcome: last.outcome }, { fields: ['route', 'purpose', 'clarified'], after: { route, purpose: 'none', clarified: false }, outcome: 'answered' })
-  check('GS4 route→' + route + ' 合并文本整条', texts[texts.length - 1], GS_PREFIX + 'route=' + route + '、purpose=none、clarified=false')
+  check('GS4 逐结果差量：route 由 plan 全阶段态改为 ' + route + ' 时单条变化含三项（隐式复位 purpose/clarified）', { fields: last.changedFields, after: last.after, outcome: last.outcome }, { fields: ['route', 'purpose', 'clarified'], after: { route, purpose: 'none', clarified: false }, outcome: 'answered' })
+  check('GS4 route→' + route + ' 的复位提醒只看上一窗口末态', gsTextsOf(events), route === 'none' ? [] : [GS_PREFIX + 'route=none'])
 }
 {
   // 隐式复位:重选 plan 时 route 不变,只报告被阶段态清理影响的 purpose 与 clarified。
   const events = gsFullStateEvents('gs4-reset').concat(gateEvents('gs4-reset-switch', routePayload('plan')))
   const changes = gsChangesOf(events)
   const last = changes[changes.length - 1]
-  check('GS4e 重选 plan 隐式复位 purpose/clarified 且不报告未变化的 route', { fields: last.changedFields, after: last.after }, { fields: ['purpose', 'clarified'], after: { route: 'plan', purpose: 'none', clarified: false } })
-  const texts = gsTextsOf(events)
-  check('GS4e 隐式复位文本不含未变化的 route', texts[texts.length - 1], GS_PREFIX + 'purpose=none、clarified=false')
+  check('GS4e 逐结果差量：重选 plan 隐式复位 purpose/clarified 且不报告未变化的 route', { fields: last.changedFields, after: last.after }, { fields: ['purpose', 'clarified'], after: { route: 'plan', purpose: 'none', clarified: false } })
+  check('GS4e 复位提醒按上一窗口末态只报 route', gsTextsOf(events), [GS_PREFIX + 'route=none'])
 }
 {
   const noChange = [um(), ...gateEvents('gs5-none', purposePayload('refine'))]
   const skipped = [um(), ...gateEvents('gs5-skip', routeSkippedPayload())]
   const channelError = [um(), ...gateEvents('gs5-channel', routeFailedPayload('channel-error', 'NO_PROVIDER'))]
   const cancelledEmpty = [um(), ...gateEvents('gs5-cancel-empty', routeFailedPayload('cancelled'))]
-  check('GS5 无变化不注入', gsTextsOf(noChange), [])
-  check('GS5 skipped 不注入', gsTextsOf(skipped), [])
-  check('GS5 channel-error 不注入', gsTextsOf(channelError), [])
-  check('GS5 三项原本全空的取消不注入', gsTextsOf(cancelledEmpty), [])
+  check('GS5 上一窗口无状态变化时不注入', gsTextsOf(noChange), [])
+  check('GS5 上一窗口 skipped 不注入', gsTextsOf(skipped), [])
+  check('GS5 上一窗口 channel-error 不注入', gsTextsOf(channelError), [])
+  check('GS5 上一窗口三项原本全空的取消不注入', gsTextsOf(cancelledEmpty), [])
   check('GS5 以上四类均无状态差量记录', [noChange, skipped, channelError, cancelledEmpty].map((events) => gsChangesOf(events).length), [0, 0, 0, 0])
   const repeated = [um(), ...gateEvents('gs5-1', routePayload('main')), ...gateEvents('gs5-2', routePayload('main'))]
-  check('GS5 同态复答只记录首次变化、不再注入新文本', { count: gsChangesOf(repeated).length, firstResultIndex: gsChangesOf(repeated)[0].resultIndex, texts: gsTextsOf(repeated) }, { count: 1, firstResultIndex: 2, texts: [GS_PREFIX + 'route=main'] })
+  check('GS5 逐结果差量：同态复答只记录首次变化；复位提醒按末态一条', { count: gsChangesOf(repeated).length, firstResultIndex: gsChangesOf(repeated)[0].resultIndex, texts: gsTextsOf(repeated) }, { count: 1, firstResultIndex: 2, texts: [GS_PREFIX + 'route=none'] })
 }
 {
-  const events = gsFullStateEvents('gs6').concat(gateEvents('gs6-switch', routePayload('main')))
+  const fullState = gsFullStateEvents('gs6')
+  check('GS6 复位提醒把多项复位合并一条且按 route、purpose、clarified 顺序用『、』分隔', gsTextsOf(fullState), [GS_INITIAL_TEXT])
+  const events = fullState.concat(gateEvents('gs6-switch', routePayload('main')))
   const changes = gsChangesOf(events)
-  const switchTexts = gsTextsOf(events).filter((text) => text.includes('route=main'))
-  check('GS6 同结果多字段合并一条且按 route、purpose、clarified 顺序用『、』分隔', switchTexts, [GS_PREFIX + 'route=main、purpose=none、clarified=false'])
-  check('GS6b 合并结果 changedFields 固定字段顺序', changes[changes.length - 1].changedFields, ['route', 'purpose', 'clarified'])
+  check('GS6b 逐结果差量：合并结果 changedFields 固定字段顺序', changes[changes.length - 1].changedFields, ['route', 'purpose', 'clarified'])
+  check('GS6c 复位提醒按上一窗口末态只报 route', gsTextsOf(events), [GS_PREFIX + 'route=none'])
 }
 {
   const events = gsFullStateEvents('gs7').concat(gateEvents('gs7-cancel', routeFailedPayload('cancelled')))
   const changes = gsChangesOf(events)
   const texts = gsTextsOf(events)
   const lastChange = changes[changes.length - 1]
-  check('GS7 有效取消一次清空三项合并一条', texts[texts.length - 1], GS_PREFIX + 'route=none、purpose=none、clarified=false')
-  check('GS7b 取消差量含三项且 before 为完整阶段态', { fields: lastChange.changedFields, outcome: lastChange.outcome, before: lastChange.before }, { fields: ['route', 'purpose', 'clarified'], outcome: 'cancelled', before: { route: 'plan', purpose: 'refine', clarified: true } })
-  checkTrue('GS7c 取消不设特例：无 cancelled/已清空文案', texts.length === 4 && texts.every((text) => !text.includes('cancelled') && !text.includes('已清空')))
+  check('GS7 上一窗口以取消回到初始态时不注入复位提醒', texts, [])
+  check('GS7b 逐结果差量：取消差量含三项且 before 为完整阶段态', { fields: lastChange.changedFields, outcome: lastChange.outcome, before: lastChange.before }, { fields: ['route', 'purpose', 'clarified'], outcome: 'cancelled', before: { route: 'plan', purpose: 'refine', clarified: true } })
+  checkTrue('GS7c 复位提醒不生成 cancelled/已清空文案', texts.every((text) => !text.includes('cancelled') && !text.includes('已清空')))
 }
 {
   const base = [um(), ...gateEvents('gs8-1', routePayload('plan'))]
   const firstTexts = gsTextsOf(base)
+  check('GS8 上一窗口末态 route=plan 的复位提醒可用于持久化事件', firstTexts, [GS_PREFIX + 'route=none'])
   const notified = base.concat([{ type: 'user/message', data: gateStateNoticeMessage(firstTexts[0]) }])
-  check('GS8 首次通知文本可用于持久化事件', firstTexts, [GS_PREFIX + 'route=plan'])
-  check('GS8 写入本插件通知事件后同状态不重复', gsTextsOf(notified), [])
-  const withNewChange = notified.concat(gateEvents('gs8-2', purposePayload('refine')))
-  check('GS8 通知后新变化仍只输出新字段', gsTextsOf(withNewChange), [GS_PREFIX + 'purpose=refine'])
-  const again = withNewChange.concat([{ type: 'user/message', data: gateStateNoticeMessage(gsTextsOf(withNewChange)[0]) }])
-  check('GS8 再次持久化后继续不重复', gsTextsOf(again), [])
+  check('GS8 本插件通知事件不是真人消息,不开启新状态窗,提醒不变', gsTextsOf(notified), [GS_PREFIX + 'route=none'])
+  const afterHuman = notified.concat([um()])
+  check('GS8 新真人消息开启新状态窗后不再按旧窗口末态提醒', gsTextsOf(afterHuman), [])
 }
 {
   const message = gateStateNoticeMessage(GS_PREFIX + 'route=plan')
@@ -8223,8 +8220,8 @@ for (const route of ['main', 'executor', 'none']) {
 {
   const events = [um(), ...ptcGateEvents('gs10-1', routePayload('plan'))]
   const changes = gsChangesOf(events)
-  check('GS10 run_code 嵌套闸门结果也被转为文本', gsTextsOf(events), [GS_PREFIX + 'route=plan'])
-  check('GS10b run_code 嵌套结果差量指向嵌套结果事件', { count: changes.length, resultIndex: changes[0].resultIndex, fields: changes[0].changedFields, after: changes[0].after }, { count: 1, resultIndex: 2, fields: ['route'], after: { route: 'plan', purpose: 'none', clarified: false } })
+  check('GS10 run_code 嵌套闸门结果参与上一窗口末态', gsTextsOf(events), [GS_PREFIX + 'route=none'])
+  check('GS10b 逐结果差量：run_code 嵌套结果差量指向嵌套结果事件', { count: changes.length, resultIndex: changes[0].resultIndex, fields: changes[0].changedFields, after: changes[0].after }, { count: 1, resultIndex: 2, fields: ['route'], after: { route: 'plan', purpose: 'none', clarified: false } })
 }
 
 // ── SD 系列:共享事件 DTO 归一化(两形态入参、按原始数组引用缓存、输入不改) ──
