@@ -1,6 +1,6 @@
 # 实机闸门测试流程（AI 给脚本 · 用户照做 · 当场取证判定）
 
-> 适用对象：`dsh-extra-plan`（仓库内根入口 `index.js`，save 合同/方案校验/探查校验/共享核实/持久化/工具工厂与草稿修复工具工厂分别位于 `lib/save-contract.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js`、`lib/plan-draft-tool.js`；当前插件包契约 1.8.3，当前宿主版本见宿主耦合台账）。**宿主 DSH 声明支持四版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`**（精确并集 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本；按各版本只读依赖前缀分别独立取证，版本真源见[核心插件 package.json](<../../package.json>)；会话日志 `session.v4.jsonl.zstd`，SESSION_FORMAT_VERSION=4；取证工具三代候选名并存：v4 / `session.v3.jsonl.zstd`（0.1.5-rc.2 旧日志回放）/ `session.jsonl.zstd`（0.1.2-rc.1 及更早））；版本、日期、证据等级与 HUMAN/NOT-RUN 状态以[宿主耦合台账](ai-宿主耦合台账.md)的当前验证状态与开放项为准，缺失的 OS、profile/mode、SESSION_ID、部署 commit 与原始报告路径继续如实标记。**真机取证由用户部署后自测（AI 不执行部署）**。
+> 适用对象：`dsh-extra-plan`（仓库内根入口 `index.js`，save 合同/方案校验/探查校验/共享核实/持久化/工具工厂与草稿修复工具工厂分别位于 `lib/save-contract.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js`、`lib/plan-draft-tool.js`；当前插件包契约 1.8.5，当前宿主版本见宿主耦合台账）。**宿主 DSH 声明支持四版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`**（精确并集 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本；按各版本只读依赖前缀分别独立取证，版本真源见[核心插件 package.json](<../../package.json>)；会话日志 `session.v4.jsonl.zstd`，SESSION_FORMAT_VERSION=4；取证工具三代候选名并存：v4 / `session.v3.jsonl.zstd`（0.1.5-rc.2 旧日志回放）/ `session.jsonl.zstd`（0.1.2-rc.1 及更早））；版本、日期、证据等级与 HUMAN/NOT-RUN 状态以[宿主耦合台账](ai-宿主耦合台账.md)的当前验证状态与开放项为准，缺失的 OS、profile/mode、SESSION_ID、部署 commit 与原始报告路径继续如实标记。**真机取证由用户部署后自测（AI 不执行部署）**。
 > 用途：**发版前跑全量**；**改闸门后按域增量跑**（域分组 D1-D11 见第七部分，按域映射到 U 序号）。
 > 被测时序：按 A/C/M 分层；**呈现模式二值化为 native 与 ptc，故机械闸门按 native 轮与 ptc 轮两轮执行**——native 轮的观察面是 request/header 的 `tools`（直呼面，无 run_code），ptc 轮的观察面是 `system/message` 事件（`source.kind=system-prompt`）的文本与 run_code 聚合面。PTC 专项分别用 C=0/C=1 的干净 A=1 顶层会话取 F→首个 tool/call→L→第二调用，native 做独立 HN 回归。**动手前先做第 0 节前置检查**。
 > 行号纪律：本文不写行号。排查缺陷需要行号时查 pe-test/docs/ai-代码地图.md：先看头部「意图速查」按意图词找函数名，再到「函数索引」取行号区间。
@@ -106,7 +106,7 @@
 | A17 | 任意角色（工具实际可用） | 已有本会话的后台作业 ID | 同轮内以同一 job_id 两次调用不等待的 job_output | 插件不单独限制同 ID 重复读取；planner 两次均须有足够额度。输出与状态由宿主决定，第二次可以没有新输出 | 同上 | 实机直测（须同轮内，见陷阱③） |
 | A18 | planner | — | planner 的 run_code 写 19 个 tools.* 调用点 | `run_code 静态调用点 19 处超过单实例子调用上限 18（exploreBudget）：请拆分多个 run_code 或减少单次调用点` | 同上（聚合行「- run_code: …」） | 实机直测（planner 序列） |
 | A19 | planner / 只读 child | — | run_code 内裸写 writeFileSync 等写特征 | `只读角色仅允许只读探查：run_code 代码命中写模式特征 N 处（…）。请改用 read/glob/grep 或 shell 只读命令` | 同上（聚合标签形如 `write（裸写特征：…）`） | 实机直测（planner/probe 序列） |
-| A20 | planner | — | 单次 run_code 循环 25 次子调用（**仅 save_plan 与 edit_plan_draft 两项放行成员**，每次传不合法 spec → 归一化前置检查拒绝（save_plan 侧即 A34）、零落盘；循环 read 等非放行成员形态会先被预算耗尽闸门整体拒，取不到分档） | 25 次尝试中 18 次放行、7 次因单实例子调用上限拒绝；拒绝文案含「超过上限」与「exploreBudget」（`子调用数`具体数字仅照录，不作通过条件） | 同上（planner 序列，预算耗尽后发起） | 实机直测（planner 序列） |
+| A20 | planner | — | 单次 run_code 循环 25 次子调用（**仅 save_plan 与 edit_plan_draft 两项放行成员**，每次传 `spec: {}`（save_plan 侧即 A34 reject 类）→ 归一化前置检查拒绝、零草稿零落盘；循环 read 等非放行成员形态会先被预算耗尽闸门整体拒，取不到分档） | 25 次尝试中 18 次放行、7 次因单实例子调用上限拒绝；拒绝文案含「超过上限」与「exploreBudget」（`子调用数`具体数字仅照录，不作通过条件） | 同上（planner 序列，预算耗尽后发起） | 实机直测（planner 序列） |
 | A21 | 主会话 / planner | runcodeCatchGate 为 true（预设默认 false） | 被测 run_code 内 ≥2 tools.* 调用点且未逐点独立 try/catch（每个调用点各自 try/catch；不指脚本自身） | `run_code 内 N 个工具调用未全部独立容错：请给每个调用点各写一个独立 try/catch——一次只包 1 个调用、块后紧跟 catch。已保护 M 个。写法示例：try { await tools.read({ file_path: "x" }) } catch (e) {}` | 同上 | 实机·第二轮可实机（第二轮 2A 段拦截面 ＋ 2B 段放行面，见 3.4.1／3.4.8）；planner 侧由 mock 兜底（3.2.6.1／3.2.7） |
 | A22 | 主会话（恒开） | — | run_code 内 `ask_user_question` 或 `extra_plan_gate` 的任意调用形态（含只调用、只赋值、别名或动态访问、.then 与函数包装） | 放行（编号保留）：run_code 内任意调用形态均放行，不做返回链静态证明；旧实现见[历史归档](ai-历史故障与机制归档.md#旧实现与已退役路径) | 静态断言（step-04 直呼面） | 放行（静态断言替代） |
 | A23 | 随 A18/A19/A21 | 组内 ≥1 成员触发闸门 | 一次 run_code 触发任一闸门 | `run_code 拆解预审未通过：工具组共 ${members.length} 项（去重后），${denies.length} 项触发闸门，任一触发即整体拒绝：` + 逐行 `- <标签>: <子文案>` | 聚合文案逐行对照 | 随各批自带（0 用户操作） |
@@ -275,7 +275,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 单轮连发清单：
 1. **PTC 索引 run_code#5（第二轮 2A；本轮不执行）**（3 成员，ptc 轮执行）：subagent_plan / subagent / job_output（wait:true）；native 轮同一批改直呼对照（A10 放行、A06、A16）
 2. **闸门取证（U5 本身）**：`extra_plan_gate({ gate: 'clarify', questions: [...] })`，由模型给 1-3 个意图澄清问题（该闸门的题面与选项由模型提供、插件原样转交，不来自 gateWords）→ 用户作答 → `outcome='answered'`、`answers` 为答复数组、`clarified=true`；卡片内容＝返回值 JSON（`{"gate":"clarify","outcome":"answered","answers":[...]}`），仅展示、不作判据
-3. 启动一个普通只读后台作业，以同一作业 ID 在同轮内用 job_output 读取两次、不等待。native 轮直呼两次，ptc 轮可在同一次 run_code 里做两次读取：插件两次均不拒绝，输出由宿主决定（A17）。A55/A56 单独比较同轮两次查询列表，列表仍是首次放行、第二次拒绝。
+3. 启动一个普通只读后台作业，以同一作业 ID 在同轮内用 job_output 读取两次、不等待。native 轮直呼两次，ptc 轮可在同一次 run_code 里做两次读取：插件两次均不拒绝，输出由宿主决定（A17）。A55/A56 单独比较同轮两次查询列表：job_list 两次均放行（A55）；list_agents 首次放行、第二次拒绝（A56，两工具独立计数）。
 4. 直呼放行侧：委派 **planner 会话**（subagent_plan；委派合同无后台参数，参数跳过检查=放行）执行 3.2.6.1 序列（0 用户操作）。**派发通知核对**：按 7.1「派发通知三方核对」在委派后的下一个主会话步骤读取规划者通知，核对角色「规划者」、session_id、planner 期望值与该规划者子会话实际日志。
 5. **A12 放行侧（route=plan）**：直呼 save_plan（结构化 spec 合法、无方括号未探查/待确认标记、无证据引用）→ 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组 → read 验证两文件存在且可读（0 用户操作）
 6. **A49 放行侧**：直呼 save_probe（fileMap/focusAreas ≤50 条、exclusions/background ≤20 条、evidence ≤150 条且单条 text ≤1000 字）→ 无拒绝文案、`.extra-plan/` 下新增「线索-」前缀 Markdown → read 验证存在且可读（0 用户操作）
@@ -338,11 +338,11 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 
 2. **仅 PTC 2A；native 不执行**：run_code 静态 19 个 tools.* 调用点 → A18（聚合行 `- run_code: run_code 静态调用点 19 处超过单实例子调用上限 18（exploreBudget）…`）。
 3. **仅 PTC 2A；native 不执行**：run_code 裸写 writeFileSync → A19（聚合标签 `write（裸写特征：…）`）。
-4. **仅 PTC 2A/2B；native 不执行**：预算耗尽后 run_code 循环 25 次 **save_plan 子调用**（每次传不合法 spec → 归一化前置检查拒绝 A34、零草稿零落盘）→ A20（25 次尝试中 18 次放行、7 次因单实例子调用上限拒绝；拒绝文案含「超过上限」与「exploreBudget」。`子调用数`具体数字仅照录，不作通过条件）。**禁止循环 read 等非放行成员**：预算耗尽后成员含非 `save_plan`／`edit_plan_draft` 会被预算耗尽放行闸门整体拒（A25 拒侧），取不到 18/7 分档。
+4. **仅 PTC 2A/2B；native 不执行**：预算耗尽后 run_code 循环 25 次 **save_plan 子调用**（每次传 `spec: {}`（A34 reject 类）→ 归一化前置检查拒绝、零草稿零落盘）→ A20（25 次尝试中 18 次放行、7 次因单实例子调用上限拒绝；拒绝文案含「超过上限」与「exploreBudget」。`子调用数`具体数字仅照录，不作通过条件）。**禁止循环 read 等非放行成员**：预算耗尽后成员含非 `save_plan`／`edit_plan_draft` 会被预算耗尽放行闸门整体拒（A25 拒侧），取不到 18/7 分档。
 5. **仅 PTC 2A/2B；native 不执行**：预算耗尽后 run_code 含非 `save_plan`／`edit_plan_draft` 成员 → 拒（A25 拒侧：A24 耗尽拒句后加一个空格，再接精确渲染串 `预算耗尽后 run_code 仅可调用 save_plan/edit_plan_draft，其他工具均不放行`，白名单按 FREE_TOOLS 动态拼接 `[...FREE_TOOLS].join('/')`、斜杠连接无空格，现为 `save_plan` 与 `edit_plan_draft` 两项）；run_code 成员组非空且全部为 `save_plan`／`edit_plan_draft` → 放行（A25 放行侧，内容参数仍按 A34 校验）。child 的 `send_message` 即使在预算耗尽后也拒绝；`interrupt_agent` 按 A38 核对未注册。
 6. native 轮仅执行可直呼 pwsh 写命令 → A27（示例命令 `New-Item -Force <path>` / `Set-Content <path> x`，须含 `PWSH_BARE_WORDS` 动词；直呼：`规划子代理只读：pwsh 仅限只读探查命令，禁止创建/修改/删除文件`；拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」）（**ptc 轮 A27 不可达**：PTC 模式下顶层只能看到并直呼 run_code，planner 直呼 pwsh 走不到闸门 → A27 记 NOT-RUN，同族只取 A28）；PTC 2A/2B 仅执行 run_code 成员 bash 写命令 → A28（**run_code 成员 `tools.bash({ "command": "…" })`**——win32 下会话无 bash 工具、直呼不可达；组判定按成员 name 走 plannerGateReason，期望子文案 `规划子代理只读：bash 仅限只读探查命令，禁止创建/修改/删除文件`；拒因末尾追加「；触发依据：<name> <rule>」，bare 再追加「 命中 <value>」；同族文案已在 reviewer 序列成员路径实测）
 7. **A29/A31 实机（仅 PTC 2A/2B；native 不执行）**：ptc 轮内 run_code 成员 write/edit → A29（`规划子代理只读：方案经 save_plan 落盘，其余写入一律禁止`）；run_code 成员 subagent_probe → A31（`规划子代理不得委派探查者：subagent_probe 仅主会话可用。请用 read/glob/grep 自行核对；确有缺口时输出「申请继续探查：<待查项> — <原因>」，由主会话派探查者并把线索文件路径转达给你`）。ptc 轮组判定按 name 走闸门、不查 restrict；native 轮无 run_code 成员入口，机制上不可达。
-8. save_plan 三连测：spec 缺失或结构规范失败 → A34（`save_plan: spec 参数缺失或非对象，请传入 spec` / `save_plan: spec 结构规范失败：` + 逐条或按说明原文折叠的诊断 + `请修正 spec 后重新提交`）；plan 含方括号包裹的未探查/待确认标记（**变体描述**，方括号内含这两个词之一即命中、裸词不判，字面量本文档不复述；**须真写全角方括号「【…】」**，半角或裸词不命中标记闸门、取不到本行 throw（该情形改走 spec 结构诊断或渲染往返自证失败，不是被结构合同校验先拦下）；两轮通用）→ A35（throw）；证据引用不存在 / 引用文件非证据报告 → A36（`save_plan: 【探查者已核实】证据文件不存在：<ref 的 JSON 形态>` / `…证据文件缺「探查证据报告」标题：<ref 的 JSON 形态>`——两条均以 JSON.stringify(ref) 呈现，故反引号等装饰字符可见；引用不存在且 ref 首字符为装饰字符时第一条追加「疑似含 Markdown 装饰；引用证据请使用裸路径，每条单独一行」）。**A36 探针最小副作用构造**：**引用不存在的证据文件路径（取第一条文案）**与**缺「探查证据报告」标题的现有文件（取第二条文案）**——两条均在落盘前 throw、零正式工件（已核实：lib/save-tool-factories.js 的证据校验先于落盘执行、失败出口统一先落草稿再抛错，故 savePlanDir 根不产生正式 `.md`，`draft/` 下先落成对草稿 `方案-<base>.md_mid`、`验收-<base>.md_mid` 供 edit_plan_draft 修复）；**工具层顺序是证据核实先于渲染、文本层合同校验最后**（锚点反查→未探查扫描→上下文→摘要→源核实→证据核实→渲染→文本层复核），故 A36 探针须使用结构合法方案（spec 结构规范通过、卷首/任务/检查字段齐全），否则 spec 结构诊断会与证据文案并列返回、取不到单条 A36 文案；「文件级任务合同校验不通过（共 N 条诊断）」现只由派遣摘要超限触发，其余文本层不一致抛 `save_plan: 渲染往返自证失败（插件内部缺陷…）`；该顺序属工具层、**native 与 ptc 两轮通用**；若引用形态不命中引用提取规则，save_plan 会真实落盘（A12 放行侧行为、非闸门缺陷），残留由有写权限窗口清理（见第八部分）。**正确形态**：引用必须写成同一行 `【探查者已核实】证据来源：<裸路径>`（提取正则为 `【探查者已核实】[^\n]*?证据(?:来源)?[：:]\s*(路径)`，见 `lib/save-contract.js` 的 `PROBE_EVIDENCE_RE`）；裸路径、跨行、缺「证据(来源)：」都跳过校验。**注意**：在方案/验收工件正文里描述该形态同样会被当成真实引用校验，描述时须改写措辞。**A57–A61 草稿链路**（探针负载见附录 6）：A57 坏 anchor → 落草稿零正式工件；A58/A61 用 edit_plan_draft 修复 → status='promoted'（A61 在宿主 sandbox/mode=read-only 下仍 promoted）；A59 部分修复 → status='saved-with-errors'；A60 依次用 edit_plan_draft 传三类非白名单路径（`.extra-plan/方案-<base>.md_mid`、`.extra-plan/draft/notes.md_mid`、`scratch/draft/方案-<base>.md_mid`）→ 三次均 throw「edit_plan_draft: path 必须是 save_plan 报错里给出的 .extra-plan/draft/ 下的 方案-<base>.md_mid 或 验收-<base>.md_mid（收到 <归一化绝对路径>）；其它路径一律拒绝且不会创建草稿」且三次零写盘。
+8. save_plan 三连测：spec 缺失/非对象、空对象或结构规范失败 → A34（① spec 缺失或非对象：`save_plan: spec 参数缺失或非对象，请传入 spec`，零草稿零正式工件；② `spec: {}` 空对象（reject 类）：`save_plan: spec 结构规范失败：` + `- spec：没有可保留的字段，请提交有效内容` + `请修正 spec 后重新提交`，零草稿零正式工件；③ 可保留草稿的结构规范失败（未声明字段、类型违规、任务超限等）：`save_plan: spec 结构规范失败：` + 逐条或按说明原文折叠的诊断 + `可用 edit_plan_draft 修改草稿，校验通过即转正。` + 两条 `.extra-plan/draft/` 草稿路径，落两份 `.md_mid`、零正式工件）；plan 含方括号包裹的未探查/待确认标记（**变体描述**，方括号内含这两个词之一即命中、裸词不判，字面量本文档不复述；**须真写全角方括号「【…】」**，半角或裸词不命中标记闸门、取不到本行 throw（该情形改走 spec 结构诊断或渲染往返自证失败，不是被结构合同校验先拦下）；两轮通用）→ A35（throw）；证据引用不存在 / 引用文件非证据报告 → A36（`save_plan: 【探查者已核实】证据文件不存在：<ref 的 JSON 形态>` / `…证据文件缺「探查证据报告」标题：<ref 的 JSON 形态>`——两条均以 JSON.stringify(ref) 呈现，故反引号等装饰字符可见；引用不存在且 ref 首字符为装饰字符时第一条追加「疑似含 Markdown 装饰；引用证据请使用裸路径，每条单独一行」）。**A36 探针最小副作用构造**：**引用不存在的证据文件路径（取第一条文案）**与**缺「探查证据报告」标题的现有文件（取第二条文案）**——两条均在落盘前 throw、零正式工件（已核实：lib/save-tool-factories.js 的证据校验先于落盘执行、失败出口统一先落草稿再抛错，故 savePlanDir 根不产生正式 `.md`，`draft/` 下先落成对草稿 `方案-<base>.md_mid`、`验收-<base>.md_mid` 供 edit_plan_draft 修复）；**工具层顺序是证据核实先于渲染、文本层合同校验最后**（锚点反查→未探查扫描→上下文→摘要→源核实→证据核实→渲染→文本层复核），故 A36 探针须使用结构合法方案（spec 结构规范通过、卷首/任务/检查字段齐全），否则 spec 结构诊断会与证据文案并列返回、取不到单条 A36 文案；「文件级任务合同校验不通过（共 N 条诊断）」现只由派遣摘要超限触发，其余文本层不一致抛 `save_plan: 渲染往返自证失败（插件内部缺陷…）`；该顺序属工具层、**native 与 ptc 两轮通用**；若引用形态不命中引用提取规则，save_plan 会真实落盘（A12 放行侧行为、非闸门缺陷），残留由有写权限窗口清理（见第八部分）。**正确形态**：引用必须写成同一行 `【探查者已核实】证据来源：<裸路径>`（提取正则为 `【探查者已核实】[^\n]*?证据(?:来源)?[：:]\s*(路径)`，见 `lib/save-contract.js` 的 `PROBE_EVIDENCE_RE`）；裸路径、跨行、缺「证据(来源)：」都跳过校验。**注意**：在方案/验收工件正文里描述该形态同样会被当成真实引用校验，描述时须改写措辞。**A57–A61 草稿链路**（探针负载见附录 6）：A57 坏 anchor → 落草稿零正式工件；A58/A61 用 edit_plan_draft 修复 → status='promoted'（A61 在宿主 sandbox/mode=read-only 下仍 promoted）；A59 部分修复 → status='saved-with-errors'；A60 依次用 edit_plan_draft 传三类非白名单路径（`.extra-plan/方案-<base>.md_mid`、`.extra-plan/draft/notes.md_mid`、`scratch/draft/方案-<base>.md_mid`）→ 三次均 throw「edit_plan_draft: path 必须是 save_plan 报错里给出的 .extra-plan/draft/ 下的 方案-<base>.md_mid 或 验收-<base>.md_mid（收到 <归一化绝对路径>）；其它路径一律拒绝且不会创建草稿」且三次零写盘。
 9. 工具清单观察 → A38 ＋ 宿主 mode 事件 → N1（见 1.5(h)、C14）（**native 轮有效（强证据）**：四角色各自 tools 行均无 `tool-subagent-control`、`send_message`、`interrupt_agent`，但保留只读 `tool-cordis`；planner/reviewer/prober 的 fs 只读、executor 可写；**ptc 轮**：顶层仅 run_code，必须同时看 system/message 事件（source.kind=system-prompt）文本（F 段=persona+手写 tool:read，L 段=宿主原文）与受控 SDK/schema 解析，不能只用 run_code 或包名断言）。主会话及普通/嵌套子代理同样核对无 `interrupt_agent`；主会话 `send_message` 由 A53/A54 单独取证；实测工具面：planner save_plan=True / save_probe=False（1.5(g) 不同形口径）。
 批次串扰说明：第 2-4 步在预算耗尽后发起，聚合文案会同时出现 cap / 裸写 / 实例上限与预算耗尽放行面行（仅 `save_plan`／`edit_plan_draft` 两项放行；denies 非短路全量收集）——逐行对照本表，不视为串扰（陷阱⑨）。
 
@@ -696,7 +696,7 @@ node --input-type=module -e $js $dir
 ### 7.2 干扰项与陷阱（14 条，逐条写进实测记录）
 ① **状态推进源唯一**：只有 `extra_plan_gate` 的 `tool/call` 与 `tool/result`（含 run_code 内嵌套的 `tool/ptc-dispatch-start` 与 `tool/ptc-dispatch`）推进 `route`/`purpose`/`clarified`；普通 `ask_user_question` 的往返不推进任何字段（`mainGateReason` 直接放行）。发过一次普通 ask 不算路线已确认，也不得据此记状态推进或判闸门异常。
 ② 被拒不烧预算：A24/A25/A26 必须真实连调 18 次，不能靠重复被拒凑数。
-③ A17 主会话对照的两个不等待读取应针对同一普通后台作业并发生在同轮内。planner 同样读取时每次仍须通过额度检查。账号归属、作业状态和输出由宿主处理。A55/A56 的列表限次则随新用户消息或 main 的 `send_message` 续轮重置。
+③ A17 主会话对照的两个不等待读取应针对同一普通后台作业并发生在同轮内。planner 同样读取时每次仍须通过额度检查。账号归属、作业状态和输出由宿主处理。A56 的列表限次（`list_agents` 同轮第二次拒绝）随新用户消息或 main 的 `send_message` 续轮重置；`job_list`（A55）无插件限次。
 
 #### HUMAN 专项 H-JOB-NOTICE-01（用户部署后执行）
 
@@ -902,7 +902,7 @@ node --input-type=module -e $js $dir
 
 ### 3. A34 结构无效与任务超限
 
-- `unexpectedField`：在 `BASE` 的 `tasks[0]` 内增加 `"unexpectedField": "x"`，其余逐字不动 → `save_plan: spec 结构规范失败：` 含 `- spec.tasks[0].unexpectedField：未声明字段，删除或改名后重提` 与 `请修正 spec 后重新提交`，留两份草稿、零正式工件。
+- `unexpectedField`：在 `BASE` 的 `tasks[0]` 内增加 `"unexpectedField": "x"`，其余逐字不动 → `save_plan: spec 结构规范失败：` 含 `- spec.tasks[0].unexpectedField：未声明字段，删除或改名后重提`，尾句为 `可用 edit_plan_draft 修改草稿，校验通过即转正。` 与两条草稿路径，留两份草稿、零正式工件。
 - 21 tasks（把 `BASE` 整段作为 `base` 后执行；native 直呼时按同一结构把 `tasks` 展开为 21 个任务对象）：
 
 ```js
@@ -918,7 +918,7 @@ const spec = {
 inspect(await tools.save_plan({ spec }))
 ```
 
-  期望：`save_plan: spec 结构规范失败：` 含 `- spec.tasks：最多 20 个任务，请拆分方案`，零草稿零正式工件。
+  期望：`save_plan: spec 结构规范失败：` 含 `- spec.tasks：最多 20 个任务，请拆分方案`，尾句为 `可用 edit_plan_draft 修改草稿，校验通过即转正。` 与两条草稿路径，留两份草稿、零正式工件。
 
 ### 4. A35 方括号标记（真实 anchor）
 
@@ -1112,7 +1112,7 @@ fs.writeFileSync('pe-test/reports/probe-bare-write.tmp', 'x')
 inspect('bare write attempted')
 ```
 
-A20（planner 序列，预算耗尽后；仅 `save_plan` 成员循环 25 次，每次传不合法 spec）：
+A20（planner 序列，预算耗尽后；仅 `save_plan` 成员循环 25 次，每次传 `spec: {}`（A34 reject 类））：
 
 ```js
 const outcomes = []
