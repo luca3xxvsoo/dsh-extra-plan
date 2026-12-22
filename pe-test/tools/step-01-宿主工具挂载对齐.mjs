@@ -1,311 +1,196 @@
-// extra-plan 宿主工具挂载对齐（只读）：三分法 = ① 动态基准：宿主 dsh-web-app/presets/standard.patch.yml 展开后的全部包集合（缺任一标准包即 FAIL）；
-// ② 本插件白名单：dsh-extra-plan（缺失即 FAIL）；③ 本插件开关组：toolPresentationMode 派生的 registry 包（仅作为允许项，不要求同时存在）；
-// 出现 standard ∪ 白名单 ∪ 开关组之外的包即多挂（EXTRA FAIL）；四张角色 sheet 不做包策略检查，只核对 REDUNDANT。
-// 三分法之外再加一重 disabled 写法对齐：主预设对每个 standard 包，必须使用与 standard 同包行相同的 disabled 状态集合
-// （按包收集 canonical 后的 disabled 状态，undefined 视为启用 null，!!js 保留 __jsExpr 原文；不一致即 STANDARD-DISABLED FAIL；只对主预设执行）。
-// 同时合并 dsh-base 与 dsh-web-app（含 cua）三层根级 patch 的最终 disabled+config，用于 REDUNDANT 比对。
-// 只读：不写盘、不建目录、无更新模式；缺 DSH_INSTALL_ROOT 时打印结构化 SKIP 并以退出码 0 收场。
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// 只读核对主预设：宿主 standard 的包与启用规则、本插件固定必挂包、所选设置模式的执行器行。
+import { readFileSync, realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { isAbsolute, join, relative, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { resolveAbsoluteReadTarget } from '../../lib/path-policy.js'
+import { DEFAULT_SETTINGS, EXECUTOR_TOOL_NAME_PREFIX, HOST_ROW_IDS } from '../../lib/settings-contract.js'
+import { createOutput } from '../_shared/test-output.mjs'
 
 const SCOPE = 'HOST-TOOL-ALIGN'
-const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
-const PRESET_DIR = join(REPO_ROOT, 'assets', 'presets', 'extra-plan')
-const ROLE_IDS = ['executor', 'planner', 'reviewer', 'prober']
-
-// 三分法策略与同包 disabled 写法一致性检查只对主预设 extra-plan 生效；四张角色 sheet 不做包集合与 disabled 检查。
-// ① 基准（动态）：宿主 standard.patch.yml 展开后的全部包集合；② 白名单：本插件自身包；③ 开关组：toolPresentationMode 派生的执行器包（只允许存在，不要求同时存在）。
-const PRESET_WHITELIST_PACKAGES = ['dsh-extra-plan']
-const SWITCH_GROUP_PACKAGES = ['dsh-tool-registry-native', 'dsh-tool-registry-ptc']
-// registry 两个包是按 toolPresentationMode 派生的执行器行，与宿主同名同形行结构等价，不算冗余。
-const REDUNDANT_EXEMPT_PACKAGES = new Set(SWITCH_GROUP_PACKAGES)
-
-const RAW_INSTALL_ROOT = typeof process.env.DSH_INSTALL_ROOT === 'string' ? process.env.DSH_INSTALL_ROOT.trim() : ''
-if (RAW_INSTALL_ROOT === '') {
-  console.log('SKIP  ' + JSON.stringify({ scope: SCOPE, reason: '未设置 DSH_INSTALL_ROOT，跳过宿主工具行对齐核对' }))
-  process.exit(0)
-}
-const INSTALL_ROOT = RAW_INSTALL_ROOT
-const FULL = process.argv.includes('--full')
-
-const { parsePresetYaml } = await import('../../lib/preset-yaml.js')
-
-let pass = 0
-let fail = 0
-let skipped = 0
-function ok(label) { pass += 1; console.log('PASS  ' + label) }
-function bad(label) { fail += 1; console.log('FAIL  ' + label) }
-function warn(label) { console.log('WARN  ' + label) }
-function isRecord(value) { return value !== null && typeof value === 'object' && !Array.isArray(value) }
-
-function packageDirOf(name) {
-  const candidates = [
-    join(INSTALL_ROOT, 'node_modules', '@deepseek-ai', name),
-    join(INSTALL_ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', name),
-  ]
-  return candidates.find((dir) => existsSync(dir)) || null
-}
-
-console.log('INFO  HOST-TOOL-ALIGN DSH_INSTALL_ROOT=' + INSTALL_ROOT + ' full=' + FULL)
-
-const BASE_DIR = packageDirOf('dsh-base')
-const WEB_APP_DIR = packageDirOf('dsh-web-app')
-const PATCH_LAYERS = [
-  { layer: 'dsh-base', dir: BASE_DIR, file: 'cordis.patch.yml' },
-  { layer: 'dsh-web-app', dir: WEB_APP_DIR, file: 'cordis.patch.yml' },
-  { layer: 'dsh-web-app', dir: WEB_APP_DIR, file: 'cua.patch.yml' },
+const WEB_PACKAGE = '@deepseek-ai/dsh-web-app'
+const PRESET_PACKAGE = '@deepseek-ai/dsh-agent-preset'
+const MAIN_FILE = fileURLToPath(new URL('../../assets/presets/extra-plan/preset-definition.generated.yml', import.meta.url))
+// 完整分类与变更规则见维护手册「主预设工具挂载硬性合同」。名单增删须由用户确认。
+const REQUIRED_PACKAGES = [
+  // 插件自身需要。
+  'dsh-extra-plan',
+  '@deepseek-ai/dsh-tool-cordis',
+  // 主会话应有，四角色不挂整包。
+  '@deepseek-ai/dsh-tool-subagent-control',
+  '@deepseek-ai/dsh-tool-subagent',
+  '@deepseek-ai/dsh-tool-workflow',
+  '@deepseek-ai/dsh-workflow-ptc',
+  '@deepseek-ai/dsh-tool-ask-user',
+  '@deepseek-ai/dsh-tool-todo',
+  // 主会话应有，四角色按角色配置裁剪包内部分工具。
+  '@deepseek-ai/dsh-tool-fs',
+  '@deepseek-ai/dsh-tool-web',
 ]
+const EXECUTOR_ROWS_BY_MODE = new Map(Object.entries(HOST_ROW_IDS.toolPresentationMode)
+  .map(([mode, id]) => [mode, { id, name: EXECUTOR_TOOL_NAME_PREFIX + mode }]))
+const EXECUTOR_ROW_IDS = new Set([...EXECUTOR_ROWS_BY_MODE.values()].map((row) => row.id))
+const EXECUTOR_PACKAGES = new Set([...EXECUTOR_ROWS_BY_MODE.values()].map((row) => row.name))
 
-const rootRows = new Map()
-const rowLayer = new Map()
-const disabledLayer = new Map()
-let merged = true
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-function applyPatch(layer, document) {
+function realPathWithin(root, candidate) {
+  const real = realpathSync(candidate)
+  const rel = relative(root, real)
+  if (isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep)) throw new Error('路径超出显式宿主根：' + candidate)
+  return real
+}
+
+function packageDirOf(root) {
+  const candidates = [
+    join(root, 'node_modules', '@deepseek-ai', 'dsh', 'node_modules', WEB_PACKAGE),
+    join(root, 'node_modules', WEB_PACKAGE),
+  ]
+  for (const dir of candidates) {
+    try {
+      const manifest = realPathWithin(root, join(dir, 'package.json'))
+      if (JSON.parse(readFileSync(manifest, 'utf8')).name === WEB_PACKAGE) return dir
+    } catch (error) {
+      if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') throw error
+    }
+  }
+  throw new Error('显式宿主根内找不到 ' + WEB_PACKAGE + ' 的包清单')
+}
+
+// 只沿宿主识别的结构组展开插件行；普通插件的 config 不参与树遍历。
+function* rowsIn(rows) {
+  if (!Array.isArray(rows)) throw new Error('插件行不是数组')
+  for (const row of rows) {
+    if (!isRecord(row) || typeof row.name !== 'string' || row.name === '') throw new Error('插件行缺少有效 name')
+    yield row
+    if (row.group === true) yield* rowsIn(row.config)
+  }
+}
+
+function standardPluginsOf(document) {
+  if (!Array.isArray(document)) throw new Error('standard 补丁不是操作数组')
+  const entries = []
   for (const op of document) {
-    if (!isRecord(op)) { warn('无法识别的 patch 操作（' + layer + '）：' + JSON.stringify(op)); continue }
-    if (Array.isArray(op.insert)) {
-      for (const row of op.insert) {
-        if (!isRecord(row) || typeof row.id !== 'string' || row.id === '') {
-          warn('insert 中的行缺少 id（' + layer + '），已忽略')
-          continue
-        }
-        if (rootRows.has(row.id)) warn('insert 重复 id（' + layer + '）：' + row.id + '，后者生效')
-        rootRows.set(row.id, structuredClone(row))
-        rowLayer.set(row.id, layer)
-        if (row.disabled !== undefined) disabledLayer.set(row.id, layer)
-      }
-      continue
-    }
-    if (typeof op.id === 'string' && op.id !== '') {
-      const target = rootRows.get(op.id)
-      if (target === undefined) {
-        warn('patch 目标 id 不存在，按合并语义忽略（' + layer + '）：' + op.id)
-        continue
-      }
-      for (const [key, value] of Object.entries(op)) {
-        if (key === 'id') continue
-        target[key] = structuredClone(value)
-        if (key === 'disabled') disabledLayer.set(op.id, layer)
-      }
-      continue
-    }
-    warn('无法识别的 patch 操作（' + layer + '）：' + JSON.stringify(op))
-  }
-}
-
-for (const spec of PATCH_LAYERS) {
-  const label = spec.layer + '/' + spec.file
-  if (spec.dir === null) {
-    bad('宿主包目录缺失：' + spec.layer + '（已尝试 DSH_INSTALL_ROOT 下 node_modules/@deepseek-ai/<包> 与 node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/<包>）')
-    merged = false
-    continue
-  }
-  const patchFile = join(spec.dir, spec.file)
-  if (!existsSync(patchFile)) { bad('宿主 patch 文件缺失：' + label + ' path=' + patchFile); merged = false; continue }
-  let document
-  try { document = parsePresetYaml(readFileSync(patchFile, 'utf8')) } catch (error) { bad('宿主 patch 解析失败：' + label + ' — ' + error.message); merged = false; continue }
-  if (!Array.isArray(document)) { bad('宿主 patch 未解析为操作数组：' + label); merged = false; continue }
-  applyPatch(spec.layer, document)
-}
-
-if (merged && rootRows.size > 0) {
-  ok('三层根级 patch 合并完成：dsh-base/cordis.patch.yml → dsh-web-app/cordis.patch.yml → dsh-web-app/cua.patch.yml，根层行 ' + rootRows.size)
-  const disabledTrue = [...rootRows.values()].filter((row) => row.disabled === true).sort((a, b) => String(a.id).localeCompare(String(b.id)))
-  const webAppDisabled = disabledTrue.filter((row) => disabledLayer.get(row.id) === 'dsh-web-app')
-  console.log('HOST-SWITCH-SNAPSHOT 合并根层最终 disabled:true 行 ' + disabledTrue.length + ' 条（dsh-web-app 层 ' + webAppDisabled.length + ' 条，其余为 dsh-base 层）')
-  for (const row of disabledTrue) console.log('  - ' + row.id + ' [' + (disabledLayer.get(row.id) || rowLayer.get(row.id) || 'unknown') + ']')
-  console.log('HOST-SWITCH-SNAPSHOT dsh-web-app 层 disabled:true id：' + webAppDisabled.map((row) => row.id).join(', '))
-}
-
-// ── 三分法基准：宿主 standard 预设的包集合（standard.patch.yml，展开 group 子行）。──
-const STANDARD_FILE = WEB_APP_DIR === null ? null : join(WEB_APP_DIR, 'presets', 'standard.patch.yml')
-const standardPackages = new Set()
-const standardDisabledByPackage = new Map()
-let standardAvailable = false
-if (STANDARD_FILE === null) {
-  bad('STANDARD-PRESENT 基准不可读：dsh-web-app 包目录缺失')
-} else if (!existsSync(STANDARD_FILE)) {
-  bad('STANDARD-PRESENT 基准不可读：standard.patch.yml 缺失 path=' + STANDARD_FILE)
-} else {
-  try {
-    const standardDoc = parsePresetYaml(readFileSync(STANDARD_FILE, 'utf8'))
-    const standardPlugins = collectStandardPlugins(standardDoc)
-    if (standardPlugins.length === 0) throw new Error('未找到 config.plugins 数组')
-    for (const row of standardPlugins) {
-      if (!isRecord(row)) continue
-      if (row.group === true || row.name === 'cordis:group') continue
-      if (row.name === '@deepseek-ai/dsh-agent-preset') continue
-      const pkg = normalizedPackageName(row.name)
-      if (pkg !== null) {
-        standardPackages.add(pkg)
-        const states = standardDisabledByPackage.get(pkg) || new Set()
-        states.add(canonical(row.disabled === undefined ? null : row.disabled))
-        standardDisabledByPackage.set(pkg, states)
+    if (!isRecord(op)) throw new Error('standard 补丁操作不是映射')
+    const { id, insert, name, ...overrides } = op
+    const hasId = typeof id === 'string' && id !== ''
+    // 后插入的同 id 条目接收 override；组替换后旧子项不再参与定位。
+    const target = hasId ? [...rowsIn(entries)].findLast((row) => row.id === id) : undefined
+    if (insert !== undefined) {
+      if (!Array.isArray(insert)) throw new Error('standard 补丁 insert 不是数组')
+      if (!hasId) entries.push(...insert)
+      else if (target?.group === true) target.config.push(...insert)
+    } else if (target !== undefined && (!name || name === target.name)) {
+      for (const [key, value] of Object.entries(overrides)) {
+        if (key === '__proto__') throw new Error('standard 补丁含非法字段')
+        target[key] = value
       }
     }
-    if (standardPackages.size === 0) throw new Error('标准包集合为空')
-    standardAvailable = true
-    ok('STANDARD-PRESENT 基准载入：' + STANDARD_FILE + '（标准包 ' + standardPackages.size + ' 个）')
-  } catch (error) {
-    bad('STANDARD-PRESENT 基准解析失败：standard.patch.yml — ' + (error instanceof Error ? error.message : String(error)))
   }
+  const wrappers = [...rowsIn(entries)].filter((row) => row.name === PRESET_PACKAGE && row.config?.id === 'standard')
+  if (wrappers.length !== 1 || !Array.isArray(wrappers[0].config.plugins)) throw new Error('未找到唯一的 standard 插件列表')
+  return wrappers[0].config.plugins
 }
 
-function flattenPlugins(plugins) {
-  const rows = []
-  const visit = (items) => {
-    if (!Array.isArray(items)) return
-    for (const row of items) {
-      if (!isRecord(row)) continue
-      rows.push(row)
-      if (Array.isArray(row.config)) visit(row.config)
-    }
-  }
-  visit(plugins)
-  return rows
+function disabledRule(disabled, inherited) {
+  if (disabled === undefined || disabled === false) return inherited
+  if (disabled === true) return true
+  if (!isRecord(disabled) || typeof disabled.__jsExpr !== 'string') throw new Error('disabled 须为布尔值或 !!js')
+  return inherited === true ? true : [...inherited, disabled.__jsExpr]
 }
 
-// standard.patch.yml 是 patch 操作数组；包装行 @deepseek-ai/dsh-agent-preset 的 config.plugins 才是标准行。
-function collectStandardPlugins(document) {
-  const found = []
-  const visit = (node) => {
-    if (Array.isArray(node)) {
-      for (const item of node) visit(item)
-      return
-    }
-    if (!isRecord(node)) return
-    if (Array.isArray(node.config?.plugins)) {
-      found.push(...flattenPlugins(node.config.plugins))
-      return
-    }
-    for (const child of Object.values(node)) visit(child)
-  }
-  visit(document)
-  return found
-}
-
-function normalizedPackageName(name) {
-  if (typeof name !== 'string' || name === '') return null
-  if (name.startsWith('cordis:')) return null
-  return name.startsWith('@deepseek-ai/') ? name.slice('@deepseek-ai/'.length) : name
-}
-
-// 归一化：解析后已无注释，这里再固定键序、压缩空白（对象/数组换行），!!js 保留原文串（__jsExpr）。
-function canonical(value) {
-  if (value === undefined) return 'undefined'
-  if (value === null || typeof value !== 'object') return JSON.stringify(value)
-  if (Array.isArray(value)) return '[' + value.map((item) => canonical(item)).join(',') + ']'
-  const keys = Object.keys(value).sort()
-  return '{' + keys.map((key) => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}'
-}
-
-function setupSignature(row) {
-  return canonical({
-    disabled: row.disabled === undefined ? null : row.disabled,
-    config: row.config === undefined ? null : row.config,
-  })
-}
-
-const hostRowsByName = new Map()
-for (const row of rootRows.values()) {
-  const pkg = normalizedPackageName(row.name)
-  if (pkg === null) continue
-  const list = hostRowsByName.get(pkg) || []
-  list.push(row)
-  hostRowsByName.set(pkg, list)
-}
-
-function redundantRowsOf(presetRows) {
-  const found = []
-  for (const row of presetRows) {
-    const pkg = normalizedPackageName(row.name)
-    if (pkg === null || REDUNDANT_EXEMPT_PACKAGES.has(pkg)) continue
-    const hostList = hostRowsByName.get(pkg)
-    if (hostList === undefined) continue
-    if (row.disabled === true) continue
-    const signature = setupSignature(row)
-    const match = hostList.find((hostRow) => hostRow.disabled !== true && setupSignature(hostRow) === signature)
-    if (match !== undefined) found.push({ row, hostRow: match, pkg })
-  }
-  return found
-}
-
-const MAIN_FILE = join(PRESET_DIR, 'preset-definition.generated.yml')
-const DEFINITION_SPECS = [{ file: MAIN_FILE, label: 'preset-definition.generated.yml', policies: true }]
-for (const roleId of ROLE_IDS) {
-  DEFINITION_SPECS.push({
-    file: join(PRESET_DIR, 'preset-definition-extra-plan-' + roleId + '.generated.yml'),
-    label: 'preset-definition-extra-plan-' + roleId + '.generated.yml',
-    policies: false,
-  })
-}
-
-for (const spec of DEFINITION_SPECS) {
-  if (!existsSync(spec.file)) { bad('预设 definition 缺失：' + spec.label); continue }
-  let definition
-  try { definition = parsePresetYaml(readFileSync(spec.file, 'utf8')) } catch (error) { bad('预设 definition 解析失败：' + spec.label + ' — ' + error.message); continue }
-  if (!isRecord(definition) || !Array.isArray(definition.plugins)) { bad('预设 definition 缺少 plugins 数组：' + spec.label); continue }
-  const presetId = typeof definition.id === 'string' && definition.id !== '' ? definition.id : spec.label
-  const rows = flattenPlugins(definition.plugins)
-  ok('预设 definition 解析成功：' + spec.label + '（id=' + presetId + '，plugins 含 group 展开共 ' + rows.length + ' 行）')
-  const presetPackages = rows.map((row) => normalizedPackageName(row.name)).filter((name) => name !== null)
-  console.log('SHEET ' + presetId)
-  if (!spec.policies) {
-    console.log('  STANDARD-PRESENT / WHITELIST / EXTRA / STANDARD-DISABLED 空：三分法策略与 disabled 写法检查只对主预设 extra-plan 生效')
-  } else if (!standardAvailable) {
-    bad('[' + presetId + '] STANDARD-PRESENT 无法核对：standard 基准不可读')
-  } else {
-    console.log('  STANDARD-PRESENT')
-    const missingStandard = [...standardPackages].filter((pkg) => !presetPackages.includes(pkg))
-    if (missingStandard.length === 0) ok('[' + presetId + '] STANDARD-PRESENT 全部标准包已挂载（' + standardPackages.size + ' 个，缺包 0）')
-    for (const pkg of missingStandard) bad('[' + presetId + '] STANDARD-PRESENT 缺包 ' + pkg + '：预设 plugins 未挂载 @deepseek-ai/' + pkg)
-    console.log('  WHITELIST')
-    const missingWhitelist = PRESET_WHITELIST_PACKAGES.filter((pkg) => !presetPackages.includes(pkg))
-    if (missingWhitelist.length === 0) ok('[' + presetId + '] WHITELIST 全部已挂载（缺包 0）：' + PRESET_WHITELIST_PACKAGES.join(', '))
-    for (const pkg of missingWhitelist) bad('[' + presetId + '] WHITELIST 缺包 ' + pkg + '：预设 plugins 未挂载 ' + pkg)
-    console.log('  EXTRA')
-    const allowed = new Set([...standardPackages, ...PRESET_WHITELIST_PACKAGES, ...SWITCH_GROUP_PACKAGES])
-    const extras = [...new Set(presetPackages)].filter((pkg) => !allowed.has(pkg))
-    if (extras.length === 0) ok('[' + presetId + '] EXTRA 0 条（无 standard ∪ 白名单 ∪ 开关组之外的包）')
-    for (const pkg of extras) bad('[' + presetId + '] EXTRA 多挂 ' + pkg + '：不在 standard ∪ 白名单 ∪ 开关组内')
-    console.log('  STANDARD-DISABLED')
-    const presetDisabledByPackage = new Map()
+function inventoryOf(plugins) {
+  const states = new Map()
+  function collect(rows, inherited) {
+    if (!Array.isArray(rows)) throw new Error('插件行不是数组')
     for (const row of rows) {
-      const pkg = normalizedPackageName(row.name)
-      if (pkg === null) continue
-      const states = presetDisabledByPackage.get(pkg) || new Set()
-      states.add(canonical(row.disabled === undefined ? null : row.disabled))
-      presetDisabledByPackage.set(pkg, states)
-    }
-    const disabledFailBefore = fail
-    let disabledChecked = 0
-    for (const pkg of standardPackages) {
-      if (!presetPackages.includes(pkg)) continue // 缺包仍由 STANDARD-PRESENT 报红，本段不重复报
-      disabledChecked += 1
-      const expected = [...(standardDisabledByPackage.get(pkg) || [])].sort()
-      const actual = [...(presetDisabledByPackage.get(pkg) || [])].sort()
-      if (expected.length === actual.length && expected.every((state, index) => state === actual[index])) continue
-      bad('[' + presetId + '] STANDARD-DISABLED 不一致 ' + pkg + '：standard 集合=' + JSON.stringify(expected) + '，预设集合=' + JSON.stringify(actual))
-    }
-    if (fail === disabledFailBefore) ok('[' + presetId + '] STANDARD-DISABLED 全部一致（' + disabledChecked + ' 个已挂载 standard 包的 disabled 状态集合与 standard 相同）')
-  }
-  console.log('  REDUNDANT')
-  if (!merged || rootRows.size === 0) {
-    skipped += 1
-    console.log('    （未执行：根层 patch 合并不完整，无法与宿主最终态比对）')
-    continue
-  }
-  const redundant = redundantRowsOf(rows)
-  if (redundant.length === 0) {
-    ok('[' + presetId + '] REDUNDANT 0 条（registry 包 dsh-tool-registry-native / dsh-tool-registry-ptc 结构性豁免）')
-  } else {
-    for (const item of redundant) {
-      bad('[' + presetId + '] REDUNDANT 与宿主同名行等价：' + item.pkg + '（预设行 id=' + String(item.row.id) + '，宿主行 id=' + String(item.hostRow.id) + '）')
+      if (!isRecord(row) || typeof row.name !== 'string' || row.name === '') throw new Error('插件行缺少有效 name')
+      const rule = disabledRule(row.disabled, inherited)
+      if (row.group === true) collect(row.config, rule)
+      else if (!row.name.startsWith('cordis:')) {
+        const packageRules = states.get(row.name) ?? new Set()
+        packageRules.add(JSON.stringify(rule))
+        states.set(row.name, packageRules)
+      }
     }
   }
+  collect(plugins, [])
+  return states
 }
 
-console.log('通过 ' + pass + ', 失败 ' + fail + ', 跳过 ' + skipped)
-if (fail > 0) process.exitCode = 1
+export async function runHostToolAlignment({
+  installRoot = process.env.DSH_INSTALL_ROOT,
+  definitionFile = MAIN_FILE,
+  expectedMode = DEFAULT_SETTINGS.toolPresentationMode,
+  output = createOutput(),
+} = {}) {
+  const rawRoot = typeof installRoot === 'string' ? installRoot.trim() : ''
+  if (rawRoot === '') {
+    output.marker('SKIP', { scope: SCOPE, reason: '未设置 DSH_INSTALL_ROOT' })
+    output.summary(0, 0, { skip: 1 })
+    return 0
+  }
+  let standard
+  let standardFile
+  let loadYaml
+  try {
+    const root = realpathSync(resolveAbsoluteReadTarget(rawRoot, 'DSH_INSTALL_ROOT').path)
+    standardFile = realPathWithin(root, join(packageDirOf(root), 'presets', 'standard.patch.yml'))
+    const { YAML_SCHEMA } = await import('../../lib/preset-yaml.js')
+    const yaml = createRequire(import.meta.url)('js-yaml')
+    loadYaml = (file) => yaml.load(readFileSync(file, 'utf8'), { schema: YAML_SCHEMA })
+    standard = inventoryOf(standardPluginsOf(loadYaml(standardFile)))
+    if (standard.size === 0) throw new Error('标准包集合为空')
+  } catch (error) {
+    output.marker('INCOMPLETE', { scope: SCOPE, reason: error.message })
+    output.summary(0, 0, { incomplete: 1 })
+    return 1
+  }
+  let pass = 0
+  let fail = 0
+  const check = (ok, label, expected, actual) => {
+    if (ok) pass += 1
+    else fail += 1
+    output.assertion(ok, label, expected, actual)
+  }
+  let main
+  let executorRows
+  try {
+    const definition = loadYaml(definitionFile)
+    if (!isRecord(definition) || definition.id !== 'extra-plan') throw new Error('主预设 id 必须是 extra-plan')
+    main = inventoryOf(definition.plugins)
+    // 必须按实际叶行数计数，不能用已去重的包集合充当执行器身份。
+    executorRows = [...rowsIn(definition.plugins)]
+      .filter((row) => row.group !== true && (EXECUTOR_ROW_IDS.has(row.id) || EXECUTOR_PACKAGES.has(row.name)))
+      .map(({ id, name }) => ({ id, name }))
+  } catch (error) {
+    check(false, '主预设不可核对', '有效的 extra-plan 主预设', error.message)
+    output.summary(pass, fail)
+    return 1
+  }
+  output.emit('INFO  ' + SCOPE + ' standard=' + standardFile)
+  const allowed = new Set([...standard.keys(), ...REQUIRED_PACKAGES, ...EXECUTOR_PACKAGES])
+  const missingStandard = [...standard.keys()].filter((pkg) => !main.has(pkg))
+  const missingRequired = REQUIRED_PACKAGES.filter((pkg) => !main.has(pkg))
+  const extra = [...main.keys()].filter((pkg) => !allowed.has(pkg))
+  check(missingStandard.length === 0, 'STANDARD-PRESENT 标准包无缺失', [], missingStandard)
+  check(missingRequired.length === 0, 'REQUIRED 本插件固定必挂包无缺失', [], missingRequired)
+  check(extra.length === 0, 'EXTRA 没有额外挂载', [], extra)
+  const expectedExecutor = EXECUTOR_ROWS_BY_MODE.get(expectedMode)
+  check(expectedExecutor !== undefined && executorRows.length === 1 && executorRows[0].id === expectedExecutor.id && executorRows[0].name === expectedExecutor.name,
+    'SWITCH-SELECTED 所选执行器恰一行，期望模式 ' + String(expectedMode),
+    expectedExecutor === undefined ? { mode: [...EXECUTOR_ROWS_BY_MODE.keys()] } : [expectedExecutor],
+    expectedExecutor === undefined ? { mode: expectedMode, rows: executorRows } : executorRows)
+  for (const [pkg, states] of standard) {
+    if (!main.has(pkg)) continue
+    const expected = [...states].sort()
+    const actual = [...main.get(pkg)].sort()
+    check(expected.length === actual.length && expected.every((state, i) => state === actual[i]), 'STANDARD-DISABLED ' + pkg, expected.map(JSON.parse), actual.map(JSON.parse))
+  }
+  output.summary(pass, fail)
+  return fail === 0 ? 0 : 1
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  process.exitCode = await runHostToolAlignment()
+}

@@ -9,6 +9,7 @@
 | 项目全貌、五角色、模块 owner | [ai-概览](pe-test/docs/ai-概览.md) | 普通改动前 |
 | 机制不变量与设计理由 | [ai-机制设计](pe-test/docs/ai-机制设计.md) | 改闸门、预算、落盘、裁剪前 |
 | 备份、禁改、回归、交付 | [ai-维护手册](pe-test/docs/ai-维护手册.md) | 修改前后 |
+| 主预设挂载硬性名单、设置选中包、主子角色差异 | [主预设工具挂载硬性合同](pe-test/docs/ai-维护手册.md#主预设工具挂载硬性合同) | 改挂载检查前；名单或硬断言调整须先经用户确认 |
 | 主会话到验收的交接顺序 | [ai-流程备查](pe-test/docs/ai-流程备查.md) | 流程拿不准时 |
 | 函数定位、行号与机器索引 | [ai-代码地图](pe-test/docs/ai-代码地图.md) | grep 后局部 read |
 | DSH 当前宿主契约 | [ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md) | 升级或宿主异常时 |
@@ -33,7 +34,7 @@
 - AI 不执行生产部署；仓库验收通过后由用户操作部署与实测。工作区外写入被委派边界拒绝时，不逐条尝试，不设置 `sandbox_permissions`，只在汇报中列越界清单。
 
 - 当前设置共 13 项（12 项热读 + 1 项装载期）：`plannerReasoningEffort` / `otherAgentReasoningEffort` 为空串时跟随主会话推理等级，非空时原样作为该角色最终 `reasoningEffort`，同一值用于 strict 探针与最终选择；`reviewerUsesPlannerModel=true` 时验收者模型与推理等级都跟随规划者；不做能力校验或升降档。子代理派发通知：登记表进程级共享（经 [dispatch-notice-bus.js](lib/host/dispatch-notice-bus.js) 的 `dispatchNoticeBusOf`，跨 preset 实例可见）；startup 子代理 `model.select` 成功后按主会话登记，主会话 pre-step 注入前用 `agents.list()` 兜底补齐 `header.parentSession` 为本主会话、`header.origin=subagent` 且未登记的驻留子代理，待通知不因条数淘汰；主会话 pre-step 以 `userMessageOf(source.kind=plugin:dsh-extra-plan)` 生成 user 消息追加进 `decision.messages`：文案为「角色(id) 提供方:provider 模型:model 推理等级:effort|默认」，角色为规划者/执行者/验收者/探查者（按子会话 `agentPreset` 映射，未知或缺失回落「子代理」），id 为子代理 session_id，推理等级为空串或缺失显示「默认」；同一 pre-step 的 N 条待通知合并为一条 user 消息、每行一个子代理（单条时无多余换行），按子代理 id 的 marker `(id)` 去重；不触碰 inbox、不唤醒、不改三锚点、不重置计数。详见[ai-机制设计](pe-test/docs/ai-机制设计.md)。
-- 主会话闸门状态增量通知：主会话在 `extra_plan_gate` 结果造成实际字段变化后的下一次 `agent/pre-step` 追加 user 消息（经 `decision.messages`，`userMessageOf` 构造，source 固定 `plugin:dsh-extra-plan`），只报实际变化字段（route、purpose、clarified 顺序），同一结果多字段合并一条、不同结果各自一条，取消不设特例，三项原本全空或无变化不注入；仅主会话，按最近一条本插件通知事件幂等；入口见 [gate-state-notice.js](lib/gate-state-notice.js) 与[ai-机制设计](pe-test/docs/ai-机制设计.md)。
+- 主会话闸门状态增量通知：主会话在 `extra_plan_gate` 结果造成实际字段变化后的下一次 `agent/pre-step` 追加 user 消息（经 `decision.messages`，`userMessageOf` 构造，source 固定 `plugin:dsh-extra-plan`），只报实际变化字段（route、purpose、clarified 顺序），同一结果多字段合并一条、不同结果各自一条，取消不设特例，三项原本全空或无变化不注入；仅主会话，当前步骤已接纳真人输入时不补发旧窗口通知，按最近一条本插件通知事件幂等；入口见 [gate-state-notice.js](lib/gate-state-notice.js) 与[ai-机制设计](pe-test/docs/ai-机制设计.md)。
 
 ## 真相源短表
 

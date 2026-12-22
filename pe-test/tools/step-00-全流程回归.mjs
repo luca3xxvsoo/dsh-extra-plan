@@ -256,6 +256,138 @@ const runnerReportsBefore = runnerReportSnapshot()
 const runnerModule = await import('./一键step测试.mjs')
 const runnerReportsAfter = runnerReportSnapshot()
 checkTrue('RUNNER0 导入不自动执行main或写reports', JSON.stringify(runnerReportsAfter) === JSON.stringify(runnerReportsBefore) && typeof runnerModule.parseResult === 'function' && typeof runnerModule.classifyAuto === 'function')
+
+// standard 对齐走同一生产入口和一键输出解析；夹具只有 Web 包的 standard 文件。
+{
+  const { runHostToolAlignment } = await import('./step-01-宿主工具挂载对齐.mjs')
+  const { definitionWithProjection } = await import('../../lib/preset-sync.js')
+  const root = makeWTemp('host-tool-align')
+  const packagePath = ['node_modules', '@deepseek-ai', 'dsh-web-app']
+  const wrapper = '@deepseek-ai/dsh-agent-preset'
+  const search = '@deepseek-ai/dsh-tool-fs-search'
+  const scopedLeaf = '@vendor/tool-agent-local'
+  const condition = { __jsExpr: 'Boolean(process.env.MODE)' }
+  const inner = join(root, 'node_modules', '@deepseek-ai', 'dsh', ...packagePath)
+  const outer = join(root, ...packagePath)
+  const standardAt = (dir) => join(dir, 'presets', 'standard.patch.yml')
+  function setPackage(dir, patch) {
+    mkdirSync(dirname(standardAt(dir)), { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-web-app' }), 'utf8')
+    writeFileSync(standardAt(dir), JSON.stringify(patch), 'utf8')
+  }
+  const plugins = [
+    { name: search, config: [{ name: '@decoy/ordinary-config' }] },
+    { name: '@vendor/structure-group', group: true, disabled: true, config: [{ name: scopedLeaf }] },
+    { name: '@vendor/conditional', disabled: condition },
+  ]
+  const config = (plugins, id = 'standard') => ({ id, plugins })
+  const patch = [
+    { insert: [
+      { id: 'target', name: wrapper, config: config([{ name: '@decoy/old-list' }]) },
+      { name: wrapper, config: config([{ name: '@decoy/other-wrapper' }], 'other') },
+      { name: '@decoy/other-config', config: config([{ name: '@decoy/arbitrary-config' }]) },
+    ] },
+    { id: 'target', name: wrapper, config: config(plugins) },
+    { id: 'target', name: '@decoy/wrong-assertion', config: config([{ name: '@decoy/not-applied' }]) },
+  ]
+  setPackage(inner, patch)
+  setPackage(outer, [{ insert: [{ name: wrapper, config: config([{ name: '@decoy/outer-package' }]) }] }])
+  const definitionFile = join(root, 'main.yml')
+  // 独立验收名单：禁止由实现读取期望，确保任一必挂改动会显式失败。
+  const requiredPackages = [
+    'dsh-extra-plan',
+    '@deepseek-ai/dsh-tool-cordis',
+    '@deepseek-ai/dsh-tool-subagent-control',
+    '@deepseek-ai/dsh-tool-subagent',
+    '@deepseek-ai/dsh-tool-workflow',
+    '@deepseek-ai/dsh-workflow-ptc',
+    '@deepseek-ai/dsh-tool-ask-user',
+    '@deepseek-ai/dsh-tool-todo',
+    '@deepseek-ai/dsh-tool-fs',
+    '@deepseek-ai/dsh-tool-web',
+  ]
+  const native = { id: 'tool-executor-native', name: '@deepseek-ai/dsh-tool-registry-native' }
+  const ptc = { id: 'tool-executor-ptc', name: '@deepseek-ai/dsh-tool-registry-ptc' }
+  const main = [
+    { name: search, disabled: false },
+    { name: scopedLeaf, disabled: true },
+    { name: '@vendor/conditional', disabled: condition },
+    ...requiredPackages.map((name) => ({ name })),
+    native,
+  ]
+  const setMain = (plugins) => writeFileSync(definitionFile, JSON.stringify({ id: 'extra-plan', plugins }), 'utf8')
+  async function runAlignment(mode, installRoot = root, expectedMode) {
+    const lines = []
+    const output = createOutput({ mode, write: (line) => lines.push(line), errorWrite: (line) => lines.push(line) })
+    const status = await runHostToolAlignment({ installRoot, definitionFile, expectedMode, output })
+    const text = lines.join('\n')
+    const parsed = runnerModule.parseAutoOutput(text)
+    return { status, text, stats: parsed.stats, classification: runnerModule.classifyAuto({ ...parsed, status }) }
+  }
+  setMain(main)
+  const compact = await runAlignment('compact')
+  const verbose = await runAlignment('verbose')
+  const full = await runAlignment('full')
+  checkTrue('ALIGN1 内层优先、按序取最终 standard，仅真结构组展开，启用规则等价', compact.status === 0 && compact.classification === '通过' && compact.stats?.pass === 7)
+  checkTrue('ALIGN2 档位只改变成功明细', !compact.text.includes('PASS  ') && verbose.text.includes('PASS  STANDARD-DISABLED ' + search) && !verbose.text.includes('(期望 ') && full.text.includes('(期望 ') && isDeepStrictEqual(compact.stats, verbose.stats) && isDeepStrictEqual(verbose.stats, full.stats) && verbose.status === full.status && full.classification === '通过')
+  const noRoot = await runAlignment('compact', '')
+  checkTrue('ALIGN3 未设宿主根 SKIP、退出 0 且一键未执行', noRoot.status === 0 && noRoot.text.startsWith('SKIP  ') && noRoot.classification === '未执行')
+  setMain(main.map((row) => row.name === search ? { ...row, disabled: true } : row))
+  const disabled = await runAlignment('compact')
+  checkTrue('ALIGN4 文件搜索开关不一致为真实失败', disabled.status === 1 && disabled.classification === '失败' && disabled.text.includes('FAIL  STANDARD-DISABLED ' + search))
+  setMain(main.map((row) => row.name === scopedLeaf ? { ...row, name: 'tool-agent-local' } : row))
+  const scoped = await runAlignment('compact')
+  checkTrue('ALIGN5 不同作用域同后缀不掩盖标准缺包与额外挂载', scoped.status === 1 && scoped.text.includes('FAIL  STANDARD-PRESENT') && scoped.text.includes('FAIL  EXTRA'))
+  setMain(main.map((row) => row.name === '@vendor/conditional' ? { ...row, disabled: { __jsExpr: 'false' } } : row))
+  const differingRule = await runAlignment('full')
+  checkTrue('ALIGN6 条件停用规则按原文比较而不执行', differingRule.status === 1 && differingRule.text.includes('FAIL  STANDARD-DISABLED @vendor/conditional'))
+  setMain(main)
+  for (const [name, text] of [['多文档', JSON.stringify(patch) + '\n---\n[]'], ['无标准行', '[]'], ['损坏操作', '[0]']]) {
+    writeFileSync(standardAt(inner), text, 'utf8')
+    const incomplete = await runAlignment('compact')
+    checkTrue('ALIGN7 ' + name + ' 有根无有效 standard；不回退外层', incomplete.status === 1 && incomplete.text.startsWith('INCOMPLETE  ') && incomplete.classification === '部分执行' && incomplete.stats?.fail === 0)
+  }
+  const fallbackRoot = makeWTemp('host-tool-align-outer')
+  setPackage(join(fallbackRoot, ...packagePath), patch)
+  check('ALIGN8 内层缺席时使用显式根中的外层包', (await runAlignment('compact', fallbackRoot)).classification, '通过')
+
+  for (const name of requiredPackages) {
+    setMain(main.filter((row) => row.name !== name))
+    const missing = await runAlignment('compact', fallbackRoot)
+    checkTrue('ALIGN9 非 standard 的固定必挂包缺失：' + name, missing.status === 1 && missing.classification === '失败' && missing.stats?.fail === 1 && missing.text.includes('FAIL  REQUIRED') && missing.text.includes(JSON.stringify(name)))
+  }
+  const overlap = '@deepseek-ai/dsh-tool-cordis'
+  const overlapRoot = makeWTemp('host-tool-align-overlap')
+  setPackage(join(overlapRoot, ...packagePath), [{ insert: [{ name: wrapper, config: config([...plugins, { name: overlap, disabled: true }]) }] }])
+  setMain(main)
+  const overlapMismatch = await runAlignment('compact', overlapRoot)
+  checkTrue('ALIGN10 固定必挂与 standard 重叠仍核对启用规则', overlapMismatch.status === 1 && overlapMismatch.stats?.fail === 1 && overlapMismatch.text.includes('FAIL  STANDARD-DISABLED ' + overlap))
+  setMain([...main, { name: '@decoy/unapproved-extra' }])
+  const unexpected = await runAlignment('compact', fallbackRoot)
+  checkTrue('ALIGN11 不把正式名单之外的额外包视为必挂或允许项', unexpected.status === 1 && unexpected.stats?.fail === 1 && unexpected.text.includes('FAIL  EXTRA'))
+
+  const withoutExecutor = main.slice(0, -1)
+  for (const [mode, expected] of [['native', native], ['ptc', ptc]]) {
+    const projected = definitionWithProjection({ toolPresentationMode: mode }).plugins
+      .filter((row) => row.id === native.id || row.id === ptc.id || row.name === native.name || row.name === ptc.name)
+    setMain([...withoutExecutor, ...projected])
+    const result = await runAlignment('compact', fallbackRoot, mode)
+    checkTrue('ALIGN12 实际生产投影通过所选模式 ' + mode, projected.length === 1 && projected[0].id === expected.id && projected[0].name === expected.name && result.status === 0 && result.classification === '通过')
+  }
+  for (const [name, rows, expectedMode] of [
+    ['零行', [], 'native'],
+    ['同时两种', [native, ptc], 'native'],
+    ['同模式重复叶行', [native, { name: 'cordis:group', group: true, config: [native] }], 'native'],
+    ['错模式', [ptc], 'native'],
+    ['行 id 与包名不对应', [{ id: native.id, name: ptc.name }], 'native'],
+    ['非法期望模式', [native], 'invalid'],
+  ]) {
+    setMain([...withoutExecutor, ...rows])
+    const result = await runAlignment('compact', fallbackRoot, expectedMode)
+    checkTrue('ALIGN13 所选执行器硬断言拒绝：' + name, result.status === 1 && result.classification === '失败' && result.stats?.fail === 1 && result.text.includes('FAIL  SWITCH-SELECTED'))
+  }
+}
+
 const { parseMaintenanceArgs: parseRunnerMaintenanceArgs } = await import('../_shared/workspace-paths.mjs')
 const runnerSelectionFixture = (...argv) => runnerModule.runnerSelectionOf(parseRunnerMaintenanceArgs(argv), argv)
 const runnerStep07 = 'step-07-子代理模型与引导取证.mjs'

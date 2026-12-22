@@ -138,6 +138,7 @@ import { GATE_WORD_FIELDS, createGateRuntime } from './lib/gate-words.js'
 import { PLANNER_PRESET_ID, EXECUTOR_PRESET_ID, REVIEWER_PRESET_ID, PROBER_PRESET_ID } from './lib/role-contract.js'
 import { createLiveConfig } from './lib/live-config.js'
 import { developerMessageOf } from './lib/host/llm-message.js'
+import { hasAdmittedHumanMessage } from './lib/host/session-events.js'
 import { F, toHostSchema } from './lib/host/schema.js'
 import { createHostPort, onCommittedStepEnd } from './lib/host/port.js'
 
@@ -1024,7 +1025,7 @@ export function apply(ctx, config) {
   }
   // 主会话派发通知注入：只走 pre-step decision.messages 追加（user 消息，source.kind 由消息工厂固定）。
   // 无待通知条目时原样返回 decision（零副作用）；会话事件已含 marker 的直接消费，不重复注入。
-  async function appendDispatchNotices(agent, decision) {
+  function appendDispatchNotices(agent, decision, events) {
     if (isSubagentChild(agent)) return decision
     const header = agent !== undefined && agent !== null && agent.session !== undefined && agent.session !== null ? agent.session.header : undefined
     const mainSessionId = header !== undefined && header !== null ? header.id : undefined
@@ -1032,10 +1033,7 @@ export function apply(ctx, config) {
     let pending = runtimeLifecycle.dispatchNotices.get(mainSessionId)
     if (pending === undefined) pending = new Map()
     if (!Array.isArray(decision.messages)) return decision
-    let lease
     try {
-      lease = await observeSessionLeaseOf(agent)
-      const events = lease === undefined ? undefined : lease.events
       // 去重必须基于同一份会话事件快照；租约不可用时不注入也不消费条目，留待下一次 pre-step。
       if (!Array.isArray(events)) return decision
       let agentsService
@@ -1108,26 +1106,16 @@ export function apply(ctx, config) {
       return { ...decision, messages: [...decision.messages, dispatchNoticeMessage(lines.join('\n'))] }
     } finally {
       if (pending.size === 0 && runtimeLifecycle.dispatchNotices.get(mainSessionId) === pending) runtimeLifecycle.dispatchNotices.delete(mainSessionId)
-      if (lease !== undefined && typeof lease[Symbol.dispose] === 'function') lease[Symbol.dispose]()
     }
   }
   // 主会话闸门状态增量注入：只在主会话 pre-step 调用（主会话分支在前，子代理不进本函数）。
-  // 会话事件取租约不可变快照，与派发通知同一口径；无未通知变化时原样返回 decision（零副作用）。
-  // 租约拿不到 / events 不可用 / decision.messages 非数组时原样返回，租约一旦拿到始终释放；不消费任何队列。
-  async function appendGateStateNotices(agent, decision) {
-    let lease
-    try {
-      lease = await observeSessionLeaseOf(agent)
-      const events = lease === undefined ? undefined : lease.events
-      if (!Array.isArray(events)) return decision
-      const messages = decision !== null && decision !== undefined ? decision.messages : undefined
-      if (!Array.isArray(messages)) return decision
-      const texts = gateStateNoticeTextsForEvents(events, gateRuntime)
-      if (texts.length === 0) return decision
-      return { ...decision, messages: [...messages, ...texts.map((text) => gateStateNoticeMessage(text))] }
-    } finally {
-      if (lease !== undefined && typeof lease[Symbol.dispose] === 'function') lease[Symbol.dispose]()
-    }
+  // 已接纳但尚未落盘的真人消息已经开启新的闸门状态窗口。
+  function appendGateStateNotices(decision, events) {
+    const messages = decision.messages
+    if (!Array.isArray(events) || !Array.isArray(messages) || hasAdmittedHumanMessage(messages)) return decision
+    const texts = gateStateNoticeTextsForEvents(events, gateRuntime)
+    if (texts.length === 0) return decision
+    return { ...decision, messages: [...messages, ...texts.map(gateStateNoticeMessage)] }
   }
   let preStepWarned = false
   function warnPreStepFailure(error) {
@@ -1219,13 +1207,23 @@ export function apply(ctx, config) {
       if (agent === undefined) return decision
       // 先分派主会话分支：派发通知只挂在主会话下一次 pre-step 上；子代理仍走下方规划者预算分支或早退。
       if (!isSubagentChild(agent)) {
-        const dispatched = await appendDispatchNotices(agent, decision)
-        // 派发通知先追加、闸门状态通知后追加；闸门注入异常只告警，不使 pre-step 失败，也不丢已生成的派发通知。
+        const noticeLease = await observeSessionLeaseOf(agent)
         try {
-          return await appendGateStateNotices(agent, dispatched)
-        } catch (error) {
-          warnPreStepFailure(error)
-          return dispatched
+          const events = noticeLease?.events
+          const dispatched = appendDispatchNotices(agent, decision, events)
+          // 派发通知先追加；闸门注入失败不丢已生成的派发通知。
+          try {
+            return appendGateStateNotices(dispatched, events)
+          } catch (error) {
+            warnPreStepFailure(error)
+            return dispatched
+          }
+        } finally {
+          try {
+            if (noticeLease !== undefined && typeof noticeLease[Symbol.dispose] === 'function') noticeLease[Symbol.dispose]()
+          } catch (error) {
+            warnPreStepFailure(error)
+          }
         }
       }
       if (!isPlannerChild(agent)) return decision

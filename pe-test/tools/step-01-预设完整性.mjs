@@ -290,6 +290,7 @@ check('T3 主作者源控制行恰 1 行', mainAuthorRows.filter((row) => row.na
 check('T3 主作者源无 list-agents 控制子行', mainAuthorRows.filter((row) => row.name === LIST_AGENTS_TOOL_SOURCE).length === 0)
 check('T3 主 definition 控制行恰 1 行', mainDefinitionRows.filter((row) => row.name === CONTROL_TOOL_SOURCE).length === 1)
 check('T3 主 definition 无 list-agents 控制子行', mainDefinitionRows.filter((row) => row.name === LIST_AGENTS_TOOL_SOURCE).length === 0)
+check('T3 主 definition 网页工具保持 fetch:true', mainDefinitionRows.some((row) => row.name === '@deepseek-ai/dsh-tool-web' && row.config?.fetch === true))
 for (const role of roleRow) {
   const roleFile = roleDefinitionFile(role.id, PRESET_DIR)
   let roleDef = null
@@ -304,8 +305,9 @@ for (const role of roleRow) {
   const toolRows = roleDef === null ? [] : roleDef.plugins.slice(2)
   const toolNames = toolRows.map((row) => row.name)
   // 四角色一律不挂：控制/委派/工作流/交互类工具；list-agents 子行在 0.2.2 已并入控制包根入口，此处仍保留该 specifier 作为「不得出现」的防护。
-  const forbidden = ['@deepseek-ai/dsh-tool-subagent-control', '@deepseek-ai/dsh-tool-subagent', '@deepseek-ai/dsh-tool-subagent-control/list-agents', '@deepseek-ai/dsh-tool-workflow', '@deepseek-ai/dsh-tool-ralph', '@deepseek-ai/dsh-tool-ask-user', '@deepseek-ai/dsh-tool-todo']
+  const forbidden = ['@deepseek-ai/dsh-tool-subagent-control', '@deepseek-ai/dsh-tool-subagent', '@deepseek-ai/dsh-tool-subagent-control/list-agents', '@deepseek-ai/dsh-tool-workflow', '@deepseek-ai/dsh-workflow-ptc', '@deepseek-ai/dsh-tool-ralph', '@deepseek-ai/dsh-tool-ask-user', '@deepseek-ai/dsh-tool-todo']
   const fsRow = toolRows.find((row) => row.name === '@deepseek-ai/dsh-tool-fs')
+  const webRow = toolRows.find((row) => row.name === '@deepseek-ai/dsh-tool-web')
   const writable = fsRow !== undefined && fsRow.config !== undefined && fsRow.config.write === true
   const readOnlyOk = role.id === 'extra-plan-executor'
     ? fsRow !== undefined && (fsRow.config === undefined || (fsRow.config.write !== false && fsRow.config.edit !== false))
@@ -319,7 +321,7 @@ for (const role of roleRow) {
     && shellRows.length === 2
     && toolNames.includes('@deepseek-ai/dsh-tool-fs-search') && toolNames.includes('@deepseek-ai/dsh-tool-skill')
     && toolNames.includes('@deepseek-ai/dsh-skill-filesystem') && toolNames.includes('@deepseek-ai/dsh-tool-jobs')
-    && toolNames.includes('@deepseek-ai/dsh-tool-web') && toolNames.includes('@deepseek-ai/dsh-tool-cordis')
+    && webRow?.config?.fetch === false && toolNames.includes('@deepseek-ai/dsh-tool-cordis')
     && (!writable || role.id === 'extra-plan-executor'))
 }
 let renderedRoles = []

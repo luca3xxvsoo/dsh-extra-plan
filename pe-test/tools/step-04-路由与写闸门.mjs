@@ -3526,18 +3526,24 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
 }
 
 
-// ── GS11-GS13：主会话闸门状态增量注入（pre-step 集成）──
+// ── GS11-GS16：主会话闸门状态增量与真人消息边界（pre-step 集成）──
 // 持久化模拟：pre-step 返回的通知消息由用例写回会话事件流（与宿主在步边界落盘同形），
 // 下一次 pre-step 以事件流为去重依据；租约夹具沿用 sessionQuery.observeSession 契约。
 {
   // 宿主契约：observeSession/snapshotEvents 交回不可变快照（新数组），闸门 DTO 归一化按数组引用缓存；
   // 因此每次持久化通知后换新数组，模拟宿主在步边界落盘后重新观察。
-  const gsLeaseCtx = (holder) => ({ get: (name) => name === 'sessionQuery' ? { observeSession: () => ({ events: holder.current, [Symbol.dispose]() {} }) } : undefined })
+  const gsLeaseCtx = (holder) => ({ get: (name) => name === 'sessionQuery' ? { observeSession: () => {
+    holder.observed = (holder.observed ?? 0) + 1
+    return { events: holder.current, [Symbol.dispose]() { holder.disposed = (holder.disposed ?? 0) + 1 } }
+  } } : undefined })
   const gsMainAgent = (id, holder) => ({ session: makeRouteSession({ id, cwd: 'C:/work' }, () => holder.current), options: {}, ctx: gsLeaseCtx(holder) })
-  const gsHarness = makeHarness({ anchoredBootstrap: false })
+  const gsResident = { session: { header: { id: 'gs-prober', parentSession: 'gs14-main', origin: 'subagent', agentPreset: 'extra-plan-prober' } }, options: { provider: 'gs-provider', model: 'gs-model' } }
+  const gsHarness = makeHarness({ anchoredBootstrap: false, agents: { list: () => [gsResident] } })
   const gsOriginal = { role: 'user', source: { kind: 'user-message' }, content: [{ type: 'text', text: 'task' }] }
+  const gsHuman = { ...gsOriginal, source: { kind: 'user' } }
+  const gsPlugin = { ...gsOriginal, source: { kind: 'plugin:dsh-extra-plan' } }
   let gsNextCalls = 0
-  const gsStep = (agent) => runWaterfall(gsHarness, 'agent/pre-step', { agent }, async () => { gsNextCalls += 1; return { kind: 'enter', messages: [gsOriginal] } })
+  const gsStep = (agent, accepted = [gsOriginal], proposed = accepted) => runWaterfall(gsHarness, 'agent/pre-step', { agent, messages: proposed }, async () => { gsNextCalls += 1; return { kind: 'enter', messages: accepted } })
 
   // GS11：主会话 pre-step 追加一条 source=plugin:dsh-extra-plan 的闸门状态消息，原 decision 消息保留。
   const gs11Holder = { current: [umE(), ...routeGateE('plan', 'gs11-1')] }
@@ -3559,6 +3565,19 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   const gs13Child = { ...childAgent('gs13-child', 'extra-plan-executor', () => gs13Holder.current), ctx: gsLeaseCtx(gs13Holder) }
   const gs13Result = await gsStep(gs13Child)
   checkTrue('GS13 执行者子代理 pre-step 不追加闸门状态通知', gs13Result.messages.length === 1 && gs13Result.messages[0] === gsOriginal && gs13Result.messages.every((message) => message?.source?.kind !== 'plugin:dsh-extra-plan') && gsNextCalls === 4)
+
+  const gs14Holder = { current: [umE(), ...routeGateE('plan', 'gs14-old')] }
+  const gs14Main = gsMainAgent('gs14-main', gs14Holder)
+  const gs14Result = await gsStep(gs14Main, [gsHuman])
+  const dispatchNotice = gs14Result.messages[1]
+  checkTrue('GS14 已接纳但未落盘的真人消息只挡旧闸门通知，派发通知照发', gs14Result.messages.length === 2 && gs14Result.messages[0] === gsHuman && dispatchNotice?.content?.[0]?.text === '探查者(gs-prober) 提供方:gs-provider 模型:gs-model 推理等级:默认')
+  checkTrue('GS14 入口两项既有观察加通知共用一次观察，租约各释放一次', gs14Holder.observed === 3 && gs14Holder.disposed === 3)
+  gs14Holder.current = gs14Holder.current.concat([{ type: 'user/message', data: gsHuman }, { type: 'user/message', data: dispatchNotice }], routeGateE('main', 'gs14-new'))
+  const gs15Result = await gsStep(gs14Main, [])
+  checkTrue('GS15 进入新状态窗口后，新闸门结果正常通知且不重发派发', gs15Result.messages.length === 1 && gs15Result.messages[0]?.content?.[0]?.text === '闸门状态更新：route=main')
+  const gs16Holder = { current: [umE(), ...routeGateE('plan', 'gs16-1')] }
+  const gs16Result = await gsStep(gsMainAgent('gs16-main', gs16Holder), [gsPlugin], [gsHuman, gsPlugin])
+  checkTrue('GS16 下游未接纳真人消息且批中只有插件消息，不挡原闸门状态', gs16Result.messages.length === 2 && gs16Result.messages[0] === gsPlugin && gs16Result.messages[1]?.content?.[0]?.text === '闸门状态更新：route=plan')
 }
 
 // P4-3：两个 session 同 rootCallId 各自 cap 内 allow、cap+1 次 deny（cap = DEFAULT_EXPLORE_BUDGET；计数按 session 隔离）

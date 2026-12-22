@@ -3,7 +3,7 @@
 // answered/skipped/cancelled/channel-error 四种结果（统一由 extra_plan_gate 驱动）：cancelled 清空闸门
 // 状态（route 回 none、purpose 归零、clarified 复位），skipped 与 channel-error 不改动既有状态；
 // DEFAULT_EXPLORE_BUDGET 个成功配对耗尽预算且 save_plan 不豁免。持久化覆盖
-// 单次双写/单写、失败阶段与有限清理及各 fs 依赖注入；不扫描/恢复 journal；fs 故障注入不做全局 monkeypatch；O1 只在 try/finally 临界区固定并恢复 Date。
+// 单次双写/单写、失败阶段与有限清理及各 fs 依赖注入；不扫描/恢复 journal；持久化用依赖注入，绝对文件只读探针和 O1 时钟各在独立同步临界区模拟并恢复。
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, renameSync, unlinkSync, lstatSync, rmdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
@@ -15,7 +15,7 @@ import { parseAnchorRange, parseLocation, pathKey } from '../../lib/save-plan-sh
 import { renderPlanMarkdown as renderG3PlanMarkdown, renderChecklistMarkdown as renderG3ChecklistMarkdown } from '../../lib/save-plan-render.js'
 import { createSourceEntryResolver as createG3SourceResolver, anchorLookupPoint as lookupG3Anchor, isProbeEvidenceReport, verifyPlanSources as verifyG3PlanSources, verifyProbeEvidenceRef } from '../../lib/save-source-verification.js'
 import { parseTaskDocument as parseG3TaskDocument } from '../../lib/save-plan-markdown-parser.js'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
 import { registerHostDeps } from '../_shared/host-deps.mjs'
@@ -452,7 +452,7 @@ const headContext = pathContextForDir(work)
 const headState = { cache: new Map() }
 function headEvidenceError(path) {
   try {
-    verifyProbeEvidenceRef(work, path, headState, headContext)
+    verifyProbeEvidenceRef(path, headState, headContext)
     return ''
   } catch (error) { return String(error.message) }
 }
@@ -1566,13 +1566,13 @@ function includesG3DraftHint(message, files) {
   const marker = '【待确认：B4夹具】'
   const markedSpec = cloneG3Spec(g3LegalBaseSpec)
   markedSpec.dispatchNote = marker
-  const rejected = preparePlanDocuments(normalizeG3Spec(markedSpec), { cwd: work, pathContext })
+  const rejected = preparePlanDocuments(normalizeG3Spec(markedSpec), { pathContext })
   check('B4-12 失败只返回 failures，真实标记原文与路径仍在',
     [Object.keys(rejected), rejected.failures.find(({ stage }) => stage === 'unexplored')?.markers],
     [['failures'], [{ marker, path: 'spec.dispatchNote' }]])
-  const skipped = preparePlanDocuments(normalizeG3Spec(g3LegalBaseSpec), { cwd: work, pathContext, verifyText: false })
+  const skipped = preparePlanDocuments(normalizeG3Spec(g3LegalBaseSpec), { pathContext, verifyText: false })
   check('B4-12 不复核文本时只返回空失败数组', skipped, { failures: [] })
-  const rendered = preparePlanDocuments(normalizeG3Spec(g3LegalBaseSpec), { cwd: work, pathContext })
+  const rendered = preparePlanDocuments(normalizeG3Spec(g3LegalBaseSpec), { pathContext })
   checkBounded('B4-12 正常文本复核仍交付原正文与空失败数组', rendered, {
     planText: g3FixtureCases[0][1].plan, checklistText: g3FixtureCases[0][1].checklist, failures: [],
   }, renderedBrief)
@@ -1811,6 +1811,50 @@ try {
   const probeFile = probeResult.path
   checkTrue('S17 线索文件位于 .extra-plan 且命名含 sessionTag/毫秒/pid/序号', typeof probeFile === 'string' && probeFile.includes(join(work, '.extra-plan')) && /线索-smoke-[A-Za-z0-9]+-\d{17}-\d+-\d+\.md$/.test(probeFile))
   checkTrue('S18 线索文件存在且与 renderProbeMarkdown 渲染期望逐字全等', existsSync(probeFile) && readFileSync(probeFile, 'utf8') === renderProbeMarkdown(probeRenderArgs))
+  {
+    const { default: nativeFs } = await import('node:fs')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const inputFile = join(work, 'absolute-open-check.txt')
+    writeFileSync(inputFile, '', 'utf8')
+    const realPath = realpathSync(inputFile)
+    const { openSync, closeSync, readSync } = nativeFs
+    const absoluteArgs = (path) => ({ ...probeRenderArgs, taskName: 'abs-read', fileMap: [{ path, relation: '读取核实' }], focusAreas: [] })
+    let committed = 0
+    const absoluteProbe = createSaveToolFactories({
+      savePlanDir: '.extra-plan', atomicCommit: () => { committed += 1 }, getPathContext: () => pathContextForDir(work),
+    }).defineSaveProbe()
+    const runWithOpen = (deny) => {
+      let opened = 0
+      let closed = 0
+      let reads = 0
+      let fd
+      try {
+        nativeFs.openSync = (path, ...args) => {
+          if (path !== realPath) return openSync(path, ...args)
+          opened += 1
+          if (deny) throw Object.assign(new Error('模拟普通文件无法读取'), { code: 'EACCES' })
+          fd = openSync(path, ...args)
+          return fd
+        }
+        nativeFs.closeSync = (value) => { if (value === fd) closed += 1; return closeSync(value) }
+        nativeFs.readSync = (value, ...args) => { if (value === fd) reads += 1; return readSync(value, ...args) }
+        syncBuiltinESMExports()
+        const result = absoluteProbe.execute(absoluteArgs(inputFile), execFake(work, 'prober'))
+        return { result, opened, closed, reads }
+      } finally {
+        Object.assign(nativeFs, { openSync, closeSync, readSync })
+        syncBuiltinESMExports()
+      }
+    }
+    const accepted = runWithOpen(false)
+    const success = await accepted.result
+    checkTrue('S18a 绝对文件实际打开且关闭，不读取正文，报告归工作区', accepted.opened === 1 && accepted.closed === 1 && accepted.reads === 0 && committed === 1 && dirname(success.path) === join(work, '.extra-plan'))
+    const denied = runWithOpen(true)
+    let deniedMessage = ''
+    try { await denied.result } catch (error) { deniedMessage = error.message }
+    checkTrue('S18b 元数据可见但实际打开被拒时不写报告', existsSync(inputFile) && denied.opened === 1 && denied.closed === 0 && denied.reads === 0 && deniedMessage.includes('TARGET_UNREADABLE') && committed === 1)
+    checkTrue('S18c 缺失路径及目录保持各自错误', validateProbe(absoluteArgs(join(work, 'missing-absolute.txt')), work)?.includes('不存在') && validateProbe(absoluteArgs(work), work)?.includes('TARGET_TYPE'))
+  }
   checkTrue('S19 落盘后无残留 .tmp/.journal', readdirSync(join(work, '.extra-plan')).every((n) => !n.includes('.tmp-') && !n.startsWith('.journal-')))
   const rejectResult = await (async () => {
     try {

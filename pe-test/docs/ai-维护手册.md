@@ -93,6 +93,32 @@
 - canonical 重复行规划器只在临时 fixture 执行，不用于两个历史配置 ID 迁移；必须保留无关注释、`!!js` 和用户字段，并给出 before/after bytes/SHA 与唯一 rollback bytes；生产 duplicate 行清理、部署和重启由 HUMAN 执行。
 - 单字段 UI 测试同时核对单条 set 与合并后的完整 13 项 values + 6 键 gateWords；`creativeMode` 的自动通过只证明 patch 已立即持久化，不证明重启前运行时行为。
 
+## 主预设工具挂载硬性合同
+
+挂载对齐仅检查 extra-plan 主预设的插件声明，不用宿主全局挂载、模型可见工具目录或子代理预设代替主预设。下列三类是**同时必须满足**的要求：
+
+1. **宿主标准包**：对应宿主只读安装根中 `dsh-web-app/presets/standard.patch.yml` 的实际插件包必须全部出现在主预设。按完整包名逐包比较启用规则：省略 `disabled` 与 `false` 均视为开启，继承结构组禁用规则，`!!js` 按原文比较、不执行。
+2. **本插件固定必挂包**：下表十个包不依赖宿主 `standard` 是否包含；两边都有时仍核对标准启用规则。这里的「本插件必挂」指 extra-plan 的功能和角色合同需要，不是包的发布归属。
+3. **设置选中的挂载包**：设置页「工具执行器」（`toolPresentationMode`）选择 Native 时必须有行 `tool-executor-native`、包 `@deepseek-ai/dsh-tool-registry-native`；选择 PTC 时必须有行 `tool-executor-ptc`、包 `@deepseek-ai/dsh-tool-registry-ptc`。按实际插件叶行计数，两种候选合计恰一行，且 id 和完整包名均对应所选值。两种都不挂、同时挂、同模式重复或错配均为失败，不能把候选允许集合当存在性检查。
+
+| 分类 | 完整包名 | 必挂理由与角色边界 |
+|:--|:--|:--|
+| 插件自身需要 | `dsh-extra-plan` | 承载 extra-plan 核心流程和角色策略。 |
+| 插件自身需要 | `@deepseek-ai/dsh-tool-cordis` | 提供只读 `cordis_inspect`；创造模式只控制可见性，不决定是否挂包。 |
+| 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-subagent-control` | 主会话保留 `send_message` 和 `list_agents`，独立 `list-agents` 子入口不作必挂。 |
+| 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-subagent` | 由主会话派遣各角色，四角色不承担派遣。 |
+| 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-workflow` | 主会话工作流工具入口。 |
+| 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-workflow-ptc` | 主会话工作流配套服务，并非设置页执行器模式的切换候选。 |
+| 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-ask-user` | 主会话向用户提问和确认。 |
+| 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-todo` | 主会话维护待办。 |
+| 主会话有，四角色按角色裁剪包内工具 | `@deepseek-ai/dsh-tool-fs` | 规划者、探查者、验收者保留读文件并关闭 `write`、`edit`；执行者保留写和编辑。 |
+| 主会话有，四角色按角色裁剪包内工具 | `@deepseek-ai/dsh-tool-web` | 主会话 `fetch:true`；四角色保留网页搜索且 `fetch:false`。 |
+
+- 其余主预设多挂包不得超出宿主标准、固定十包和设置候选的并集；仅在主预设出现不等于本插件固定必挂，`dsh-tool-ralph` 不在固定名单。若宿主标准与执行器互斥约束发生冲突，应报告失败，不擅自放宽任一条。
+- 挂载对齐命令只读生成主资产和生成设置默认值，不读实际 profile；隔离回归通过生产投影分别取证 Native 和 PTC。四角色的整包禁挂、包内工具裁剪及运行时权限由角色完整性与宿主回归核查，不从主预设的包列表推导权限。
+- 无显式宿主根直接运行为 `SKIP`、退出 0；有根但无有效 `standard` 为 `INCOMPLETE`、退出非零，一键归部分执行；基准可用后的实际不一致为 `FAIL`、退出非零。
+- **变更纪律：固定名单与设置挂载规则是用户确认的硬性合同，不是示例。** 增删包、改分类、将必挂降为仅允许或改执行器互斥规则，必须先取得用户明确确认，再同步脚本、独立回归期望和本节。不得因宿主版本清单变化、开关显隐、已有测试通过、从主子预设自动取差集或重构而自行改名单。
+
 ## 验收顺序
 
 1. 逐文件对实际修改的全部 JS/MJS 执行 `node --check`；`package.json` 执行 `JSON.parse`。嵌套生成的 host-deps hookSource 必须展开成 data URL 后做 ESM 解析回放，不能只检查外层；涉及宿主样本时，针对每个待验证版本，分别从对应 dsh 命令或安装 `package.json` 只读取得依赖前缀，分别设置 `DSH_INSTALL_ROOT=<本次真实代码依赖前缀>`，并使用 `node --import ./pe-test/_shared/host-preload.mjs`，只读核对各自声明根内的 manifest/adapter，禁止借用 profile/全局宿主或串用另一版本前缀。
@@ -100,7 +126,7 @@
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置迁移.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置页配置.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-预设完整性.mjs`
-   - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-宿主工具挂载对齐.mjs`（宿主工具行对齐：三分法核对主预设包集合——standard 动态基准（宿主 dsh-web-app/presets/standard.patch.yml 展开后的全部包）／本插件白名单／本插件开关组（toolPresentationMode 派生的执行器包），缺包与多挂报红；同包 disabled 状态集合须与 standard 一致（按包收集，undefined 视为启用、!!js 保留原文），禁用写法不一致也报红；只对主预设执行；只读，缺 DSH_INSTALL_ROOT 时结构化 SKIP）
+   - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-宿主工具挂载对齐.mjs`（只读；三类挂载要求、角色分工与 SKIP/INCOMPLETE/FAIL 见[主预设工具挂载硬性合同](#主预设工具挂载硬性合同)）
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-00-全流程回归.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码根> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-00-跨平台写拦截.mjs`
    - `node pe-test/tools/step-00-宿主耦合边界围栏.mjs`（纯 W：不带 DSH_INSTALL_ROOT 与 host-preload）
@@ -134,7 +160,7 @@
 | 模型路由、usage、会话形状 | step-00、step-04 P4、step-07 HUMAN 取证；静态结果不替代实机 |
 | 代码地图 | W 内运行 `node pe-test/tools/代码地图生成.mjs` → 人工描述复核 → `node pe-test/tools/代码地图生成.mjs --check`；纯文档改动不生成正式地图，一键测试也内置 `--check` |
 | 宿主升级 | [ai-宿主耦合台账](ai-宿主耦合台账.md) 的当前 checklist（核对清单）；SKIP 不销账，HUMAN 不伪造通过 |
-| 宿主工具行对齐 | `step-01-宿主工具挂载对齐.mjs`（standard 动态基准 + 本插件白名单 + 本插件开关三分法，缺包与多挂报红，含同包 disabled 写法一致性检查；需 DSH_INSTALL_ROOT 只读前缀） |
+| 宿主工具行对齐 | `step-01-宿主工具挂载对齐.mjs`；见[主预设工具挂载硬性合同](#主预设工具挂载硬性合同) |
 | 宿主耦合边界 | `step-00-宿主耦合边界围栏.mjs`（纯 W 直接 node）；改围栏基线必须同改台账 ⑯ 节 |
 | 实机闸门 | [ai-实机闸门测试流程](ai-实机闸门测试流程.md)；保持单文件顺序，不拆表/改编号 |
 
