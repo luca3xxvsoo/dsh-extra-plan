@@ -4,7 +4,7 @@
 
 ## 项目身份与支持范围
 
-`dsh-extra-plan` 是 dsh 的按需规划预设：AI 先只读理解，经一道 route 闸门（可多次出现，`purpose` 与 `clarify` 是同一工具的另两个分支）完成路由、目的与澄清确认后执行；`save_plan` 是受限的方案/验收双文件写例外。当前声明支持范围为 dsh 四版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`（精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 是版本真源，`schemastery` peer 为 `~3.20.0`。历史版本见[宿主耦合历史归档](ai-宿主耦合历史归档.md)。当前版本实测状态、证据等级与待核实项统一见[ai-宿主耦合台账](ai-宿主耦合台账.md)；局部静态/隔离证据不等于完整矩阵或生产实测，未执行项保持 `NOT-RUN`。生产及真实交互仍单独标记 HUMAN。
+`dsh-extra-plan` 是 dsh 的按需规划预设：AI 先只读理解，经一道 route 闸门（可多次出现，`purpose` 与 `clarify` 是同一工具的另两个分支）完成路由、目的与澄清确认后执行；`save_plan` 是受限的方案/验收双文件写例外。当前声明支持范围为 dsh 五版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` 与 `0.3.0-rc.5`（精确并集声明 `0.3.0-rc.5 || 0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 是版本真源，`schemastery` peer 为 `~3.20.0`。历史版本见[宿主耦合历史归档](ai-宿主耦合历史归档.md)。当前版本实测状态、证据等级与待核实项统一见[ai-宿主耦合台账](ai-宿主耦合台账.md)；局部静态/隔离证据不等于完整矩阵或生产实测，未执行项保持 `NOT-RUN`。生产及真实交互仍单独标记 HUMAN。
 
 根与角色口径：维护 W 取可信源树布局，不取 `process.cwd`、插件安装根或普通文件 `dirname`；部署/会话 W 取保存方案的 `session.header.cwd`，部署脚本仍把工件、fixture、报告等写在 W，不是只能访问 H。H 仅由真实 Host context/精确能力或测试显式 `--host-root` 与精确目标授权；`DSH_HOME`/`DSH_PROFILE`/`SESSION_ID` 的存在不授根，`DSH_INSTALL_ROOT`+host-preload 只授只读依赖前缀（须能解析 `node_modules/@deepseek-ai/*`，不是 `…/@deepseek-ai/dsh` 应用包根），扩展名也不代表授权。缺根、Other、非法/冲突来源均在 IO 前拒绝，H/W 重叠按用途分类，隔离 fixture 不等于实机。
 

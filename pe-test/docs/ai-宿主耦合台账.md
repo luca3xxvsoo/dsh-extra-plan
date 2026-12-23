@@ -70,8 +70,8 @@
 
 | 项 | 当前值/口径 | 状态 |
 |:--|:--|:--|
-| DSH | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4` | 四版本精确并集声明 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`（不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为版本真源，`schemastery` peer 为 `~3.20.0` 且不参与 engines/peer 版本值并集 |
-| 核心插件 | `dsh-extra-plan` `1.8.5` | 当前包契约；仓库子目录安装路径不变 |
+| DSH | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` 与 `0.3.0-rc.5` | 五版本精确并集声明 `0.3.0-rc.5 || 0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`（不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为版本真源，`schemastery` peer 为 `~3.20.0` 且不参与 engines/peer 版本值并集 |
+| 核心插件 | `dsh-extra-plan` `1.8.6` | 当前包契约；仓库子目录安装路径不变 |
 | 预设载体 | `dsh-extra-plan-settings` 全局管理行 + 内部纯 definition（主 1 + 角色 4） | `dsh.bundle.patch` 只装载一行；只认当前规范 id/name，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；当前行补齐与 gateWords 补齐口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；官方 adapter 由 settings owner 内部按主在前、角色 101..104 在后的顺序尝试挂载 5 个 definition；真实相遇效果仍 HUMAN |
 | 状态判读 | `【已核实】` 表示台账静态/源码核对；`【未核实】`、`HUMAN`、`SKIP` 不得改为通过 | 当前台账纪律 |
 
@@ -83,7 +83,7 @@
 
 ### 逐版本声明与证据口径
 
-当前声明 dsh `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4` 四版本精确并集（`0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`），不包含 0.3.0 正式版、其它 rc 或更旧版本。四版本的证据等级、适用范围和未执行项统一记录在[当前验证状态](#当前验证状态)，静态或隔离证据不等于运行通过。更早版本只作[历史导航](ai-宿主耦合历史归档.md#当前入口)。
+当前声明 dsh `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` 与 `0.3.0-rc.5` 五版本精确并集（`0.3.0-rc.5 || 0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`），不包含 0.3.0 正式版、其它 rc 或更旧版本。五版本的证据等级、适用范围和未执行项统一记录在[当前验证状态](#当前验证状态)，静态或隔离证据不等于运行通过。更早版本只作[历史导航](ai-宿主耦合历史归档.md#当前入口)。
 
 
 
@@ -231,7 +231,7 @@ HK23 当前无定义，不补造编号；HS3、HS7-HS11、HS27 与 HK18 均为�
 | SD37b | createUserMessage/source.kind | v4 自有 producer kind 与 id/role |
 | SD38 | step-07 输出 | attempted（尝试路由）/actual provenance（实际来源）、suffix、父子行号；父 `subagent_plan` 的 `childIds=[]` 是 `step-07` 解析缺口（只做 UUID 文本匹配）。宿主已落 `subagent/catalog`（含 `childId`、`mode`、`label`、`name`），关联桥为 `catalog.label` 与 `call.arguments.description` 逐字匹配、`catalog.name` 与 `result` 的 `data.meta.name` 匹配，反查唯一 `childId` 后落到唯一 child 目录；补桥后同次 `subagent_plan` 的 `childIds` 非空、`associationComplete` 可为真，A43 可由 content-only 升级为 verified-injection |
 | SD39 | agents.get(id).status | AgentRegistry.get(id)（dsh-agent）返回驻留 Agent，.status getter 真源 dsh-agent-loop：phase idle/maintenance（空闲/维护）→ 'idle'，否则 'running'（运行中）；插件经 ctx.get('agents') 查询 main `send_message` 目标运行状态，child 不进入该放行路径 |
-| SD40 | ToolExecution.agent / arguments.agent | main `send_message`：`ToolExecution.agent` 为调用者；`arguments.agent` 为目标名称/路径引用（四个声明版本的唯一形状）。本轮由 `subagents.resolveName(agent, ref, exec.signal)` 解析为目标 ID，与 SD39 共用 running 判定；对已知执行者预设目标另要求 `route=executor`。child 的消息发送由 `isSubagentChild` 硬拒。此条补充 SD25 的字段表。 |
+| SD40 | ToolExecution.agent / arguments.agent | main `send_message`：`ToolExecution.agent` 为调用者；`arguments.agent` 为目标名称/路径引用（五个声明版本的唯一形状）。本轮由 `subagents.resolveName(agent, ref, exec.signal)` 解析为目标 ID，与 SD39 共用 running 判定；对已知执行者预设目标另要求 `route=executor`。child 的消息发送由 `isSubagentChild` 硬拒。此条补充 SD25 的字段表。 |
 | SD41 | `configEditor.syncDocumentPath` 与 `configuration()` | 宿主 configEditor 无 `syncDocumentPath` 成员（实测宿主零命中），插件实际始终使用 `configEditor.documentPath`，故同步文档路径无有效首选源；`configuration()` 仍是插件行读取入口 |
 | SD42 | 宿主行 config 键真值表 | `maxBytes`、`sampleOverCapGlobResults`、`thresholdChars/headChars/tailChars`、`allowParallelInProgress`（宿主侧 `z.boolean().required()`）、`fetch/searchTimeoutMs`、`watch`、`bundledSkillDir` |
 | SD43 | ask 选项推荐后缀 | 宿主无结构化推荐字段（`AskUserQuestionOption` 只有 `label` 与 `description`），推荐等于 `label` 末尾后缀（`(Recommended)`、`(recommended)`、全角圆括号「（推荐）」、半角圆括号「(推荐)」四种写法），由 Web 端 `dsh-client-ui-user-questions` 的 `parseRecommendedLabel` 剥离后渲染推荐徽标；单选仅对首项预选、多选对全部推荐项预选，草稿与回显保留原 `label`（含后缀），提交答案 `selected` 默认剥离推荐后缀，仅碰撞时保留原 `label` 消歧；宿主工具 schema 原文要求推荐项排首位并追加 `(Recommended)`。状态【已核实·静态】 |
@@ -250,7 +250,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 | CF8 | dependencies 仅 js-yaml | 【已核实·静态】 |
 | CF9 | 临时 DSH_HOME/profile 夹具形状 | 【已核实·静态】 |
 | CF10 | preset.yml 元数据与纯 definition Config | id/name/description/order/plugins 与作者源同源，definition 不含 Loader insert wrapper | 【已核实·静态】 |
-| CF12 | `@deepseek-ai/*` 不进 dependencies；[核心插件 package.json](<../../package.json>)的 manifest `engines.dsh` 独占版本判定且优先于 peer，dsh/dsh-llm/dsh-agent-preset 三项 peer 与其均精确钉 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`；`schemastery ~3.20.0` 仍是另一口径；bundle 不兼容时是双层断裂、两门独立且同时成立：bundle 层由 `loadProfileDirectory` 抛出后进入 `skippedBundles` 并打印 `skipping profile bundle`；行层由 preflight 置 `row.disabled=true` 且 `row.group=false` 并打印 `disabling profile plugin`；宿主定位只写包名+包内相对路径+符号，不写固定行号 | 【当前声明·局部证据分层；实机与 profile 清理仍待 HUMAN】 |
+| CF12 | `@deepseek-ai/*` 不进 dependencies；[核心插件 package.json](<../../package.json>)的 manifest `engines.dsh` 独占版本判定且优先于 peer，dsh/dsh-llm/dsh-agent-preset 三项 peer 与其均精确钉 `0.3.0-rc.5 || 0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`；`schemastery ~3.20.0` 仍是另一口径；bundle 不兼容时是双层断裂、两门独立且同时成立：bundle 层由 `loadProfileDirectory` 抛出后进入 `skippedBundles` 并打印 `skipping profile bundle`；行层由 preflight 置 `row.disabled=true` 且 `row.group=false` 并打印 `disabling profile plugin`；宿主定位只写包名+包内相对路径+符号，不写固定行号 | 【当前声明·局部证据分层；实机与 profile 清理仍待 HUMAN】 |
 | CF13 | 客户端注册面 `exports.inject=["slots","locale","configForms","remote.models"]` | 四项分别对应 `ctx.slots`、`ctx.locale`、`ctx.configForms` 与 `ctx.get('remote.models')`（目录读取经 `host.remoteModels()`）；详情槽注册与让位判定见 HS20 | 【已核实·静态】 |
 
 
@@ -273,7 +273,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 | 版本/角色 | 当前证据与边界 | 当前结论 |
 |:--|:--|:--|
-| `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 与 `0.3.0-rc.4`（当前声明，四版本精确并集） | 0.3.0-rc.1 与 0.3.0-rc.2 有安装树静态源码对照与既有自动预检回归记录（各用对应版本依赖前缀实跑，见当次完整预检记录）；0.3.0-rc.3 仅有静态源码对照；0.3.0-rc.4 有受控宿主实跑证据（受控 adapter、真实 0.3.0-rc.4 安装树与正式 PTC registry/runtime：context-gate 宿主回归、角色预设宿主回归、PTC 首份完整 SDK 去重专项，以及普通终端 PTC 真实工具成功路径），rc.4 与 rc.3 两套安装树全量文件哈希差分核实：差异仅 dsh-tool-bash 的 description 可选、dsh-client-ui-tool 终端卡片适配与构建戳，无新增或移除包，cordis 与 schemastery 版本一致；实机（真实 profile/provider/GUI/部署）未执行，记 HUMAN/NOT-RUN | 实机运行证据 `NOT-RUN`；真实装载、重启、PTC、部署与 GUI 仍 HUMAN；受控宿主回归证据仅覆盖受控 adapter 与对应安装树，不等同于真实 profile/provider/GUI、部署或实机运行 |
+| `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` 与 `0.3.0-rc.5`（当前声明，五版本精确并集） | 0.3.0-rc.1 与 0.3.0-rc.2 有安装树静态源码对照与既有自动预检回归记录（各用对应版本依赖前缀实跑，见当次完整预检记录）；0.3.0-rc.3 仅有静态源码对照；0.3.0-rc.4 有受控宿主实跑证据（受控 adapter、真实 0.3.0-rc.4 安装树与正式 PTC registry/runtime：context-gate 宿主回归、角色预设宿主回归、PTC 首份完整 SDK 去重专项，以及普通终端 PTC 真实工具成功路径），rc.4 与 rc.3 两套安装树全量文件哈希差分核实：差异仅 dsh-tool-bash 的 description 可选、dsh-client-ui-tool 终端卡片适配与构建戳，无新增或移除包，cordis 与 schemastery 版本一致；实机（真实 profile/provider/GUI/部署）未执行，记 HUMAN/NOT-RUN；0.3.0-rc.5 仅有公开发布说明（pwsh 工具执行时支持省略 description；前台命令超时转后台的状态显示优化），本机无 rc.5 安装树与只读依赖前缀，未做源码对照、哈希差分、预检回归与实机，记 NOT-RUN/HUMAN，不借用 rc.4 结果 | 实机运行证据 `NOT-RUN`；真实装载、重启、PTC、部署与 GUI 仍 HUMAN；受控宿主回归证据仅覆盖受控 adapter 与对应安装树，不等同于真实 profile/provider/GUI、部署或实机运行 |
 
 历史证据见[宿主耦合历史归档](ai-宿主耦合历史归档.md#当前入口)，不回填当前结论。
 
@@ -300,9 +300,9 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 ## ⑨ 升级 checklist（核对清单，顺序固定）
 
-- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于该版本的只读依赖前缀。完整矩阵必须在源码、文档与地图冻结后，按 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本分别取证（各版本使用各自只读依赖前缀，不得串用），依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 13（12 个脚本加 1 项代码地图 --check）；正式最终回归按维护手册执行 12 个 step 脚本加 2 项独立 check，随后另跑一键 runner。
+- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于该版本的只读依赖前缀。完整矩阵必须在源码、文档与地图冻结后，按 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3、0.3.0-rc.4 与 0.3.0-rc.5 五版本分别取证（各版本使用各自只读依赖前缀，不得串用），依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 13（12 个脚本加 1 项代码地图 --check）；正式最终回归按维护手册执行 12 个 step 脚本加 2 项独立 check，随后另跑一键 runner。
 
-1. 针对 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 分别按 `dsh` 命令和安装 `package.json` 只读取得绝对依赖前缀后设置 `DSH_INSTALL_ROOT`（只写占位，不写死机器盘符）；版本声明范围为 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`（四版本精确并集），逐版本先核实际 `dsh`/解析到的 `dsh-llm` 版本与之一致，各版本使用各自前缀，没有对应依赖前缀记 `NOT-RUN`，证据不完整记 `INCOMPLETE`；不得借用其它版本的结果。真实 Web/GUI/Provider/模型/消息/重启与 PTC 实机仍 HUMAN/NOT-RUN。既有安装专用 `--dsh-root` 若表示应用包根，不与 `DSH_INSTALL_ROOT` 混用。静态先行，SKIP/HUMAN 不销账。
+1. 针对 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3、0.3.0-rc.4 与 0.3.0-rc.5 分别按 `dsh` 命令和安装 `package.json` 只读取得绝对依赖前缀后设置 `DSH_INSTALL_ROOT`（只写占位，不写死机器盘符）；版本声明范围为 `0.3.0-rc.5 || 0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`（五版本精确并集），逐版本先核实际 `dsh`/解析到的 `dsh-llm` 版本与之一致，各版本使用各自前缀，没有对应依赖前缀记 `NOT-RUN`，证据不完整记 `INCOMPLETE`；不得借用其它版本的结果。真实 Web/GUI/Provider/模型/消息/重启与 PTC 实机仍 HUMAN/NOT-RUN。既有安装专用 `--dsh-root` 若表示应用包根，不与 `DSH_INSTALL_ROOT` 混用。静态先行，SKIP/HUMAN 不销账。
 2. `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置页配置.mjs` 与同前缀的 `step-04-路由与写闸门.mjs`；确认全局 owner/configEditor 后端合同、detail.section 同页唯一表单（行列表之后）、A09/A10/A11 与工具执行器设置。
 3. `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`；AUTO 数量按实际数组为 13（12 个脚本加 1 项代码地图 --check），与正式回归的 12 个 step 脚本及 2 项独立 check 区分；HUMAN/参数项按四态判读。
 4. 按 HS/HK/SD/CF 当前表，先钩子 mode，再服务方法，再事件/Session 形状，再 bundle/exports/patch/isolate 契约；旧 API 只作负向核对。

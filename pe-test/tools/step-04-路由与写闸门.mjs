@@ -3696,7 +3696,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
 // 使用真实 registry schema 形状的 mock；只断言模型可见 assembly，不把隐藏误报为 runtime binding 安全隔离。
 // M12 独立协议期望：固定工具名不从被测 CORDIS_PRESENTATION_TOOLS 导出生成 fixture；导出相等另行断言。
 const MATRIX_CORDIS_TOOLS = ['cordis_inspect']
-// 创造模式合成 catalog 只保留当前唯一创造 skill dsh-doc（0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本路线）；旧三名不在当前集合，
+// 创造模式合成 catalog 只保留当前唯一创造 skill dsh-doc（0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3、0.3.0-rc.4 与 0.3.0-rc.5 五版本路线）；旧三名不在当前集合，
 // agent-experience 是普通项，不进入隐藏集合。
 const MATRIX_CREATIVE_SKILLS = ['dsh-doc']
 const MATRIX_ORDINARY_SKILLS = ['matrix-ordinary-skill', 'agent-experience']
@@ -3950,12 +3950,12 @@ const projectionSource = { tools: [{ name: 'read' }, { name: MATRIX_CORDIS_TOOLS
 const projectionCopy = projectAssemblyForPresentation(projectionSource, projectionSource.tools, { sdkText: 'read:' })
 checkTrue('projectAssemblyForPresentation 返回新 assembly 且不原地修改', projectionCopy !== projectionSource && projectionSource.tools.length === 2 && projectionSource.sections[0].name === 'tool:cordis' && projectionCopy.tools.length === 1 && projectionCopy.tools[0].name === 'read' && sectionText(projectionCopy, 'tool:cordis') === '' && sectionText(projectionCopy, 'tools:sdk') === 'read:')
 // C=1 创造 skill 面（换通道后）：预设 skill-filesystem 行的 config.bundledSkillDir
-// 按实际 DSH_PACKAGE_MANIFEST 版本检查官方包内 skills/：0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本均只有 dsh-doc（创造集合期望只有 dsh-doc）；且 bundledSkillDir 配 watch: false；旧键 customSkillDirs 已删（坏通道）。
+// 按实际 DSH_PACKAGE_MANIFEST 版本检查官方包内 skills/：0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3、0.3.0-rc.4 与 0.3.0-rc.5 五版本均只有 dsh-doc（创造集合期望只有 dsh-doc）；且 bundledSkillDir 配 watch: false；旧键 customSkillDirs 已删（坏通道）。
 // 合成投影期望独立于物理 bundledSkillDir：单名 dsh-doc 参与 C0/C1 目录投影。
 const expectedCreativeSkills = MATRIX_CREATIVE_SKILLS.slice()
-// 路线前提：插件当前只支持 dsh 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3 与 0.3.0-rc.4 四版本，故只保留这四个版本的物理根期望；未列版本和缺根不判为通过。
+// 路线前提：插件当前只支持 dsh 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3、0.3.0-rc.4 与 0.3.0-rc.5 五版本，故只保留这五个版本的物理根期望；未列版本和缺根不判为通过。
 const physicalCreativeSkillsByVersion = {
-  '0.3.0-rc.1': ['dsh-doc'], '0.3.0-rc.2': ['dsh-doc'], '0.3.0-rc.3': ['dsh-doc'], '0.3.0-rc.4': ['dsh-doc'],
+  '0.3.0-rc.1': ['dsh-doc'], '0.3.0-rc.2': ['dsh-doc'], '0.3.0-rc.3': ['dsh-doc'], '0.3.0-rc.4': ['dsh-doc'], '0.3.0-rc.5': ['dsh-doc'],
 }
 const hostManifestVersion = (() => {
   if (typeof DSH_PACKAGE_MANIFEST !== 'string' || !existsSync(DSH_PACKAGE_MANIFEST)) return undefined
