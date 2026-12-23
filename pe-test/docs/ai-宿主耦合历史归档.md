@@ -30,7 +30,7 @@
 
 - 原 U1-U6 覆盖数显示 `16+6+6+2+7+6=43`，而表注旧值为 `42`，两者矛盾；A40 删除后 U6/U6b 各显示 5，状态操作仍为 12。这里只归档原数与矛盾，不臆造新总数。
 - 根 README 原 98/164 行的两目录项是明确文档偏差，禁改；另一历史归档同步清理后不再重写。
-- 当前预设选择由 agent-preset-registry 行的 config.default=extra-plan 承载。
+- 当时预设选择由 agent-preset-registry 行的 config.default=extra-plan 承载（0.2.x 阶段快照，不是现行口径）；现行预设选择与宿主行合同见 [ai-宿主耦合台账](ai-宿主耦合台账.md)。
 
 1. `CF1`：旧 `plugins/dsh-extra-plan/package.json` 的 `scripts.postinstall` 与 `distribute-preset.mjs`，曾在安装后解析 DSH_HOME、分发 `.agent-presets/extra-plan`；2026-09-25 死代码清理后核心包无 postinstall。
 2. `CF2`：旧 `plugins/dsh-extra-plan/scripts/distribute-preset.mjs` 的 DSH_HOME 解析与 `syncPreset` 委派；当前启动自愈独立由 `lib/preset-sync.js` 处理。
@@ -47,7 +47,7 @@
 ## 旧版本/旧 API 面
 
 - 0.1.2-rc.1～0.1.5-rc.2 的 `settings.register`、`settings.plugin.item`、旧独立设置卡片、旧 `agentPresets.resolve/skills.register`、`codeRuntime`、`tool:cordis`、7 项旧 Cordis 工具、旧 workflow worker、旧 profile `.agent-presets` 目录均是历史迁移面。
-- 0.1.5-rc.2 历史失败面包括 `tools.restrict()` 无 scoped context/空 filter 抛错、toolFilter 配置缺少 allow/deny 抛错；当前预设已保持 deny 形状，历史错误不作 0.1.7 运行结论。
+- 0.1.5-rc.2 历史失败面包括 `tools.restrict()` 无 scoped context/空 filter 抛错、toolFilter 配置缺少 allow/deny 抛错；当时预设保持 deny 形状（历史快照，不是现行 deny 形状的依据）；现行预设 deny 形状与角色不可见面以 [ai-宿主耦合台账](ai-宿主耦合台账.md) 和角色预设作者源为准，历史错误不作 0.1.7 运行结论。
 - 旧双版本 schema 对照曾检查 persona `text`/`prefix`、agent-instructions、tool-fs-search、tool-subagent、tool-todo、agent-tool-presentation 等必填键；该历史批次当时只钉 0.1.7 系列（rc.1/rc.2）；当前 peer 版本见[ai-宿主耦合台账](ai-宿主耦合台账.md)，历史 PASS 不能代替当前宿主 schema 复核。
 - `session.jsonl.zstd` 是旧代日志名，`session.v3.jsonl.zstd` 对应中间代，`session.v4.jsonl.zstd` 是当前世代；取证工具保留三代候选是兼容回放，不表示旧宿主仍受支持。
 
@@ -142,7 +142,7 @@
 
 ## 宿主耦合边界围栏批次（2026-12-08）：台账漂移修正旧文
 
-本批改文件共 14 处修改点：修正前旧文只存于本归档，当前态见 [ai-宿主耦合台账](ai-宿主耦合台账.md)。16 项登记＝15 项漂移＋1 项澄清（CF13）；client.js 行数 596/595 属主会话口述更正、CF13 为澄清项，均不改文件。
+本批改文件共 14 处修改点：修正前旧文只存于本归档，当前态见 [ai-宿主耦合台账](ai-宿主耦合台账.md)。16 项登记＝15 项漂移＋1 项澄清（CF13）；client.js 行数 596/595 属主会话口述更正、CF13 为澄清项，均不改文件。本节是本批次的唯一详版，完整旧文 → 新文与证据只在此处；16 项登记的完整口径分解与不改文件说明见 [历史故障与机制归档 · 围栏完善批次登记与修正清单](ai-历史故障与机制归档.md#围栏完善批次登记与修正清单)，两份归档不重复同一详版。
 
 **14 处修改点的旧文 → 新文**
 
@@ -169,6 +169,8 @@
 - SD 段：`.extra-plan/线索-SD段宿主读取点盘点-8f136f40-20261208194038467-14556-0.md`
 - CF 段：`.extra-plan/线索-CF段与非JS宿主载体盘点-9c070eda-20261208194049802-14556-0.md`
 - 基础设施/围栏：`.extra-plan/线索-宿主耦合边界围栏-基础设施盘点-253de0ce-20261208193823297-14556-0.md`
+
+> 以上六份 `.extra-plan/` 线索为当时探查工件路径，现已在仓库内不可复核，仅作历史索引，不作为当前证据链接，也不补造其内容。
 
 ## 宿主执行与设置接口历史说明
 

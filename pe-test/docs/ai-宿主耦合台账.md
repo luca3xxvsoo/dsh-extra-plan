@@ -91,9 +91,9 @@
 
 | 层 | 当前活动范围 | 复核入口 |
 |:--|:--|:--|
-| HS 服务/注册 | HS1-HS2、HS4-HS6、HS12-HS26、HS28-HS38；HS3 保留空号说明 | 下面“当前 HS” |
-| HK 钩子/组合 | HK1-HK17（含6a/6b）、HK19-HK22、HK24-HK32 | 下面“当前 HK” |
-| SD 数据/布局 | SD1-SD7、SD10-A、SD11-SD33（含 SD19b）、SD35、SD37、SD37b、SD38-SD42；SD8/SD36 见历史归档；SD9/SD10/SD34 保留缺号说明 | 下面“当前 SD” |
+| HS 服务/注册 | HS1-HS2、HS4-HS6、HS12-HS26（含 HS20a）、HS28-HS39；HS3 保留空号说明 | 下面“当前 HS” |
+| HK 钩子/组合 | HK1-HK17（含 1a/6a/6b）、HK19-HK22、HK24-HK38 | 下面“当前 HK” |
+| SD 数据/布局 | SD1-SD7、SD10-A、SD11-SD33（含 SD19b）、SD35、SD37、SD37b、SD38-SD43；SD8/SD36 见历史归档；SD9/SD10/SD34 保留缺号说明 | 下面“当前 SD” |
 | CF 安装配置 | CF3-CF10、CF12-CF13（CF1/CF2/CF11 保留空号说明） | 下面“当前 CF” |
 
 ## ② 当前 HS：宿主服务与注册面
@@ -101,11 +101,11 @@
 | 编号 | 本仓位置 | 当前契约/升级敏感点 | 状态 |
 |:--|:--|:--|:--|
 | HS1 | `lib/settings.js` Config + `settings.configure` | 13 项（12 项热读 + 1 项宿主值）`.volatile()`；全局 owner 由 ConfigForms 管理 describe/update/replace/mutate，并统一拥有同步与 adapter；`settings.configure({ auto: false }, ctx.fiber)` 以宿主 fiber 为第二参绑定生命周期，`auto:false` 表示不参与自动表单投影；此第二参与 fiber 语义属升级敏感面 | 【已核实·静态】 |
-| HS2 | settings 行 `dsh-extra-plan-settings` | 行 id 同时是命名空间、configForms key；详情槽 id 实测 dsh-extra-plan-settings-global（lib/client.js L580） | 【已核实·静态】 |
+| HS2 | settings 行 `dsh-extra-plan-settings` | 行 id 同时是命名空间、configForms key；详情槽 id 实测 dsh-extra-plan-settings-global，由 `lib/client.js` 的 `host.slotRegister({ name: "plugins.detail.section", id: "dsh-extra-plan-settings-global" })` 注册 | 【已核实·静态】 |
 | HS4 | `live-config.js` 路径决议 | `configPath → DSH_EXTRA_PLAN_CONFIG_PATH → configEditor.documentPath`；不读旧预设目录 | 【已核实·静态】 |
 | HS5 | `settings.js` owner → `preset-sync.js` `configEditor.edit` | 当前规范 settings 行缺项补齐/保存只 edit 唯一全局行；合法 13 项与 6 键 gateWords 重述不丢键；规范行持久化的 gateWords 缺失或非法时整组回落当前资产默认并补齐；资产损坏严格失败且零写。设置写入统一走宿主 ConfigForms `form.mutate`；自建写入端点已随兼容插件下线删除；插件不直写 patch | 【已核实·静态+专项】 |
 | HS6 | `preset-definition.generated.yml` | 纯 definition 的 id/name/description/order/plugins；由生成器维护，preset-sync 交官方 adapter | 【已核实·静态】 |
-| HS12 | 官方 spawn／四类 tool-subagent | 父路由继承；本仓无显式 agentOptions 行配置（仅 agent.cordis.yml L283/L315 注释提及）；`agentPreset` 选择子角色组合 | 【已核实·静态】 |
+| HS12 | 官方 spawn／四类 tool-subagent | 父路由继承；本仓无显式 agentOptions 行配置（仅 `assets/presets/extra-plan/agent.cordis.yml` 的 tool-subagent 行注释提及宿主可识别键与不配 agentOptions）；`agentPreset` 选择子角色组合 | 【已核实·静态】 |
 | HS13 | `preset-yaml.js` `loadYaml`/`parsePresetYaml` | 预设 YAML 解析归 `preset-yaml`；核心包自有 js-yaml；parsePresetYaml 仅空 documents 返回 undefined（lib/preset-yaml.js） | 【已核实·静态】 |
 | HS14 | `!!js` YAML 标签 | YAML_SCHEMA 对 `dshHomePath` 等表达式的解析 | 【已核实·静态】 |
 | HS15 | `settings-contract.js` `SETTING_DEFINITIONS` + `DEFAULT_SETTINGS` | 13 项 source/row/projection 定位与 12+1 分组；默认值来自生成对象，validator/合法性与 UI metadata 仍以合同手工声明 | 【已核实·静态】 |
@@ -113,7 +113,7 @@
 | HS17 | `client.js` `__ModuleLoader__` | loader id 必须与包名/组合图一致 | 【已核实·静态】 |
 | HS18 | `client.js` `require("react")` | 共享 client module 提供 React | 【已核实·静态】 |
 | HS19 | locale bind/register（语言环境绑定/注册） | 包级与行级 locale 通道 | 【已核实·静态】 |
-| HS20 | `client.js` 同页配置注册面 | `EXTRA_FIELDS`/`HOST_ROW_FIELDS`/`ALL_FIELDS` 只在生成器成对标记区块内派生 UI metadata；仅注册 `plugins.detail.section`（order 100，设置表单自绘标题渲染于 bundle 详情页行列表之后）；实时检查 bundle.config 槽并让位；不注册 `plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`；ConfigForms 订阅稳定 namespace；详情内双 Tab 默认通用，切页丢弃旧草稿并重读快照，每次保存只提交本页实际变更字段。包级中英文 locale 的 meta.detail 指向显式打包的 README_SIM.md，替换原生文档而不改变宿主顺序；详情解析证据按版本记录 | 【已核实·静态+专项；0.2.1-rc.2 同页 HUMAN 待复测】 |
+| HS20 | `client.js` 同页配置注册面 | `EXTRA_FIELDS`/`HOST_ROW_FIELDS`/`ALL_FIELDS` 只在生成器成对标记区块内派生 UI metadata；仅注册 `plugins.detail.section`（order 100，设置表单自绘标题渲染于 bundle 详情页行列表之后）；实时检查 bundle.config 槽并让位；不注册 `plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`；ConfigForms 订阅稳定 namespace；详情内双 Tab 默认通用，切页丢弃旧草稿并重读快照，每次保存只提交本页实际变更字段。包级中英文 locale 的 meta.detail 指向显式打包的 README_SIM.md，替换原生文档而不改变宿主顺序；详情解析证据见[当前验证状态](#当前验证状态)，旧版本同页记录见[宿主耦合历史归档](ai-宿主耦合历史归档.md) | 【已核实·静态+专项；真实宿主 GUI 与重启 HUMAN/NOT-RUN】 |
 | HS20a | 两个模型框与推理等级框的 Client 目录 | 两个模型框与推理等级框每次展开都经可选 Cordis 服务 `host.remoteModels().catalog()` 访问目录，按浏览器端 `RemoteResult.ok/value` 解包：模型框只取各成功组的模型 ID（非空字符串去重）；推理等级框按配对模型的 `model.reasoning.efforts` 派生选项（值、显示均为 `effort.id`，多提供方同名模型的 efforts 取并集去重，配对模型为空串时回落目录默认模型）。两个框共用通用 `CatalogPicker`，行为与外观一致、字段只差数据与位置（悬停与键盘活动项 `data-active=true` 的高亮统一为 `color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent)` 叠底）：均为可手填的自绘 combobox，键入时按 `option.id` 不区分大小写筛选（空串占位项始终显示）；Enter 关闭并保留手填，Tab／Shift+Tab 确认并交由浏览器移动焦点，编辑后的 Esc／框外／失焦恢复进页值或本页最近保存值；IME 组合期的按键不触发这些控制。展开即经 `onExpand` 请求目录，请求中显示 loading，失败显示目录不可用；没有目录仍能在同一字段手填并经确认后原样保存，也可主动选「默认（跟随主会话）」（模型框占位符 `modelDefault`，推理等级框占位符 `effortDefault`）。不注册新宿主接口、不改变 ConfigForms 保存合同 | 【宿主接口已核实·静态；真实 GUI HUMAN/NOT-RUN】 |
 | HS21 | `client.js` `esp-*` | 本插件自持样式；不依赖旧宿主 CSS hash | 【已核实·静态】 |
 | HS22 | 主题 token | 颜色/可读性依赖主题变量名 | 【已核实·静态】 |
@@ -195,7 +195,7 @@ HK23 当前无定义，不补造编号；HS3、HS7-HS11、HS27 与 HK18 均为�
 | 编号 | 当前形状/入口 | 升级敏感点 |
 |:--|:--|:--|
 | SD1 | sessions 目录与 `parentSession` 首行 | step-07 定位直接 child；v4/v3/旧日志候选 |
-| SD2 | zstd MAGIC 与 `.jsonl.zstd` 三代文件名（三代名清单只在 pe-test/_shared/session-finder.mjs 与 pe-test/_shared/v4-tool-result.mjs） | 解压/帧切分与代际判定 |
+| SD2 | zstd MAGIC 与 `.jsonl.zstd` 三代文件名（三代名清单只在 pe-test/_shared/session-finder.mjs；zstd MAGIC 在 pe-test/_shared/zstd-frames.mjs） | 解压/帧切分与代际判定 |
 | SD3 | user/message 锚点 | deriveFlowState 与 planner 预算起点 |
 | SD4 | tool/call turn/step/callId/name/arguments 字符串 | JSON.parse 与 ask 判定 |
 | SD5 | tool/result 与块级 `isError` | 被拒不烧预算 |
@@ -205,11 +205,11 @@ HK23 当前无定义，不补造编号；HS3、HS7-HS11、HS27 与 HK18 均为�
 | SD10-A | `ctx.get('sessionQuery')` 的会话观察租约 `observeSession(sessionId)（本仓调用均不传 options）`（宿主默认 `projectionMode` 为 `all`） | 返回 `SessionObservation`（extends `Disposable`，调用方 `finally` 释放）；**账本不经此租约（由启动扫描会话日志维护）**，该租约现在只服务异步钩子的 gate 判定与预算计数；同步兜底（@deprecated `snapshotEvents`）的实际使用者不止两处：闸门 getState、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照 |
 | SD11 | `Session.requestHeader().config` | 顶层 provider/model 与 fallback（回退）来源 |
 | SD12 | sandbox/mode append | 仅按当前 Session 的精确 `session.header.agentPreset` 固定四目标：`extra-plan-planner`/`extra-plan-prober`=`read-only`，`extra-plan-reviewer`/`extra-plan-executor`=`workspace-write`。三入口 `created`/`pre-step`/`pre-execute` 均先绑定后 `next`；Session隔离：本 child 的 mode 事件仅向当前 Session 追加 `mode=目标`、`source=delegation`，不读 parent/default、不共享 mode，显式 override 仅本 Session，已匹配幂等、漂移修复后 append（同一 child 通常先后出现两条 `sandbox/mode`：首条为宿主继承值、实测常为 `workspace-write`，第二条才是按角色纠正的目标值；判定须比对纠正事件 `seq` 早于首个 `tool/call`）；无 policy 仍追加，不以缺 service 跳过绑定。宿主 `workspace-write` 仅是宿主 mode，不授模型 write/edit、shell mutation、control/run_code 或 MJS 权；reviewer 仍受原 write/edit、shell mutation、control、run_code 硬拒，executor 仍受自身 control、run_code、路由批准门禁。mode 不授新 save 权；save例外保留为可信 Host atomicCommit 受控例外：planner 仅 `save_plan`、已认领 prober 仅 `save_probe`，executor/reviewer 无 save；资格/合同/预算/cwd/链接/有限清理按既有口径执行，不因该例外放宽。证据按静态/单元/装配与普通Node落盘分层，真实工具OS/owner、真实Session工具隔离、真实只读保存及HUMAN均 `NOT-RUN`。
-| SD14 | agents.get(parentSession) | 父链与主会话 fallback（回退） |
+| SD14 | 会话事件入口：`lib/agent-session.js` 的 `sessionEvents`/`sessionEventDtos`（显式 events 快照优先，未传走宿主 `session.snapshotEvents()`；异步路径经 `observeSession` 租约）；父链解析走 `lib/model-routing.js` 的 `agents.get(parentSession)` | 父链与主会话 fallback（回退）；宿主快照方法缺失时返回空数组 |
 | SD15 | llm.listModels | legacy（兼容） advisory（建议）/strict（严格）候选 |
-| SD16 | skill-filesystem/bundledSkillDir（换通道：trustedHost=true → node:fs；watch:false；旧 customSkillDirs 因 ctx.fs 扫 asar 抛非 absent 错被 registry 整体跳过） | 当前 skill 载体；旧 customSkillDirs 静态注册与更旧 resolve/register 仅历史 |
+| SD16 | skill-filesystem/bundledSkillDir（trustedHost=true → node:fs；watch:false） | 当前 skill 载体；旧 customSkillDirs 记录见[宿主耦合历史归档](ai-宿主耦合历史归档.md#宿主执行与设置接口历史说明) |
 | SD17 | ctx.effect 生命周期 | prompt variables 与作用域释放 |
-| SD18 | registrations.getAll(scope)（0.3.0；0.2.x 为 tools.schemas(scope)） | 当前工具可见面与引导收窄；取数在 restriction 之后 |
+| SD18 | registrations.getAll(scope) | 当前工具可见面与引导收窄；取数在 restriction 之后 |
 | SD19 | ToolRuntime.register/definition | save 工具 schema/render/execute |
 | SD19b | register 抛错分类 | A 重名、B 永久定义错误、C 可重试错误 |
 | SD20 | SessionHeader.cwd | save_plan 落盘基准 |
@@ -251,7 +251,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 | CF9 | 临时 DSH_HOME/profile 夹具形状 | 【已核实·静态】 |
 | CF10 | preset.yml 元数据与纯 definition Config | id/name/description/order/plugins 与作者源同源，definition 不含 Loader insert wrapper | 【已核实·静态】 |
 | CF12 | `@deepseek-ai/*` 不进 dependencies；[核心插件 package.json](<../../package.json>)的 manifest `engines.dsh` 独占版本判定且优先于 peer，dsh/dsh-llm/dsh-agent-preset 三项 peer 与其均精确钉 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`；`schemastery ~3.20.0` 仍是另一口径；bundle 不兼容时是双层断裂、两门独立且同时成立：bundle 层由 `loadProfileDirectory` 抛出后进入 `skippedBundles` 并打印 `skipping profile bundle`；行层由 preflight 置 `row.disabled=true` 且 `row.group=false` 并打印 `disabling profile plugin`；宿主定位只写包名+包内相对路径+符号，不写固定行号 | 【当前声明·局部证据分层；实机与 profile 清理仍待 HUMAN】 |
-| CF13 | 客户端注册面 `exports.inject=["slots","locale","configForms"]` | 涉及 `ctx.slots.inject/entries`、`ctx.configForms.whileServed` 与 `plugins.detail.section` 让位判定 | 【已核实·静态】 |
+| CF13 | 客户端注册面 `exports.inject=["slots","locale","configForms","remote.models"]` | 四项分别对应 `ctx.slots`、`ctx.locale`、`ctx.configForms` 与 `ctx.get('remote.models')`（目录读取经 `host.remoteModels()`）；详情槽注册与让位判定见 HS20 | 【已核实·静态】 |
 
 
 ## ⑦ 版本声明下的风险与开放验证
@@ -313,17 +313,17 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 - `agent.cordis.yml` 的十三项设置叶值由 `SETTING_DEFINITIONS` 的 sourceLocator 唯一定位；`generate-runtime-defaults.mjs#runtimeDefaultsFromTemplate/renderRuntimeDefaults` 生成 `DEFAULT_SETTINGS` 与兼容别名，运行时由 settings contract、Config/fallback、快照和 preset-sync 统一消费，不解析作者 YAML。
 - 角色作者源与主预设同文件（`---` 分隔多文档）：第一文档=主预设顶层条目，第二文档=4 角色定义；人工真源收敛为 1 个文件，生成器按首个 `---` 行切分（主 definition 边界止于分隔行，角色数据取自第二文档）；`parsePresetYaml` 只取首文档，角色侧另走第二文档读取。
-- `SETTING_DEFINITIONS` 的 validator/合法性与 UI metadata 仍是合同手工来源；`createDefaultSettings()` 提供非共享默认快照；`preset-yaml#hostRowDefaultsFromTemplate` 与 `preset-yaml#readProjectedValue` 均不在当前作者 YAML 读取入口，不作为 settings/sync 的作者 YAML 读取入口，判定侧只按当前资产默认参与比较。
+- `SETTING_DEFINITIONS` 的 validator/合法性与 UI metadata 仍是合同手工来源；`createDefaultSettings()` 提供非共享默认快照；当前作者 YAML 读取入口是 `lib/preset-yaml.js` 的 `parsePresetYaml`/`resolveSetting`/`captureRowSettings`（经 `lib/preset-settings.js` 再导出），判定侧只按当前资产默认参与比较。
 - `client.js` 的三组字段常量只允许生成器在成对标记区块内更新；七产物的构成与校验/发布规则见 [ai-维护手册](ai-维护手册.md#p2-4-生成链)，自定义 source/output 默认关闭仓库 client，显式 client source/output 才启用。
 - 迁移顺序固定为先生成并验证新导出，再切换消费者；生成器先完整 parse/validate/编译，再同目录暂存、备份、顺序发布和逆序有限回滚。`--check` 零写；失败不保留新版本，恢复失败保留首错、阶段和残留诊断。
-- `preset-sync` 的 idle（空闲稳态）仅表示当前 settings 行没有需要补齐的 patch，不表示跳过当前资产装配；当前资产 definition 决定非用户内容，当前 settings 行决定用户值，合法 gateWords 派生到内存 definition；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；新写入只走唯一全局行 `configEditor.edit`，不产生自有迁移台账。
+- `preset-sync` 的 idle（空闲稳态）仅表示当前 settings 行没有需要补齐的 patch，不表示跳过当前资产装配；当前资产 definition 决定非用户内容，当前 settings 行决定用户值，合法 gateWords 派生到内存 definition；唯一全局行与历史配置 ID/旧行边界见[唯一 settings 行与保存终态维护规则](ai-维护手册.md#唯一-settings-行与保存终态维护规则)；新写入只走唯一全局行 `configEditor.edit`，不产生自有迁移台账。
 - gateWords 是 YAML 六键唯一值源；apply 先 `createGateRuntime`，当前 agent scope 注册六个 `systemPrompt.variable`；deny、match、状态机和投影都消费当前词表；旧词不推进。
 - `system-prompt/assemble` 的模型可见副本必须保留 variables 映射；宿主严格渲染失败、变量缺失或未知变量属于升级敏感面，静态台账不冒充实机通过。
 
 ## ⑪ 生产注入与取证合同
 
 - `settings.js` 在 `ctx.inject(['configEditor'])` 的 child 上挂 `mountPresetSync`，同步器从 `child.configEditor` 获取 editor。`onSettledSettings` 为可选钩子，生产入口未绑定；get-only 不等于挂载成功。
-- 受控证据合同分四态 host-proxy：`normal-injection` 要求外层直接访问保留 `cannot get property "configEditor" without inject`、ctx.get 成功、初始 settled 先于 adapter；`get-only/no-op-inject` 为 `HUMAN`（`HOST-PROXY-GET-ONLY`），不得以 register=0 销账；`inject-throws` 与 `child-missing-configEditor` 保留显式失败。
+- 受控 host-proxy 证据取自动回归：正常态保留外层直接访问报 `cannot get property "configEditor" without inject`、ctx.get 成功、初始 settled 先于 adapter；get-only/no-op-inject、inject-throws、child-missing-configEditor 保留结构化断言与失败定位，get-only 不得以 register=0 销账。
 - 单字段触发仍核对完整十三项 values 与完整六键 gateWords，并对 Web patch 与权威行配置做同一快照对拍；旧 no-remount 结果只作历史归档，不能销当前验证状态。
 - 缺少显式 `DSH_INSTALL_ROOT` 的只读代码样本记 `NOT-RUN`；缺少 `--host-root` 或精确 Host 数据选择时为 `NOT-RUN`/目标 IO 0，不由环境变量补根。真实宿主/provider/profile、GUI、消息链与重启仍保持结构化 `HUMAN`；本项目维护只写工作区，不作生产副本部署。
 
@@ -336,7 +336,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 ## ⑬ UI 保存与 Loader 的 volatile-only 分支
 
-- UI 保存经宿主 ConfigForms 的 `form.mutate`；13 项设置均声明 `.volatile()`。已安装宿主的 Cordis 4.1.0 Loader 命中 `equalExceptVolatile` 等条件时替换 `fiber.rawConfig`；`_commitVolatile()` 成功使 `pending` 为空且未强制更新时才提前返回，不进入常规更新链。
+- UI 保存经宿主 ConfigForms 的 `form.mutate`；13 项设置均声明 `.volatile()`。本机 0.3.0-rc.4 安装树的 Cordis 4.2.1 Loader 命中 `equalExceptVolatile` 等条件时替换 `fiber.rawConfig`；`_commitVolatile()` 成功使 `pending` 为空且未强制更新时才提前返回，不进入常规更新链。
 - `preset-sync.js` 的监听器装在注入的 child 上。不能仅凭保存操作推定会收到事件，也不把任意更新路径一概写成不触发。
 - 插件不直写 UI patch；真实 GUI、生产保存与重启仍按 HUMAN 取证。旧版 Loader 核对见[宿主耦合历史归档](ai-宿主耦合历史归档.md#旧宿主现场与首测原文)。
 

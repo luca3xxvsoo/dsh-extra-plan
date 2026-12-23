@@ -5,15 +5,15 @@
 
 ## 这份工具包分三类（记住这个分类就不乱）
 
-| 分类 | 检查什么 | 什么时候用 |
+| 分类 | 具体脚本（按脚本名分类，不按 step 前缀） | 检查什么、什么时候用 |
 |---|---|---|
-| **逻辑检查**（step-00） | 插件「脑子里的规矩」对不对（写命令该拦的拦不拦、预算算得对不对） | 每次改完插件后 |
-| **安装检查**（step-01，含设置页/预设完整性） | 文件、唯一 settings owner、当前规范行补齐与新默认 | 装完插件后第一次 |
-| **痕迹检查**（step-04/05/06/07/99） | 跑完一次真实流程后，看日志：AI 这轮干了什么、有没有违规 | 每次试完流程后 |
+| **AUTO 自动回归** | `step-00-宿主耦合边界围栏.mjs`、`step-00-全流程回归.mjs`、`step-06-08-v4取证回归.mjs`、`step-00-跨平台写拦截.mjs`、`step-01-设置迁移.mjs`、`step-01-预设完整性.mjs`、`step-01-设置页配置.mjs`、`step-04-路由与写闸门.mjs`、`step-04-context-gate宿主回归.mjs`、`step-06-线索落盘.mjs`、`step-05-角色预设宿主回归.mjs`、`step-01-宿主工具挂载对齐.mjs`、`代码地图生成.mjs --check` | 插件逻辑、安装/设置、受控宿主边界与取证夹具回归；每次改完插件后由一键体检自动跑并判定，项数以 runner 的 `AUTO` 数组为准。 |
+| **实机日志取证（HUMAN，需显式会话）** | `step-04-工具清单查看.mjs`、`step-05-会话解码.mjs`、`step-06-真实会话查看.mjs`、`step-07-子代理模型与引导取证.mjs` | 试完真实流程后人工判读会话/日志；须显式会话参数，不从 AUTO 自动判定。 |
+| **只读用量统计（需参数）** | `step-99-用量统计.mjs` | 默认只读统计一份精确账本；可选 `--compare` 只读对拍（须显式 `--host-root` 与精确账本）；不提供归档。需要核对用量时单独运行。 |
 
 ## 设置管理路径
 设置表单仅经 `plugins.detail.section` 渲染于当前 bundle 详情页行列表之后（自绘标题）；本包不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`。若 bundle.config 槽出现本包条目，detail.section 让位，避免重复表单。ConfigForms 使用稳定 namespace，一次提交十三项字段与 revision。
-唯一公开管理组件是 `dsh-extra-plan/settings`；其 PUT 只 edit `dsh-extra-plan-settings` 唯一全局行，保留其它字段与合法 gateWords；只认当前规范 `id=dsh-extra-plan-settings`/`name=dsh-extra-plan/settings`，两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；13 项与 gateWords 的补齐/回落口径见 [ai-机制设计](docs/ai-机制设计.md)（唯一真源）。`./preset-sync` 公开出口不提供，包级与 `settings` 的 locale exports 仍保留（`./locale/*.json` 与 `./settings/locale/*`）；`lib/preset-sync.js` 仍由 settings owner 内部相对调用。预设本体来自纯 `preset-definition.generated.yml`，由内部同步交给官方 AgentPreset adapter；`toolPresentationMode` 为装载期值，`runcodeCatchGate` 由 live-config 热读。
+唯一公开管理组件是 `dsh-extra-plan/settings`；其 PUT 只 edit `dsh-extra-plan-settings` 唯一全局行，保留其它字段与合法 gateWords；只认当前规范 `id=dsh-extra-plan-settings`/`name=dsh-extra-plan/settings`，历史配置 ID 与旧行处置、13 项与 gateWords 的补齐/回落口径统一见 [ai-机制设计](docs/ai-机制设计.md)（唯一真源）。`./preset-sync` 公开出口不提供，包级与 `settings` 的 locale exports 仍保留（`./locale/*.json` 与 `./settings/locale/*`）；`lib/preset-sync.js` 仍由 settings owner 内部相对调用。预设本体来自纯 `preset-definition.generated.yml`，由内部同步交给官方 AgentPreset adapter；`toolPresentationMode` 为装载期值，`runcodeCatchGate` 由 live-config 热读。
 
 ## 非 `@local` 迁移部署（HUMAN）
 

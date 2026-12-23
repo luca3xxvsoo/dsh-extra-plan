@@ -10,9 +10,9 @@
 
 ## 旧实现与已退役路径
 
-1. **旧预设载体**：早期文档把预设描述为分发到 `$DSH_HOME/.agent-presets/extra-plan/` 的目录，并配套 `postinstall`/`distribute-preset.mjs`、manifest 和状态目录迁移。0.1.7 后改为 profile patch 根级 `preset-extra-plan` 声明行；extra-plan 核心包无 postinstall，启动自愈由 `lib/preset-sync.js` 负责。
-2. **旧宿主 API/插槽**：`settings.register`、`settings.plugin.item` 与旧的独立设置卡片属于已退役路径；当前 0.2 独立 `settings.plugins.tab` 不再注册，但 0.1.7 原始 `plugins.row.config` keyed row 兼容接线由 0.1.7/0.2 支持构建保留，宿主提供对应 slot 时显示插件详情配置，slot 缺失时走 configEditor/SettingsForms 或 profile 权威行后备路径。后端 `.volatile()` Config、settings API、权威行/投影/热读仍活动。
-3. **旧运行面**：`tool:cordis` 段、7 项 Cordis 工具、`codeRuntime`、`agentPresets.resolve/skills.register`、旧 workflow worker 包和旧工具结果信封不属于当前合同；旧 `customSkillDirs` 已被 `bundledSkillDir` 取代；当前只保留两项 Cordis 展示工具、`ptcRuntime` 与当前 PTC dispatch。
+1. **旧预设载体**：早期文档把预设描述为分发到 `$DSH_HOME/.agent-presets/extra-plan/` 的目录，并配套 `postinstall`/`distribute-preset.mjs`、manifest 和状态目录迁移。0.1.7 阶段改为 profile patch 根级 `preset-extra-plan` 声明行；extra-plan 核心包无 postinstall，启动自愈由 `lib/preset-sync.js` 负责（以上为当时载体快照；现行载体与 settings 行合同见 [ai-机制设计](ai-机制设计.md) 与 [ai-宿主耦合台账](ai-宿主耦合台账.md)）。
+2. **旧宿主 API/插槽**：`settings.register`、`settings.plugin.item` 与旧的独立设置卡片属于已退役路径；0.2 阶段独立 `settings.plugins.tab` 不再注册，但 0.1.7 原始 `plugins.row.config` keyed row 兼容接线由 0.1.7/0.2 支持构建保留，宿主提供对应 slot 时显示插件详情配置，slot 缺失时走 configEditor/SettingsForms 或 profile 权威行后备路径（以上为 0.1.7/0.2 阶段快照）。当时后端 `.volatile()` Config、settings API、权威行/投影/热读仍活动；现行设置注册与保存合同见 [ai-机制设计](ai-机制设计.md) 与 [ai-宿主耦合台账](ai-宿主耦合台账.md)，本文不作现行口径。
+3. **旧运行面**：`tool:cordis` 段、7 项 Cordis 工具、`codeRuntime`、`agentPresets.resolve/skills.register`、旧 workflow worker 包和旧工具结果信封不属于当前合同；旧 `customSkillDirs` 已被 `bundledSkillDir` 取代；0.1.7/0.2 阶段只保留两项 Cordis 展示工具、`ptcRuntime` 与当时 PTC dispatch（历史快照；现行 Cordis 工具面现为单项只读 `cordis_inspect`，以 [ai-宿主耦合台账](ai-宿主耦合台账.md) 为准）。
 4. **旧兼容面**：0.1.2-rc.1～0.1.5-rc.2 的同码兼容、旧 `session.jsonl.zstd` 主世代、旧 profile 副本和旧预设迁移链只作历史回放背景；该历史快照当时的 peer 范围为 0.1.7-rc.1/rc.2 与 0.2.0-rc.1/rc.2，0.2.0-rc.2 仅有用户提供的范围受限 HUMAN 基线（2026-10-01 rc2 兼容反馈批次），不能把该命名批次之外的修复说成已通过。
 5. **旧流程**：原 13 步流程已由主会话探查二选一、route→purpose→clarify、批准和执行/验收交接替换；旧步骤编号只用于历史报告配对。
 6. **旧普通 ask 闸门面（A14/A15/A41-1～A41-4 与 7.6-B 旧词无效退役）**：早期三类闸门（route/purpose/clarify）依赖模型手写普通 `ask_user_question` 的选项与问序，因而存在两类真实失败模式——模型用旧出厂词、模型自加 `(Recommended)`/`（推荐）` 后缀伪造选项；当时以 A14/A15（普通 ask 的选项与结构校验）、A41-1～A41-4（目的闸门选项形态与问序）、7.6-B（改词后旧 label 不得复活）作为实机判据。专用 `extra_plan_gate` 上线后，选项与问序一律由插件按当前 `gateWords` 生成，模型只传 `gate` 枚举参数、既不能也不需关心具体词，上述攻击面在结构上不可达：普通 ask 由 `mainGateReason` 直接放行且不推进任何字段，`recommended` 只接受与当前选项原文一致的值（否则 `INVALID_RECOMMENDED`）。故这 6 项按「已退役·放行（编号保留）」处理，编号不删除、不计入实机覆盖、不再要求实机取证；等价保护改由 `step-04` 直呼面静态断言承担——其中 `GW17-GW19` 保留作**防御性回归**，断言「状态机只认 `route` 枚举、不认 `routeLabel` 文本」，防止实现退化后文本伪造重新生效。§7.6-B 原文退役理由（自 ai-实机闸门测试流程.md 迁入）：旧架构下模型手写选项文案，存在「改词后仍用旧出厂词」「自加 `(Recommended)`／`（推荐）` 后缀伪造选项」的伪造面，故当时要求实机验证旧 label 不复活；专用 `extra_plan_gate` 上线后模型只传 `gate` 枚举、选项由插件按 `gateWords` 生成，该攻击面结构性消失，7.6 正文只保留退役结论与 `GW17-GW19` 回归承担说明。
@@ -83,6 +83,8 @@ PTC 子调用被拒时，宿主曾把中文闸门 reason 包进英文 `code run 
 - 遗留隐患：生成器复跑地图时可能把既有文件说明重置为「（待补充）」，而 `--check` 只比结构查不出来；僵尸锁接管成功静默，频繁强杀不会在日志留痕。
 - 结局：2605 通过 / 0 失败，三批均经独立验收 PASS。
 
+> 现行合并位置（历史路径保留为当时记录）：`lib/usage-archive.js` 已并入 `lib/usage-ledger.js`（`archiveLedger`／`startupArchive`）；本条与下一条中的 `usage-archive.js` 路径为当时文件名，现行归档合同见 [ai-机制设计第六节](ai-机制设计.md#六session-生命周期与-usage-账本)。
+
 ### 2026-11-02：手工归档移除与账本说明行落地
 
 动机：手工归档与插件启动归档长期是两份实现，口径只能靠对拍维持；本批把手工归档收敛到单一入口，并给账本加首行人读说明。
@@ -126,10 +128,12 @@ PTC 子调用被拒时，宿主曾把中文闸门 reason 包进英文 `code run 
 
 - 证据引用曾采用“单侧装饰剥除”，导致 `_private.md`、`(abc).md` 等合法路径被误删字符；修复为成对剥除、单侧不剥，并保留 `.` 与 `/`。当前行为见 [代码地图](ai-代码地图.md) 的 `trimProbeEvidenceDecor`/`extractProbeEvidenceRefs` 描述。
 - 原子提交曾把 journal 删除和 tmp 清理混为一体；阶段感知规则后来明确为 pre-journal 条件清理、post-journal 保留现场、全部目标确认后清 journal。当前合同见 `atomicCommit` 与 step-06。
-- usage 曾在 disposed 异步路径中晚于 Map 回收，造成末轮漏记；后来固定同步 final fold → pending claims → session 回收。当前不变量见 [机制设计第六节](ai-机制设计.md#六session-生命周期与-usage-账本)。
-- 宿主 settings 写链曾把权威值、声明行投影和回滚混在客户端；当前 settings 行是权威值，PUT 仅投影，`projection.applied` 是领域回执。
+- usage 曾在 disposed 异步路径中晚于 Map 回收，造成末轮漏记；当时固定为同步 final fold → pending claims → session 回收。final fold 已随改造11删除，不再作为当前不变量；现行 usage 账本合同见 [机制设计第六节](ai-机制设计.md#六session-生命周期与-usage-账本)。
+- 宿主 settings 写链曾把权威值、声明行投影和回滚混在客户端；当时 settings 行是权威值，PUT 仅投影，`projection.applied` 是当时领域回执。现行 settings 行与保存合同以 [ai-机制设计](ai-机制设计.md) 与 [ai-宿主耦合台账](ai-宿主耦合台账.md) 为准。
 
 ## 历史来源索引
+
+以下为当时探查记录引用的工件名与源码证据；其中 `.extra-plan/线索-*` 工件在仓库内已不可复核，仅作历史索引、不作为当前证据链接，也不补造其内容；源码证据的现行位置见 [ai-代码地图](ai-代码地图.md) 与仓库源码。
 
 - 入口/职责：`线索-ai文档精简规划-session2-20260929135248013-8148-0.md`、`线索-ai文档尾部补查-session2-20260929140123344-8148-0.md`、`线索-AI文档职责核对-b9d4b0d0-20260929142212491-8148-0.md`、`线索-文档职责核对-9d3fa918-20260929142106718-8148-0.md`。
 - 机制/地图：`线索-代码地图结构探查-ce1ffe9c-20260929141732861-8148-0.md`、`线索-代码地图后段索引探查-0e48bc6d-20260929142018952-8148-0.md`。
@@ -374,7 +378,7 @@ PTC 子调用被拒时，宿主曾把中文闸门 reason 包进英文 `code run 
 
 ## 当前结论回链
 
-当前必须继续遵守的结论只有：拒绝不清状态、取消清阶段；组拒无副作用；方案/验收成对原子落盘；strict 模型路由必须真实 probe 或可靠 fallback；A/C/M 仅是模型可见投影；P2-2 cache 不跨 Agent；usage final fold 已随改造11删除，不再列为必须继续遵守的结论。任何历史描述与当前合同冲突时，以 [ai-机制设计](ai-机制设计.md) 和源码/回归真源为准。 2026-09-29 文档索引补充：旧公开 preset 声明与 client-bridge 已退役；两公开行、内部 carrier、纯 definition 与官方 adapter 的事实以该命名批次方案/验收和源码为准，不改写本段历史事实。
+当前必须继续遵守的结论不在本归档重复，单一入口为 [ai-机制设计 · 当前安全结论索引](ai-机制设计.md#当前安全结论索引)；任何历史描述与当前合同冲突时，以 [ai-机制设计](ai-机制设计.md) 和源码/回归真源为准。历史结论变化留痕：usage final fold 已随改造11删除，不再列为必须继续遵守的结论。2026-09-29 文档索引补充：旧公开 preset 声明与 client-bridge 已退役；两公开行、内部 carrier、纯 definition 与官方 adapter 的事实以该命名批次方案/验收和源码为准，不改写本段历史事实。
 
 ## step-02 断言检测力审计的退役结论
 
@@ -388,34 +392,10 @@ PTC 子调用被拒时，宿主曾把中文闸门 reason 包进英文 `code run 
 
 ## 围栏完善批次登记与修正清单
 
-自 [ai-宿主耦合台账](ai-宿主耦合台账.md) 迁入：原台账「四、本轮 16 项登记与修正状态」整节（16 项登记口径、已修正 14 处修改点、不改文件 2 项）。逐项编号与括号内的「台账 Lxx」均为修改前的行号口径，只作批次过程留痕，不作当前基线；各条结论的现行口径以台账对应 HS/HK/SD/CF 表行为准。
+自 [ai-宿主耦合台账](ai-宿主耦合台账.md) 迁入的原台账「四、本轮 16 项登记与修正状态」整节（16 项登记口径、已修正 14 处修改点、不改文件 2 项）。该批次完整旧文 → 新文与探查证据清单的唯一详版见 [宿主耦合历史归档 · 宿主耦合边界围栏批次](ai-宿主耦合历史归档.md#宿主耦合边界围栏批次2026-12-08台账漂移修正旧文)，本归档不再复制；以下只保留不重复的登记口径与不改文件说明。逐项编号与括号内的「台账 Lxx」均为修改前的行号口径，只作批次过程留痕，不作当前基线；各条结论的现行口径以台账对应 HS/HK/SD/CF 表行为准。
 
 - 登记口径：16 项登记＝15 项漂移＋1 项澄清（CF13）；15 项漂移＝13 项改正文（HS 5／HK 2／SD 4 含 SD10-A 拆两点／CF 2：CF11 与 settings-contract 注释）＋2 项不改文件（client.js 行数 596/595 属主会话口述更正、CF13 为澄清项）；改文件共 14 处修改点（SD10-A 拆两点使 SD 段 5 处）。
-- 已修正（14 处修改点，逐项现行口径）：
-1. HS2（台账 L40）：行 id 同时是命名空间、configForms key；详情槽 id 实测 `dsh-extra-plan-settings-global`（lib/client.js L580）——已修正。
-2. HS12（台账 L45）：父路由继承；本仓无显式 agentOptions 行配置（仅 agent.cordis.yml L283/L315 注释提及）——已修正。
-3. HS13（台账 L46）：`parsePresetYaml` 仅空 documents 返回 undefined（lib/preset-yaml.js）——已修正。
-4. HS35（台账 L68）：Config 元数据本仓只用 `.step/.min/.max/.default/.volatile` 语义——已修正。
-5. HS37（台账 L70）：`ctx.get(tools)` 方法面 `register/schemas/definitions/view`，本仓无 tools.get( 调用——已修正。
-6. HK8（台账 L96）：八个钩子 `payload.agent`（第 8 处 index.js:554），assemble 用 context.agent、工具钩子用 exec.agent——已修正。
-7. HK20（台账 L107）：child 判据为 header.origin/delegationDepth + subagent/descriptor，parentSession 不参与——已修正。
-8. SD2（台账 L127）：三代名清单只在 pe-test/_shared/session-finder.mjs 与 pe-test/_shared/v4-tool-result.mjs——已修正。
-9. SD13（台账 L133）：代码对 system/message 零读取，真实判据是装配段名 tools:sdk / tools:ptc-only——已修正。
-10. SD10-A 第 1 处（台账 L135）：`observeSession(sessionId)`，本仓调用均不传 options——已修正。
-11. SD10-A 第 2 处（台账 L135）：同步兜底的实际使用者不止两处——闸门 getState（index.js:601）、agent-session 内部 scanEvents、gate-decisions 判定与两处钩子事件快照（index.js:1044/1469）——已修正。
-12. SD28（台账 L153）：`TokenUsage` 为 input/output/cache 字段（reasoning 在 lib/usage-ledger.js 命中 0）——已修正。
-13. CF11（台账 L186）：退役说明行与 L33 总表同口径——CF1/CF2 与 CF11（已随兼容插件下线删除）已删除，作为历史归档，不列当前安装合同——已修正。
-14. settings-contract 注释（`lib/settings-contract.js` L162）：注释已为「11 项 UI 设置」——已修正；该项是实际改了文件的修改点：同一提交里已把该行注释的「10 项」改成「11 项」（git 记录可查），不是仅登记。
 - 不改文件（2 项）：client.js 行数 596/595——主会话口述更正，台账与围栏都不以行数为判据，不改文件；CF13（客户端注册面 `exports.inject=[slots,locale,configForms]`）——澄清项，CF 表已按现口径记录，不改正文，计入「＋1 项澄清」。
-
-旧台账列出的探查工件名存此备查；本次不校验其当前可用性，不作为活动证据链接：
-
-- 线索：`.extra-plan/线索-宿主耦合围栏完善-session3-20261208194615123-14556-0.md`
-- HS 段：`.extra-plan/线索-HS宿主服务注册面盘点-32f1c073-20261208193738041-14556-0.md`
-- HK 段：`.extra-plan/线索-HK段钩子与组合契约盘点-8cb8f2aa-20261208193840370-14556-0.md`
-- SD 段：`.extra-plan/线索-SD段宿主读取点盘点-8f136f40-20261208194038467-14556-0.md`
-- CF 段：`.extra-plan/线索-CF段与非JS宿主载体盘点-9c070eda-20261208194049802-14556-0.md`
-- 基础设施/围栏：`.extra-plan/线索-宿主耦合边界围栏-基础设施盘点-253de0ce-20261208193823297-14556-0.md`
 
 ## 旧实机取证样例与预算观察
 摘自修订前的实机闸门测试流程。没有明确版本或日期的样例不补造；以下数值不用于当前验收。
@@ -432,11 +412,11 @@ PTC 子调用被拒时，宿主曾把中文闸门 reason 包进英文 `code run 
 
 ## 已修复断言与审计判据的历史记录（自 ai-维护手册 迁入）
 
-本节收录原 ai-维护手册「已知限制与遗留项」一章中属于批次叙事与已退役工具口径的条目：前者记录已修复的无效断言清单，后者记录已删除的 step-02 静态审计脚本的模式 A/C 判据说明；均不作当前复核判据。
+本节收录原 ai-维护手册「已知限制与遗留项」一章中属于批次叙事与已退役工具口径的条目：前者记录已修复的无效断言清单，后者记录已删除的 step-02 静态审计脚本的模式 A/C 判据说明；均不作当前复核判据。本节出现的脚本名、符号名与断言名均为当时批次口径，当前复核入口见 [ai-维护手册](ai-维护手册.md)。
 
-- **step-07 的 S07-3 两条**：是什么——两条 `S07-3 …成立=PASS/FAIL` 曾只按三元表达式拼文案，恒 PASS 且不进入退出码。为什么不修——已修复：违例逐条收集进 `s07Failures` 并由 `process.exitCode` 收口；两条结论行仍按原样式打印。如何判断不是新 bug——看 `s07Failures` 是否参与退出码；只看文案 PASS 不足以判定通过。
-- **一键step测试 的 `classifyForensic`**：是什么——该分类函数曾恒返回 `HUMAN`，把可判定的结论压成单一状态。为什么不修——已修复并有回归锁。如何判断不是新 bug——`HUMAN` 只应出现在取证不完整处；若某条本可判定却仍为 `HUMAN`，先查 `classifyForensic` 分支，不要当成新故障。
-- **step-04 的 `p2RendererTrapSchema`**：是什么——曾是死变量（赋值后无人消费），对应断言实际不检测任何东西。为什么不修——已修复（变量被真实消费或清理）。如何判断不是新 bug——检索到该名字只剩注释或文档引用，属已清理残留，不是回归。
+- **step-07 的 S07-3 两条**：是什么——两条 `S07-3 …成立=PASS/FAIL` 曾只按三元表达式拼文案，恒 PASS 且不进入退出码。为什么不修——当时已修复：违例逐条收集进当时脚本的 `s07Failures` 并由 `process.exitCode` 收口；两条结论行仍按原样式打印。如何判断不是新 bug——当时看 `s07Failures` 是否参与退出码；只看文案 PASS 不足以判定通过。当前 step-07 已无 `s07Failures`，违例由 `violations`／`mismatches` 收集并以 `process.exitCode` 收口，本条仅作历史口径。
+- **一键step测试 的 `classifyForensic`**：是什么——该分类函数曾恒返回 `HUMAN`，把可判定的结论压成单一状态。为什么不修——已修复并有回归锁（`classifyForensic` 现仍在 `pe-test/tools/一键step测试.mjs`，step-00 的 RUNNER18/RUNNER36-38 覆盖）。如何判断不是新 bug——`HUMAN` 只应出现在取证不完整处；若某条本可判定却仍为 `HUMAN`，先查 `classifyForensic` 分支，不要当成新故障。
+- **step-04 的 `p2RendererTrapSchema`**：是什么——曾是死变量（赋值后无人消费），对应断言实际不检测任何东西。为什么不修——当时已修复（变量被真实消费或清理）；该符号现已不在 `step-04` 脚本中。如何判断不是新 bug——检索到该名字只剩注释或文档引用，属已清理残留，不是回归（当时口径）。
 - **step-06-08 的 5 条自证断言**：是什么——5 条断言用被测实现自身产物反证同一实现（自证），条件实际恒真。为什么不修——已修复并有回归锁。如何判断不是新 bug——自证形态会在模式 B（`|| true`、长度 `>= 0` 等恒真形态）复现为命中；命中不等于新 bug，先核对是否已换成独立真值来源。
 - **step-01 的「三处同源」**：是什么——该跨处守护曾由生成器字面构造出「同源」结论，无法发现漂移。为什么不修——已修复：现取资产行、`HOST_ROW_IDS` 声明常量、`MODE_BY_ROW_ID` 派生映射三方实际取值比对，并计入 `pass` / `fail`。如何判断不是新 bug——同源类断言必须能指出三个独立取数来源；只剩一处来源时按「自证」复核。
 - **step-01-预设完整性 的装饰性输出**：是什么——`preset.yml` 有效性那一行曾只有 `console.log('PASS …')`，没有失败路径、也不进计数。为什么不修——本批已修复：改成「成立则 `pass += 1`、不成立则 `fail += 1` 并打印实际类型（数组 / null / typeof）」的双分支真断言。如何判断不是新 bug——同类形态由模式 A 的条件式打印判据报出；若该分支确实带 `pass` / `fail` 计数，按既有计数排除规则不会报出（真断言不误报）。

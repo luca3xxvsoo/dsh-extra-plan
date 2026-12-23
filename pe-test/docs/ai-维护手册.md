@@ -77,21 +77,21 @@
 - **已注册 owner 不重挂**：显式保存仍由 ConfigEditor 写盘。设置通知和无关结构通知都不替换现有五份，adapter register/dispose 增量为 0/0；后台启用补写独立进行，卸载不等补写。只有绑定了订阅回调才解析、复制并串行交付完整 13 项与 6 键词表，订阅失败不挡注册。
 - **首挂失败**：缺活动行或注册调用前的失败可由后续通知补试，同一时间只做一次，不自循环。发生注册错误后只逆序清理本轮已获句柄，不猜测受影响 ID 的归属或在当前 owner 自动重试，留待正规重载。诊断阶段为 initialMount，单项注册错误的消息为 mount <presetId> failed: <detail>，此时清理异常阶段为 rollback:<presetId>；正规卸载逆序尝试并保留首错。
 - 12 项（`anchoredBootstrap`、`creativeMode`、`runcodeCatchGate`、`crossProviderPlannerModel`、`plannerModel`、`plannerReasoningEffort`、`plannerPromptSuffix`、`exploreBudget`、`modelProbeTimeoutSeconds`、`otherAgentModel`、`otherAgentReasoningEffort`、`reviewerUsesPlannerModel`）保持同进程热读；仅 `toolPresentationMode` 是 1 项在 settings owner 真正重载时应用的装载期投影（用户正常路径为重启）（`modelProbeTimeoutSeconds` 保存后仅供下一次新选路取值）；toolPresentationMode 切换后必须新开会话，原会话不可继续（见台账 ⑭）。完整 6 键 `gateWords` 立即持久化，但当前 apply 词表不原地替换，需重启后由 HUMAN 验证新词/旧词拒绝/非法词按同口径回落资产默认并补齐。配置本身同进程热读，但模型/路由类开关对已存在的子代理不重算，故 UI 标注「新会话/新子代理生效」。生成器按[验收顺序](#验收顺序)中的 `DSH_INSTALL_ROOT`+`host-preload` 前缀运行（缺 js-yaml 即表示未带依赖前缀前置）；仅在无法使用 host-preload 前缀时，才用 `NODE_PATH` 指向 profile 的 `node_modules` 兜底。
-- **同源检查项**：改动 `anchoredBootstrap` 或 `creativeMode` 任一路的可见面裁剪逻辑，必须同步核对另一路，并跑 step-04 的同源结构断言（`restrict(` 仅 1 处且位于 `armToolRestriction` 内、两个开关（`anchoredBootstrap`/`creativeMode`）的 arm 均调用 `armToolRestriction`）。
+- **同源检查项**：改动 `anchoredBootstrap` 或 `creativeMode` 任一路的可见面裁剪逻辑，必须同步核对另一路，并跑 step-04 的同源结构断言（`index.js` 的 `restrictTools(` 调用点恰 1 处且只位于 `armToolRestriction` 内、`tools.restrict(` 无 arm 外调用、两个开关（`anchoredBootstrap`/`creativeMode`）的 arm 均调用 `armToolRestriction`）。
 - 自动结果必须分别记录 PASS/FAIL/SKIP/INCOMPLETE/HUMAN/NOT-RUN；SKIP、HUMAN 不销账，真实 Harness 重启、消息链、生产 profile 与 adapter 完整工具图保持 HUMAN。
 
 ### 生产注入与证据范围
 
 - `settings.js` 在 `ctx.inject(['configEditor'])` 的 child 上挂 `mountPresetSync`，同步器读取 `child.configEditor`；可选 `onSettledSettings` 未由生产入口绑定。get-only 不等于挂载成功。
-- 设置页脚本使用受控 host-proxy 四态：正常态必须记录外层 without-inject 门槛、ctx.get、child 身份、effect/cleanup、adapter 顺序；get-only/no-op-inject 输出 `HUMAN scope=HOST-PROXY-GET-ONLY`；inject-throws、child-missing-configEditor 必须保留结构化失败。
+- 设置页脚本使用受控 host-proxy：正常态必须记录外层 without-inject 门槛、ctx.get、child 身份、effect/cleanup、adapter 顺序；get-only/no-op-inject、inject-throws、child-missing-configEditor 保留结构化断言与失败定位，get-only 不得按挂载成功计账。
 - 保存证据对拍合并后的完整 13 项 values 和 6 键 gateWords，不拿活动页稀疏操作当成完整配置；有订阅者时另外对拍独立通知快照。当前生产入口未订阅，已挂组收到通知不构造快照。既有 throw/reject/hang/no-remount 合同继续执行。
-- 证据生成器每次新建 runId，SOURCE-MANIFEST 按取证脚本实际声明的源文件记录备份 bytes/SHA-256；不得把某次任务的固定文件数当通用规模。旧证据只读对拍。缺少真实宿主、生产 profile、GUI、消息链和重启一律是 HUMAN，不能改写为 PASS。
+- 证据按静态/自动/实机分层记录；缺少真实宿主、生产 profile、GUI、消息链和重启一律是 HUMAN，不能改写为 PASS。旧证据只读对拍。
 
 ## 唯一 settings 行与保存终态维护规则
 
 - 只允许 canonical `id=dsh-extra-plan-settings/name=dsh-extra-plan/settings` 作为新写入目标；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，也不编辑/删除真实旧行；`rawRowCount/canonicalNameCount` 任一不满足唯一条件时，本次写入必须拒绝，不得以任何旧行数据或缓存放行。
 - canonical 重复行规划器只在临时 fixture 执行，不用于两个历史配置 ID 迁移；必须保留无关注释、`!!js` 和用户字段，并给出 before/after bytes/SHA 与唯一 rollback bytes；生产 duplicate 行清理、部署和重启由 HUMAN 执行。
-- 单字段 UI 测试同时核对单条 set 与合并后的完整 13 项 values + 6 键 gateWords；`creativeMode` 的自动通过只证明 patch 已立即持久化，不证明重启前运行时行为。
+- 单字段 UI 测试同时核对单条 set 与合并后的完整 13 项 values + 6 键 gateWords；`creativeMode` 属 12 项热读，自动通过只证明 patch 已立即持久化，真实可见面裁剪效果与实机表现仍按 HUMAN/实机核验，不因自动通过销账。
 
 ## 主预设工具挂载硬性合同
 
@@ -134,7 +134,7 @@
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-04-context-gate宿主回归.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-05-角色预设宿主回归.mjs`（角色预设机械契约：roster/assertProvider/header.agentPreset/工具面/persona 渲染/旧值回落）
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-06-08-v4取证回归.mjs`（顶层 import 插件模块经 gate-decisions 连带 @deepseek-ai/dsh-llm 等 peer 依赖，必须带依赖前缀与 host-preload；缺 js-yaml 或 dsh-llm 即表示未带依赖前缀前置）
-   - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-06-线索落盘.mjs --full`（完整 P 取证仅由批准窗口执行；需保留完整 stdout/stderr 时使用 `--full` 或分别捕获到文件；compact 模式下脚本末尾 `process.exit` 可能截断管道 stdout，退出码0不等于完整结果；输出模式不补依赖、不改变断言）
+   - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-06-线索落盘.mjs --full`（完整 P 取证仅由批准窗口执行；需保留完整 stdout/stderr 时使用 `--full` 或 `--output-mode full`，或分别捕获到文件；输出模式不补依赖、不改变断言；脚本以 `process.exitCode` 收尾，退出码 0/1 以模块汇总计数为准）
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs scripts/generate-runtime-defaults.mjs --check`（生成器经 preset-settings 静态 import preset-yaml 顶层加载 js-yaml，本仓及祖先目录无 node_modules，裸 node 必 MODULE_NOT_FOUND；缺 js-yaml 即表示未带依赖前缀前置）
    - 扫描根内代码改动时冻结前完成代码地图生成与人工描述复核；纯文档改动不生成正式地图，正式阶段只运行 `node pe-test/tools/代码地图生成.mjs --check`，避免普通生成改时间戳，再执行最后一键 step。
 3. 自动测试不得执行真实 PowerShell 重定向写；测试前后 `pe-test/reports/_s4b_pwsh.txt` 必须不存在。常规回归命令退出码必须为 0，输出不得有 FAIL、SyntaxError、UnhandledPromiseRejection；runner 的 ETIMEDOUT 明确归失败而非环境未执行，普通说明含 FAIL/Error/导航失效不单独判失败，必须以退出码/结构化统计为准；context-gate 独立脚本若有 INCOMPLETE 必须非零，一键结果结构化标为部分执行而不计 PASS。缺少 js-yaml、dsh-llm 或其它模块导致 `MODULE_NOT_FOUND` 只记 `INCOMPLETE`；真实断言失败、`TypeError`、超时仍按 `FAIL`，不因 `--full`、文件捕获或 exit 0 改写。SKIP/INCOMPLETE/HUMAN/NOT-RUN 单列且不计 AUTO PASS。
@@ -147,7 +147,7 @@
    - **版本不一致时用新版本环境测**：当新版本代码环境与实际生产环境版本不一致（典型：仓库已收口到新版本、生产仍跑旧版本）时，必须先在**新版本代码环境**显式设置 `DSH_INSTALL_ROOT=<新版本真实依赖前缀>`（从该 `dsh` 命令或其安装 `package.json` 只读取得）跑通全套；不得改在旧版本生产环境里跑，否则版本门控直接拒绝，且无法暴露新版本的 API 漂移。该场景下旧版本生产环境的结果不能作为新版本代码的验收依据。
    - **升级后重跑**：生产升级完成后，必须用**升级后的真实依赖前缀**再跑一次同一套预检；两次均退出 0 且无 FAIL 才具备部署条件。
    - **失败即停止**：任一项失败、或 `engines.dsh` 与目标宿主版本不匹配，一律停止部署，不得降级记为 HUMAN/NOT-RUN 后继续。
-   - **边界不变**：`DSH_INSTALL_ROOT` 只是只读**依赖前缀**（须能从该前缀解析 `node_modules/@deepseek-ai/*`）（常见形态为 npm 全局前缀，含 node_modules/@deepseek-ai/dsh/package.json），不是 `node_modules/@deepseek-ai/dsh` 应用包根，也不是数据根 `DSH_HOME`；数据侧验证另需显式 `--host-root` 加精确 `--profile`/会话目标。各待验证版本的前缀分别取证，不把本机盘符写进通用文档。既有安装专用说明中的 `--dsh-root` 若表示应用包根，不得与 `DSH_INSTALL_ROOT` 混用，本轮不执行该安装。该预检不写生产目录、不代替用户部署；若把应用包根误作依赖前缀，`installAnchor` 会解析失败。
+   - **边界**：`DSH_INSTALL_ROOT` 只是只读**依赖前缀**（须能从该前缀解析 `node_modules/@deepseek-ai/*`）（常见形态为 npm 全局前缀，含 node_modules/@deepseek-ai/dsh/package.json），不是 `node_modules/@deepseek-ai/dsh` 应用包根，也不是数据根 `DSH_HOME`；数据侧验证另需显式 `--host-root` 加精确 `--profile`/会话目标。各待验证版本的前缀分别取证，不把本机盘符写进通用文档。既有安装专用说明中的 `--dsh-root` 若表示应用包根，不得与 `DSH_INSTALL_ROOT` 混用。该预检不写生产目录、不代替用户部署；若把应用包根误作依赖前缀，`installAnchor` 会解析失败。
    - **预检范围**：本条预检覆盖待验证目标版本在对应代码前缀上的自动回归；兼容声明不代表预检已运行，缺少对应安装根或完整证据的项目分别记 `NOT-RUN` 或 `INCOMPLETE`，不得借用另一版本结果（本节第 1 至 3 步，全部命令仅需对应 `DSH_INSTALL_ROOT`）；`--host-root` 数据侧项、`step-99` 实账统计与 HUMAN 人眼项不属本预检范围，按本节第 4 条与[实机闸门测试流程](ai-实机闸门测试流程.md)单列执行，不得因未执行而判为预检失败。
 
 ## 改动域 → 唯一检查入口
@@ -167,13 +167,13 @@
 **诊断落盘契约**：`agent/error` 与 `agent/request-error` 各自向诊断目录追加一份 jsonl 诊断（裸文件名时写 host 侧 logs/dsh-extra-plan/，H 缺失时改用工作区 .extra-plan/logs/），写入整体吞错；usage 账本默认写 Host `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，按需诊断写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`，每行恰为字符串 `ts`、`reason`、`message`，无 Host 根不落 W 回退且不取代既有 agent/request/anchored 三类日志；记录存在不等于宿主重试已通过——诊断只用于定位根因，不是 retry 或恢复的证据。
 - `agent/error` 侧写 `extra-plan-agent-errors.jsonl`，行字段为 `ts`、`sessionId`、`turn`、`step`、`chain`（无 `role`）；写入失败由模块级标志保证每进程只告警一次。
 - `agent/request-error` 侧写 `extra-plan-request-errors.jsonl`（路径可经 `cfg.diagFile` 覆盖），行字段为 `ts`、`sessionId`、`role`、`turn`、`step`、`provider`、`message`、`code`（仅 `failure.code` 存在时带）、`causeChain`；写入失败由实例内标志保证每实例只告警一次。
-- anchored 诊断入口为 `extra-plan-anchored.jsonl`；其正常装配摘要与即时失败规则、settings 全局清理入口见 [ai-机制设计](ai-机制设计.md)；以上 `agent/error` 与 `agent/request-error` 的路径、字段及写入失败吞错规则不变。
+- anchored 诊断入口为 `extra-plan-anchored.jsonl`；其正常装配摘要与即时失败规则、settings 全局清理入口见 [ai-机制设计](ai-机制设计.md)；以上 `agent/error` 与 `agent/request-error` 的路径、字段及写入失败吞错规则以本节为准。
 
 ## 代码地图维护规则
 
 - `## 意图速查`、`## 文件总览`、`## 函数索引` 和原表头必须保留。先 grep 意图词得到函数名，再按函数名读机器行号。
 - 运行地图生成器负责路径、函数名、行号区间、增删和漏检；人工只改意图、文件说明、功能描述与备注。机器生成的行数/行号不能手填冻结。
-- 稳定匹配键是“相对路径 + 函数名 + 同名出现顺序”。维护时必须保持 `isIdChar` 1 条的约束，并按当前源码实际同名条目及其顺序对拍 `visit`，不另写死历史次数；`--check` 不覆盖人工描述/固定尾部的全文比较，所以需另做结构键对拍。
+- 稳定匹配键是“相对路径 + 函数名 + 同名出现顺序”。函数候选由 `DEF_FN_LINE`/`DEF_CONST_LINE`/`DEF_PROPERTY_LINE`/`DEF_METHOD_LINE` 四个 `DEF_*` 候选正则经 `collectDefCandidates` 收集，同名条目按地图内出现顺序逐个配对；维护时按当前源码实际同名条目及顺序核对，不写死历史次数；`--check` 不覆盖人工描述/固定尾部的全文比较，所以需另做结构键对拍。
 - 描述必须保留当前行为关键词：证据引用成对剥除与单侧不剥、`atomicCommit` 阶段语义、`syncPreset` 以当前 settings 补齐 patch 为空为 idle（空闲稳态），但不因 idle 跳过资产校验与新资产挂载、P2-2 agent-only（仅 Agent）cache、usage 启动扫描与覆盖式更新（幂等）、单调性保护、模式白名单预筛与文件 mtime 水位、同步 API 与 Worker 调度边界、失败批次持续重试、提交前后协作取消 等。
 - 地图生成器是源码/测试索引，不是历史归档；无函数文件或纯描述变化不能只靠 `--check` 判定。
 - 扫描根 = `代码地图生成.mjs` 的 `--roots` 默认 `index.js,lib,scripts,pe-test/_shared`（不含 pe-test/tools）。仅扫描根内 .js/.mjs 增删或行号漂移、或地图人工描述需维护时运行普通生成；纯文档、pe-test/docs、pe-test/tools、pe-test/reports 改动不触发地图更新，收尾与验收只运行 `--check`。
