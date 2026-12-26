@@ -14,7 +14,7 @@
 
 ### 安装步骤
 
-1. dsh web - 插件 - 添加插件 - dsh-extra-plan@1.8.6 - 立即启用
+1. dsh web - 插件 - 添加插件 - dsh-extra-plan@1.8.7 - 立即启用
 2. **重启 DSH 进程**使插件生效
 3. 新建会话，在预设列表中选择「按需规划模式」
 
@@ -67,7 +67,7 @@ dsh-extra-plan/
 │   ├── live-config.js                                        # 热修改支持模块
 │   ├── log-retention.js                                      # 日志裁剪：除账本外的日志2天前数据删除
 │   ├── model-routing.js                                      # 子代理模型选择：planner/非 planner 路由解析
-│   ├── path-policy.js                                        # 路径策略：工作区读写；探查只读可访问外部文件
+│   ├── path-policy.js                                        # 路径策略：工作区读写；探查与 save_plan 源核实可按显式绝对路径只读访问外部文件
 │   ├── plan-draft-tool.js                                    # edit_plan_draft：修改草稿、复验并转正
 │   ├── planner-budget.js                                     # 探查预算：用量计数与提醒/耗尽文案
 │   ├── preset-defaults.generated.js                          # 构建期生成：13 项 DEFAULT_SETTINGS 默认值（含 exploreBudget）
@@ -90,7 +90,7 @@ dsh-extra-plan/
 │   ├── save-plan-validation-diagnostics.js                   # save_plan：解析与校验共用的诊断构造
 │   ├── save-plan-validation.js                               # save_plan：方案与验收合同校验、诊断汇总与派遣摘要
 │   ├── save-probe-validation.js                              # save_probe：参数与路径/range/evidence 校验
-│   ├── save-source-verification.js                           # 保存与草稿共用：源文件与证据引用核实
+│   ├── save-source-verification.js                           # 保存与草稿共用：按声明编码核实源文件，并核实证据引用
 │   ├── save-tool-factories.js                                # save_plan/save_probe：工具定义
 │   ├── sdk-text-cache.js                                     # tools:sdk缓存复用
 │   ├── settings-contract.js                                  # 设置项单一合同：键、默认值、校验与元数据

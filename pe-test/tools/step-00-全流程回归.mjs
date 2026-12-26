@@ -3927,7 +3927,7 @@ const schema3LiveLayers = SCHEMA3_LAYERS.map(([layer, path, fields]) => ({ layer
 const schema3TableMissing = schema3LiveLayers.flatMap(({ layer, fields, schema }) => fields.filter((field) => schema === undefined || schema.properties === undefined || schema.properties[field] === undefined || !Array.isArray(schema.required) || !schema.required.includes(field)).map((field) => layer + ':' + field))
 check('SCHEMA3a 无条件必读字段∈该层 properties∩required（九层表驱动·live schema）', schema3TableMissing, [])
 // ② JSON 快照：九层 properties/required 键集全量锁定（键排序后序列化，diff 即字段集漂移）。
-const SCHEMA3_EXPECTED_SNAPSHOT = '[{"layer":"spec","properties":["backupFolder","checks","closure","dispatchNote","globalAcceptance","groups","reviewNote","tasks"],"required":["checks","dispatchNote","reviewNote","tasks"]},{"layer":"tasks[]","properties":["dependencyReason","dependsOn","expectations","files","formalAcceptance","group","prohibitions","resources","selfChecks","title"],"required":["files","formalAcceptance","prohibitions","selfChecks","title"]},{"layer":"files[]","properties":["operation","path","points"],"required":["operation","path","points"]},{"layer":"points[]","properties":["acceptance","action","anchor","generationCommand","generationOutputs","generationSources","range"],"required":["acceptance","action"]},{"layer":"acceptance","properties":["expectations","location"],"required":["expectations","location"]},{"layer":"groups[]","properties":["id","reason"],"required":["id"]},{"layer":"closure","properties":["actions","expectations","files","formalAcceptance","prohibitions","resources","selfChecks"],"required":["actions","expectations","formalAcceptance","prohibitions","selfChecks"]},{"layer":"globalAcceptance","properties":["expectations","formalAcceptance","prohibitions"],"required":["expectations","formalAcceptance","prohibitions"]},{"layer":"checks[]","properties":["checks","evidence","evidenceMode","id","resources","reviewGroup","title","workdir"],"required":["checks","evidence","evidenceMode","id","reviewGroup","title","workdir"]}]'
+const SCHEMA3_EXPECTED_SNAPSHOT = '[{"layer":"spec","properties":["backupFolder","checks","closure","dispatchNote","globalAcceptance","groups","reviewNote","tasks"],"required":["checks","dispatchNote","reviewNote","tasks"]},{"layer":"tasks[]","properties":["dependencyReason","dependsOn","expectations","files","formalAcceptance","group","prohibitions","resources","selfChecks","title"],"required":["files","formalAcceptance","prohibitions","selfChecks","title"]},{"layer":"files[]","properties":["encoding","operation","path","points"],"required":["operation","path","points"]},{"layer":"points[]","properties":["acceptance","action","anchor","generationCommand","generationOutputs","generationSources","range"],"required":["acceptance","action"]},{"layer":"acceptance","properties":["expectations","location"],"required":["expectations","location"]},{"layer":"groups[]","properties":["id","reason"],"required":["id"]},{"layer":"closure","properties":["actions","expectations","files","formalAcceptance","prohibitions","resources","selfChecks"],"required":["actions","expectations","formalAcceptance","prohibitions","selfChecks"]},{"layer":"globalAcceptance","properties":["expectations","formalAcceptance","prohibitions"],"required":["expectations","formalAcceptance","prohibitions"]},{"layer":"checks[]","properties":["checks","evidence","evidenceMode","id","resources","reviewGroup","title","workdir"],"required":["checks","evidence","evidenceMode","id","reviewGroup","title","workdir"]}]'
 const schema3LiveSnapshot = JSON.stringify(schema3LiveLayers.map(({ layer, schema }) => ({ layer, properties: Object.keys((schema || {}).properties || {}).sort(), required: ((schema || {}).required || []).slice().sort() })))
 check('SCHEMA3b 九层 properties/required 键集 JSON 快照', schema3LiveSnapshot, SCHEMA3_EXPECTED_SNAPSHOT)
 // ③ 源码读取集反查：从 lib/save-plan-spec.js 文本提取 raw./spec./spec.closure./spec.globalAcceptance./.acceptance. 五类读取字段并集，schema 声明字段必须已被实现读取。
@@ -4024,7 +4024,16 @@ function g2File(path, overrides = {}) {
     : operation === '生成'
       ? g2Point('M1', { location: '', anchor: '', sources: ['g2-synthetic/generator-source.js'], commands: ['node generator.mjs'], outputs: ['生成目标文件'] })
       : g2Point('M1', { location: '', anchor: '', action: operation === '删除' ? '整文件删除，理由是测试替换；清理全部引用和调用' : '新建一个独立目标文件' })
-  return Object.assign({ path, role: 'main', operation, points: [defaultPoint] }, overrides)
+  const record = { path, role: 'main', operation, points: [defaultPoint] }
+  if (operation === '修改') record.encoding = 'utf-8'
+  return Object.assign(record, overrides)
+}
+
+// 方案正文夹具：先在文件操作后插一条源编码行（仅修改文件），再交给共享的纯文本渲染函数写修改点。
+function g2PlanFileWithEncoding(lines, label, record, actionLabel = '修改') {
+  const start = lines.length
+  g2PlanFile(lines, label, record, actionLabel)
+  if (record.operation === '修改') lines.splice(start + 2, 0, '- 源编码：' + (record.encoding === undefined ? '' : record.encoding))
 }
 
 function g2Task(id, overrides = {}) {
@@ -4099,7 +4108,7 @@ function g2PlanText({ tasks = [g2Task(1)], instruction = '先读两份工件，�
   for (const task of tasks) {
     lines.push('[任务' + task.id + '] ' + task.title)
     const specs = task.fileSpecs || [g2File(task.mainFile)]
-    for (const record of specs) g2PlanFile(lines, record.role === 'related' ? '关联文件' : '主文件', record)
+    for (const record of specs) g2PlanFileWithEncoding(lines, record.role === 'related' ? '关联文件' : '主文件', record)
     lines.push('- 执行组：' + task.group)
     lines.push('- 依赖：' + task.dependencies)
     lines.push('- 依赖理由：' + task.dependencyReason)
@@ -4111,7 +4120,7 @@ function g2PlanText({ tasks = [g2Task(1)], instruction = '先读两份工件，�
   if (closure !== null) {
     lines.push('[收尾]')
     const closureSpecs = closure.fileSpecs || (closure.files || []).map((path) => g2File(path, { role: 'closure' }))
-    for (const record of closureSpecs) g2PlanFile(lines, '收尾文件', record, '收尾动作')
+    for (const record of closureSpecs) g2PlanFileWithEncoding(lines, '收尾文件', record, '收尾动作')
     lines.push('- 收尾依赖：' + closure.dependencies)
     for (const action of closure.actions || []) lines.push('- 收尾动作：' + action)
     for (const selfCheck of closure.selfChecks || []) lines.push('- 自检：' + selfCheck)
@@ -4297,7 +4306,6 @@ check('G2-A 检查/收尾/全局边界不吞入前任务', g2ClosureGlobalResult
 
 const g2PathCases = [
   ['绝对路径', '/abs/a.js'],
-  ['盘符路径', 'C:/abs/a.js'],
   ['反斜杠路径', 'g2-synthetic\\a.js'],
   ['点段路径', 'g2-synthetic/../a.js'],
   ['空路径段', 'g2-synthetic//a.js'],
@@ -4309,6 +4317,65 @@ for (const item of g2PathCases) {
   const task = g2Task(1, { mainFile: item[1] })
   g2Reject('G2-B ' + item[0] + '拒绝', g2Pair({ tasks: [task] }))
 }
+const g2WinOptions = { platform: 'win32' }
+const g2WinAccept = (label, pair) => check('G2-B ' + label + '通过词法校验', validateRealSavePlanContract(pair.plan, pair.checklist, g2WinOptions).ok, true)
+g2WinAccept('Windows盘符正斜杠绝对修改路径', g2Pair({ tasks: [g2Task(1, { mainFile: 'C:/outside/task.js' })] }))
+g2WinAccept('Windows盘符反斜杠绝对修改路径', g2Pair({ tasks: [g2Task(1, { mainFile: 'C:\\outside\\task.js' })] }))
+const g2ExternalCreateTask = g2Task(1, { mainFile: 'C:/outside/not-yet-created.js', fileOperation: '新建' })
+g2WinAccept('外部明确绝对新建目标', g2Pair({ tasks: [g2ExternalCreateTask] }))
+const g2ExternalDeleteTask = g2Task(1, { mainFile: 'C:/outside/obsolete.js', fileOperation: '删除' })
+g2WinAccept('外部明确绝对删除目标', g2Pair({ tasks: [g2ExternalDeleteTask] }))
+const g2ExternalGeneratePoint = (sources, action) => g2Point('M1', { location: '', anchor: '', action, sources, commands: ['node generator.mjs'], outputs: ['生成目标文件'] })
+const g2ExternalGenerateTask = g2Task(1, { mainFile: 'C:/outside/generated.txt', fileOperation: '生成', points: [g2ExternalGeneratePoint(['g2-synthetic/generator-source.js'], '生成外部绝对路径产物')] })
+g2WinAccept('外部明确绝对生成目标', g2Pair({ tasks: [g2ExternalGenerateTask] }))
+const g2ExternalSourceTask = g2Task(1, { mainFile: 'g2-synthetic/generated.txt', fileOperation: '生成', points: [g2ExternalGeneratePoint(['C:/outside/generator-source.js'], '由外部绝对路径来源生成产物')] })
+g2WinAccept('外部明确绝对生成来源', g2Pair({ tasks: [g2ExternalSourceTask] }))
+const g2ExternalClosure = Object.assign({}, g2WithClosure, { files: ['C:/outside/closure.md'] })
+g2WinAccept('外部明确绝对收尾修改文件', g2Pair({ closure: g2ExternalClosure }))
+const g2DangerousPaths = [
+  ['UNC反斜杠', '\\\\fixture-server\\fixture-share\\a.js'],
+  ['UNC正斜杠', '//fixture-server/fixture-share/a.js'],
+  ['盘符相对', 'C:relative/a.js'],
+  ['百分号变量', '%TEMP%/a.js'],
+  ['美元变量', '$HOME/a.js'],
+  ['URI协议', 'file:///C:/outside/a.js'],
+  ['网络协议', 'https://example.invalid/a.js'],
+  ['绝对路径含点段', 'C:/outside/../a.js'],
+  ['绝对路径含反斜杠点段', 'C:\\outside\\..\\a.js'],
+  ['绝对路径尾斜杠', 'C:/outside/'],
+  ['绝对路径空段', 'C:/outside//a.js'],
+]
+for (const [label, value] of g2DangerousPaths) {
+  g2Reject('G2-B ' + label + '拒绝', g2Pair({ tasks: [g2Task(1, { mainFile: value })] }), g2WinOptions)
+}
+
+// G2-B encoding：修改文件必填、合法别名规范化、不支持标签精简文案、非修改不得携带、方案正文源编码行。
+const g2EncodingLine = '- 文件操作：修改\n- 源编码：utf-8\n- 修改点：M1'
+check('G2-B 修改夹具默认带utf-8且方案正文在文件操作后输出源编码行', g2File('g2-synthetic/encoding-default.js').encoding === 'utf-8' && g2OneTaskPair.plan.includes(g2EncodingLine) && !g2OneTaskPair.checklist.includes('源编码'), true)
+const g2NonModifyOperations = ['新建', '删除', '生成']
+const g2NonModifyRecords = g2NonModifyOperations.map((operation) => g2File('g2-synthetic/encoding-nonmodify.js', { operation }))
+check('G2-B 非修改夹具不带encoding且方案正文不输出源编码行', g2NonModifyRecords.every((record) => !Object.prototype.hasOwnProperty.call(record, 'encoding')) && g2NonModifyOperations.every((operation) => !g2Pair({ tasks: [g2Task(1, { fileOperation: operation })] }).plan.includes('源编码')), true)
+const g2MissingEncodingResult = validateRealSavePlanContract(g2OneTaskPair.plan.replace('- 源编码：utf-8\n', ''), g2OneTaskPair.checklist)
+checkTrue('G2-B modify缺encoding拒绝并报修改操作必须填写encoding', g2MissingEncodingResult.ok === false && g2MissingEncodingResult.diagnostics.some((diagnostic) => diagnostic.field === '源编码' && diagnostic.message === '修改操作必须填写 encoding'))
+const g2UnsupportedEncodings = ['auto', 'AUTO', 'utf-32', 'cp936']
+const g2UnsupportedEncodingResults = g2UnsupportedEncodings.map((label) => {
+  const result = validateRealSavePlanContract(g2OneTaskPair.plan.replace('- 源编码：utf-8', '- 源编码：' + label), g2OneTaskPair.checklist)
+  return { label, ok: result.ok, messages: result.diagnostics.filter((diagnostic) => diagnostic.field === '源编码').map((diagnostic) => diagnostic.message) }
+})
+check('G2-B auto/AUTO/utf-32/cp936各自只给一条精确的不支持编码诊断', g2UnsupportedEncodingResults.map((item) => [item.label, item.ok, item.messages]), g2UnsupportedEncodings.map((label) => [label, false, ['不支持的编码标签：' + label]]))
+checkTrue('G2-B 不支持编码诊断文案简短且不枚举可用标签', g2UnsupportedEncodingResults.every((item) => item.messages.length === 1 && item.messages[0].length === ('不支持的编码标签：' + item.label).length && ['gbk', 'gb18030', 'utf-16le', 'windows-1252', '例如', '可用'].every((word) => !item.messages[0].includes(word))))
+const g2AliasEncodings = [['GB2312', 'gbk'], ['UTF-8', 'utf-8'], ['GB18030', 'gb18030'], ['UTF-16LE', 'utf-16le'], ['UTF-16BE', 'utf-16be'], ['Windows-1252', 'windows-1252']]
+const g2AliasEncodingResults = g2AliasEncodings.map(([raw, canonical]) => {
+  const result = validateRealSavePlanContract(g2OneTaskPair.plan.replace('- 源编码：utf-8', '- 源编码：' + raw), g2OneTaskPair.checklist)
+  return { raw, canonical, ok: result.ok, encoding: result.summary === undefined ? null : result.summary.tasks[0].fileRecords[0].encoding }
+})
+check('G2-B 合法编码别名在合同摘要中规范化为canonical标签', g2AliasEncodingResults.map((item) => [item.raw, item.ok, item.encoding]), g2AliasEncodings.map(([raw, canonical]) => [raw, true, canonical]))
+const g2NonModifyEncodingResults = g2NonModifyOperations.map((operation) => {
+  const pair = g2Pair({ tasks: [g2Task(1, { mainFile: 'g2-synthetic/encoding-nonmodify-' + operation + '.js', fileOperation: operation })] })
+  const withEncoding = validateRealSavePlanContract(pair.plan.replace('- 文件操作：' + operation, '- 文件操作：' + operation + '\n- 源编码：utf-8'), pair.checklist)
+  return { operation, ok: withEncoding.ok, messages: withEncoding.diagnostics.filter((diagnostic) => diagnostic.field === '源编码').map((diagnostic) => diagnostic.message) }
+})
+check('G2-B 非修改操作携带encoding各自拒绝且只提示仅修改可填', g2NonModifyEncodingResults.map((item) => [item.operation, item.ok, item.messages]), g2NonModifyOperations.map((operation) => [operation, false, ['只有修改操作可以填写 encoding']]))
 const g2NewTargetPair = g2Pair({ tasks: [g2Task(1, { mainFile: 'g2-synthetic/not-yet-created.js', fileOperation: '新建' })] })
 check('G2-B 合法新增目标不要求预先存在', validateRealSavePlanContract(g2NewTargetPair.plan, g2NewTargetPair.checklist).ok, true)
 const g2RelatedTask = g2Task(1, { relatedFiles: ['g2-synthetic/helper.js'], groupReason: '主文件与辅助文件必须同一修改上下文' })
@@ -4370,7 +4437,12 @@ g2Reject('G2-D 缺验收组字段拒绝', { plan: g2OneTaskPair.plan, checklist:
 g2Reject('G2-D 非法取证方式拒绝', { plan: g2OneTaskPair.plan, checklist: g2OneTaskPair.checklist.replace('- 取证方式：只读复核', '- 取证方式：自由执行') })
 const g2ExecutionEvidence = validateRealSavePlanContract(g2Pair({ checks: [g2Check(1, { evidenceMode: '执行取证' })] }).plan, g2Pair({ checks: [g2Check(1, { evidenceMode: '执行取证' })] }).checklist)
 check('G2-D 执行取证只记录声明不放宽运行时权限', g2ExecutionEvidence.ok && g2ExecutionEvidence.summary.checks[0].evidenceMode === '执行取证', true)
-g2Reject('G2-D 非法工作目录边界拒绝', { plan: g2OneTaskPair.plan, checklist: g2OneTaskPair.checklist.replace('- 工作目录：.', '- 工作目录：C:/outside') })
+g2Reject('G2-D 非法工作目录相对越界拒绝', { plan: g2OneTaskPair.plan, checklist: g2OneTaskPair.checklist.replace('- 工作目录：.', '- 工作目录：../outside') })
+g2Reject('G2-D 非法工作目录盘符相对拒绝', { plan: g2OneTaskPair.plan, checklist: g2OneTaskPair.checklist.replace('- 工作目录：.', '- 工作目录：C:outside') })
+const g2AbsoluteWorkdirChecks = [g2Check(1, { workdir: 'D:/outside/review' })]
+const g2AbsoluteWorkdirPair = g2Pair({ tasks: [g2Task(1)], checks: g2AbsoluteWorkdirChecks })
+const g2AbsoluteWorkdirResult = validateRealSavePlanContract(g2AbsoluteWorkdirPair.plan, g2AbsoluteWorkdirPair.checklist, { platform: 'win32' })
+check('G2-D 外部明确绝对工作目录在plan/checklist往返通过', g2AbsoluteWorkdirResult.ok === true && g2AbsoluteWorkdirPair.checklist.includes('- 工作目录：D:/outside/review') && g2AbsoluteWorkdirResult.summary.checks[0].workdir === 'D:/outside/review', true)
 g2Reject('G2-D 缺检查动作拒绝', { plan: g2OneTaskPair.plan, checklist: g2OneTaskPair.checklist.replace('- 检查：读取合成文件并核对结果\n', '') })
 g2Reject('G2-D 缺验收证据拒绝', { plan: g2OneTaskPair.plan, checklist: g2OneTaskPair.checklist.replace('- 验收证据：原始结果与期望一致\n', '') })
 const g2OrphanChecks = [g2Check(1), g2Check(2, { checks: ['孤儿检查动作'], evidence: ['孤儿证据'] })]
@@ -4467,7 +4539,7 @@ try {
   writeFileSync(join(g2FactoryCwd, 'g2-fixture', 'minimal.js'), 'fixture\n', 'utf8')
   // spec 是唯一入参真源；下面这份手写文本降级为「渲染对照常量」，只用于字段前缀比对与解析诊断对照。
   const g2MinimalPair = {
-    plan: '- 派遣说明：x\n[备份文件]\n- 备份目录：.extra-plan/g2-bk-20261213233049\n- 备份文件：g2-fixture/minimal.js\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 修改点：M1\n- 修改位置：L1\n- 定位锚点：fixture\n- 修改：x\n- 执行组：G1\n- 依赖：无\n- 依赖理由：无\n- 分组理由：无\n- 自检：x',
+    plan: '- 派遣说明：x\n[备份文件]\n- 备份目录：.extra-plan/g2-bk-20261213233049\n- 备份文件：g2-fixture/minimal.js\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 源编码：utf-8\n- 修改点：M1\n- 修改位置：L1\n- 定位锚点：fixture\n- 修改：x\n- 执行组：G1\n- 依赖：无\n- 依赖理由：无\n- 分组理由：无\n- 自检：x',
     checklist: '- 验收说明：x\n[备份文件]\n- 备份目录：.extra-plan/g2-bk-20261213233049\n- 备份文件：g2-fixture/minimal.js\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 对应修改点：M1\n- 验收定位：minimal.js exists\n- 期望：x\n- 禁止：x\n- 正式验收：[检查1]\n[检查1] x\n- 验收组：R1\n- 取证方式：只读复核\n- 工作目录：.\n- 检查：x\n- 验收证据：x',
   }
   // g2MinimalSpec：plan.dispatch 一句话、1 任务、g2-fixture/minimal.js 修改、1 点 anchor='fixture'、checklist.note、1 验收任务、1 检查 id='check-1'。
@@ -4485,6 +4557,7 @@ try {
       files: [{
         path: 'g2-fixture/minimal.js',
         operation: 'modify',
+        encoding: 'utf-8',
         points: [{
           action: '完成 g2-fixture/minimal.js 的最小结构与行为修改',
           anchor: 'fixture',
@@ -4501,7 +4574,7 @@ try {
     for (const task of model.tasks) {
       for (const file of task.files) {
         if (file.operation !== 'modify') continue
-        const entry = resolver.resolve(file.path)
+        const entry = resolver.resolve(file.path, { encoding: file.encoding })
         for (const point of file.points) lookupSavePlanAnchor(entry, file.path, point)
       }
     }
@@ -4509,6 +4582,34 @@ try {
   }
   const g2MinimalRendered = g2RenderOf(g2MinimalSpec)
   const g2MinimalRenderedAgain = g2RenderOf(g2MinimalSpec)
+  check('G2-H 修改spec渲染输出规范源编码行且验收卷无源编码', g2MinimalRendered.diagnostics.length === 0 && g2MinimalRendered.plan.includes('- 文件操作：修改\n- 源编码：utf-8\n- 修改点：M1') && !g2MinimalRendered.checklist.includes('源编码') && normalizeSavePlanSpec(g2MinimalSpec).tasks[0].files[0].encoding === 'utf-8', true)
+  const g2AliasRenderSpec = structuredClone(g2MinimalSpec)
+  g2AliasRenderSpec.tasks[0].files[0].encoding = 'GB2312'
+  const g2AliasRendered = g2RenderOf(g2AliasRenderSpec)
+  const g2AliasParsed = validateRealSavePlanContract(g2AliasRendered.plan, g2AliasRendered.checklist)
+  check('G2-H 编码别名经模型与正文渲染统一为规范标签gbk且双摘要同形', g2AliasRendered.diagnostics.length === 0 && normalizeSavePlanSpec(g2AliasRenderSpec).tasks[0].files[0].encoding === 'gbk' && g2AliasRendered.plan.includes('- 文件操作：修改\n- 源编码：gbk\n- 修改点：M1') && !g2AliasRendered.checklist.includes('源编码') && g2AliasParsed.ok === true && g2AliasParsed.summary.tasks[0].fileRecords[0].encoding === 'gbk', true)
+  const g2CreateRenderSpec = structuredClone(g2MinimalSpec)
+  const g2CreateRenderFile = g2CreateRenderSpec.tasks[0].files[0]
+  g2CreateRenderFile.operation = 'create'
+  delete g2CreateRenderFile.encoding
+  delete g2CreateRenderFile.points[0].anchor
+  const g2CreateRendered = g2RenderOf(g2CreateRenderSpec)
+  check('G2-H 非modify spec无需encoding且方案与验收均不渲染源编码行', g2CreateRendered.diagnostics.length === 0 && normalizeSavePlanSpec(g2CreateRenderSpec).tasks[0].files[0].encoding === '' && g2CreateRendered.plan.includes('- 文件操作：新建\n- 修改点：M1') && !g2CreateRendered.plan.includes('源编码') && !g2CreateRendered.checklist.includes('源编码'), true)
+  const g2MissingEncodingSpec = structuredClone(g2MinimalSpec)
+  delete g2MissingEncodingSpec.tasks[0].files[0].encoding
+  const g2AutoEncodingSpec = structuredClone(g2MinimalSpec)
+  g2AutoEncodingSpec.tasks[0].files[0].encoding = 'auto'
+  const g2NonModifyEncodingSpec = structuredClone(g2CreateRenderSpec)
+  g2NonModifyEncodingSpec.tasks[0].files[0].encoding = 'utf-8'
+  check('G2-H spec层encoding缺失/不支持/非修改带值各自只报精确诊断', [
+    normalizeSavePlanSpec(g2MissingEncodingSpec).diagnostics,
+    normalizeSavePlanSpec(g2AutoEncodingSpec).diagnostics,
+    normalizeSavePlanSpec(g2NonModifyEncodingSpec).diagnostics,
+  ], [
+    ['spec.tasks[0].files[0].encoding：修改操作必须填写 encoding'],
+    ['spec.tasks[0].files[0].encoding：不支持的编码标签：auto'],
+    ['spec.tasks[0].files[0].encoding：只有修改操作可以填写 encoding'],
+  ])
   // 阈值 260 的由来（实测，非随手放宽）：备份块是含修改/删除文件方案的必需结构后，用真实 validator 能构造的最短
   // 合法正文为 plan 200 字、checklist 225 字（备份目录只留 14 位时间戳、锚点取 1 字的最简写法，见 G2-A 备份块形状）；
   // 本夹具保留可读值后为 plan 212 字、checklist 247 字。260 仍远短于常规方案正文，断言意图「validator 不设正文长度下限」不变。
@@ -4560,6 +4661,7 @@ try {
   const g2MultiCommandSpec = structuredClone(g2MinimalSpec)
   const g2GenerateFile = g2MultiCommandSpec.tasks[0].files[0]
   g2GenerateFile.operation = 'generate'
+  delete g2GenerateFile.encoding
   delete g2GenerateFile.points[0].anchor
   g2GenerateFile.points[0].generationSources = ['g2-fixture/source.js']
   g2GenerateFile.points[0].generationCommand = 'node generate.mjs' + String.fromCharCode(10) + 'node check.mjs'
@@ -6173,6 +6275,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   const draftNullModify = structuredClone(draftNullSpec)
   const draftModifyFile = draftNullModify.tasks[0].files[0]
   draftModifyFile.operation = 'modify'
+  draftModifyFile.encoding = 'utf-8'
   draftModifyFile.points[0].anchor = '已有文档标题'
   let draftNullModifyError = ''
   try { await draftNullTools.savePlan.execute({ spec: draftNullModify }, draftExecOf('')) } catch (error) { draftNullModifyError = String(error.message) }
@@ -6346,6 +6449,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     spec.tasks[0].expectations = []
     if (kind === 'anchor') {
       spec.tasks[0].files[0].operation = 'modify'
+      spec.tasks[0].files[0].encoding = 'utf-8'
       spec.tasks[0].files[0].points[0].anchor = '重复锚点'
     }
     if (kind === 'evidence' || kind === 'replace-fail') spec.dispatchNote += ' 【探查者已核实】证据来源：missing.md'
@@ -6747,7 +6851,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   mkdirSync(join(closedLoopRoot, 'g2-synthetic'), { recursive: true })
   writeFileSync(join(closedLoopRoot, closedLoopAnchorFile), '唯一闭环锚点\n其他内容\n', 'utf8')
   const closedLoopSpec = validDraftSpec()
-  closedLoopSpec.tasks[0].files = [{ path: closedLoopAnchorFile, operation: 'modify', points: [{ action: '闭环修复目标文件', anchor: '不存在的闭环锚点', acceptance: { location: '锚点被替换', expectations: ['目标文件存在'] } }] }]
+  closedLoopSpec.tasks[0].files = [{ path: closedLoopAnchorFile, operation: 'modify', encoding: 'utf-8', points: [{ action: '闭环修复目标文件', anchor: '不存在的闭环锚点', acceptance: { location: '锚点被替换', expectations: ['目标文件存在'] } }] }]
   closedLoopSpec.checks = [draftCheckSpec('check-1', '闭环'), draftCheckSpec('check-2', '闭环')]
   closedLoopSpec.tasks[0].formalAcceptance = ['check-1', 'check-2']
   const closedLoopState = { commits: 0, replacements: 0 }
