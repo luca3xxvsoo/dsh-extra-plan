@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-26 15:13:52（脚本自动更新时间戳行）
+> 上次同步：2026-12-26 19:27:03（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -151,12 +151,12 @@
 | lib/save-plan-model-summary.js | 310 | save_plan 模型直通摘要：把 normalizeSpec 的 model 适配成 parseTaskDocument 的产出形状，复用 save-plan-validation.js 内唯一一份汇总本体，不复制第二份；方案 modify 文件把 encoding 带入源编码容器，供同一摘要口径汇总；须先加载该文件注入本体再调用。 |
 | lib/save-plan-render.js | 178 | 从同一模型渲染两份 Markdown；整体收尾动作和任务/收尾期望先于文件块，点级内容单列；方案 modify 文件在修改点前落一条源编码；不读盘、不校验。 |
 | lib/save-plan-shared-checks.js | 209 | save_plan 共享纯检查真源：工作区相对引用与本机明确绝对引用的路径校验、工作目录、源编码标签规范化、资源、依赖、检查引用、定位与编号常量的唯一实现；只做字符串判断与解析，不读盘、不渲染，供 spec 与校验两侧共同消费。 |
-| lib/save-plan-spec.js | 836 | 结构化 spec 的 schema 与规范化：先检查任务上限，派生任务、执行组、M 编号和正式检查引用；方案 modify 必填受支持的 encoding 并规范化为 TextDecoder 编码名，文件、生成来源与工作目录接受工作区相对或本机明确绝对引用路径；失败返回字段路径与草稿分流类型。spec 结构诊断不回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名的字段路径除外）。 |
+| lib/save-plan-spec.js | 892 | 结构化 spec 的 schema 与规范化：先检查任务上限，派生任务、执行组、M 编号和正式检查引用；方案 modify 必填受支持的 encoding 并规范化为 TextDecoder 编码名，文件、生成来源与工作目录接受工作区相对或本机明确绝对引用路径；失败返回字段路径与草稿分流类型。spec 结构诊断不回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名的字段路径除外）。规范化还把路径词法、点位语法、生成来源词法/自指与重复路径记录对按记录序号存入模型级旁路，供保存链路匹配抑制，不进入公开 model。 |
 | lib/save-plan-validation-diagnostics.js | 70 | 解析器与校验器共享的诊断对象构造与默认修复模板；含修改文件源编码的填写提示，不控制输出顺序、截断或格式化。 |
 | lib/save-plan-validation.js | 892 | save_plan 文本合同校验与统一编排：模式/任务/引用路径与源编码合同/路径所有权/依赖与执行组 DAG/资源/检查引用与验收组/收尾全局/摘要早拒；调用共享 Markdown 解析器，并兼容转发原解析导出；不启动代理或执行命令。 |
 | lib/save-probe-validation.js | 164 | save_probe 参数校验：数组/条目/长度/总量/path 存在性/range/evidence 聚合拒绝 |
-| lib/save-source-verification.js | 384 | 核实源文件、证据和路径上下文；读取支持工作区相对路径与本机明确绝对路径，按修改记录声明的编码解码，并在路径加规范化编码的缓存上反查与终检；锚点按命中行定位，同一行重复不拦，已授权的同请求同编码源版本稳定才复用。 |
-| lib/save-tool-factories.js | 603 | 创建保存工具；规范化先于上下文，修改文件按声明的源编码解析锚点并核实，无效源编码不进入锚点读取与渲染；正式输出两路径，后段失败可写当次渲染草稿。 |
+| lib/save-source-verification.js | 532 | 核实源文件、证据和路径上下文；读取支持工作区相对路径与本机明确绝对路径，按修改记录声明的编码解码，并在路径加规范化编码的缓存上反查与终检；锚点按命中行定位，同一行重复不拦，已授权的同请求同编码源版本稳定才复用。源核实失败附结构化 kind 标记，锚点反查按点位记录失败 kind；提供读取/解码/NUL、编码不支持、resolve 阶段路径策略与位置格式的级联判定，并剔除未完成的缓存条目，使同根级联只报一次而独立错误继续核实。 |
+| lib/save-tool-factories.js | 663 | 创建保存工具；规范化先于上下文，修改文件按声明的源编码解析锚点并核实，无效源编码不进入锚点读取与渲染；正式输出两路径，后段失败可写当次渲染草稿。保存前由规范层结构化失败事实构建账本级联抑制：规范层已记入点位语法事实的点位不再反查，锚点反查失败按点位 kind 记账；源核实按记录序号、点位或来源 id 与结构化 kind 只跳过同根级联（含重复路径同组更早目标、生成来源词法/自指与锚点已报失败），跳过后续核实后其余独立错误仍照报。 |
 | lib/sdk-text-cache.js | 160 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
 | lib/settings-contract.js | 183 | 服务端设置 descriptor 单一合同：13 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
 | lib/settings.js | 236 | 13 字段 volatile Config 与宿主行投影；settings apply 是诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重、两类调度分离；apply 只经 root effect 注册调度：startupPruneDiagnosticLogsForApply 在 appReady 后 setTimeout(0) 调 lib/log-retention.js 的 pruneDiagnosticLogs，startupArchiveForApply 在 appReady 后 setImmediate 启 lib/usage-ledger-background.js 的 startUsageLedgerBackground（无 appReady 时在 apply 内调度），apply 不等待扫描或清理；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
@@ -996,12 +996,15 @@
 | lib/save-plan-spec.js | normalizePoint | L237-280 | 规范化单个修改点：按文件操作校验动作、锚点与行号范围，非 modify 清空锚点与范围，generate 收来源/命令/产物，验收定位与期望缺一即报诊断；行号范围不符只报字段路径与格式要求，不回显模型原始字符串。 |  |
 | lib/save-plan-spec.js | normalizeFile | L282-322 | 规范化单个文件：校验路径与操作合法性；modify 必填受支持的 encoding 并规范化为 TextDecoder 编码名，缺值、非法标签或给其他操作填 encoding 都报字段路径诊断；逐点调 normalizePoint，按顺序派生 M1、M2 编号；非 modify 操作强制恰一个修改点；非法操作只报字段路径与可选值要求，不回显模型原始字符串。 |  |
 | lib/save-plan-spec.js | normalizeFiles | L324-337 | 逐项规范化文件数组并按位置派角色：收尾卷统一 closure，任务卷首个 main、其余 related；非数组或缺失报诊断后返回空数组。 |  |
-| lib/save-plan-spec.js | unknownSpecDiagnosticOf | L342-344 | 按诊断数组和索引读取未知字段的内部父路径与字面键。 |  |
-| lib/save-plan-spec.js | normalizeSpec | L346-836 | 前置判任务上限并规范化结构化输入、编排与检查引用，错误以字段路径返回；spec 结构诊断不回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名的字段路径除外）。 |  |
-| lib/save-plan-spec.js | report | L348-359 | normalizeSpec 的诊断出口：把「结构路径：说明」压入 diagnostics 并记下 draftKind（默认 spec，reject 表示输入不可用），不抛错。 |  |
-| lib/save-plan-spec.js | checkShape | L387-412 | 按同一参数 schema 核对声明键及值类型，防止错误原值在渲染时丢失。 |  |
-| lib/save-plan-spec.js | resolveAcceptanceRefs | L487-518 | 把正式验收引用的检查 id 解析成 {ids, labels}：查 checkTable 换序号标签，去重去空并登记引用者，非法引用只报诊断不抛错。 |  |
-| lib/save-plan-spec.js | collectBackupFile | L793-801 | 备份派生用的收集闭包：只收操作是修改或删除且路径非空的文件，按归一化路径去重并保持首次出现顺序，其余条目静默跳过。 |  |
+| lib/save-plan-spec.js | unknownSpecDiagnosticOf | L345-347 | 按诊断数组和索引读取未知字段的内部父路径与字面键。 |  |
+| lib/save-plan-spec.js | specFailureFactsOf | L350-352 | 读取规范化阶段的模型级旁路事实：按文件记录序号返回路径词法、点位语法、生成来源词法/自指与重复路径记录对；无记录时返回共享空账本，不写入公开 model。 |  |
+| lib/save-plan-spec.js | finalizeSpecFailureFacts | L355-397 | 把规范化收集的对象引用事实落成序号账本：先按任务卷、收尾卷顺序为文件记录及其点位登记序号，再归并为每记录的路径词法、点位语法、生成来源事实与重复路径记录对。 |  |
+| lib/save-plan-spec.js | registerFile | L359-367 | finalizeSpecFailureFacts 的内部登记闭包：为单个文件对象分配递增记录序号，并把其对象引用与各点位 id、下标登记到 WeakMap，供后续事实定位到记录。 |  |
+| lib/save-plan-spec.js | normalizeSpec | L399-892 | 前置判任务上限并规范化结构化输入、编排与检查引用，错误以字段路径返回；spec 结构诊断不回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名的字段路径除外）。 |  |
+| lib/save-plan-spec.js | report | L402-414 | normalizeSpec 的诊断出口：把「结构路径：说明」压入 diagnostics 并记下 draftKind（默认 spec，reject 表示输入不可用），不抛错。 |  |
+| lib/save-plan-spec.js | checkShape | L442-467 | 按同一参数 schema 核对声明键及值类型，防止错误原值在渲染时丢失。 |  |
+| lib/save-plan-spec.js | resolveAcceptanceRefs | L542-573 | 把正式验收引用的检查 id 解析成 {ids, labels}：查 checkTable 换序号标签，去重去空并登记引用者，非法引用只报诊断不抛错。 |  |
+| lib/save-plan-spec.js | collectBackupFile | L848-856 | 备份派生用的收集闭包：只收操作是修改或删除且路径非空的文件，按归一化路径去重并保持首次出现顺序，其余条目静默跳过。 |  |
 | lib/save-plan-validation-diagnostics.js | makeDiagnostic | L1-14 | 组装诊断对象，保留主体与行号性质；未指定建议时按字段和文档提供有限建议。 |  |
 | lib/save-plan-validation-diagnostics.js | diagnosticContext | L16-26 | 生成保存和草稿共用的文档名、真实主体及实际或参考位置文案 |  |
 | lib/save-plan-validation-diagnostics.js | withId | L19 | 诊断主语的编号拼接助手：id 为整数时给「任务」「检查」补编号，否则只留裸标签，避免收尾、全局与文档级报错出现空号。 |  |
@@ -1050,57 +1053,65 @@
 | lib/save-probe-validation.js | pathViolation | L24-39 | 解析探查路径后按类别做读校验：绝对路径走无根只读校验、工作区路径走根内读校验；失败归为路径不可用、路径不存在或路径不可读取；成功返回 null |  |
 | lib/save-probe-validation.js | validateProbe | L41-157 | 先校验结构、容量、区间端点顺序及证据字段，再逐个核对路径。 |  |
 | lib/save-probe-validation.js | probePathOf | L160-164 | 无上下文只做词法拼接；有上下文时走与校验同源的路径解析（绝对路径无根、相对路径按工作区） |  |
-| lib/save-source-verification.js | probeRefDecorationHint | L14-16 | 证据引用疑似含 Markdown 装饰时的附加提示，裸路径引用返回空串不阻断校验 |  |
-| lib/save-source-verification.js | cwdOf | L19-25 | 只读会话头部的 cwd 字符串，缺失或非字符串一律返回空串，不计算目录、短名与工件基准 |  |
-| lib/save-source-verification.js | pathContextOf | L27-33 | 优先使用外部注入的路径上下文工厂，未提供或返回空时按会话 cwd 新建工作区上下文 |  |
-| lib/save-source-verification.js | resolveMissingWorkspaceIdentity | L35-50 | 目标缺失时逐级上溯已存在的父目录，拼出规范化的身份路径供存在性判定，不创建任何文件 |  |
-| lib/save-source-verification.js | sourceVersion | L53-61 | 核实普通文件身份和版本，不能确认时不复用。 |  |
-| lib/save-source-verification.js | sourceEncodingOf | L63-68 | 从可选参数读取声明的 encoding：可规范化为受支持标签时返回规范编码名，否则原样返回字符串，非字符串返回空串；不抛错、不读文件。 |  |
-| lib/save-source-verification.js | sourceCacheKey | L70-72 | 把目标路径按平台归一化后与规范化编码以 NUL 拼接成读取缓存键，路径相同但编码不同不共用条目。 |  |
-| lib/save-source-verification.js | resolveWorkspaceEntry | L74-114 | 核实并缓存授权后的文件身份和存在性：工作区相对路径走双根授权，本机明确绝对路径走绝对只读授权；缓存键含路径与声明编码，终检仅在真实路径、编码与源版本都一致时复用反查内容；仅正文消费者读字节。 |  |
-| lib/save-source-verification.js | strictTextEntry | L116-142 | 按需读已授权源文件：用条目声明的编码按 fatal 解码，缺省或不支持时报错、不回退 UTF-8，拒非法字节序列与 NUL，去 BOM 并归一化换行；可选记住读前读后一致的源版本。 |  |
-| lib/save-source-verification.js | matchingSourceLines | L145-154 | 统计区间内的锚点命中行并收集有限样例。 |  |
-| lib/save-source-verification.js | createSourceEntryResolver | L156-166 | 按路径上下文建一个带 Map 缓存的解析器，暴露 resolve 与 verify：前者按请求路径与声明编码取只含身份与存在性的条目，后者按同一缓存复核方案源，同路径同编码不重复读盘；缓存键区分编码。 |  |
-| lib/save-source-verification.js | resolve | L159-161 | 单行转发：把请求路径、闭包共享缓存与可选编码选项交给 resolveWorkspaceEntry，返回含存在性、身份与声明编码的条目，自身不读正文。 |  |
-| lib/save-source-verification.js | verify | L162-164 | 终检重新授权并带摘要中的声明编码复核，路径、编码与版本稳定才复用本次反查内容。 |  |
-| lib/save-source-verification.js | similarityRatio | L169-185 | 按最长公共子序列长度除以较长串长度算 0~1 相似度，两串皆空返回 0，供锚点未命中时给候选行打分排序。 |  |
-| lib/save-source-verification.js | closestSourceLines | L187-203 | 在行区间内以双方前 160 个 UTF-16 码元评分、共用两行评分缓冲区，跳过空行，按分数降序（同分取小行号）只保留最优三行候选。 |  |
-| lib/save-source-verification.js | anchorLookupPoint | L206-246 | 指定范围内或全文件仅命中一行才回填；重复词同一行仍是一行，错误候选不回填。 |  |
-| lib/save-source-verification.js | verifyModificationPoint | L248-265 | 校验真实行区间及单行原文；必须命中一行，不要求同行匹配次数唯一。 |  |
-| lib/save-source-verification.js | verifyPlanSources | L268-270 | 逐个文件记录校验存在性与操作合法性，并拦下多个记录指向同一真实目标，返回共享读缓存 |  |
-| lib/save-source-verification.js | verifyPlanSourcesWithEntries | L272-310 | 执行源文件核实：修改记录先验声明编码，缺失或不支持时交由合同诊断、不按默认编码解码；有效编码随路径进入读取与复用，可用时复用本请求的稳定读取状态。 |  |
-| lib/save-source-verification.js | verifyFile | L275-306 | 新建、删除和生成只核对存在及身份；修改记录在声明编码有效时按需严格核对正文；生成来源不得指向实际产物；修改记录声明编码无效时直接跳过，由合同诊断负责。 |  |
-| lib/save-source-verification.js | isProbeEvidenceReport | L315-324 | 只以文首一级标题判断报告类型，不校验作者身份或结论。 |  |
-| lib/save-source-verification.js | readProbeEvidenceReport | L326-342 | 通过只读描述符最多读取文件前 4096 字节，利用同一描述符区分完整末行和截断，最后关闭描述符。 |  |
-| lib/save-source-verification.js | verifyProbeEvidenceRef | L344-374 | 每次先授权再查询本阶段独立的证据分类缓存，按文首报告标题核实，缺失、不可读、缺标题分开报。 |  |
-| lib/save-source-verification.js | unexploredMarkerOf | L380-384 | 方括号包裹的未探查/待确认标记判定：非字符串返回 null，命中返回匹配文本；save_plan 与 edit_plan_draft 共用同一判定与同一时机（合同校验之前），否则草稿工具会旁路未探查拒绝 |  |
-| lib/save-tool-factories.js | specDiagnosticsMessage | L15-37 | 格式化 spec 结构诊断：按说明原文全等分组，组与组内条目均按首次出现顺序渲染；单条原样输出；同说明多条折叠为组标题加两空格缩进子行（父路径：字段列表，字段按首次出现顺序去重），相邻子行父路径形状与字段列表相同且仅一个下标位数值不同时合并为并列下标，标题注明方括号内为并列的多个下标、逐个各一条；组内含下标末段或根 spec 条目时整组退回逐条原样；只折叠文案，不动 model.diagnostics。 |  |
-| lib/save-tool-factories.js | parseSpecDiagnostic | L40-45 | 把 spec 诊断串按第一个全角冒号切成字段路径与说明原文；非字符串或切不出时返回 null，由调用方按行原样输出。 |  |
-| lib/save-tool-factories.js | foldSpecDiagnosticGroup | L48-97 | 同说明组的折叠判定与渲染：单条、不可解析、任一条末段是下标或父路径为根 spec 时返回 null，由调用方整组逐条原样输出；否则父路径按首次出现顺序分组、字段去重，相邻父路径形状与字段列表相同且仅一个下标位数值不同时合并为并列下标，并生成组标题及两空格缩进子行。 |  |
-| lib/save-tool-factories.js | specDiagnosticShapeOf | L100-107 | 把父路径中的数字下标位抽象为 [] 得到形状骨架，并记录各下标位数值，供相邻子行判断是否仅一个下标位不同。 |  |
-| lib/save-tool-factories.js | sameSpecFieldList | L109-111 | 按顺序全等比较两个字段列表，供折叠子行判断字段列表是否相同。 |  |
-| lib/save-tool-factories.js | renderSpecDiagnosticParent | L113-120 | 渲染折叠子行的父路径：无并列下标时原样返回，有则只把合并位置的下标替换为 [a,b] 形式，其余下标保持原值。 |  |
-| lib/save-tool-factories.js | messageOf | L122-124 | 错误转文本的一行兜底：Error 实例取 message，其它抛出值直接 String，不抛错也不加前缀，供失败说明与详情拼接。 |  |
-| lib/save-tool-factories.js | verifyPlanDocuments | L127-153 | 工厂内部文本层复核：复用文本合同、源文件与证据核实；返回失败阶段，不写文件。 |  |
-| lib/save-tool-factories.js | walkModelText | L156-171 | 深遍历中间模型的文本：排除根层派生 diagnostics，数组按 [i]、普通对象按 .键 递归拼字段路径；Map 等非 Object 原型与其它标量跳过。 |  |
-| lib/save-tool-factories.js | modelFileEntries | L174-188 | 拍平模型文件条目：任务卷附 spec.tasks[i].files[j]、收尾卷附 spec.closure.files[j] 字段路径，供锚点诊断定位。 |  |
-| lib/save-tool-factories.js | modelMarkerHits | L190-197 | 扫描模型文本的未探查/待确认标记，不重扫根层 diagnostics；保留命中原文和真实 spec 字段路径。 |  |
-| lib/save-tool-factories.js | modelEvidenceRefs | L199-205 | 从模型文本抽取探查证据引用，不重扫根层 diagnostics；按首次出现顺序去重，渲染前逐条核实。 |  |
-| lib/save-tool-factories.js | anchorFailedKeyOf | L208-210 | 拼点位键：pathKey 归一化后的路径加 # 与点位 M 编号，作为锚点失败与 spec 已拦点位的集合键，保证同一根因只报一次。 |  |
-| lib/save-tool-factories.js | isSuppressedAnchorCascade | L213-220 | 判定源核实失败是否属锚点未回填的确定性级联：只认「修改位置格式无效：」开头且 path#id 已在失败点集合中的详情，其余照常上报。 |  |
-| lib/save-tool-factories.js | collectSpecAnchorBlockedPoints | L223-246 | 从 model.diagnostics 按 spec.tasks[i].files[j].points[k].anchor 与 spec.closure.files[j].points[k].anchor 两种形态抽取 spec 层 anchor 诊断点位，供 preparePlanDocuments 跳过锚点反查与抑制源核实级联 |  |
-| lib/save-tool-factories.js | preparePlanDocuments | L251-343 | 共享锚点反查、双卷渲染、未探查判断与终检；仅对声明的源编码受支持的 modify 文件解析锚点并传入读取编码，存在无效 modify 编码时不进入渲染；只准备不落盘。 |  |
-| lib/save-tool-factories.js | resolveSaveContext | L346-359 | 为两个保存工具统一构造会话标识、产出目录与工件基准名，任一步失败只影响本次调用不重试 |  |
-| lib/save-tool-factories.js | createSaveToolFactories | L362-603 | 按显式目录与持久化依赖构造两个保存工具定义，不持有宿主会话状态，失败只抛错不落盘 |  |
-| lib/save-tool-factories.js | replaceFiles | L365-368 | 草稿写盘的依赖选择：有 atomicReplace 走其覆盖语义，缺省回落 atomicCommit；两者签名不同，按各自形状调用 |  |
-| lib/save-tool-factories.js | dumpDrafts | L373-387 | 失败草稿落盘：仅在上下文可用时写 <context.dir>/draft 下 方案-/验收- 两份 .md_mid 供 edit_plan_draft 就地修复，否则只降级为一句提示；写失败也只降级说明，绝不掩盖调用方原本的报错 |  |
-| lib/save-tool-factories.js | relativeOf | L385 | 草稿提示用的展示路径：把 <savePlanDir>/draft/<name> 拼成反斜杠转正斜杠的串，只出现在提示文案里，不参与白名单或落盘判定 |  |
-| lib/save-tool-factories.js | defineSavePlan | L389-486 | 组装保存方案工具定义：参数合同、路径数组输出渲染与严格落盘执行体，成功只回传文件路径 |  |
-| lib/save-tool-factories.js | render | L401-403 | 方案工具结果渲染：把落盘路径数组交给方案渲染器输出可读文本，不改动结果值与调用参数 |  |
-| lib/save-tool-factories.js | execute | L406-484 | 方案工具执行体：校验参数与合同、核实源文件与证据后原子双写，成功只回传两个落盘路径 |  |
-| lib/save-tool-factories.js | defineSaveProbe | L488-600 | 一次调用取得目录规则并复用；校验后单写报告并返回路径。 |  |
-| lib/save-tool-factories.js | render | L576-578 | 探查工具结果渲染：按是否带证据选择证据报告或线索形态，只影响正文不影响文件名前缀 |  |
-| lib/save-tool-factories.js | execute | L581-598 | 探查工具执行体：先校验参数与路径再落盘线索文件，避免非法调用消耗工件基准序号与目录 |  |
+| lib/save-source-verification.js | markSourceFailure | L11-16 | 给源核实错误附加冻结的 sourceFailure 结构化标记，并把字符串 kind/encoding 同步到错误自身；返回同一错误，不改对外文案。 |  |
+| lib/save-source-verification.js | probeRefDecorationHint | L22-24 | 证据引用疑似含 Markdown 装饰时的附加提示，裸路径引用返回空串不阻断校验 |  |
+| lib/save-source-verification.js | cwdOf | L27-33 | 只读会话头部的 cwd 字符串，缺失或非字符串一律返回空串，不计算目录、短名与工件基准 |  |
+| lib/save-source-verification.js | pathContextOf | L35-41 | 优先使用外部注入的路径上下文工厂，未提供或返回空时按会话 cwd 新建工作区上下文 |  |
+| lib/save-source-verification.js | resolveMissingWorkspaceIdentity | L43-58 | 目标缺失时逐级上溯已存在的父目录，拼出规范化的身份路径供存在性判定，不创建任何文件 |  |
+| lib/save-source-verification.js | sourceVersion | L61-69 | 核实普通文件身份和版本，不能确认时不复用。 |  |
+| lib/save-source-verification.js | sourceEncodingOf | L71-76 | 从可选参数读取声明的 encoding：可规范化为受支持标签时返回规范编码名，否则原样返回字符串，非字符串返回空串；不抛错、不读文件。 |  |
+| lib/save-source-verification.js | sourceCacheKey | L78-80 | 把目标路径按平台归一化后与规范化编码以 NUL 拼接成读取缓存键，路径相同但编码不同不共用条目。 |  |
+| lib/save-source-verification.js | discardIncompleteSourceEntry | L84-96 | 从本地缓存与共享 prior 中删除目标条目，以及同路径、同声明编码且仅有身份尚无正文的未完成条目，防止被跳过的读取、解码或 NUL 失败残留被后续证据核实复用。 |  |
+| lib/save-source-verification.js | resolveWorkspaceEntry | L98-138 | 核实并缓存授权后的文件身份和存在性：工作区相对路径走双根授权，本机明确绝对路径走绝对只读授权；缓存键含路径与声明编码，终检仅在真实路径、编码与源版本都一致时复用反查内容；仅正文消费者读字节。 |  |
+| lib/save-source-verification.js | strictTextEntry | L140-166 | 按需读已授权源文件：用条目声明的编码按 fatal 解码，缺省或不支持时报错、不回退 UTF-8，拒非法字节序列与 NUL，去 BOM 并归一化换行；可选记住读前读后一致的源版本。 |  |
+| lib/save-source-verification.js | matchingSourceLines | L169-178 | 统计区间内的锚点命中行并收集有限样例。 |  |
+| lib/save-source-verification.js | createSourceEntryResolver | L180-191 | 按路径上下文建一个带 Map 缓存的解析器，暴露 resolve 与 verify：前者按请求路径与声明编码取只含身份与存在性的条目，后者按同一缓存复核方案源，同路径同编码不重复读盘；缓存键区分编码。 |  |
+| lib/save-source-verification.js | resolve | L183-185 | 单行转发：把请求路径、闭包共享缓存与可选编码选项交给 resolveWorkspaceEntry，返回含存在性、身份与声明编码的条目，自身不读正文。 |  |
+| lib/save-source-verification.js | verify | L186-189 | 终检重新授权并带摘要中的声明编码复核，路径、编码与版本稳定才复用本次反查内容。 |  |
+| lib/save-source-verification.js | similarityRatio | L194-210 | 按最长公共子序列长度除以较长串长度算 0~1 相似度，两串皆空返回 0，供锚点未命中时给候选行打分排序。 |  |
+| lib/save-source-verification.js | closestSourceLines | L212-228 | 在行区间内以双方前 160 个 UTF-16 码元评分、共用两行评分缓冲区，跳过空行，按分数降序（同分取小行号）只保留最优三行候选。 |  |
+| lib/save-source-verification.js | recordAnchorLookupFailure | L231-242 | 把锚点反查失败整理成带 kind、点位 id 与相对路径的结构化事实，可合并附加字段；按收集器形状交给函数、数组或带 record/push/add 的对象。 |  |
+| lib/save-source-verification.js | anchorLookupPoint | L245-297 | 指定范围内或全文件仅命中一行才回填；重复词同一行仍是一行，错误候选不回填。 |  |
+| lib/save-source-verification.js | verifyModificationPoint | L299-317 | 校验真实行区间及单行原文；必须命中一行，不要求同行匹配次数唯一。 |  |
+| lib/save-source-verification.js | verifyPlanSources | L320-322 | 逐个文件记录校验存在性与操作合法性，并拦下多个记录指向同一真实目标，返回共享读缓存 |  |
+| lib/save-source-verification.js | anchorKindObserved | L332-335 | 查询账本记录是否在任一点位上观察到指定 kind 的锚点失败：遍历各点位的失败 kind 集合，命中即返回 true。 |  |
+| lib/save-source-verification.js | isResolveStagePathPolicyError | L338-341 | 判定错误是否为 resolve 阶段原生路径策略拒绝：错误没有 sourceFailure 包裹标记且可读出非空错误码；用于与校验层重包的失败区分。 |  |
+| lib/save-source-verification.js | isSourceTextLoadCascade | L343-347 | 判定源核实的文本加载失败是否为锚点阶段已报的级联：错误须带 READ_FAILED、DECODE_FAILED、NUL_FOUND 或 UNSUPPORTED_ENCODING 类 sourceFailure.kind，且该记录任一点位已观察到同一 kind。 |  |
+| lib/save-source-verification.js | isLocationFormatCascade | L350-357 | 判定修改位置格式级联：错误标记须为 LOCATION_FORMAT_INVALID，且该点位已被规范层语法事实拦截，或锚点阶段对同点位记录了未找到、多行命中、范围语法无效；范围越界不在其列。 |  |
+| lib/save-source-verification.js | verifyPlanSourcesWithEntries | L359-458 | 执行源文件核实：修改记录先验声明编码，缺失或不支持时交由合同诊断、不按默认编码解码；有效编码随路径进入读取与复用，可用时复用本请求的稳定读取状态。 |  |
+| lib/save-source-verification.js | verifyFile | L364-454 | 新建、删除和生成只核对存在及身份；修改记录在声明编码有效时按需严格核对正文；生成来源不得指向实际产物；修改记录声明编码无效时直接跳过，由合同诊断负责。 |  |
+| lib/save-source-verification.js | isProbeEvidenceReport | L463-472 | 只以文首一级标题判断报告类型，不校验作者身份或结论。 |  |
+| lib/save-source-verification.js | readProbeEvidenceReport | L474-490 | 通过只读描述符最多读取文件前 4096 字节，利用同一描述符区分完整末行和截断，最后关闭描述符。 |  |
+| lib/save-source-verification.js | verifyProbeEvidenceRef | L492-522 | 每次先授权再查询本阶段独立的证据分类缓存，按文首报告标题核实，缺失、不可读、缺标题分开报。 |  |
+| lib/save-source-verification.js | unexploredMarkerOf | L528-532 | 方括号包裹的未探查/待确认标记判定：非字符串返回 null，命中返回匹配文本；save_plan 与 edit_plan_draft 共用同一判定与同一时机（合同校验之前），否则草稿工具会旁路未探查拒绝 |  |
+| lib/save-tool-factories.js | specDiagnosticsMessage | L16-38 | 格式化 spec 结构诊断：按说明原文全等分组，组与组内条目均按首次出现顺序渲染；单条原样输出；同说明多条折叠为组标题加两空格缩进子行（父路径：字段列表，字段按首次出现顺序去重），相邻子行父路径形状与字段列表相同且仅一个下标位数值不同时合并为并列下标，标题注明方括号内为并列的多个下标、逐个各一条；组内含下标末段或根 spec 条目时整组退回逐条原样；只折叠文案，不动 model.diagnostics。 |  |
+| lib/save-tool-factories.js | parseSpecDiagnostic | L41-46 | 把 spec 诊断串按第一个全角冒号切成字段路径与说明原文；非字符串或切不出时返回 null，由调用方按行原样输出。 |  |
+| lib/save-tool-factories.js | foldSpecDiagnosticGroup | L49-98 | 同说明组的折叠判定与渲染：单条、不可解析、任一条末段是下标或父路径为根 spec 时返回 null，由调用方整组逐条原样输出；否则父路径按首次出现顺序分组、字段去重，相邻父路径形状与字段列表相同且仅一个下标位数值不同时合并为并列下标，并生成组标题及两空格缩进子行。 |  |
+| lib/save-tool-factories.js | specDiagnosticShapeOf | L101-108 | 把父路径中的数字下标位抽象为 [] 得到形状骨架，并记录各下标位数值，供相邻子行判断是否仅一个下标位不同。 |  |
+| lib/save-tool-factories.js | sameSpecFieldList | L110-112 | 按顺序全等比较两个字段列表，供折叠子行判断字段列表是否相同。 |  |
+| lib/save-tool-factories.js | renderSpecDiagnosticParent | L114-121 | 渲染折叠子行的父路径：无并列下标时原样返回，有则只把合并位置的下标替换为 [a,b] 形式，其余下标保持原值。 |  |
+| lib/save-tool-factories.js | messageOf | L123-125 | 错误转文本的一行兜底：Error 实例取 message，其它抛出值直接 String，不抛错也不加前缀，供失败说明与详情拼接。 |  |
+| lib/save-tool-factories.js | verifyPlanDocuments | L128-154 | 工厂内部文本层复核：复用文本合同、源文件与证据核实；返回失败阶段，不写文件。 |  |
+| lib/save-tool-factories.js | walkModelText | L157-172 | 深遍历中间模型的文本：排除根层派生 diagnostics，数组按 [i]、普通对象按 .键 递归拼字段路径；Map 等非 Object 原型与其它标量跳过。 |  |
+| lib/save-tool-factories.js | modelFileEntries | L175-189 | 拍平模型文件条目：任务卷附 spec.tasks[i].files[j]、收尾卷附 spec.closure.files[j] 字段路径，供锚点诊断定位。 |  |
+| lib/save-tool-factories.js | modelMarkerHits | L191-198 | 扫描模型文本的未探查/待确认标记，不重扫根层 diagnostics；保留命中原文和真实 spec 字段路径。 |  |
+| lib/save-tool-factories.js | modelEvidenceRefs | L200-206 | 从模型文本抽取探查证据引用，不重扫根层 diagnostics；按首次出现顺序去重，渲染前逐条核实。 |  |
+| lib/save-tool-factories.js | buildSuppressionLedger | L209-276 | 从规范层结构化失败事实构建按文件记录序号索引的抑制账本：记录路径词法、已拦点位、生成来源词法/自指下标并预留锚点失败字段；重复路径记录对用并查集归组，把组内每个更早成员记入后序成员的 duplicateOwners，供源核实只抑制同根重复并保留独立错误。 |  |
+| lib/save-tool-factories.js | findDuplicateRoot | L238-247 | buildSuppressionLedger 内部的并查集查找闭包：沿 duplicateParent 追到根并对查找路径做压缩，用于合并重复路径记录对和归组。 |  |
+| lib/save-tool-factories.js | anchorResolveFailureOf | L279-291 | 把 resolver.resolve 的失败归一为 {kind, code, stage}：带 sourceFailure 标记时取标记字段并给缺省值（kind 缺省 PATH_POLICY）；否则有非空错误码判为 resolve 阶段 PATH_POLICY，其余判为 TARGET_RESOLVE_FAILED。 |  |
+| lib/save-tool-factories.js | recordAnchorPointFailure | L293-301 | 把锚点反查失败的 kind 记入账本记录的点位失败集合：按点位 id 取或新建 Set，仅接受 kind 为字符串的失败。 |  |
+| lib/save-tool-factories.js | preparePlanDocuments | L306-403 | 共享锚点反查、双卷渲染、未探查判断与终检；仅对声明的源编码受支持的 modify 文件解析锚点并传入读取编码，存在无效 modify 编码时不进入渲染；只准备不落盘。 |  |
+| lib/save-tool-factories.js | resolveSaveContext | L406-419 | 为两个保存工具统一构造会话标识、产出目录与工件基准名，任一步失败只影响本次调用不重试 |  |
+| lib/save-tool-factories.js | createSaveToolFactories | L422-663 | 按显式目录与持久化依赖构造两个保存工具定义，不持有宿主会话状态，失败只抛错不落盘 |  |
+| lib/save-tool-factories.js | replaceFiles | L425-428 | 草稿写盘的依赖选择：有 atomicReplace 走其覆盖语义，缺省回落 atomicCommit；两者签名不同，按各自形状调用 |  |
+| lib/save-tool-factories.js | dumpDrafts | L433-447 | 失败草稿落盘：仅在上下文可用时写 <context.dir>/draft 下 方案-/验收- 两份 .md_mid 供 edit_plan_draft 就地修复，否则只降级为一句提示；写失败也只降级说明，绝不掩盖调用方原本的报错 |  |
+| lib/save-tool-factories.js | relativeOf | L445 | 草稿提示用的展示路径：把 <savePlanDir>/draft/<name> 拼成反斜杠转正斜杠的串，只出现在提示文案里，不参与白名单或落盘判定 |  |
+| lib/save-tool-factories.js | defineSavePlan | L449-546 | 组装保存方案工具定义：参数合同、路径数组输出渲染与严格落盘执行体，成功只回传文件路径 |  |
+| lib/save-tool-factories.js | render | L461-463 | 方案工具结果渲染：把落盘路径数组交给方案渲染器输出可读文本，不改动结果值与调用参数 |  |
+| lib/save-tool-factories.js | execute | L466-544 | 方案工具执行体：校验参数与合同、核实源文件与证据后原子双写，成功只回传两个落盘路径 |  |
+| lib/save-tool-factories.js | defineSaveProbe | L548-660 | 一次调用取得目录规则并复用；校验后单写报告并返回路径。 |  |
+| lib/save-tool-factories.js | render | L636-638 | 探查工具结果渲染：按是否带证据选择证据报告或线索形态，只影响正文不影响文件名前缀 |  |
+| lib/save-tool-factories.js | execute | L641-658 | 探查工具执行体：先校验参数与路径再落盘线索文件，避免非法调用消耗工件基准序号与目录 |  |
 | lib/sdk-text-cache.js | isWeakKey | L7-9 | 判定值能否作为 WeakMap 键：非空对象或函数为真，原始值与 null 一律为假。 |  |
 | lib/sdk-text-cache.js | numberTag | L11-14 | 除负零单独标记外，使用 String 生成稳定数值标签，保留 NaN、正负无穷等数值的区分。 |  |
 | lib/sdk-text-cache.js | isArrayIndexKey | L16-20 | 判定字符串是否为合法数组下标键：非负整数、小于 4294967295 且字符串形式与原值一致。 |  |

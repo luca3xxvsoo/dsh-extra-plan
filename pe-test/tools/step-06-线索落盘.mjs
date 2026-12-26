@@ -1305,7 +1305,11 @@ await assertG3SourceFailure('NUL源', nulPair, 'NUL')
 const nulNewPath = 'fixtures/nul-new' + String.fromCharCode(0) + '.txt'
 const nulNewPair = g3OperationPair({ path: nulNewPath, role: 'main', operation: '新建', points: [g3Point('M1', nulNewPath, '新建')] })
 checkTrue('G3-K NUL新建路径词法拒绝并指明控制字符', nulNewPair.diagnostics.some((text) => text.includes('拒绝包含控制字符的路径')) && validateSavePlanContract(nulNewPair.plan, nulNewPair.checklist).diagnostics.some((diagnostic) => diagnostic.message.includes('拒绝包含控制字符的路径')))
-await assertG3SourceFailure('NUL新建目标', nulNewPair, '源核实失败')
+await assertG3SourceFailure('NUL新建目标', nulNewPair, 'spec.tasks[0].files[0].path：拒绝包含控制字符的路径')
+// D1：spec 已报路径控制字符，真实工厂只保留该上层诊断；不再出现锚点或源核实的重复段，拒绝且零正式工件仍由断言助手取证。
+let nulNewOnlySpecError = ''
+try { await opDef.execute({ spec: nulNewPair.spec, taskName: 'nul-new-dedup-layer' }, execFake(work)) } catch (caught) { nulNewOnlySpecError = String(caught.message) }
+checkTrue('G3-K NUL新建目标 仅保留spec控制字符告警且不含源核实失败或锚点反查失败', nulNewOnlySpecError.includes('save_plan: spec 结构规范失败：\n- spec.tasks[0].files[0].path：拒绝包含控制字符的路径') && nulNewOnlySpecError.split('拒绝包含控制字符的路径').length - 1 === 1 && !nulNewOnlySpecError.includes('源核实失败') && !nulNewOnlySpecError.includes('锚点反查失败'))
 // 新建已存在、删除缺目标与真实越界均是工厂层分类，不用validator自比替代。
 const existingNewPath = 'fixtures/existing-new.txt'
 writeFileSync(join(work, existingNewPath), 'existing', 'utf8')
@@ -1346,8 +1350,8 @@ const missingDeletePath = 'fixtures/missing-delete.txt'
 const missingDeletePair = g3OperationPair({ path: missingDeletePath, role: 'main', operation: '删除', points: [g3Point('M1', missingDeletePath, '删除')] })
 await assertG3SourceFailure('删除缺目标', missingDeletePair, '目标文件不存在')
 const escapePair = g3OperationPair({ path: '../outside.txt', role: 'main', operation: '修改', points: [g3Point('M1', '../outside.txt', '修改')] })
-// 越界路径在锚点反查阶段即被拒（早于合同校验），分类为锚点反查失败。
-await assertG3SourceFailure('最近父目录越界', escapePair, '锚点未找到')
+// 点段路径在规范层已按词法拒绝（早于锚点与源核实），真实工厂只保留 spec 告警，不再重复报锚点未找到。
+await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].files[0].path：拒绝点段路径')
 
 // ── G3-EXT/G3-ENC：外部明确绝对路径与显式源编码的真实工厂专项回归 ──────────────
 {
@@ -1545,7 +1549,10 @@ await assertG3SourceFailure('最近父目录越界', escapePair, '锚点未找�
   }
   check('G3-ENC 错配编码spec层标签合法可进入源核实', g3EncMismatchResults.map((item) => [item.label, item.diagnostics]), g3EncMismatchResults.map((item) => [item.label, []]))
   checkTrue('G3-ENC 错配编码按声明严格解码失败且文案精简不回退不枚举', g3EncMismatchResults.every((item) => item.error.includes('源文件无法按 ' + item.canonical + ' 解码：' + item.filePath) && !item.error.includes('合法 UTF-8') && !item.error.includes('TypeError') && !item.error.includes('encoded data was not valid') && !item.error.includes('fatal') && !item.error.includes('例如') && (item.canonical === 'gb18030' || !item.error.includes('gb18030'))))
-  checkTrue('G3-ENC 合法声明但字节错配仍正常上报源核实失败解码错误', g3EncMismatchResults.every((item) => item.error.includes('save_plan: 源核实失败：源文件无法按 ' + item.canonical + ' 解码：' + item.filePath) && item.error.includes('save_plan: 锚点反查失败：')))
+  checkTrue('G3-ENC 合法声明但字节错配只在锚点反查上报解码错误且无源核实失败重复', g3EncMismatchResults.every((item) => {
+    const reason = '源文件无法按 ' + item.canonical + ' 解码'
+    return item.error.includes('save_plan: 锚点反查失败：') && item.error.includes('锚点未找到：' + item.filePath + '#M1（' + reason + '：' + item.filePath + '）') && item.error.split(reason).length - 1 === 1 && item.error.split('save_plan: 源核实失败').length - 1 === 0 && !item.error.includes('修改位置格式无效')
+  }))
   checkTrue('G3-ENC 错配编码零正式工件零提交只保留待修区md_mid且源字节不变', g3EncMismatchResults.every((item) => item.commitDelta === 0 && item.formalDelta === 0 && item.replaceDelta === 1 && item.draftDelta === 2 && item.bytesUnchanged))
 
   // ⑤ 外部修改目标缺失或为目录仍拒绝；UNC、变量、URI、盘符相对与点段绝对路径仍拒。
@@ -1623,7 +1630,7 @@ await assertG3SourceFailure('最近父目录越界', escapePair, '锚点未找�
       const unsupportedPieces = firstError.split('不支持的编码标签：')
       checkTrue('G3-ENC-DRAFT ' + item.label + ' 首轮失败说明只含对应精确spec诊断且无源核实或空标签噪声', firstError.includes('spec.tasks[0].files[0].encoding：' + item.firstMessage) && !firstError.includes('源核实失败') && !firstError.includes('锚点反查失败') && firstDiagnosticLines.length === 1 && firstDiagnosticLines[0] === '- spec.tasks[0].files[0].encoding：' + item.firstMessage && firstError.includes('可用 edit_plan_draft 修改草稿') && (item.initial === 'auto' ? unsupportedPieces.length === 2 && unsupportedPieces[1].startsWith('auto') && !firstError.includes('不支持的编码标签：\n') && !firstError.includes('不支持的编码标签：\r') : !firstError.includes('不支持的编码标签：')))
     } else {
-      checkTrue('G3-ENC-DRAFT ' + item.label + ' 合法声明但字节错配仍上报解码失败与源核实失败', firstError.includes('源文件无法按 utf-8 解码：' + relativePath) && firstError.includes('save_plan: 源核实失败：源文件无法按 utf-8 解码：' + relativePath) && firstError.includes('save_plan: 锚点反查失败：'))
+      checkTrue('G3-ENC-DRAFT ' + item.label + ' 合法声明但字节错配只在锚点反查上报解码失败且无源核实失败重复', firstError.includes('save_plan: 锚点反查失败：') && firstError.includes('锚点未找到：' + relativePath + '#M1（源文件无法按 utf-8 解码：' + relativePath + '）') && firstError.split('源文件无法按 utf-8 解码').length - 1 === 1 && firstError.split('save_plan: 源核实失败').length - 1 === 0 && !firstError.includes('修改位置格式无效'))
     }
     let editResult = null
     let editError = ''
@@ -1640,6 +1647,208 @@ await assertG3SourceFailure('最近父目录越界', escapePair, '锚点未找�
   }
 }
 
+// ── G3-DEDUP：结构化账本的重复抑制与独立错误保留（只走真实 save_plan 工厂）───────────────
+{
+  const g3DedupLinkType = process.platform === 'win32' ? 'junction' : 'dir'
+  const g3DedupOutside = join(dirname(work), 'g3-dedup-outside')
+  const g3DedupOk = 'fixtures/g3-dedup-ok.txt'
+  const g3DedupMissing = 'fixtures/g3-dedup-missing-modify.txt'
+  const g3DedupMissingDelete = 'fixtures/g3-dedup-missing-delete.txt'
+  const g3DedupGenMissing = 'fixtures/g3-dedup-gen-missing.txt'
+  const g3DedupGenSource = 'fixtures/g3-dedup-gen-source.txt'
+  const g3DedupProduct = 'fixtures/g3-dedup-gen-product.txt'
+  mkdirSync(join(work, 'fixtures'), { recursive: true })
+  mkdirSync(g3DedupOutside, { recursive: true })
+  for (const missing of [g3DedupMissing, g3DedupMissingDelete, g3DedupGenMissing]) rmSync(join(work, missing), { force: true })
+  writeFileSync(join(work, g3DedupOk), 'alpha\nbeta\n', 'utf8')
+  writeFileSync(join(work, g3DedupGenSource), 'valid generator source\n', 'utf8')
+  writeFileSync(join(work, g3DedupProduct), 'already generated\n', 'utf8')
+  writeFileSync(join(g3DedupOutside, 'g3-dedup-outside-source.txt'), 'alpha\n', 'utf8')
+
+  const g3DedupFile = (path, operation, over = {}) => {
+    const point = { action: operation === 'modify' ? '调整去重回归夹具内容' : operation === 'create' ? '新建去重回归夹具' : operation === 'delete' ? '整文件删除，因为去重回归夹具替换；并清理全部引用和调用' : '运行生成命令产出归一去重夹具', acceptance: { location: '去重夹具的结构与行为成立', expectations: ['真实工厂的独立核实结果可复核'] } }
+    if (operation === 'modify') {
+      point.anchor = over.anchor === undefined ? 'alpha' : over.anchor
+      if (over.range !== undefined) point.range = over.range
+    }
+    if (operation === 'generate') {
+      point.generationSources = over.sources === undefined ? [] : over.sources
+      point.generationCommand = 'node generator.mjs'
+      point.generationOutputs = ['去重回归生成产物']
+    }
+    const file = { path, operation, points: [point] }
+    if (operation === 'modify') file.encoding = over.encoding === undefined ? 'utf-8' : over.encoding
+    return file
+  }
+  const g3DedupSpecFor = (files) => {
+    const spec = {
+      backupFolder: 'g3-dedup-backup-20261213233049',
+      dispatchNote: 'G3-DEDUP 回归：用真实源文件与真实保存工厂核对上层提示和独立错误',
+      reviewNote: '逐条核对重复对只保留上层提示、独立错误不吞以及跳过后继续核实',
+      tasks: [{ title: 'G3去重回归任务', group: 'G1', expectations: ['重复诊断只在上层出现且独立错误不吞'], selfChecks: ['运行真实save_plan并核对错误段计数'], prohibitions: ['不得伪造弱化断言或跳过真实核实'], formalAcceptance: ['check-1'], files }],
+      checks: [{ id: 'check-1', title: '去重与独立错误核对', reviewGroup: 'R1', evidenceMode: '只读复核', workdir: '.', checks: ['核对真实工厂返回的错误文本与失败分类'], evidence: ['错误段计数、独立错误原文和零正式提交可复核'] }],
+    }
+    if (files.length > 1) spec.groups = [{ id: 'G1', reason: '同一任务的关联文件必须与主文件共同核实并核对重复归属' }]
+    return spec
+  }
+  let g3DedupSequence = 0
+  const g3DedupRun = async (spec) => {
+    g3DedupSequence += 1
+    const beforeAtomic = opAtomic.length
+    const beforeReplace = opReplace.length
+    let error = ''
+    try { await opDef.execute({ spec, taskName: 'g3-dedup-' + g3DedupSequence }, execFake(work)) } catch (caught) { error = String(caught.message) }
+    const last = opReplace[opReplace.length - 1]
+    const files = last !== undefined && Array.isArray(last[1]) ? last[1] : []
+    return { diagnostics: normalizeG3Spec(spec).diagnostics, error, commits: opAtomic.length - beforeAtomic, replaces: opReplace.length - beforeReplace, drafts: files.map((file) => String(file.name)) }
+  }
+  const g3DedupHeaders = { spec: 'save_plan: spec 结构规范失败：', anchor: 'save_plan: 锚点反查失败：', source: 'save_plan: 源核实失败：' }
+  const g3DedupSections = (result) => ({ spec: result.error.split(g3DedupHeaders.spec).length - 1, anchor: result.error.split(g3DedupHeaders.anchor).length - 1, source: result.error.split(g3DedupHeaders.source).length - 1 })
+  const g3DedupRejected = (result) => result.error !== '' && result.commits === 0 && result.replaces === 1 && result.drafts.length === 2 && result.drafts.every((name) => name.endsWith('.md_mid')) && result.drafts.some((name) => name.startsWith('方案-')) && result.drafts.some((name) => name.startsWith('验收-')) && result.error.includes('可用 edit_plan_draft 修改草稿')
+  const g3DedupDiagIs = (result, expected) => JSON.stringify(result.diagnostics) === JSON.stringify(expected)
+  const g3DedupUnlink = (link) => {
+    try {
+      const stat = lstatSync(link)
+      if (stat.isSymbolicLink()) unlinkSync(link)
+      else if (process.platform === 'win32') rmdirSync(link)
+    } catch {}
+  }
+
+  // D1：规范层已命中路径词法，真实 resolver 分别落入不同 path-policy 码；工厂只保留 spec，不下钻锚点或源核实。
+  const g3DedupD1Cases = [
+    ['环境变量', '%TEMP%/g3-dedup-env.txt', 'spec.tasks[0].files[0].path：拒绝环境变量字面量，请写明实际路径', 'VARIABLE_PATH'],
+    ['点段越界', '../g3-dedup-outside.txt', 'spec.tasks[0].files[0].path：拒绝点段路径', 'ROOT_ESCAPE'],
+    ['UNC', '//fixture-server/share/g3-dedup.txt', 'spec.tasks[0].files[0].path：拒绝 UNC/网络路径，必须是工作区相对路径或本机明确绝对路径', 'AMBIGUOUS_ABSOLUTE'],
+    ['控制字符', 'fixtures/g3-dedup-nul' + String.fromCharCode(0) + '.txt', 'spec.tasks[0].files[0].path：拒绝包含控制字符的路径', 'NUL_PATH'],
+  ]
+  const g3DedupRawCodes = g3DedupD1Cases.map((item) => {
+    try { createG3SourceResolver(pathContextForDir(work)).resolve(item[1], { encoding: 'utf-8' }); return 'NO_ERROR' } catch (error) { return String(error.code || '') }
+  })
+  check('G3-DEDUP D1 前置取证：原始resolver对同根路径词法分别抛多种path-policy码', g3DedupRawCodes, g3DedupD1Cases.map((item) => item[3]))
+  for (const [label, badPath, expectedDiagnostic] of g3DedupD1Cases) {
+    const result = await g3DedupRun(g3DedupSpecFor([g3DedupFile(badPath, 'modify')]))
+    const sections = g3DedupSections(result)
+    checkTrue('G3-DEDUP D1 ' + label + ' 词法拒绝只保留spec且不重复报锚点或源核实', g3DedupDiagIs(result, [expectedDiagnostic]) && sections.spec === 1 && sections.anchor === 0 && sections.source === 0 && g3DedupRejected(result) && !result.error.includes('锚点未找到'))
+  }
+
+  // D2：modify 锚点语法诊断已由 spec 说明，只报 spec，不再反查候选行或补报空 location。
+  const g3DedupD2Cases = [
+    ['缺锚点', { anchor: '' }, 'spec.tasks[0].files[0].points[0].anchor：modify 操作必须填写定位锚点（anchor）'],
+    ['多行锚点', { anchor: 'alpha\nbeta' }, 'spec.tasks[0].files[0].points[0].anchor：定位锚点必须是单行原文'],
+    ['占位锚点', { anchor: 'TODO' }, 'spec.tasks[0].files[0].points[0].anchor：定位锚点必须是去首尾空白后的非空单行原文片段，不得使用文件级或执行时查找占位；省略号与略、从略、略过同样属占位'],
+  ]
+  for (const [label, overrides, expectedDiagnostic] of g3DedupD2Cases) {
+    const result = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify', overrides)]))
+    const sections = g3DedupSections(result)
+    checkTrue('G3-DEDUP D2 ' + label + ' 锚点语法只保留spec且不反查候选或重复报源错误', g3DedupDiagIs(result, [expectedDiagnostic]) && sections.spec === 1 && sections.anchor === 0 && sections.source === 0 && g3DedupRejected(result) && !result.error.includes('锚点未找到'))
+  }
+
+  // D3：范围倒序语法只在 spec；语法合法但实际越界的范围不得被当成重复吞掉，锚点与源核实各自保留。
+  const g3DedupRangeSyntax = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify', { range: 'L3-2' })]))
+  checkTrue('G3-DEDUP D3 倒序范围语法只在spec报告且无锚点或源核实级联', g3DedupDiagIs(g3DedupRangeSyntax, ['spec.tasks[0].files[0].points[0].range：行号范围必须是 L12 或 L12-34']) && g3DedupSections(g3DedupRangeSyntax).spec === 1 && g3DedupSections(g3DedupRangeSyntax).anchor === 0 && g3DedupSections(g3DedupRangeSyntax).source === 0 && g3DedupRejected(g3DedupRangeSyntax))
+  const g3DedupRangeOob = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify', { range: 'L1-L5' })]))
+  checkTrue('G3-DEDUP D3 语法合法但范围越界仍报锚点且不误吞源核实位置级联', g3DedupDiagIs(g3DedupRangeOob, []) && g3DedupSections(g3DedupRangeOob).spec === 0 && g3DedupSections(g3DedupRangeOob).anchor === 1 && g3DedupSections(g3DedupRangeOob).source === 1 && g3DedupRangeOob.error.includes('锚点范围无效：' + g3DedupOk + '#M1（L1-L5，文件共 2 行）') && g3DedupRangeOob.error.includes('save_plan: 源核实失败：修改位置格式无效：' + g3DedupOk + '#M1') && g3DedupRejected(g3DedupRangeOob))
+
+  // D4：规范层同根重复路径只报 spec；规范未见重复但真实目标相同的相对/绝对/目录别名仍必须由源核实拒绝。
+  const g3DedupDuplicateSame = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify'), g3DedupFile(g3DedupOk, 'modify')]))
+  checkTrue('G3-DEDUP D4 spec重复路径只保留同任务重复诊断且不重复报源核实同目标', g3DedupDiagIs(g3DedupDuplicateSame, ['spec.tasks[0].files[1].path：同一任务的主文件和关联文件不得重复']) && g3DedupSections(g3DedupDuplicateSame).spec === 1 && g3DedupSections(g3DedupDuplicateSame).anchor === 0 && g3DedupSections(g3DedupDuplicateSame).source === 0 && !g3DedupDuplicateSame.error.includes('多个文件记录指向同一真实目标') && g3DedupRejected(g3DedupDuplicateSame))
+  const g3DedupDuplicateAbs = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify'), g3DedupFile(join(work, g3DedupOk), 'modify')]))
+  checkTrue('G3-DEDUP D4 相对与绝对路径同真实目标仍报源核实重复不吞', g3DedupDiagIs(g3DedupDuplicateAbs, []) && g3DedupSections(g3DedupDuplicateAbs).spec === 0 && g3DedupSections(g3DedupDuplicateAbs).anchor === 0 && g3DedupSections(g3DedupDuplicateAbs).source === 1 && g3DedupDuplicateAbs.error.includes('save_plan: 源核实失败：多个文件记录指向同一真实目标：' + g3DedupOk + ' 与 ') && g3DedupRejected(g3DedupDuplicateAbs))
+  const g3DedupAliasInside = join(work, 'g3-dedup-alias-in')
+  let g3DedupAliasInsideCreated = false
+  let g3DedupAliasInsideError = null
+  try { symlinkSync(join(work, 'fixtures'), g3DedupAliasInside, g3DedupLinkType); g3DedupAliasInsideCreated = true } catch (error) { g3DedupAliasInsideError = error }
+  checkTrue('G3-DEDUP D4 真实目录别名夹具创建成功以进入同目标回归', g3DedupAliasInsideCreated)
+  if (g3DedupAliasInsideCreated) {
+    try {
+      const g3DedupDuplicateAlias = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify'), g3DedupFile('g3-dedup-alias-in/g3-dedup-ok.txt', 'modify')]))
+      checkTrue('G3-DEDUP D4 相对路径与目录别名同真实目标仍报源核实重复不吞', g3DedupDiagIs(g3DedupDuplicateAlias, []) && g3DedupSections(g3DedupDuplicateAlias).spec === 0 && g3DedupSections(g3DedupDuplicateAlias).anchor === 0 && g3DedupSections(g3DedupDuplicateAlias).source === 1 && g3DedupDuplicateAlias.error.includes('save_plan: 源核实失败：多个文件记录指向同一真实目标：' + g3DedupOk + ' 与 g3-dedup-alias-in/g3-dedup-ok.txt') && g3DedupRejected(g3DedupDuplicateAlias))
+    } finally { g3DedupUnlink(g3DedupAliasInside) }
+  } else {
+    console.error('G3-DEDUP-ERROR ' + JSON.stringify({ scope: 'D4-alias-fixture', linkType: g3DedupLinkType, message: String(g3DedupAliasInsideError?.message ?? g3DedupAliasInsideError) }))
+  }
+
+  // D5：生成来源词法只报 spec；同一生成点位的独立缺失来源仍逐一核实并报生成来源文件不存在。
+  const g3DedupGenLexicalDiag = 'spec.tasks[0].files[0].points[0].generationSources[0]：拒绝环境变量字面量，请写明实际路径'
+  const g3DedupGenLexicalOnly = await g3DedupRun(g3DedupSpecFor([g3DedupFile('fixtures/g3-dedup-gen-lexonly.txt', 'generate', { sources: ['%TEMP%/g3-dedup-source.txt'] })]))
+  checkTrue('G3-DEDUP D5 生成来源仅词法非法只保留spec且源核实不重复报该来源', g3DedupDiagIs(g3DedupGenLexicalOnly, [g3DedupGenLexicalDiag]) && g3DedupSections(g3DedupGenLexicalOnly).spec === 1 && g3DedupSections(g3DedupGenLexicalOnly).anchor === 0 && g3DedupSections(g3DedupGenLexicalOnly).source === 0 && !g3DedupGenLexicalOnly.error.includes('生成来源文件不存在') && g3DedupRejected(g3DedupGenLexicalOnly))
+  const g3DedupGenLexicalMissing = await g3DedupRun(g3DedupSpecFor([g3DedupFile('fixtures/g3-dedup-gen-lexmix.txt', 'generate', { sources: ['%TEMP%/g3-dedup-source.txt', g3DedupGenMissing] })]))
+  checkTrue('G3-DEDUP D5 生成来源词法非法后独立缺失仍报生成来源文件不存在', g3DedupDiagIs(g3DedupGenLexicalMissing, [g3DedupGenLexicalDiag]) && g3DedupSections(g3DedupGenLexicalMissing).spec === 1 && g3DedupSections(g3DedupGenLexicalMissing).anchor === 0 && g3DedupSections(g3DedupGenLexicalMissing).source === 1 && g3DedupGenLexicalMissing.error.includes('save_plan: 源核实失败：生成来源文件不存在：' + g3DedupGenMissing) && g3DedupGenLexicalMissing.error.split('生成来源文件不存在：').length - 1 === 1 && g3DedupRejected(g3DedupGenLexicalMissing))
+
+  // D6/D6b：产物存在时生成来源指向自身只在 spec 报；该来源被抑制后，相邻的独立缺失来源仍报。产物缺失的同形场景在跳过后续核实用例中覆盖。
+  const g3DedupGenSelfDiag = 'spec.tasks[0].files[0].points[0].generationSources[0]：生成来源不得指向自身'
+  const g3DedupGenSelfOnly = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupProduct, 'generate', { sources: [g3DedupProduct] })]))
+  checkTrue('G3-DEDUP D6 产物存在时仅自来源只保留spec且不重复报源核实', g3DedupDiagIs(g3DedupGenSelfOnly, [g3DedupGenSelfDiag]) && g3DedupSections(g3DedupGenSelfOnly).spec === 1 && g3DedupSections(g3DedupGenSelfOnly).anchor === 0 && g3DedupSections(g3DedupGenSelfOnly).source === 0 && !g3DedupGenSelfOnly.error.includes('生成来源文件不存在') && g3DedupRejected(g3DedupGenSelfOnly))
+  const g3DedupGenSelfThenMissing = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupProduct, 'generate', { sources: [g3DedupProduct, g3DedupGenMissing] })]))
+  checkTrue('G3-DEDUP D6b 产物存在时自来源被抑制后独立缺失仍报生成来源文件不存在', g3DedupDiagIs(g3DedupGenSelfThenMissing, [g3DedupGenSelfDiag]) && g3DedupSections(g3DedupGenSelfThenMissing).spec === 1 && g3DedupSections(g3DedupGenSelfThenMissing).anchor === 0 && g3DedupSections(g3DedupGenSelfThenMissing).source === 1 && g3DedupGenSelfThenMissing.error.includes('save_plan: 源核实失败：生成来源文件不存在：' + g3DedupGenMissing) && g3DedupGenSelfThenMissing.error.split('生成来源文件不存在：').length - 1 === 1 && !g3DedupGenSelfThenMissing.error.includes('生成来源文件不存在：' + g3DedupProduct) && g3DedupRejected(g3DedupGenSelfThenMissing))
+
+  // D7：目标本身是目录或真实路径越出工作区，只由锚点层报路径策略失败；源核实不重复同一目标错误。
+  const g3DedupDir = 'fixtures/g3-dedup-dir'
+  mkdirSync(join(work, g3DedupDir), { recursive: true })
+  const g3DedupDirectory = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupDir, 'modify')]))
+  checkTrue('G3-DEDUP D7 目录目标只报锚点路径策略失败且无源核实重复', g3DedupDiagIs(g3DedupDirectory, []) && g3DedupSections(g3DedupDirectory).spec === 0 && g3DedupSections(g3DedupDirectory).anchor === 1 && g3DedupSections(g3DedupDirectory).source === 0 && g3DedupDirectory.error.includes('锚点未找到：' + g3DedupDir + '（无法读取目标路径：') && g3DedupDirectory.error.includes('[path-policy:TARGET_TYPE]') && g3DedupDirectory.error.includes('目标不是文件') && !g3DedupDirectory.error.includes('save_plan: 源核实失败') && g3DedupRejected(g3DedupDirectory))
+  const g3DedupOutsideLink = join(work, 'g3-dedup-escape-out')
+  let g3DedupOutsideCreated = false
+  let g3DedupOutsideError = null
+  try { symlinkSync(g3DedupOutside, g3DedupOutsideLink, g3DedupLinkType); g3DedupOutsideCreated = true } catch (error) { g3DedupOutsideError = error }
+  checkTrue('G3-DEDUP D7 真实路径越界目录别名夹具创建成功以进入边界回归', g3DedupOutsideCreated)
+  if (g3DedupOutsideCreated) {
+    try {
+      const g3DedupEscapePath = 'g3-dedup-escape-out/g3-dedup-outside-source.txt'
+      const g3DedupEscape = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupEscapePath, 'modify')]))
+      checkTrue('G3-DEDUP D7 目录别名真实路径逃逸只报锚点策略失败且无源核实重复', g3DedupDiagIs(g3DedupEscape, []) && g3DedupSections(g3DedupEscape).spec === 0 && g3DedupSections(g3DedupEscape).anchor === 1 && g3DedupSections(g3DedupEscape).source === 0 && g3DedupEscape.error.includes('锚点未找到：' + g3DedupEscapePath + '（无法读取目标路径：') && g3DedupEscape.error.includes('[path-policy:REALPATH_ESCAPE]') && !g3DedupEscape.error.includes('save_plan: 源核实失败') && g3DedupRejected(g3DedupEscape))
+    } finally { g3DedupUnlink(g3DedupOutsideLink) }
+  } else {
+    console.error('G3-DEDUP-ERROR ' + JSON.stringify({ scope: 'D7-alias-fixture', linkType: g3DedupLinkType, message: String(g3DedupOutsideError?.message ?? g3DedupOutsideError) }))
+  }
+  rmSync(g3DedupOutside, { recursive: true, force: true })
+
+  // D8：修改目标缺失只报锚点；删除缺目标没有锚点层，仍是独立源核实失败。
+  const g3DedupModifyMissing = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupMissing, 'modify')]))
+  checkTrue('G3-DEDUP D8 修改目标缺失只报锚点且不重复报源核实缺失', g3DedupDiagIs(g3DedupModifyMissing, []) && g3DedupSections(g3DedupModifyMissing).spec === 0 && g3DedupSections(g3DedupModifyMissing).anchor === 1 && g3DedupSections(g3DedupModifyMissing).source === 0 && g3DedupModifyMissing.error.includes('锚点未找到：' + g3DedupMissing + '#M1（目标文件不存在，无法反查行号）') && !g3DedupModifyMissing.error.includes('save_plan: 源核实失败') && g3DedupRejected(g3DedupModifyMissing))
+  const g3DedupDeleteMissing = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupMissingDelete, 'delete')]))
+  checkTrue('G3-DEDUP D8 删除缺目标不误抑制仍报源核实目标文件不存在', g3DedupDiagIs(g3DedupDeleteMissing, []) && g3DedupSections(g3DedupDeleteMissing).spec === 0 && g3DedupSections(g3DedupDeleteMissing).anchor === 0 && g3DedupSections(g3DedupDeleteMissing).source === 1 && g3DedupDeleteMissing.error.includes('save_plan: 源核实失败：目标文件不存在：' + g3DedupMissingDelete) && g3DedupRejected(g3DedupDeleteMissing))
+
+  // D9/D10：声明编码下的解码失败与正文 NUL 只在锚点反查报一次，源核实不重复同一文本加载错误。
+  const g3DedupBadUtf = 'fixtures/g3-dedup-bad-utf8.bin'
+  writeFileSync(join(work, g3DedupBadUtf), Uint8Array.from([0xc3, 0x28]))
+  const g3DedupDecode = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupBadUtf, 'modify')]))
+  const g3DedupDecodeReason = '源文件无法按 utf-8 解码：' + g3DedupBadUtf
+  checkTrue('G3-DEDUP D9 修改源解码失败只在锚点报一次且不重复报源核实', g3DedupDiagIs(g3DedupDecode, []) && g3DedupSections(g3DedupDecode).spec === 0 && g3DedupSections(g3DedupDecode).anchor === 1 && g3DedupSections(g3DedupDecode).source === 0 && g3DedupDecode.error.includes('锚点未找到：' + g3DedupBadUtf + '#M1（' + g3DedupDecodeReason + '）') && g3DedupDecode.error.split(g3DedupDecodeReason).length - 1 === 1 && !g3DedupDecode.error.includes('save_plan: 源核实失败') && !g3DedupDecode.error.includes('修改位置格式无效') && g3DedupRejected(g3DedupDecode))
+  const g3DedupNul = 'fixtures/g3-dedup-nul-content.txt'
+  writeFileSync(join(work, g3DedupNul), Buffer.from('alpha' + String.fromCharCode(0) + 'tail\n', 'utf8'))
+  const g3DedupNulResult = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupNul, 'modify')]))
+  const g3DedupNulReason = '源文件包含 NUL：' + g3DedupNul
+  checkTrue('G3-DEDUP D10 修改源内容含NUL只在锚点报一次且不重复报源核实', g3DedupDiagIs(g3DedupNulResult, []) && g3DedupSections(g3DedupNulResult).spec === 0 && g3DedupSections(g3DedupNulResult).anchor === 1 && g3DedupSections(g3DedupNulResult).source === 0 && g3DedupNulResult.error.includes('锚点未找到：' + g3DedupNul + '#M1（' + g3DedupNulReason + '）') && g3DedupNulResult.error.split(g3DedupNulReason).length - 1 === 1 && !g3DedupNulResult.error.includes('save_plan: 源核实失败') && !g3DedupNulResult.error.includes('修改位置格式无效') && g3DedupRejected(g3DedupNulResult))
+
+  // D11：既有锚点未命中/命中多行到源核实位置格式的级联抑制仍保留，不新增源核实重复。
+  const g3DedupAnchorMiss = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify', { anchor: 'MISSING_ANCHOR' })]))
+  checkTrue('G3-DEDUP D11 锚点未找到仍抑制源核实位置格式重复且保留锚点诊断', g3DedupDiagIs(g3DedupAnchorMiss, []) && g3DedupSections(g3DedupAnchorMiss).spec === 0 && g3DedupSections(g3DedupAnchorMiss).anchor === 1 && g3DedupSections(g3DedupAnchorMiss).source === 0 && g3DedupAnchorMiss.error.includes('锚点未找到：' + g3DedupOk + '#M1；候选 L1：alpha；候选 L2：beta') && !g3DedupAnchorMiss.error.includes('修改位置格式无效') && g3DedupRejected(g3DedupAnchorMiss))
+  const g3DedupMulti = 'fixtures/g3-dedup-multi.txt'
+  writeFileSync(join(work, g3DedupMulti), 'dup\ndup\n', 'utf8')
+  const g3DedupAmbiguous = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupMulti, 'modify', { anchor: 'dup' })]))
+  checkTrue('G3-DEDUP D11 锚点命中多行仍抑制源核实位置格式重复且保留多行范围', g3DedupDiagIs(g3DedupAmbiguous, []) && g3DedupSections(g3DedupAmbiguous).spec === 0 && g3DedupSections(g3DedupAmbiguous).anchor === 1 && g3DedupSections(g3DedupAmbiguous).source === 0 && g3DedupAmbiguous.error.includes('锚点命中多行：' + g3DedupMulti + '#M1（L1、L2；请缩小范围）') && !g3DedupAmbiguous.error.includes('修改位置格式无效') && g3DedupRejected(g3DedupAmbiguous))
+
+  // D12：非 modify 的路径词法错误由 spec 说明后，新建/删除/生成均不补报锚点或源核实目标错误。
+  for (const [label, operation, badPath, over] of [
+    ['新建', 'create', '../g3-dedup-new-outside.txt', {}],
+    ['删除', 'delete', '../g3-dedup-delete-outside.txt', {}],
+    ['生成', 'generate', '../g3-dedup-gen-outside.txt', { sources: [g3DedupGenSource] }],
+  ]) {
+    const result = await g3DedupRun(g3DedupSpecFor([g3DedupFile(badPath, operation, over)]))
+    const sections = g3DedupSections(result)
+    checkTrue('G3-DEDUP D12 ' + label + '路径词法只保留spec且不补报锚点或源核实', g3DedupDiagIs(result, ['spec.tasks[0].files[0].path：拒绝点段路径']) && sections.spec === 1 && sections.anchor === 0 && sections.source === 0 && g3DedupRejected(result) && !result.error.includes('锚点未找到') && !result.error.includes('生成来源文件不存在'))
+  }
+
+  // 跳过后继续核实：被抑制记录之后的独立记录、被抑制重复记录自身的操作、被抑制自来源之后的次来源都继续检查。
+  const g3DedupAfterMissing = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupMissing, 'modify'), g3DedupFile(g3DedupProduct, 'create')]))
+  checkTrue('G3-DEDUP 跳过后续核实·前modify缺目标被抑制后create已存在仍报', g3DedupDiagIs(g3DedupAfterMissing, []) && g3DedupSections(g3DedupAfterMissing).spec === 0 && g3DedupSections(g3DedupAfterMissing).anchor === 1 && g3DedupSections(g3DedupAfterMissing).source === 1 && g3DedupAfterMissing.error.includes('锚点未找到：' + g3DedupMissing + '#M1（目标文件不存在，无法反查行号）') && g3DedupAfterMissing.error.includes('save_plan: 源核实失败：新建目标已存在：' + g3DedupProduct) && g3DedupAfterMissing.error.split('新建目标已存在：').length - 1 === 1 && g3DedupRejected(g3DedupAfterMissing))
+  const g3DedupAfterDuplicate = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupProduct, 'modify', { anchor: 'already' }), g3DedupFile(g3DedupProduct, 'create')]))
+  checkTrue('G3-DEDUP 跳过后续核实·重复第二条create已存在仍报新建目标已存在且不报同目标重复', g3DedupDiagIs(g3DedupAfterDuplicate, ['spec.tasks[0].files[1].path：同一任务的主文件和关联文件不得重复']) && g3DedupSections(g3DedupAfterDuplicate).spec === 1 && g3DedupSections(g3DedupAfterDuplicate).anchor === 0 && g3DedupSections(g3DedupAfterDuplicate).source === 1 && g3DedupAfterDuplicate.error.includes('save_plan: 源核实失败：新建目标已存在：' + g3DedupProduct) && !g3DedupAfterDuplicate.error.includes('多个文件记录指向同一真实目标') && g3DedupAfterDuplicate.error.split('新建目标已存在：').length - 1 === 1 && g3DedupRejected(g3DedupAfterDuplicate))
+  const g3DedupGenSkipTarget = 'fixtures/g3-dedup-gen-missing-skip.txt'
+  const g3DedupAfterSelf = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupGenSkipTarget, 'generate', { sources: [g3DedupGenSkipTarget, g3DedupGenMissing] })]))
+  checkTrue('G3-DEDUP 跳过后续核实·产物缺失时generate首来源自指被抑制后次来源缺失仍报', g3DedupDiagIs(g3DedupAfterSelf, ['spec.tasks[0].files[0].points[0].generationSources[0]：生成来源不得指向自身']) && g3DedupSections(g3DedupAfterSelf).spec === 1 && g3DedupSections(g3DedupAfterSelf).anchor === 0 && g3DedupSections(g3DedupAfterSelf).source === 1 && g3DedupAfterSelf.error.includes('save_plan: 源核实失败：生成来源文件不存在：' + g3DedupGenMissing) && g3DedupAfterSelf.error.split('生成来源文件不存在：').length - 1 === 1 && !g3DedupAfterSelf.error.includes('生成来源文件不存在：' + g3DedupGenSkipTarget) && g3DedupRejected(g3DedupAfterSelf))
+}
 const aliasLinkType = process.platform === 'win32' ? 'junction' : 'dir'
 const aliasCaseRoot = join(work, 'alias-case')
 const subjectWorkspace = join(aliasCaseRoot, 'workspace')
