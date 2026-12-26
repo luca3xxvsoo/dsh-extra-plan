@@ -1214,20 +1214,16 @@ for (const [label, anchor, range, wantLine, message] of [
   const errors = lookupG3Anchor(g3LineEntry, g3LineHitPath, point)
   checkTrue('G3-K 反查按行·' + label, point.location === wantLine && (message === '' ? errors.length === 0 : errors.length === 1 && errors[0].includes(message)))
 }
-const candidateFixturePath = 'fixtures/候选诊断.txt'
-const candidatePrefix = '锚点未找到：' + candidateFixturePath + '#M1'
-const shortCandidateLines = ['c', 'a', 'ab', 'cab', 'ba', 'abcx', '']
-const unicodeCandidateLines = ['', 'a', 'a🙂', 'ba', 'a🙂', 'a'.repeat(163), '🙂a', '', 'ba']
-for (const [label, lines, anchor, range, detail] of [
-  ['全范围中高分行靠后且两条同分', shortCandidateLines, 'abc!', '', '；候选 L6：abcx；候选 L3：ab；候选 L4：cab'],
-  ['限定范围且多种行长', shortCandidateLines, 'abc!', 'L2-4', '；候选 L3：ab；候选 L4：cab；候选 L2：a'],
-  ['代理项与并列顺序', unicodeCandidateLines, '🧪aγ', '', '；候选 L2：a；候选 L3：a🙂；候选 L4：ba'],
-  ['仅一条超长候选', unicodeCandidateLines, '🧪aγ', 'L6', '；候选 L6：' + 'a'.repeat(160) + '…'],
-  ['范围内无非空候选', shortCandidateLines, 'abc!', 'L7', ''],
+const missFixturePath = 'fixtures/锚点未命中.txt'
+const missPrefix = '锚点未找到：' + missFixturePath + '#M1'
+for (const [label, lines, anchor, range] of [
+  ['短行集合', ['c', 'a', 'ab', 'cab', 'ba', 'abcx', ''], 'abc!', ''],
+  ['代理项与超长行', ['', 'a', 'a🙂', 'ba', 'a🙂', 'a'.repeat(163), '🙂a', '', 'ba'], '🧪aγ', ''],
+  ['大文件两万行', Array.from({ length: 20000 }, () => 'a'.repeat(160)), 'NOT_PRESENT_锚点', ''],
 ]) {
   const point = { id: 'M1', anchor, range, location: '' }
-  const diagnostics = lookupG3Anchor({ exists: true, text: '预解码夹具', lines }, candidateFixturePath, point)
-  check('G3-K 低分候选诊断逐字一致·' + label, [point.location, diagnostics], ['', [candidatePrefix + detail]])
+  const diagnostics = lookupG3Anchor({ exists: true, text: '预解码夹具', lines }, missFixturePath, point)
+  check('G3-K 锚点未命中只报路径与点位·' + label, [point.location, diagnostics], ['', [missPrefix]])
 }
 const g3LineSpec = g3OperationSpec(g3OperationRecord(g3LineHitPath, '修改', { anchor: 'aba' }))
 g3LineSpec.tasks[0].files[0].points[0].range = '1-L3'
@@ -1731,7 +1727,7 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
     checkTrue('G3-DEDUP D1 ' + label + ' 词法拒绝只保留spec且不重复报锚点或源核实', g3DedupDiagIs(result, [expectedDiagnostic]) && sections.spec === 1 && sections.anchor === 0 && sections.source === 0 && g3DedupRejected(result) && !result.error.includes('锚点未找到'))
   }
 
-  // D2：modify 锚点语法诊断已由 spec 说明，只报 spec，不再反查候选行或补报空 location。
+  // D2：modify 锚点语法诊断已由 spec 说明，只报 spec，不再反查或补报空 location。
   const g3DedupD2Cases = [
     ['缺锚点', { anchor: '' }, 'spec.tasks[0].files[0].points[0].anchor：modify 操作必须填写定位锚点（anchor）'],
     ['多行锚点', { anchor: 'alpha\nbeta' }, 'spec.tasks[0].files[0].points[0].anchor：定位锚点必须是单行原文'],
@@ -1740,7 +1736,7 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
   for (const [label, overrides, expectedDiagnostic] of g3DedupD2Cases) {
     const result = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify', overrides)]))
     const sections = g3DedupSections(result)
-    checkTrue('G3-DEDUP D2 ' + label + ' 锚点语法只保留spec且不反查候选或重复报源错误', g3DedupDiagIs(result, [expectedDiagnostic]) && sections.spec === 1 && sections.anchor === 0 && sections.source === 0 && g3DedupRejected(result) && !result.error.includes('锚点未找到'))
+    checkTrue('G3-DEDUP D2 ' + label + ' 锚点语法只保留spec且不反查或重复报源错误', g3DedupDiagIs(result, [expectedDiagnostic]) && sections.spec === 1 && sections.anchor === 0 && sections.source === 0 && g3DedupRejected(result) && !result.error.includes('锚点未找到'))
   }
 
   // D3：范围倒序语法只在 spec；语法合法但实际越界的范围不得被当成重复吞掉，锚点与源核实各自保留。
@@ -1823,7 +1819,7 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
 
   // D11：既有锚点未命中/命中多行到源核实位置格式的级联抑制仍保留，不新增源核实重复。
   const g3DedupAnchorMiss = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify', { anchor: 'MISSING_ANCHOR' })]))
-  checkTrue('G3-DEDUP D11 锚点未找到仍抑制源核实位置格式重复且保留锚点诊断', g3DedupDiagIs(g3DedupAnchorMiss, []) && g3DedupSections(g3DedupAnchorMiss).spec === 0 && g3DedupSections(g3DedupAnchorMiss).anchor === 1 && g3DedupSections(g3DedupAnchorMiss).source === 0 && g3DedupAnchorMiss.error.includes('锚点未找到：' + g3DedupOk + '#M1；候选 L1：alpha；候选 L2：beta') && !g3DedupAnchorMiss.error.includes('修改位置格式无效') && g3DedupRejected(g3DedupAnchorMiss))
+  checkTrue('G3-DEDUP D11 锚点未找到仍抑制源核实位置格式重复且保留锚点诊断', g3DedupDiagIs(g3DedupAnchorMiss, []) && g3DedupSections(g3DedupAnchorMiss).spec === 0 && g3DedupSections(g3DedupAnchorMiss).anchor === 1 && g3DedupSections(g3DedupAnchorMiss).source === 0 && g3DedupAnchorMiss.error.includes('锚点未找到：' + g3DedupOk + '#M1') && !g3DedupAnchorMiss.error.includes('修改位置格式无效') && g3DedupRejected(g3DedupAnchorMiss))
   const g3DedupMulti = 'fixtures/g3-dedup-multi.txt'
   writeFileSync(join(work, g3DedupMulti), 'dup\ndup\n', 'utf8')
   const g3DedupAmbiguous = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupMulti, 'modify', { anchor: 'dup' })]))
