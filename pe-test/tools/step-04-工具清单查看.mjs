@@ -51,7 +51,7 @@ function systemTextHits(systemText) {
     readHostText: systemText.includes('Use the read tool') && systemText.includes('not shell commands like cat'),
     readHint: systemText.includes('run_code 调用 read 示例') && systemText.includes('tools.read') && systemText.includes('file_path'),
     minimalRead: (systemText.includes('read:') || systemText.includes('tools.read')) && systemText.includes('file_path') && systemText.includes('offset') && systemText.includes('limit'),
-    sdkRenderer: systemText.includes('interface ToolArgsMap') && systemText.includes('declare const tools'),
+    sdkRenderer: /^(?:tools\.[A-Za-z_$][A-Za-z0-9_$]*|tools\[("(?:[^"\\]|\\.)*")\]): \(args: /m.test(systemText),
     c7,
     toolCordis: systemText.includes('tool:cordis'),
   }

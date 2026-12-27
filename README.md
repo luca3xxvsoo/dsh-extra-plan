@@ -49,12 +49,13 @@ dsh-extra-plan/
 │   │   ├── prune-state.js                                    # 诊断日志清理状态的唯一登记处：状态在模块级 WeakMap，键为 scope-registry 取到的真 root
 │   │   ├── schema.js                                         # 宿主 schemastery 的唯一出口：业务层只见 F 构造器与 boxed 链式 API，宿主 z 本体不外露
 │   │   ├── scope-registry.js                                 # 作用域对象与真 root 的唯一登记处（仅 lib/host 内部使用，host 外不得 import）
-│   │   ├── services.js                                       # 宿主服务访问：14 个服务键与统一 getter
+│   │   ├── services.js                                       # 宿主服务访问：15 个服务键与统一 getter
 │   │   ├── session-events.js                                 # 会话事件：宿主原始事件行 → DTO 的唯一适配器
 │   │   ├── tool-execution.js                                 # 工具执行对象：ToolExecution → 16 键 DTO 的唯一转换点
 │   │   ├── tool-subset.js                                    # 工具子集 registry：被宿主 tools.include 收编的源，按 agent 名字集取数
 │   │   ├── tools.js                                          # 工具面方法：include／restrict 的唯一取用点
-│   │   └── usage-log.js                                      # 会话日志：zstd 多帧解帧与 v4 JSONL 行解析
+│   │   ├── usage-log.js                                      # 会话日志：zstd 多帧解帧与 v4 JSONL 行解析
+│   │   └── workspace-roots.js                                # 多目录工作区只读事实来源
 │   ├── agent-runtime.js                                      # 角色运行态：createAgentRuntime 的 per-apply 判定与缓存
 │   ├── agent-session.js                                      # 角色判定：sessionEvents/isSubagentChild 唯一来源
 │   ├── assembly-presentation.js                              # 展示投影：A/C/M 投影与 skill catalog

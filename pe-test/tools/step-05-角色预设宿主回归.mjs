@@ -248,21 +248,21 @@ async function runMode(mode, defaultSandboxMode) {
 
     // ptc 的 root registry 只暴露 run_code，registry 逐工具面在 ptc 下无证据力；
     // 真实可见面取 tools:sdk 段落文本（必须并上 ToolStep，否则该段落恒为空串）。
-    // sdkObserved 仅在 tools:sdk 文本实际存在、找到 ToolArgsMap 块且解析到至少一个键时为 true。
+    // 0.4 官方 renderer 逐工具发出 tools.<name>: (args: ... 或 tools["exotic-name"]: (args: ... 绑定声明。
+    // sdkObserved 仅在 tools:sdk 文本实际存在且解析到至少一个新格式绑定声明时为 true。
     async function sdkFaceOf(agent) {
       const toolStep = ToolStep.capture(root.tools, agent)
       const assembly = await root.systemPrompt.assemble({ ...assembleContextFor(agent), toolStep })
       const sections = assembly !== null && assembly !== undefined && Array.isArray(assembly.sections) ? assembly.sections : []
       const section = sections.find((item) => item.name === 'tools:sdk')
       const text = section !== undefined && typeof section.text === 'string' ? section.text : ''
-      const start = text.indexOf('interface ToolArgsMap {')
-      const end = start < 0 ? -1 : text.indexOf('interface ToolOutputMap {', start)
-      const block = start < 0 ? '' : (end < 0 ? text.slice(start) : text.slice(start, end))
-      const names = [...block.matchAll(/^ {2}("?)([A-Za-z_$][A-Za-z0-9_$]*)\1\??: /gm)].map((match) => match[2])
-      const sdkObserved = section !== undefined && typeof section.text === 'string' && text !== '' && start >= 0 && names.length > 0
+      const names = [...text.matchAll(/^(?:tools\.([A-Za-z_$][A-Za-z0-9_$]*)|tools\[("(?:[^"\\]|\\.)*")\]): \(args: /gm)]
+        .map((match) => match[1] ?? JSON.parse(match[2]))
+      const sdkObserved = section !== undefined && typeof section.text === 'string' && text !== '' && names.length > 0
       const declaredNames = namesOf(toolStep.declarations)
       const sectionNames = sections.map((item) => item.name)
-      const toolArgsMapPresent = start >= 0
+      // 观测字段沿用既有名称；语义为 0.4 新格式绑定声明存在，由 sdkObserved 的同一解析结果驱动。
+      const toolArgsMapPresent = sdkObserved
       return { assembly, names, sdkObserved, declaredNames, sectionNames, toolArgsMapPresent }
     }
     // 观测对象：native 保留 ToolStep/assembly.tools admission 口径并 observed=true；
@@ -280,7 +280,7 @@ async function runMode(mode, defaultSandboxMode) {
         } else if (face.sdkObserved) {
           observation = { names: face.names, observed: true, assembly: face.assembly, error: null, ...faceExtras }
         } else {
-          observation = { names: [], observed: false, assembly: face.assembly, error: 'PTC SDK 工具面未观测：tools:sdk 段缺失、ToolArgsMap 缺失或解析到 0 个键', ...faceExtras }
+          observation = { names: [], observed: false, assembly: face.assembly, error: 'PTC SDK 工具面未观测：tools:sdk 段缺失、新格式 SDK 绑定声明缺失或解析到 0 个键', ...faceExtras }
         }
       } catch (error) {
         observation = { names: [], observed: false, assembly: null, error: error instanceof Error ? error.stack || error.message : String(error), declaredNames: [], sectionNames: [], toolArgsMapPresent: false }
@@ -523,12 +523,12 @@ async function runMode(mode, defaultSandboxMode) {
 
     const executorAgent = await createChild('extra-plan-executor', 2)
     const executorTools = await reachableToolNames(executorAgent)
-    const FORBIDDEN = ['subagent', 'workflow', 'ralph', 'ask_user_question', 'todo_write']
+    const FORBIDDEN = ['subagent', 'ask_user_question', 'todo_write']
     if (executorTools.observed) {
-      check('组4 ' + scenarioKey + ' executor 工具面不含 subagent/workflow/ralph/ask_user_question/todo_write', FORBIDDEN.every((name) => !executorTools.names.includes(name)), JSON.stringify(FORBIDDEN.filter((name) => executorTools.names.includes(name))))
+      check('组4 ' + scenarioKey + ' executor 工具面不含 subagent/ask_user_question/todo_write', FORBIDDEN.every((name) => !executorTools.names.includes(name)), JSON.stringify(FORBIDDEN.filter((name) => executorTools.names.includes(name))))
       check('组4 ' + scenarioKey + ' executor 工具面含 write 与 edit', executorTools.names.includes('write') && executorTools.names.includes('edit'), JSON.stringify(executorTools.names))
     } else {
-      incompleteCheck('组4 ' + scenarioKey + ' executor 工具面不含 subagent/workflow/ralph/ask_user_question/todo_write', JSON.stringify({ scenarioKey, role: 'executor', mode, sdkObserved: false, detail: executorTools.error, expected: 'absent', names: executorTools.names }))
+      incompleteCheck('组4 ' + scenarioKey + ' executor 工具面不含 subagent/ask_user_question/todo_write', JSON.stringify({ scenarioKey, role: 'executor', mode, sdkObserved: false, detail: executorTools.error, expected: 'absent', names: executorTools.names }))
       incompleteCheck('组4 ' + scenarioKey + ' executor 工具面含 write 与 edit', JSON.stringify({ scenarioKey, role: 'executor', mode, sdkObserved: false, detail: executorTools.error, expected: ['write', 'edit'], names: executorTools.names }))
     }
     output.detail('EXECUTOR_TOOLS=' + JSON.stringify({ scenarioKey, mode, sdkObserved: executorTools.observed, tools: executorTools.names, detail: executorTools.error ?? null }))
@@ -671,7 +671,7 @@ async function runMode(mode, defaultSandboxMode) {
         const sdkNegativeLabel = '组8 ' + mode + ' ' + roleName + ' PTC SDK 文本无 send_message/interrupt_agent'
         const sdkNegativeOk = !schemaNames.includes('send_message') && !schemaNames.includes('interrupt_agent')
         if (ptcObserved) check(sdkNegativeLabel, sdkNegativeOk, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: true, sdkKeys: schemaNames, send_message: schemaNames.includes('send_message'), interrupt_agent: schemaNames.includes('interrupt_agent') }))
-        else if (assemblyAvailable && !face.sectionNames.includes('tools:sdk') && face.toolArgsMapPresent === false) check('组8 ' + mode + ' ' + roleName + ' PTC F 不发布 tools:sdk 段且无 ToolArgsMap', !face.sectionNames.includes('tools:sdk') && face.toolArgsMapPresent === false && schemaNames.length === 0, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: false, detail: assemblyError === '' ? 'PTC F 相位按结构合同核对' : assemblyError, declaredNames: face.declaredNames, sectionNames: face.sectionNames, toolArgsMapPresent: face.toolArgsMapPresent, sdkKeys: schemaNames }))
+        else if (assemblyAvailable && !face.sectionNames.includes('tools:sdk') && face.toolArgsMapPresent === false) check('组8 ' + mode + ' ' + roleName + ' PTC F 不发布 tools:sdk 段且无 SDK 绑定声明', !face.sectionNames.includes('tools:sdk') && face.toolArgsMapPresent === false && schemaNames.length === 0, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: false, detail: assemblyError === '' ? 'PTC F 相位按结构合同核对' : assemblyError, declaredNames: face.declaredNames, sectionNames: face.sectionNames, toolArgsMapPresent: face.toolArgsMapPresent, sdkKeys: schemaNames }))
         else incompleteCheck(sdkNegativeLabel, JSON.stringify({ scenarioKey, role: roleName, mode, sdkObserved: false, detail: assemblyError === '' ? 'PTC SDK 工具面未观测' : assemblyError, sdkKeys: schemaNames }))
         output.detail('ROLE_BINDING=' + JSON.stringify({ scenarioKey, mode, role: roleName, phase: 'F', creative: false, sdkObserved: ptcObserved, sdkKeys: schemaNames, schemas: schemaNames, controlBindings: bindingNames, cordisBindings: cordisNames, visible: cordisAgentVisible, topLevel: assemblyTools, sdkControlAbsent: ptcObserved ? sdkNegativeOk : 'NOT-RUN', sdkCordisObserved: ptcObserved ? schemaNames.includes('cordis_inspect') : null, assemblyError: assemblyError === '' ? null : assemblyError, declaredNames: face.declaredNames, sectionNames: face.sectionNames, toolArgsMapPresent: face.toolArgsMapPresent }))
       } else {

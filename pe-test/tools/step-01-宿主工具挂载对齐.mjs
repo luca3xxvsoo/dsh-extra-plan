@@ -19,10 +19,9 @@ const REQUIRED_PACKAGES = [
   // 主会话应有，四角色不挂整包。
   '@deepseek-ai/dsh-tool-subagent-control',
   '@deepseek-ai/dsh-tool-subagent',
-  '@deepseek-ai/dsh-tool-workflow',
-  '@deepseek-ai/dsh-workflow-ptc',
   '@deepseek-ai/dsh-tool-ask-user',
   '@deepseek-ai/dsh-tool-todo',
+  '@deepseek-ai/dsh-progress-updates',
   // 主会话应有，四角色按角色配置裁剪包内部分工具。
   '@deepseek-ai/dsh-tool-fs',
   '@deepseek-ai/dsh-tool-web',

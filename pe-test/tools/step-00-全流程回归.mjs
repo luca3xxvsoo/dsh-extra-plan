@@ -298,10 +298,9 @@ checkTrue('RUNNER0 导入不自动执行main或写reports', JSON.stringify(runne
     '@deepseek-ai/dsh-tool-cordis',
     '@deepseek-ai/dsh-tool-subagent-control',
     '@deepseek-ai/dsh-tool-subagent',
-    '@deepseek-ai/dsh-tool-workflow',
-    '@deepseek-ai/dsh-workflow-ptc',
     '@deepseek-ai/dsh-tool-ask-user',
     '@deepseek-ai/dsh-tool-todo',
+    '@deepseek-ai/dsh-progress-updates',
     '@deepseek-ai/dsh-tool-fs',
     '@deepseek-ai/dsh-tool-web',
   ]
@@ -756,10 +755,12 @@ check('CFG11 diagFile 默认裸日志名（实际落点由授权H/W根解析）'
     check('DIAG 两种准备调用不自行告警', warnings.length, 0)
 
     const failure = { message: '不应出现在新告警中的宿主原始正文', code: 'TRANSPORT' }
-    const payload = { agent, turn: 1, step: 2, provider: 'fixture', failure, error: failure }
-    diag.recordAgentError({ ...payload, agent: undefined }, { ctx: missing })
+    const agentPayload = { agent, turn: 1, step: 2, error: failure }
+    // 0.4 agent/request-finish：失败信息在 reason.failure，provider 在 config.provider。
+    const requestPayload = { agent, turn: 1, step: 2, attemptId: 'attempt-diag', config: { provider: 'fixture' }, reason: { kind: 'error', failure } }
+    diag.recordAgentError({ ...agentPayload, agent: undefined }, { ctx: missing })
     const rootless = listen({}, undefined)
-    check('DIAG 请求缺根不改变 terminal', await rootless.get('agent/request-error')({ ...payload, agent: undefined }, async () => undefined), undefined)
+    check('DIAG 请求缺根不改变 terminal', await rootless.get('agent/request-finish')({ ...requestPayload, agent: undefined }, async () => undefined), undefined)
     check('DIAG 真实缺根继续使用原有两条文案', warnings.filter((text) => /extra-plan: (agent|request)-error diagnostics write failed:/.test(text)), [
       'extra-plan: agent-error diagnostics write failed: agent diagnostics root unavailable',
       'extra-plan: request-error diagnostics write failed: request diagnostics root unavailable',
@@ -768,18 +769,19 @@ check('CFG11 diagFile 默认裸日志名（实际落点由授权H/W根解析）'
 
     const listeners = listen({}, unauthorized)
     mkdirSync(join(w, '.extra-plan', 'logs', 'extra-plan-agent-errors.jsonl'))
-    listeners.get('agent/error')(payload)
-    listeners.get('agent/error')(payload)
+    listeners.get('agent/error')(agentPayload)
+    listeners.get('agent/error')(agentPayload)
     const retry = { kind: 'retry' }
-    const requestListener = listeners.get('agent/request-error')
-    checkTrue('DIAG 请求错误故障时 next 的 retry 原样返回', await requestListener(payload, async () => retry) === retry)
-    check('DIAG 请求错误再次故障可正常返回 terminal', await requestListener(payload, async () => undefined), undefined)
+    const requestListener = listeners.get('agent/request-finish')
+    checkTrue('DIAG 请求错误故障时 next 的 retry 原样返回', await requestListener(requestPayload, async () => retry) === retry)
+    check('DIAG 请求错误再次故障可正常返回 terminal', await requestListener(requestPayload, async () => undefined), undefined)
     checkTrue('DIAG 回合告警取文件目标原因且只报一次', warnings.filter((text) => text.includes('agent-error diagnostics')).length === 1
       && warnings.some((text) => text.includes('agent-error diagnostics') && text.includes('preflight-file') && text.includes('TARGET_TYPE')))
     checkTrue('DIAG 请求告警取授权原因且只报一次', warnings.filter((text) => text.includes('request-error diagnostics')).length === 1
       && warnings.some((text) => text.includes('request-error diagnostics') && text.includes('resolve-target') && text.includes('ROOT_ESCAPE')))
     checkTrue('DIAG 新告警不带路径／原始宿主错误，原 payload 不改', warnings.every((text) => !text.includes(w) && !text.includes(h)
-      && !text.includes(failure.message)) && payload.failure === failure && payload.error === failure && failure.code === 'TRANSPORT')
+      && !text.includes(failure.message)) && agentPayload.error === failure && requestPayload.reason.failure === failure && requestPayload.reason.kind === 'error'
+      && requestPayload.config.provider === 'fixture' && requestPayload.failure === undefined && requestPayload.error === undefined && failure.code === 'TRANSPORT')
     check('DIAG 未授权目标不落盘', existsSync(unauthorized), false)
   } finally {
     console.warn = warn

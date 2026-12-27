@@ -121,11 +121,18 @@ const { catalogHasWriteTools, isReadOnlyChildByCatalog, routeDenyReason, runCode
 // 用于区分 F/PTC 的借槽覆盖产物与 N/P/B、L 段的直通文本。
 const HOST_READ_FIXTURE = 'Use the read tool — host passthrough fixture sentinel (not plugin output).'
 // 变量②文案的判据：工具名、调用形态与 file_path 必填；参数默认值与返回形状由宿主 read 契约单独核对。
+// 0.4 官方 renderer 的每个工具小节以行首 tools.<name>: (args: ... 或 tools["exotic-name"]: (args: ... 声明绑定。
+function sdkBindingNamesOf(text) {
+  if (typeof text !== 'string' || text === '') return []
+  return [...text.matchAll(/^(?:tools\.([A-Za-z_$][A-Za-z0-9_$]*)|tools\[("(?:[^"\\]|\\.)*")\]): \(args: /gm)]
+    .map((match) => match[1] ?? JSON.parse(match[2]))
+}
 function hintReadOk(text) {
   return typeof text === 'string'
     && text.includes('tools.read') && text.includes('file_path')
     && text.includes('run_code')
     && text.trim() !== ''
+    && sdkBindingNamesOf(text).length === 0
     && !text.includes('interface ToolArgsMap') && !text.includes('declare const tools') && !text.includes('Use the read tool')
     && !text.includes('return await') && !text.includes('console.')
 }
@@ -526,8 +533,8 @@ const TOOL_PWSH = '@deepseek-ai/dsh-tool-pwsh'
 const TOOL_BASH = '@deepseek-ai/dsh-tool-bash'
 const TOOL_WEB = '@deepseek-ai/dsh-tool-web'
 const TOOL_CORDIS = '@deepseek-ai/dsh-tool-cordis'
-// 四角色一律不挂：控制/委派/工作流/交互类工具；list-agents 子行在 0.2.2 已并入控制包根入口，此处保留该 specifier 作为「不得出现」的防护。
-const FORBIDDEN_ROLE_TOOLS_SHARED = ['@deepseek-ai/dsh-tool-subagent-control', '@deepseek-ai/dsh-tool-subagent', '@deepseek-ai/dsh-tool-subagent-control/list-agents', '@deepseek-ai/dsh-tool-workflow', '@deepseek-ai/dsh-tool-ralph', '@deepseek-ai/dsh-tool-ask-user', '@deepseek-ai/dsh-tool-todo']
+// 四角色一律不挂：控制/委派/交互类工具；list-agents 子行在 0.2.2 已并入控制包根入口，此处保留该 specifier 作为「不得出现」的防护。
+const FORBIDDEN_ROLE_TOOLS_SHARED = ['@deepseek-ai/dsh-tool-subagent-control', '@deepseek-ai/dsh-tool-subagent', '@deepseek-ai/dsh-tool-subagent-control/list-agents', '@deepseek-ai/dsh-tool-ask-user', '@deepseek-ai/dsh-tool-todo']
 const FORBIDDEN_ROLE_TOOLS = FORBIDDEN_ROLE_TOOLS_SHARED
 checkRoleTools('extra-plan-reviewer', ['@deepseek-ai/dsh-tool-fs', '@deepseek-ai/dsh-persona', 'dsh-extra-plan', TOOL_PWSH, TOOL_BASH, TOOL_WEB, TOOL_CORDIS], FORBIDDEN_ROLE_TOOLS, 'reviewer 角色工具面：只读 fs + 只读 shell/web/cordis，无控制绑定')
 checkRoleTools('extra-plan-executor', ['@deepseek-ai/dsh-tool-fs', TOOL_PWSH, TOOL_BASH, TOOL_WEB, TOOL_CORDIS], FORBIDDEN_ROLE_TOOLS, 'executor 角色工具面：可写 fs + 双 shell + web/cordis，无控制绑定')
@@ -1193,7 +1200,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
   const expectedHooks = [
     ['agent/inbox/claimed', false], ['agent-preset/selected', false], ['agent/status', false],
     ['agent/created', false], ['agent/pre-step', true], ['agent/pre-step', false],
-    ['agent/request-error', false], ['agent/error', false], ['agent/disposed', false], ['system-prompt/assemble', false],
+    ['agent/request-finish', false], ['agent/error', false], ['agent/disposed', false], ['system-prompt/assemble', false],
     ['agent/request', false], ['tools/pre-execute', false], ['tools/post-execute', false],
   ]
   function diagnosticHarness(diagFile, home, homeProvider) {
@@ -1225,10 +1232,11 @@ function makeArmAgent(id, toolsStub, withAppend) {
     error = Object.assign(new Error(i === 0 ? 'x'.repeat(450) : 'cause-' + i, { cause: error }), { code: i })
   }
   const chain = Array.from({ length: 8 }, (_, i) => ({ name: 'Error', message: i === 0 ? 'x'.repeat(400) : 'cause-' + i, code: String(i) }))
-  const request = { agent, turn: 3, step: 1, provider: 'fixture-provider', failure: error }
+  // 0.4 agent/request-finish：reason.kind 标明尝试结果，失败信息在 reason.failure，provider 在 config.provider。
+  const request = { agent, turn: 3, step: 1, attemptId: 'rc-log-attempt', config: { provider: 'fixture-provider' }, reason: { kind: 'error', failure: error } }
   const retry = { kind: 'retry' }
   const rejection = new Error('RC-LOG terminal sentinel')
-  const requestAt = (listeners, payload, next) => runWaterfall(listeners, 'agent/request-error', payload, next)
+  const requestAt = (listeners, payload, next) => runWaterfall(listeners, 'agent/request-finish', payload, next)
   try {
     delete process.env.DSH_HOME
     console.warn = (...args) => {
@@ -1236,7 +1244,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
       else originalWarn(...args)
     }
     const { listeners, hookOrder } = diagnosticHarness(undefined, h)
-    check('RC-LOG1 入口导出', Object.keys(plugin), ['Config', 'PROBE_LIMITS', 'apply', 'decisions', 'extractProbeEvidenceRefs', 'inject', 'malformedRecovery', 'name', 'recordAgentError'])
+    check('RC-LOG1 入口导出', Object.keys(plugin), ['Config', 'PROBE_LIMITS', 'additionalWorkspaceRootsForExec', 'apply', 'decisions', 'extractProbeEvidenceRefs', 'inject', 'malformedRecovery', 'name', 'recordAgentError'])
     check('RC-LOG2 全部 Hook 注册顺序与 prepend', hookOrder, expectedHooks)
     const hReq = join(hLogs, reqName)
     const hAgent = join(hLogs, agentName)
@@ -1245,7 +1253,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
     const action = await requestAt(listeners, request, () => { nextCalls += 1; nextSawNoLog.push(!existsSync(hReq)); return retry })
     let rejected
     try {
-      await requestAt(listeners, { ...request, step: 2, failure: new Error('no code') }, () => {
+      await requestAt(listeners, { ...request, step: 2, reason: { kind: 'error', failure: new Error('no code') } }, () => {
         nextCalls += 1
         nextSawNoLog.push(readRows(hReq).length === 1)
         throw rejection
@@ -2504,16 +2512,8 @@ r = preExecute(harness, executorReadyMain, 'subagent_review', {})
 checkTrue('R54 subagent_review 执行者路线无后台参数 → 放行（路线判定仍在，后台闸门已删）', r.kind === 'allow')
 r = preExecute(harness, noneMain, 'subagent_fork', {})
 checkTrue('R55 subagent_fork 非执行者路线 → deny 且含「执行类委派未放行：subagent_fork」', r.kind === 'deny' && String(r.reason).includes('执行类委派未放行：subagent_fork'))
-r = preExecute(harness, noneMain, 'workflow', {})
-checkTrue('R56 workflow 非执行者路线 → deny 且含「执行类委派未放行：workflow」', r.kind === 'deny' && String(r.reason).includes('执行类委派未放行：workflow'))
-r = preExecute(harness, noneMain, 'ralph', {})
-checkTrue('R57 ralph 非执行者路线 → deny 且含「执行类委派未放行：ralph」', r.kind === 'deny' && String(r.reason).includes('执行类委派未放行：ralph'))
 r = preExecute(harness, executorReadyMain, 'subagent_fork', {})
 checkTrue('R58 subagent_fork 执行者路线放行 → allow', r.kind === 'allow')
-r = preExecute(harness, executorReadyMain, 'workflow', {})
-checkTrue('R59 workflow 执行者路线放行 → allow', r.kind === 'allow')
-r = preExecute(harness, executorReadyMain, 'ralph', {})
-checkTrue('R60 ralph 执行者路线放行 → allow', r.kind === 'allow')
 // 共享安全语义（running deny / idle allow / 未驻留 allow）只经 agent 名称/路径引用表达：
 // 目标 ID 一律由 subagents.resolveName 解析（mock 让解析结果等于引用本身），running 判定仍走 agents 服务。
 r = await preExecute(harness, noneMain, 'send_message', { agent: 'session-x', message: 'hi' })
@@ -3696,7 +3696,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
 // 使用真实 registry schema 形状的 mock；只断言模型可见 assembly，不把隐藏误报为 runtime binding 安全隔离。
 // M12 独立协议期望：固定工具名不从被测 CORDIS_PRESENTATION_TOOLS 导出生成 fixture；导出相等另行断言。
 const MATRIX_CORDIS_TOOLS = ['cordis_inspect']
-// 创造模式合成 catalog 只保留当前唯一创造 skill dsh-doc（0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3、0.3.0-rc.4 与 0.3.0-rc.5 五版本路线）；旧三名不在当前集合，
+// 创造模式合成 catalog 只保留当前唯一创造 skill dsh-doc（0.4.0-rc.1 路线）；旧三名不在当前集合，
 // agent-experience 是普通项，不进入隐藏集合。
 const MATRIX_CREATIVE_SKILLS = ['dsh-doc']
 const MATRIX_ORDINARY_SKILLS = ['matrix-ordinary-skill', 'agent-experience']
@@ -3867,12 +3867,13 @@ for (const anchoredBootstrap of matrixAnchoredOptions) {
           const namesOk = gotNames.join('|') === expectedNames.join('|')
           const sectionsOk = gotSectionNames.join('|') === expectedSectionNames.join('|')
           const sdk = sectionText(assembled, 'tools:sdk')
+          const sdkBindingNames = sdkBindingNamesOf(sdk)
           const sdkCordisHits = MATRIX_CORDIS_TOOLS.filter((name) => sdk.includes(name))
           const sdkPresent = !anchored && mode !== 'native'
           const sdkOk = sdkPresent
             ? creativeMode
               ? sdkCordisHits.length === MATRIX_CORDIS_TOOLS.length && sdk.includes('read')
-              : sdkCordisHits.length === 0 && sdk.includes('read:') && sdk.includes('file_path') && sdk.includes('offset') && sdk.includes('limit')
+              : sdkCordisHits.length === 0 && sdkBindingNames.includes('read') && sdk.includes('file_path') && sdk.includes('offset') && sdk.includes('limit')
             : sdk === ''
           const cordisSection = sectionText(assembled, 'tool:cordis')
           const cordisSectionHits = MATRIX_CORDIS_TOOLS.filter((name) => cordisSection.includes(name))
@@ -3950,12 +3951,12 @@ const projectionSource = { tools: [{ name: 'read' }, { name: MATRIX_CORDIS_TOOLS
 const projectionCopy = projectAssemblyForPresentation(projectionSource, projectionSource.tools, { sdkText: 'read:' })
 checkTrue('projectAssemblyForPresentation 返回新 assembly 且不原地修改', projectionCopy !== projectionSource && projectionSource.tools.length === 2 && projectionSource.sections[0].name === 'tool:cordis' && projectionCopy.tools.length === 1 && projectionCopy.tools[0].name === 'read' && sectionText(projectionCopy, 'tool:cordis') === '' && sectionText(projectionCopy, 'tools:sdk') === 'read:')
 // C=1 创造 skill 面（换通道后）：预设 skill-filesystem 行的 config.bundledSkillDir
-// 按实际 DSH_PACKAGE_MANIFEST 版本检查官方包内 skills/：0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3、0.3.0-rc.4 与 0.3.0-rc.5 五版本均只有 dsh-doc（创造集合期望只有 dsh-doc）；且 bundledSkillDir 配 watch: false；旧键 customSkillDirs 已删（坏通道）。
+// 按实际 DSH_PACKAGE_MANIFEST 版本检查官方包内 skills/：0.4.0-rc.1 只有 dsh-doc（创造集合期望只有 dsh-doc）；且 bundledSkillDir 配 watch: false；旧键 customSkillDirs 已删（坏通道）。
 // 合成投影期望独立于物理 bundledSkillDir：单名 dsh-doc 参与 C0/C1 目录投影。
 const expectedCreativeSkills = MATRIX_CREATIVE_SKILLS.slice()
-// 路线前提：插件当前只支持 dsh 0.3.0-rc.1、0.3.0-rc.2、0.3.0-rc.3、0.3.0-rc.4 与 0.3.0-rc.5 五版本，故只保留这五个版本的物理根期望；未列版本和缺根不判为通过。
+// 路线前提：插件当前只支持 dsh 0.4.0-rc.1，故只保留该版本的物理根期望；未列版本和缺根不判为通过。
 const physicalCreativeSkillsByVersion = {
-  '0.3.0-rc.1': ['dsh-doc'], '0.3.0-rc.2': ['dsh-doc'], '0.3.0-rc.3': ['dsh-doc'], '0.3.0-rc.4': ['dsh-doc'], '0.3.0-rc.5': ['dsh-doc'],
+  '0.4.0-rc.1': ['dsh-doc'],
 }
 const hostManifestVersion = (() => {
   if (typeof DSH_PACKAGE_MANIFEST !== 'string' || !existsSync(DSH_PACKAGE_MANIFEST)) return undefined
@@ -4580,12 +4581,12 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
 // 全 volatile（12 项 extra-plan + 1 项装载期宿主行）、1 项装载期宿主行写链（声明行 plugins 整体重述）、
 // 声明行与生成产物一致性。
 {
-  // ① isolate：四组名单 ⊇ {subagentModelSelection, toolResultPruner, planMode, workflowEngine} 且值全 true。
-  const requiredIsolate = ['subagentModelSelection', 'toolResultPruner', 'planMode', 'workflowEngine']
+  // ① isolate：各组名单并集 ⊇ {subagentModelSelection, toolResultPruner, planMode} 且值全 true。
+  const requiredIsolate = ['subagentModelSelection', 'toolResultPruner', 'planMode']
   const isolateGroups = all.filter((row) => row.group === true)
   const isolateEntries = isolateGroups.flatMap((row) => Object.entries(row.isolate ?? {}).map(([name, value]) => ({ group: row.id, name, value })))
   const isolateNames = new Set(isolateEntries.map(({ name }) => name))
-  checkTrue('T9-3f 预设四组 isolate 名单 ⊇ {subagentModelSelection, toolResultPruner, planMode, workflowEngine}', requiredIsolate.every((name) => isolateNames.has(name)))
+  checkTrue('T9-3f 预设各组 isolate 名单并集 ⊇ {subagentModelSelection, toolResultPruner, planMode}', requiredIsolate.every((name) => isolateNames.has(name)))
   check('T9-3g 各组 isolate 项均严格为 true', isolateEntries.filter(({ value }) => value !== true), [])
   const delegationRow = all.find((row) => row.id === 'delegation')
   const compactionRow = all.find((row) => row.id === 'compaction')
@@ -4593,7 +4594,6 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
   const extraPlanGroupRow = all.find((row) => row.id === 'extra-plan-group')
   checkTrue('T9-3h 四组带 isolate 且覆盖必要项',
     delegationRow?.isolate?.subagentModelSelection === true &&
-    delegationRow?.isolate?.workflowEngine === true &&
     planningRow?.isolate?.planMode === true &&
     compactionRow?.isolate?.toolResultPruner === true &&
     extraPlanGroupRow?.isolate !== undefined && extraPlanGroupRow.isolate !== null && Object.keys(extraPlanGroupRow.isolate).length > 0)

@@ -7,15 +7,17 @@
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, renameSync, unlinkSync, lstatSync, rmdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
-import { createPathContext } from '../../lib/path-policy.js'
+import { createPathContext, resolveWorkspacePath } from '../../lib/path-policy.js'
+import { pathContextFor } from '../../lib/host/paths.js'
+import { additionalWorkspaceRootsOf } from '../../lib/host/workspace-roots.js'
 import { renderProbeMarkdown } from '../../lib/save-contract.js'
 // save_plan 新契约：spec 规范化/渲染/锚点反查/源核实均为公开实现，夹具按真实执行口径复用而不复制实现。
 import { normalizeSpec as normalizeG3Spec } from '../../lib/save-plan-spec.js'
 import { parseAnchorRange, parseLocation, pathKey } from '../../lib/save-plan-shared-checks.js'
 import { renderPlanMarkdown as renderG3PlanMarkdown, renderChecklistMarkdown as renderG3ChecklistMarkdown } from '../../lib/save-plan-render.js'
-import { createSourceEntryResolver as createG3SourceResolver, anchorLookupPoint as lookupG3Anchor, isProbeEvidenceReport, verifyPlanSources as verifyG3PlanSources, verifyProbeEvidenceRef } from '../../lib/save-source-verification.js'
+import { createSourceEntryResolver as createG3SourceResolver, anchorLookupPoint as lookupG3Anchor, isProbeEvidenceReport, pathContextOf, verifyPlanSources as verifyG3PlanSources, verifyProbeEvidenceRef } from '../../lib/save-source-verification.js'
 import { parseTaskDocument as parseG3TaskDocument } from '../../lib/save-plan-markdown-parser.js'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative as pathRelative } from 'node:path'
 
 const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
 import { registerHostDeps } from '../_shared/host-deps.mjs'
@@ -100,6 +102,182 @@ const PERSISTENCE_PATH = fileURLToPath(new URL('../../lib/save-persistence.js', 
 const { atomicCommit: atomicCommitRaw, atomicReplace: atomicReplaceRaw } = await import(pathToFileURL(PERSISTENCE_PATH).href)
 const { createPlanDraftToolFactories } = await import('../../lib/plan-draft-tool.js')
 function pathContextForDir(dir) { return createPathContext({ workspaceRoot: dir }) }
+// ── G4 多目录最小档回归：额外根选根、相对锚定、前缀拒绝、重叠剔除、租约释放、失败降级 ──
+// 定义在夹具工具旁，调用放在汇总前：此时 pass/fail/output 与各夹具均已就绪；既有单根用例与断言不变。
+async function runMultiRootMinimalCases() {
+  const captureError = (fn) => { try { fn(); return null } catch (error) { return error } }
+  const realDir = (label) => realpathSync(makeWTemp(label))
+  const mainRoot = realDir('g4-multidir-main')
+  const extraRoot = realDir('g4-multidir-extra')
+  const mainSibling = realDir('g4-multidir-main-sibling')
+  const extraSibling = realDir('g4-multidir-extra-sibling')
+  const deepRoot = join(extraRoot, 'deep')
+  mkdirSync(deepRoot, { recursive: true })
+
+  // 一、额外根内绝对路径被 resolveWorkspacePath 接受并取该根（root/relativePath 正确）；主 W 内仍取主 W；多额外根取最长前缀。
+  const context = createPathContext({ workspaceRoot: mainRoot, additionalWorkspaceRoots: [extraRoot] })
+  const inExtra = resolveWorkspacePath(context, join(extraRoot, 'reports', 'a.md'))
+  check('G4 额外根内绝对路径取该额外根', [inExtra.kind, inExtra.root, inExtra.relativePath, inExtra.path], ['workspace', extraRoot, join('reports', 'a.md'), join(extraRoot, 'reports', 'a.md')])
+  const inMain = resolveWorkspacePath(context, join(mainRoot, 'notes', 'b.md'))
+  check('G4 主 W 内绝对路径仍取主 W', [inMain.kind, inMain.root, inMain.relativePath], ['workspace', mainRoot, join('notes', 'b.md')])
+  const nestedContext = createPathContext({ workspaceRoot: mainRoot, additionalWorkspaceRoots: [extraRoot, deepRoot] })
+  const inDeep = resolveWorkspacePath(nestedContext, join(deepRoot, 'leaf.md'))
+  check('G4 多个额外根时绝对路径取最长前缀根', [inDeep.root, inDeep.relativePath], [deepRoot, 'leaf.md'])
+  const inOuter = resolveWorkspacePath(nestedContext, join(extraRoot, 'top.md'))
+  check('G4 额外根外层文件仍取外层额外根', [inOuter.root, inOuter.relativePath], [extraRoot, 'top.md'])
+
+  // 二、相对路径仍只锚主 W；相对穿越到额外根同样越界。
+  const relativeTarget = resolveWorkspacePath(context, 'drafts/note.md')
+  check('G4 相对路径仍锚主 W', [relativeTarget.root, relativeTarget.path, relativeTarget.relativePath], [mainRoot, join(mainRoot, 'drafts', 'note.md'), join('drafts', 'note.md')])
+  const relativeEscape = captureError(() => resolveWorkspacePath(context, pathRelative(mainRoot, join(extraRoot, 'via-relative.md'))))
+  checkTrue('G4 相对路径穿越到额外根仍被拒 ROOT_ESCAPE', relativeEscape?.code === 'ROOT_ESCAPE')
+
+  // 三、前缀相似兄弟目录：主 W 与额外根各自的后缀兄弟目录都不被授权。
+  const mainSiblingError = captureError(() => resolveWorkspacePath(context, join(mainSibling, 'leak.md')))
+  checkTrue('G4 主 W 前缀相似兄弟目录被拒 ROOT_ESCAPE', mainSiblingError?.code === 'ROOT_ESCAPE' && mainSiblingError.message.includes('[path-policy:ROOT_ESCAPE]'))
+  const extraSiblingError = captureError(() => resolveWorkspacePath(context, join(extraSibling, 'leak.md')))
+  checkTrue('G4 额外根前缀相似兄弟目录被拒 ROOT_ESCAPE', extraSiblingError?.code === 'ROOT_ESCAPE' && extraSiblingError.message.includes('[path-policy:ROOT_ESCAPE]'))
+
+  // 四、pathContextFor：与 H（hostDataRoot）/installRoot 重叠的额外根被剔除；被剔除者不参与 installRoot 能力推导。
+  const hostHome = realDir('g4-multidir-host-home')
+  const installRoot = realDir('g4-multidir-install-root')
+  const hostChild = join(hostHome, 'inside-host-data')
+  const installChild = join(installRoot, 'node_modules')
+  mkdirSync(hostChild, { recursive: true })
+  mkdirSync(installChild, { recursive: true })
+  const hostCtx = { get(key) { return key === 'profileContext' ? { home: hostHome, installAnchor: join(installRoot, 'package.json') } : undefined } }
+  const isolatedHomeBefore = process.env.DSH_HOME
+  let hostPathContext = null
+  try {
+    process.env.DSH_HOME = hostHome
+    hostPathContext = pathContextFor(hostCtx, mainRoot, [extraRoot, hostHome, hostChild, installRoot, installChild])
+  } finally {
+    process.env.DSH_HOME = isolatedHomeBefore
+  }
+  checkTrue('G4 pathContextFor 生成含额外根的上下文', hostPathContext !== null && hostPathContext.workspaceRoot === mainRoot && hostPathContext.hostDataRoot === hostHome)
+  check('G4 与 H/installRoot 重叠的额外根被剔除', hostPathContext?.additionalWorkspaceRoots, [extraRoot])
+  checkTrue('G4 剔除重叠额外根后 installRoot 只读能力仍登记', hostPathContext?.hostCapabilities?.installRoot?.path === installRoot && hostPathContext.hostCapabilities.installRoot.access === 'read')
+  const keptTarget = resolveWorkspacePath(hostPathContext, join(extraRoot, 'kept.md'))
+  check('G4 剔除后未重叠的额外根仍可绝对取根', [keptTarget.root, keptTarget.relativePath], [extraRoot, 'kept.md'])
+  const hostOverlapError = captureError(() => resolveWorkspacePath(hostPathContext, join(hostChild, 'leak.md')))
+  checkTrue('G4 被剔除的 H 重叠根不再授权（ROOT_ESCAPE）', hostOverlapError?.code === 'ROOT_ESCAPE')
+  const installOverlapError = captureError(() => resolveWorkspacePath(hostPathContext, join(installChild, 'leak.md')))
+  checkTrue('G4 被剔除的 installRoot 重叠根不再授权（ROOT_ESCAPE）', installOverlapError?.code === 'ROOT_ESCAPE')
+
+  // 五、observeSession 成功路径：租约恰释放一次（Symbol.dispose 优先，不重复调用 dispose），返回冻结纯字符串数组。
+  const releaseCounts = { observed: 0, symbols: 0, disposals: 0 }
+  const visibleLease = {
+    data: { getState(key) { return key === 'environment' ? { meta: {}, value: { id: 'env-visible' } } : undefined } },
+    [Symbol.dispose]() { releaseCounts.symbols += 1 },
+    dispose() { releaseCounts.disposals += 1 },
+  }
+  const visibleHost = {
+    get(key) {
+      if (key === 'sessionQuery') return { observeSession: async () => { releaseCounts.observed += 1; return visibleLease } }
+      if (key === 'workspaceRegistry') return { environments: new Map([['env-visible', { resources: [{ path: mainRoot }, { path: 'relative-ignored' }, { path: extraRoot }, { path: deepRoot }, { path: 42 }] }]]) }
+      return undefined
+    },
+  }
+  const hostRoots = await additionalWorkspaceRootsOf(visibleHost, 'g4-session', { cwd: mainRoot })
+  check('G4 observeSession 返回可用额外根（过滤主 W/相对/非字符串/子目录）', hostRoots, [extraRoot])
+  check('G4 observeSession lease 恰释放一次且优先 Symbol.dispose', [releaseCounts.observed, releaseCounts.symbols, releaseCounts.disposals], [1, 1, 0])
+  checkTrue('G4 额外根结果为冻结的纯字符串数组', Object.isFrozen(hostRoots) && hostRoots.every((root) => typeof root === 'string'))
+
+  // 保存/草稿工具额外根接线加固：pathContextOf 合并结果须与三参 pathContextFor 同口径；exec helper 先取候选根再经 pathContextFor 剔除 W/H/installRoot 重叠根。
+  const overlapExec = { agent: { session: { header: { id: 'g4-exec-session', cwd: mainRoot } } } }
+  try {
+    process.env.DSH_HOME = hostHome
+    const mergedContext = pathContextOf(mainRoot, () => pathContextFor(hostCtx, mainRoot), hostPathContext.additionalWorkspaceRoots)
+    const directContext = pathContextFor(hostCtx, mainRoot, [extraRoot, hostHome, hostChild, installRoot, installChild])
+    const contextFields = (value) => [value?.workspaceRoot, value?.hostDataRoot, value?.additionalWorkspaceRoots, value?.hostCapabilities?.installRoot?.path, value?.hostCapabilities?.installRoot?.access]
+    check('G4 pathContextOf 合并额外根与三参 pathContextFor 同口径', [contextFields(mergedContext), contextFields(directContext)], [[mainRoot, hostHome, [extraRoot], installRoot, 'read'], [mainRoot, hostHome, [extraRoot], installRoot, 'read']])
+    check('G4 pathContextOf 合并后只保留未重叠的 extraRoot', mergedContext?.additionalWorkspaceRoots, [extraRoot])
+    const overlapLease = {
+      data: { getState(key) { return key === 'environment' ? { meta: {}, value: { id: 'env-overlap' } } : undefined } },
+      [Symbol.dispose]() {},
+    }
+    const overlapHost = {
+      get(key) {
+        if (key === 'profileContext') return { home: hostHome, installAnchor: join(installRoot, 'package.json') }
+        if (key === 'sessionQuery') return { observeSession: async () => overlapLease }
+        if (key === 'workspaceRegistry') return { environments: new Map([['env-overlap', { resources: [{ path: extraRoot }, { path: hostHome }, { path: installRoot }] }]]) }
+        return undefined
+      },
+    }
+    const overlapRawRoots = await additionalWorkspaceRootsOf(overlapHost, 'g4-exec-session', { cwd: mainRoot })
+    const overlapExecRoots = await plugin.additionalWorkspaceRootsForExec(overlapHost, overlapExec)
+    check('G4 exec 额外根上游候选含 extraRoot 与 H/installRoot 重叠根', overlapRawRoots, [extraRoot, hostHome, installRoot])
+    check('G4 additionalWorkspaceRootsForExec 经 pathContextFor 剔除 H/installRoot 重叠根只留 extraRoot', overlapExecRoots, [extraRoot])
+  } finally {
+    process.env.DSH_HOME = isolatedHomeBefore
+  }
+
+  // cwd='' 且无 profileContext/DSH_HOME 等 host facts：候选根虽可取到，pathContextFor 返回 null，helper 按 fail-closed 返回 [] 且不抛错。
+  const noFactsHost = {
+    get(key) {
+      if (key === 'sessionQuery') return { observeSession: async () => ({ data: { getState(key) { return key === 'environment' ? { meta: {}, value: { id: 'env-nofacts' } } : undefined } }, [Symbol.dispose]() {} }) }
+      if (key === 'workspaceRegistry') return { environments: new Map([['env-nofacts', { resources: [{ path: extraRoot }, { path: hostHome }, { path: installRoot }] }]]) }
+      return undefined
+    },
+  }
+  let noFactsRawRoots = null
+  let noFactsExecRoots = null
+  let noFactsError = null
+  try {
+    delete process.env.DSH_HOME
+    noFactsRawRoots = await additionalWorkspaceRootsOf(noFactsHost, 'g4-exec-nofacts', { cwd: '' })
+    noFactsExecRoots = await plugin.additionalWorkspaceRootsForExec(noFactsHost, { agent: { session: { header: { id: 'g4-exec-nofacts', cwd: '' } } } })
+  } catch (error) {
+    noFactsError = String(error?.message ?? error)
+  } finally {
+    process.env.DSH_HOME = isolatedHomeBefore
+  }
+  check('G4 exec 额外根 cwd 为空且无 host facts 时返回 [] 不抛错', [noFactsRawRoots?.length, noFactsError, noFactsExecRoots], [3, null, []])
+
+  // 六、服务缺失/抛错：一律降级 [] 且不抛错；已取得租约仍在 finally 释放且只释放一次。
+  const settle = async (run) => {
+    try { return { threw: false, value: await run() } } catch (error) { return { threw: true, value: error } }
+  }
+  const degraded = (outcome) => outcome.threw === false && Array.isArray(outcome.value) && outcome.value.length === 0
+  const registryOk = { environments: new Map([['env-visible', { resources: [{ path: extraRoot }] }]]) }
+  const entryOk = { meta: {}, value: { id: 'env-visible' } }
+  const degradedCases = [
+    ['host 缺失', undefined],
+    ['host.get 抛错', { get() { throw new Error('inject: host.get failed') } }],
+    ['sessionQuery 服务缺失', { get(key) { return key === 'workspaceRegistry' ? registryOk : undefined } }],
+    ['sessionQuery.observeSession 缺失', { get(key) { return key === 'sessionQuery' ? {} : key === 'workspaceRegistry' ? registryOk : undefined } }],
+    ['observeSession 同步抛错', { get(key) { return key === 'sessionQuery' ? { observeSession() { throw new Error('inject: observe sync failed') } } : key === 'workspaceRegistry' ? registryOk : undefined } }],
+    ['observeSession 异步拒绝', { get(key) { return key === 'sessionQuery' ? { observeSession: async () => { throw new Error('inject: observe rejected') } } : key === 'workspaceRegistry' ? registryOk : undefined } }],
+    ['workspaceRegistry 服务缺失', { get(key) { return key === 'sessionQuery' ? { observeSession: async () => { throw new Error('inject: must not observe without registry') } } : undefined } }],
+    ['workspaceRegistry.environments 缺失', { get(key) { return key === 'sessionQuery' ? { observeSession: async () => { throw new Error('inject: must not observe without environments') } } : key === 'workspaceRegistry' ? {} : undefined } }],
+    ['observeSession 返回空租约', { get(key) { return key === 'sessionQuery' ? { observeSession: async () => null } : key === 'workspaceRegistry' ? registryOk : undefined } }],
+  ]
+  for (const [name, host] of degradedCases) {
+    const outcome = await settle(() => additionalWorkspaceRootsOf(host, 'g4-session', { cwd: mainRoot }))
+    checkTrue('G4 降级 ' + name + '：返回 [] 且不抛错', degraded(outcome))
+  }
+  const leaseFailure = async (name, getState, registry) => {
+    const counts = { observed: 0, symbols: 0, disposals: 0 }
+    const lease = {
+      data: { getState },
+      [Symbol.dispose]() { counts.symbols += 1 },
+      dispose() { counts.disposals += 1 },
+    }
+    const host = {
+      get(key) {
+        if (key === 'sessionQuery') return { observeSession: async () => { counts.observed += 1; return lease } }
+        if (key === 'workspaceRegistry') return registry
+        return undefined
+      },
+    }
+    const outcome = await settle(() => additionalWorkspaceRootsOf(host, 'g4-session', { cwd: mainRoot }))
+    checkTrue('G4 降级 ' + name + '：返回 []、不抛错且租约释放恰一次', degraded(outcome) && counts.observed === 1 && counts.symbols === 1 && counts.disposals === 0)
+  }
+  await leaseFailure('投影 getState 抛错', () => { throw new Error('inject: getState failed') }, registryOk)
+  await leaseFailure('环境投影 meta.error', () => ({ meta: { error: new Error('inject: projection degraded') }, value: { id: 'env-visible' } }), registryOk)
+  await leaseFailure('environments.get 抛错', () => entryOk, { environments: { get() { throw new Error('inject: environments.get failed') } } })
+  await leaseFailure('环境 id 缺失', () => ({ meta: {}, value: { id: '' } }), registryOk)
+}
 function atomicCommit(dir, base, files, fsOps, policyOptions = {}) { return atomicCommitRaw(dir, base, files, fsOps, { ...policyOptions, pathContext: pathContextForDir(dir), purpose: policyOptions.purpose || 'save-artifacts' }) }
 
 let pass = 0
@@ -2799,6 +2977,7 @@ for (const scenario of ['success', 'second-rename', 'first-missing', 'postcheck'
   })
 }
 
+await runMultiRootMinimalCases()
 output.detail('证据范围：mock 注册与普通 Node atomicCommit 仅为本脚本夹具；真实 Host read-only save 及 OS shell/node 阻断均为 NOT-RUN，不计入 PASS。', { always: true })
 output.summary(pass, fail, skip > 0 ? { skip } : {})
 process.exitCode = fail === 0 ? 0 : 1

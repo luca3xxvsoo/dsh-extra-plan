@@ -951,7 +951,7 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
     },
   }
   const surfaceContext = {
-    get: (key) => key === 'remote.models' && typeof options.modelCatalog === 'function' ? {
+    get: (key) => key === 'remote:models' && typeof options.modelCatalog === 'function' ? {
       catalog: () => { modelCatalogCalls += 1; return options.modelCatalog() },
     } : undefined,
     locale: {

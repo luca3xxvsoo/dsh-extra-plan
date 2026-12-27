@@ -108,6 +108,7 @@ export const inject = ['systemPrompt']
 
 import { resolveHostPath, absoluteRoot } from './lib/path-policy.js'
 import { profileFacts, pathContextFor, installAnchorOf } from './lib/host/paths.js'
+import { additionalWorkspaceRootsOf } from './lib/host/workspace-roots.js'
 import { SERVICES, serviceGetUncaught, userQuestionsOf } from './lib/host/services.js'
 import { targetAgentPresetOf } from './lib/host/agent-identity.js'
 import { dispatchNoticeBusOf } from './lib/host/dispatch-notice-bus.js'
@@ -179,9 +180,10 @@ export const Config = toHostSchema(F.objectOf({
 // tool-call 参数严格 JSON.parse，失败抛 LlmError('Tool call "<name>": <原因>\n\nReceived arguments:\n<参数原文>',
 // 'INVALID_TOOL_ARGUMENTS')；MALFORMED_RESPONSE 只剩协议违规，不再表示工具参数不可解析。该码在宿主
 // 默认重试码集（DEFAULT_RETRYABLE_CODES）内，llm-retry 先按退避重采样；仍失败则到
-// agent/request-error waterfall，若无人返回 {kind:'retry'}，本轮整体终止。参数非法时工具 execute
-// 根本不会被调用（解析发生在宿主流层），修复只能落在 request-error 兜底、不能落在 save_probe
-// 工具内；失败回合工具未执行、无副作用，重试一次是安全的。
+// agent/request-finish waterfall（每个请求尝试结束都会触发，含成功尝试）：监听器先判 payload.reason.kind，
+// 成功等非失败尝试直接 return next()，只有 reason.kind 为 'error' 或 'aborted' 才算失败；若无人返回
+// {kind:'retry'}，本轮整体终止。参数非法时工具 execute 根本不会被调用（解析发生在宿主流层），修复只能
+// 落在 request-finish 的失败兜底、不能落在 save_probe 工具内；失败回合工具未执行、无副作用，重试一次是安全的。
 // malformedRecovery 为模块级函数（须被导出供回归冒烟直呼，apply 闭包函数无法导出）；
 // per-session 重试账本 malformedRetried 按 sessionId 分桶（本插件每个会话各持一份 apply
 // 实例，模块级 Map + sessionId 键在「模块共享/每会话独立」两种装载模型下语义一致），
@@ -230,7 +232,9 @@ function malformedRecovery(payload) {
     }
     set.add(key)
     // 坐标防御：v4 行准入要求 developer/message 自带 ≥1 的 turn/step 且宿主 append 不补坐标，
-    // 而 request-error 的 payload 在个别场景可能缺坐标或非正整数——此时跳过注入，但仍返回
+    // 而 request-finish 的 payload 形状为 { agent, turn, step, attemptId, config, reason, usage?, startTime, endTime,
+    // retryPolicy, signal }：失败信息在 reason.failure、provider 在 config.provider；个别场景 turn/step 可能
+    // 缺坐标或非正整数（防御性判定）——此时跳过注入，但仍返回
     // { kind: 'retry' }，使自愈主路径不因注入条件不满足而失效。
     if (Number.isInteger(payload.turn) && payload.turn >= 1 && Number.isInteger(payload.step) && payload.step >= 1) {
       try {
@@ -264,6 +268,21 @@ function sessionCwdOf(agent) {
   return header !== undefined && header !== null && typeof header.cwd === 'string' ? header.cwd : ''
 }
 
+// 保存类工具的额外工作区根：每次工具 execute 都按当前 exec 的会话身份现取，绝不在 apply 闭包缓存；
+// 会话/服务缺失或观察失败时 additionalWorkspaceRootsOf 自身降级为 []。
+// 取到候选根后再经 pathContextFor 同口径剔除与主 W（cwd）/ H（hostDataRoot）/ installRoot 重叠的根，
+// 只回传剔除后的额外工作区根；pathContextFor 返回 null（无可用 host facts）时按 fail-closed 返回 []。
+async function additionalWorkspaceRootsForExec(host, exec) {
+  const agent = toolExecutionOf(exec).agentRef
+  const session = agent !== undefined && agent !== null ? agent.session : undefined
+  const header = session !== undefined && session !== null ? session.header : undefined
+  const sessionId = header !== undefined && header !== null ? header.id : undefined
+  const cwd = header !== undefined && header !== null && typeof header.cwd === 'string' ? header.cwd : ''
+  const roots = await additionalWorkspaceRootsOf(host, sessionId, { cwd })
+  const context = pathContextFor(host, cwd, roots)
+  return context === null ? [] : context.additionalWorkspaceRoots
+}
+
 // 派发通知所用的角色名：只按子代理会话头部的预设身份映射，未知或缺失一律回落通用称呼。
 function dispatchNoticeRoleOf(agent) {
   const session = agent !== undefined && agent !== null ? agent.session : undefined
@@ -284,7 +303,7 @@ const { prepareDiagnosticPath, appendDiagnostic, recordAgentError } = createRunt
   defaultDiagnosticFile: DEFAULT_DIAG_FILE,
 })
 
-export { PROBE_LIMITS, extractProbeEvidenceRefs, malformedRecovery, recordAgentError }
+export { PROBE_LIMITS, extractProbeEvidenceRefs, malformedRecovery, recordAgentError, additionalWorkspaceRootsForExec }
 
 export function apply(ctx, config) {
   const cfg = config !== null && typeof config === 'object' ? config : {}
@@ -314,6 +333,7 @@ export function apply(ctx, config) {
     atomicCommit,
     atomicReplace,
     getPathContext: (cwd) => pathContextFor(host, cwd),
+    getAdditionalWorkspaceRoots: (exec) => additionalWorkspaceRootsForExec(host, exec),
   })
   // edit_plan_draft（草稿修复工具）与 save_plan 并列接线：草稿工厂独立实例，不塞进 save 工厂内部。
   const { defineEditPlanDraft } = createPlanDraftToolFactories({
@@ -321,6 +341,7 @@ export function apply(ctx, config) {
     atomicCommit,
     atomicReplace,
     getPathContext: (cwd) => pathContextFor(host, cwd),
+    getAdditionalWorkspaceRoots: (exec) => additionalWorkspaceRootsForExec(host, exec),
   })
   // ── 配置热读：12 项设置在消费点现场取值 ──────
   // 设置页改 YAML 后同会话即时生效（无需重启）；取值经 mtime+size 变更检测缓存，
@@ -1284,15 +1305,20 @@ export function apply(ctx, config) {
     }
   }
 
-  host.on('agent/request-error', async (payload, next) => {
+  host.on('agent/request-finish', async (payload, next) => {
+    const reason = payload !== undefined && payload !== null ? payload.reason : undefined
+    // 每个请求尝试结束都会触发本 waterfall（含成功尝试）：只处理 error/aborted，其余原因只调用一次 next() 透传。
+    if (reason === undefined || reason === null || (reason.kind !== 'error' && reason.kind !== 'aborted')) return next()
+    // 归一化回旧的失败 payload 形状，供 recordRequestError/malformedRecovery 原样读取 failure 与 provider。
+    const failurePayload = { ...payload, failure: reason.failure, provider: payload.config?.provider }
     let action
     try {
       action = await next()
     } finally {
-      recordRequestError(payload)
+      recordRequestError(failurePayload)
     }
     if (action !== undefined && action !== null && action.kind === 'retry') return action
-    return malformedRecovery(payload) ?? action
+    return malformedRecovery(failurePayload) ?? action
   })
 
   // 2.6) 回合错误取证（agent/error 为 emit、同步回调）：宿主不把回合级错误写
@@ -1389,15 +1415,20 @@ export function apply(ctx, config) {
       // F/native 随后只返回 bootstrap shell(s)+read，不能为被剥离的完整 SDK 预热。
       if (!anchoredFirst && hasSection(result.sections, SDK_SECTION_NAME)) {
         let language = 'typescript'
+        let ptcRuntime
         try {
           // ptcRuntime 服务由 @deepseek-ai/dsh-ptc-runtime-node 提供（宿主 patch 行 id: ptc-runtime）。
-          const runtime = serviceGetUncaught(host, SERVICES.ptcRuntime)
-          if (runtime !== undefined && runtime !== null && typeof runtime.language === 'string') language = runtime.language
+          ptcRuntime = serviceGetUncaught(host, SERVICES.ptcRuntime)
+          if (ptcRuntime !== undefined && ptcRuntime !== null && typeof ptcRuntime.language === 'string') language = ptcRuntime.language
         } catch (error) { /* 缺少 ptcRuntime 时按测试/兼容默认使用 TypeScript renderer */ }
         try {
           const effectiveSchemas = toolSdkSchemasOf(agent) ?? schemas
-          const rendererInput = sdkSchemasForRendering(effectiveSchemas)
-          const renderer = await resolveToolsSdkRenderer(language, installAnchorOf(host))
+          const installAnchor = installAnchorOf(host)
+          // 0.4 宿主 renderSdk 口径：programFormat 取 runtime.programFormat（缺省 function-body，Node 为 scoped-repl）；
+          // runtime.sandboxMode 已定义时对模型可见 schema 做与宿主同源的 confine 投影，缓存键含绑定后的 renderer 身份。
+          const programFormat = ptcRuntime !== undefined && ptcRuntime !== null && typeof ptcRuntime.programFormat === 'string' && ptcRuntime.programFormat !== '' ? ptcRuntime.programFormat : 'function-body'
+          const rendererInput = sdkSchemasForRendering(effectiveSchemas, ptcRuntime, installAnchor)
+          const renderer = await resolveToolsSdkRenderer(language, installAnchor, programFormat)
           sdkText = await sdkTextCache.getOrCreate(agent, rendererInput, language, renderer)
         } catch (error) {
           console.warn('extra-plan: filtered tools:sdk render failed (' + (error instanceof Error ? error.message : String(error)) + ')')

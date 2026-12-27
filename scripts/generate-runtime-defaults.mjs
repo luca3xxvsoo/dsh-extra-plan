@@ -212,7 +212,7 @@ function quoteYamlSingle(value) {
 
 function assertDefinition(definition, label) {
   // delegation 组固定子行数：作者源增删子行时只改这一处。
-  const EXPECTED_DELEGATION_CHILD_ROWS = 7
+  const EXPECTED_DELEGATION_CHILD_ROWS = 5
   if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) throw new Error(label + ' definition 不是对象')
   if (definition.id !== PRESET_ID) throw new Error(label + ' id 必须为 ' + PRESET_ID)
   if (typeof definition.name !== 'string' || definition.name === '') throw new Error(label + ' 缺少 name')

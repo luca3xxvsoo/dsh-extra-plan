@@ -789,10 +789,8 @@ function ptcSdkOfSystemMessage(message) {
   if (section === undefined || !Number.isInteger(section.contentIndex)) return null
   const block = Array.isArray(message.content) ? message.content[section.contentIndex] : undefined
   const text = typeof block?.text === 'string' ? block.text : ''
-  const start = text.indexOf('interface ToolArgsMap {')
-  const end = start < 0 ? -1 : text.indexOf('interface ToolOutputMap {', start)
-  const argsBlock = start < 0 ? '' : (end < 0 ? text.slice(start) : text.slice(start, end))
-  const names = [...argsBlock.matchAll(/^ {2}([A-Za-z_$][A-Za-z0-9_$]*)[?]?: /gm)].map((match) => match[1])
+  const names = [...text.matchAll(/^(?:tools\.([A-Za-z_$][A-Za-z0-9_$]*)|tools\[("(?:[^"\\]|\\.)*")\]): \(args: /gm)]
+    .map((match) => match[1] ?? JSON.parse(match[2]))
   return { textLength: text.length, hash: ptcHashText(text), names }
 }
 function ptcDurableSystemEvents(events) {

@@ -51,7 +51,7 @@ const ENV_BRACKET_RE = /process\.env\s*\[/g
 const HOST_IDENTIFIER_RE = /(?<![\w$.])(dshHomePath|dshDataRoot)\b/g
 // pathContext 对象构造按对象键记事实。
 const PATH_CONTEXT_LITERAL_RE = /(?<![\w$.])pathContext\s*[=:]\s*\{/g
-const PATH_CONTEXT_KEYS = ['workspaceRoot', 'hostDataRoot', 'hostCapabilities']
+const PATH_CONTEXT_KEYS = ['workspaceRoot', 'hostDataRoot', 'hostCapabilities', 'additionalWorkspaceRoots']
 
 // 在剥码文本上按嵌套分隔到达首实参末尾；未闭合不作为授权形态。
 function firstArgRange(code, start) {
@@ -196,6 +196,7 @@ const BASELINE = {
     // createRequire 白名单：标识符出现次数（import 声明 1 处 + 调用 1 处 = 2）。
     whitelist: {
       'lib/preset-yaml.js': 2,
+      'lib/assembly-presentation.js': 2,
     },
   },
   R3: {
@@ -239,7 +240,7 @@ const BASELINE = {
     excludedHooks: [
       'agent/created',
       'agent/pre-step',
-      'agent/request-error',
+      'agent/request-finish',
       'agent/disposed',
       'agent/request',
       'agent/inbox/claimed',
@@ -317,6 +318,7 @@ const BASELINE = {
       'lib/host/prune-state.js': ['pruneStateOf'],
       'lib/host/scope-registry.js': ['registerScope', 'rawScopeOf', 'rootTokenOf', 'rootOfToken'],
       'lib/host/dispatch-notice-bus.js': ['dispatchNoticeBusOf'],
+      'lib/host/workspace-roots.js': ['additionalWorkspaceRootsOf'],
     },
     imports: {
       'lib/agent-runtime.js': ['lib/host/tools.js:toolSchemas', 'lib/host/tools.js:toolsServiceOf', 'lib/host/port.js:scopedPortOf'],
@@ -332,7 +334,7 @@ const BASELINE = {
       'lib/settings.js': ['lib/host/paths.js:settingsPathContext', 'lib/host/services.js:SERVICES', 'lib/host/services.js:appReadyOf', 'lib/host/services.js:serviceGet', 'lib/host/plugin-mount.js:bindPresentationPolicy', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/port.js:createHostPort', 'lib/host/prune-state.js:pruneStateOf', 'lib/host/schema.js:F', 'lib/host/schema.js:fieldOf', 'lib/host/schema.js:toHostSchema'],
       'lib/shell-mutation.js': ['lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf'],
       'lib/usage-ledger.js': ['lib/host/usage-log.js:SESSION_LOG_FILE_NAME', 'lib/host/usage-log.js:SESSION_LOG_VERSION', 'lib/host/usage-log.js:USAGE_TOKEN_KEYS', 'lib/host/usage-log.js:emptySessionIdentityOf', 'lib/host/usage-log.js:firstFrameRangeWithin', 'lib/host/usage-log.js:firstFrameSessionOf', 'lib/host/usage-log.js:logLinesOf', 'lib/host/usage-log.js:parseSessionLogText', 'lib/host/usage-log.js:usageErrorLineOf'],
-      'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf', 'lib/host/tool-subset.js:createToolSubset', 'lib/host/tools.js:includeRegistry', 'lib/host/agent-identity.js:targetAgentPresetOf', 'lib/host/services.js:userQuestionsOf', 'lib/host/port.js:onCommittedStepEnd', 'lib/host/dispatch-notice-bus.js:dispatchNoticeBusOf', 'lib/host/session-events.js:hasAdmittedHumanMessage'],
+      'index.js': ['lib/host/llm-message.js:developerMessageOf', 'lib/host/paths.js:installAnchorOf', 'lib/host/paths.js:pathContextFor', 'lib/host/paths.js:profileFacts', 'lib/host/port.js:createHostPort', 'lib/host/schema.js:F', 'lib/host/schema.js:toHostSchema', 'lib/host/services.js:SERVICES', 'lib/host/services.js:serviceGetUncaught', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/tools.js:TOOLS_METHODS', 'lib/host/tools.js:hasToolsMethod', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf', 'lib/host/tool-subset.js:createToolSubset', 'lib/host/tools.js:includeRegistry', 'lib/host/agent-identity.js:targetAgentPresetOf', 'lib/host/services.js:userQuestionsOf', 'lib/host/port.js:onCommittedStepEnd', 'lib/host/dispatch-notice-bus.js:dispatchNoticeBusOf', 'lib/host/session-events.js:hasAdmittedHumanMessage', 'lib/host/workspace-roots.js:additionalWorkspaceRootsOf'],
       'lib/model-routing.js': ['lib/host/llm-message.js:userMessageOf'],
       'lib/preset-sync.js': ['lib/host/agent-preset.js:loadAgentPresetAdapter', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/services.js:SERVICES'],
       'lib/gate-state-notice.js': ['lib/host/llm-message.js:userMessageOf'],
@@ -1155,7 +1157,7 @@ function checkR9(scanned, baseline) {
       failures.push(failureOf('R9', entry.file, hit.line, 'fs 路径实参是' + (hit.argForm === 'literal' ? '字面量' : '当场构造表达式（computed）') + '：' + hit.method + '（路径必须来自授权函数产物或登记变量）', hit.text))
     }
     for (const hit of entry.pathContextHits) {
-      failures.push(failureOf('R9', entry.file, hit.line, 'pathContext 对象字面量构造：含 workspaceRoot／hostDataRoot／hostCapabilities 键的 pathContext 只能经 lib/host 的 pathContextFor( 取，不得当场构造', hit.text))
+      failures.push(failureOf('R9', entry.file, hit.line, 'pathContext 对象字面量构造：含 workspaceRoot／hostDataRoot／hostCapabilities／additionalWorkspaceRoots 键的 pathContext 只能经 lib/host 的 pathContextFor( 取，不得当场构造', hit.text))
     }
     const expected = callFacts[entry.file] === undefined ? [] : callFacts[entry.file]
     const drift = multisetDiff(entry.fsCalls.map((hit) => hit.method + '/' + hit.argForm), expected)
@@ -2039,7 +2041,7 @@ function formatDocBlock(baseline) {
   const internal = baseline.R7.internalOnlyFiles.map(code).join('、') || '无'
   lines.push('- R7 lib/host 导出封闭白名单（策略型 allowedExports ' + r7Count + ' 项 + internalOnlyFiles；观测型 imports）：内部独占＝' + internal + '，仅供宿主内使用；其他非 host 引用须满足登记。策略型字段只手工维护，--update 不回写。')
   lines.push('- R8 宿主事实旁路守卫（策略型 forbiddenSpecifiers／forbiddenIdentifiers／allowedEnvReads + 观测型 facts）：非 host 文件禁止 node:os 导入、禁止 DSH_ 前缀环境变量直读与宿主根标识符；允许清单只能人工改，`--update` 不回写策略型三字段；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检。')
-  lines.push('- R9 路径授权链守卫（策略型 fdPositionMethods／allowedPathArgs／allowedCallees + 观测型 callFacts）：fs 路径实参必须来自授权函数产物（member 形态或已登记 callee 的 call 形态）或登记变量（variable 形态），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法豁免；pathContext 不得以含 workspaceRoot/hostDataRoot/hostCapabilities 键的对象字面量构造；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检。')
+  lines.push('- R9 路径授权链守卫（策略型 fdPositionMethods／allowedPathArgs／allowedCallees + 观测型 callFacts）：fs 路径实参必须来自授权函数产物（member 形态或已登记 callee 的 call 形态）或登记变量（variable 形态），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法豁免；pathContext 不得以含 workspaceRoot/hostDataRoot/hostCapabilities/additionalWorkspaceRoots 键的对象字面量构造；' + code(HOST_SCOPE_PREFIX) + ' 前缀免检。')
   return lines
 }
 

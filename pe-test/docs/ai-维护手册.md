@@ -98,7 +98,7 @@
 挂载对齐仅检查 extra-plan 主预设的插件声明，不用宿主全局挂载、模型可见工具目录或子代理预设代替主预设。下列三类是**同时必须满足**的要求：
 
 1. **宿主标准包**：对应宿主只读安装根中 `dsh-web-app/presets/standard.patch.yml` 的实际插件包必须全部出现在主预设。按完整包名逐包比较启用规则：省略 `disabled` 与 `false` 均视为开启，继承结构组禁用规则，`!!js` 按原文比较、不执行。
-2. **本插件固定必挂包**：下表十个包不依赖宿主 `standard` 是否包含；两边都有时仍核对标准启用规则。这里的「本插件必挂」指 extra-plan 的功能和角色合同需要，不是包的发布归属。
+2. **本插件固定必挂包**：下表 9 个包不依赖宿主 `standard` 是否包含；两边都有时仍核对标准启用规则。这里的「本插件必挂」指 extra-plan 的功能和角色合同需要，不是包的发布归属。
 3. **设置选中的挂载包**：设置页「工具执行器」（`toolPresentationMode`）选择 Native 时必须有行 `tool-executor-native`、包 `@deepseek-ai/dsh-tool-registry-native`；选择 PTC 时必须有行 `tool-executor-ptc`、包 `@deepseek-ai/dsh-tool-registry-ptc`。按实际插件叶行计数，两种候选合计恰一行，且 id 和完整包名均对应所选值。两种都不挂、同时挂、同模式重复或错配均为失败，不能把候选允许集合当存在性检查。
 
 | 分类 | 完整包名 | 必挂理由与角色边界 |
@@ -107,14 +107,13 @@
 | 插件自身需要 | `@deepseek-ai/dsh-tool-cordis` | 提供只读 `cordis_inspect`；创造模式只控制可见性，不决定是否挂包。 |
 | 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-subagent-control` | 主会话保留 `send_message` 和 `list_agents`，独立 `list-agents` 子入口不作必挂。 |
 | 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-subagent` | 由主会话派遣各角色，四角色不承担派遣。 |
-| 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-workflow` | 主会话工作流工具入口。 |
-| 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-workflow-ptc` | 主会话工作流配套服务，并非设置页执行器模式的切换候选。 |
 | 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-ask-user` | 主会话向用户提问和确认。 |
 | 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-tool-todo` | 主会话维护待办。 |
+| 主会话有，四角色不挂整包 | `@deepseek-ai/dsh-progress-updates` | 主会话进度更新；无 config。 |
 | 主会话有，四角色按角色裁剪包内工具 | `@deepseek-ai/dsh-tool-fs` | 规划者、探查者、验收者保留读文件并关闭 `write`、`edit`；执行者保留写和编辑。 |
 | 主会话有，四角色按角色裁剪包内工具 | `@deepseek-ai/dsh-tool-web` | 主会话 `fetch:true`；四角色保留网页搜索且 `fetch:false`。 |
 
-- 其余主预设多挂包不得超出宿主标准、固定十包和设置候选的并集；仅在主预设出现不等于本插件固定必挂，`dsh-tool-ralph` 不在固定名单。若宿主标准与执行器互斥约束发生冲突，应报告失败，不擅自放宽任一条。
+- 其余主预设多挂包不得超出宿主标准、固定 9 包和设置候选的并集；仅在主预设出现不等于本插件固定必挂，`dsh-tool-ralph` 不在固定名单。若宿主标准与执行器互斥约束发生冲突，应报告失败，不擅自放宽任一条。
 - 挂载对齐命令只读生成主资产和生成设置默认值，不读实际 profile；隔离回归通过生产投影分别取证 Native 和 PTC。四角色的整包禁挂、包内工具裁剪及运行时权限由角色完整性与宿主回归核查，不从主预设的包列表推导权限。
 - 无显式宿主根直接运行为 `SKIP`、退出 0；有根但无有效 `standard` 为 `INCOMPLETE`、退出非零，一键归部分执行；基准可用后的实际不一致为 `FAIL`、退出非零。
 - **变更纪律：固定名单与设置挂载规则是用户确认的硬性合同，不是示例。** 增删包、改分类、将必挂降为仅允许或改执行器互斥规则，必须先取得用户明确确认，再同步脚本、独立回归期望和本节。不得因宿主版本清单变化、开关显隐、已有测试通过、从主子预设自动取差集或重构而自行改名单。
@@ -140,14 +139,14 @@
 3. 自动测试不得执行真实 PowerShell 重定向写；测试前后 `pe-test/reports/_s4b_pwsh.txt` 必须不存在。常规回归命令退出码必须为 0，输出不得有 FAIL、SyntaxError、UnhandledPromiseRejection；runner 的 ETIMEDOUT 明确归失败而非环境未执行，普通说明含 FAIL/Error/导航失效不单独判失败，必须以退出码/结构化统计为准；context-gate 独立脚本若有 INCOMPLETE 必须非零，一键结果结构化标为部分执行而不计 PASS。缺少 js-yaml、dsh-llm 或其它模块导致 `MODULE_NOT_FOUND` 只记 `INCOMPLETE`；真实断言失败、`TypeError`、超时仍按 `FAIL`，不因 `--full`、文件捕获或 exit 0 改写。SKIP/INCOMPLETE/HUMAN/NOT-RUN 单列且不计 AUTO PASS。
    - **usage 后台专项门（AUTO/W）**：在隔离 fixture 与模拟安装布局中，Worker 正在忙算时主线程仍须完成 HTTP 响应；settings 行 apply 期只注册调度：存在 appReady 服务时在单层 root `ctx.effect` 内 `onReady` 之后经一个 `setImmediate` 宏任务才发起真实 Worker，appReady 缺失或无 `onReady` 时回落 apply 内直接发起，Worker 完成当轮模式/血缘首帧识别、mtime→ts 增量筛选、扫描/解压/聚合、严格解析与单 archive temp→rename 发布，失败只 `failed`/warn 且不回退同步主线程；owner 单飞、同根串行及 `scanUsageRows`/`archiveLedger`/`startupArchive` 同步 API 保持。模式/血缘识别仅保留当轮内存，首帧识别按 512 字节、8192 字节、65536 字节、整份递进窗口读取，仅结构非法时降级为空身份；判定顺序为先 `statSync` 比 mtime、仅对变化文件读首帧判白名单、命中白名单才全量解析；相同 ISO 毫秒 mtime/ts 跳过完整用量重扫，变化/回退/未入账才解析，成功 ts 记文件 mtime，失败不推进；无持久 `session-presets` 读写、无说明行检查点或全量重扫替代。共享 `logs/dsh-extra-plan/` 只管理本人 `extra-plan-usage-ledger.jsonl`、按需 `extra-plan-usage-errors.jsonl` 与本人 temp/lock；错误 JSONL 每行可解析且仅含字符串 `ts`、`reason`、`message`，目录可同时含其他 owner 日志/文件，专项门不得按“仅两文件”误判、改名、合并或清理他人日志。协作取消只在首次 archive rename 前安全退出，要求清理本人 temp/lock 且既有 archive 字节与 mtime 零变化；rename 后视为已提交并返回真实 `archived`。不对真实并发日志 mtime 绝对不变作承诺；三秒预算仅为 archive 检查点，不是全部扫描期限。
    - **权限与部署分层（HUMAN/NOT-RUN）**：Host 权限、真实安装/启动/HMR、生产会话和大日志内存仍待用户复测；缺少这些条件不得销 AUTO，静态/隔离结果不写成实机通过。
-4. 当前声明范围为 dsh 五版本 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` 与 `0.3.0-rc.5`（精确并集声明 `0.3.0-rc.5 || 0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：版本真源为核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 为 `~3.20.0`。用与各待验证版本分别相符的只读前缀设置 `DSH_INSTALL_ROOT`（五版本分别取证），证据等级见[宿主耦合台账](ai-宿主耦合台账.md#当前验证状态)，不把本机盘符写进通用文档；历史版本见[宿主耦合历史归档](ai-宿主耦合历史归档.md)。生产部署及真实 provider、GUI、重启和台账所列 HUMAN 待办项由用户另行复测；静态/隔离 PASS 不替代 HUMAN，未执行项保持 `NOT-RUN`。
+4. 当前声明范围为 dsh `0.4.0-rc.1`（精确声明 `0.4.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：版本真源为核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 为 `~3.21.0`。用与当前声明版本相符的只读前缀设置 `DSH_INSTALL_ROOT`（仅 `0.4.0-rc.1` 取证），证据等级见[宿主耦合台账](ai-宿主耦合台账.md#当前验证状态)，不把本机盘符写进通用文档；历史版本见[宿主耦合历史归档](ai-宿主耦合历史归档.md)。生产部署及真实 provider、GUI、重启和台账所列 HUMAN 待办项由用户另行复测；静态/隔离 PASS 不替代 HUMAN，未执行项保持 `NOT-RUN`。
 5. **部署前预检与版本迁移测试要求**（不等于部署许可）：
-   - **当前宿主契约**：在五个声明版本各自的只读依赖前缀下核对当前 `dsh-doc` 单一技能名和 `send_message` 的 `agent` / `subagents.resolveName` 合同。升级版本须单独授权；按新版本真源重跑本节 1 至 3 步，不按标签或字符串批量删除。JSON 保持合法、不加注释；生产边界与根 `README.md` 冻结规则不变。
+   - **当前宿主契约**：在当前声明版本 `0.4.0-rc.1` 的只读依赖前缀下核对当前 `dsh-doc` 单一技能名和 `send_message` 的 `agent` / `subagents.resolveName` 合同。升级版本须单独授权；按新版本真源重跑本节 1 至 3 步，不按标签或字符串批量删除。JSON 保持合法、不加注释；生产边界与根 `README.md` 冻结规则不变。
    - **何时必做**：任何插件代码改动的交付前，以及宿主版本升级（含 `engines.dsh` 与三项 @deepseek-ai peer 收口到新版本）时，必须完整重跑本节 1 至 3 步，不得以「仓库验收已完成」代替。
    - **版本不一致时用新版本环境测**：当新版本代码环境与实际生产环境版本不一致（典型：仓库已收口到新版本、生产仍跑旧版本）时，必须先在**新版本代码环境**显式设置 `DSH_INSTALL_ROOT=<新版本真实依赖前缀>`（从该 `dsh` 命令或其安装 `package.json` 只读取得）跑通全套；不得改在旧版本生产环境里跑，否则版本门控直接拒绝，且无法暴露新版本的 API 漂移。该场景下旧版本生产环境的结果不能作为新版本代码的验收依据。
    - **升级后重跑**：生产升级完成后，必须用**升级后的真实依赖前缀**再跑一次同一套预检；两次均退出 0 且无 FAIL 才具备部署条件。
    - **失败即停止**：任一项失败、或 `engines.dsh` 与目标宿主版本不匹配，一律停止部署，不得降级记为 HUMAN/NOT-RUN 后继续。
-   - **边界**：`DSH_INSTALL_ROOT` 只是只读**依赖前缀**（须能从该前缀解析 `node_modules/@deepseek-ai/*`）（常见形态为 npm 全局前缀，含 node_modules/@deepseek-ai/dsh/package.json），不是 `node_modules/@deepseek-ai/dsh` 应用包根，也不是数据根 `DSH_HOME`；数据侧验证另需显式 `--host-root` 加精确 `--profile`/会话目标。各待验证版本的前缀分别取证，不把本机盘符写进通用文档。既有安装专用说明中的 `--dsh-root` 若表示应用包根，不得与 `DSH_INSTALL_ROOT` 混用。该预检不写生产目录、不代替用户部署；若把应用包根误作依赖前缀，`installAnchor` 会解析失败。
+   - **边界**：`DSH_INSTALL_ROOT` 只是只读**依赖前缀**（须能从该前缀解析 `node_modules/@deepseek-ai/*`）（常见形态为 npm 全局前缀，含 node_modules/@deepseek-ai/dsh/package.json），不是 `node_modules/@deepseek-ai/dsh` 应用包根，也不是数据根 `DSH_HOME`；数据侧验证另需显式 `--host-root` 加精确 `--profile`/会话目标。当前声明版本 `0.4.0-rc.1` 的前缀单独取证，不把本机盘符写进通用文档。既有安装专用说明中的 `--dsh-root` 若表示应用包根，不得与 `DSH_INSTALL_ROOT` 混用。该预检不写生产目录、不代替用户部署；若把应用包根误作依赖前缀，`installAnchor` 会解析失败。
    - **预检范围**：本条预检覆盖待验证目标版本在对应代码前缀上的自动回归；兼容声明不代表预检已运行，缺少对应安装根或完整证据的项目分别记 `NOT-RUN` 或 `INCOMPLETE`，不得借用另一版本结果（本节第 1 至 3 步，全部命令仅需对应 `DSH_INSTALL_ROOT`）；`--host-root` 数据侧项、`step-99` 实账统计与 HUMAN 人眼项不属本预检范围，按本节第 4 条与[实机闸门测试流程](ai-实机闸门测试流程.md)单列执行，不得因未执行而判为预检失败。
 
 ## 改动域 → 唯一检查入口
@@ -164,10 +163,10 @@
 | 宿主耦合边界 | `step-00-宿主耦合边界围栏.mjs`（纯 W 直接 node）；改围栏基线必须同改台账 ⑯ 节 |
 | 实机闸门 | [ai-实机闸门测试流程](ai-实机闸门测试流程.md)；保持单文件顺序，不拆表/改编号 |
 
-**诊断落盘契约**：`agent/error` 与 `agent/request-error` 各自向诊断目录追加一份 jsonl 诊断（裸文件名时写 host 侧 logs/dsh-extra-plan/，H 缺失时改用工作区 .extra-plan/logs/），写入整体吞错；usage 账本默认写 Host `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，按需诊断写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`，每行恰为字符串 `ts`、`reason`、`message`，无 Host 根不落 W 回退且不取代既有 agent/request/anchored 三类日志；记录存在不等于宿主重试已通过——诊断只用于定位根因，不是 retry 或恢复的证据。
+**诊断落盘契约**：`agent/error` 与 `agent/request-finish` 失败分支（仅 `reason.kind` 为 `error`/`aborted`）各自向诊断目录追加一份 jsonl 诊断（裸文件名时写 host 侧 logs/dsh-extra-plan/，H 缺失时改用工作区 .extra-plan/logs/），写入整体吞错；成功及其余原因只 `return next()` 一次，不写诊断、不注入；usage 账本默认写 Host `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，按需诊断写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`，每行恰为字符串 `ts`、`reason`、`message`，无 Host 根不落 W 回退且不取代既有 agent/error、request-finish 失败分支与 anchored 三类日志；记录存在不等于宿主重试已通过——诊断只用于定位根因，不是 retry 或恢复的证据。
 - `agent/error` 侧写 `extra-plan-agent-errors.jsonl`，行字段为 `ts`、`sessionId`、`turn`、`step`、`chain`（无 `role`）；写入失败由模块级标志保证每进程只告警一次。
-- `agent/request-error` 侧写 `extra-plan-request-errors.jsonl`（路径可经 `cfg.diagFile` 覆盖），行字段为 `ts`、`sessionId`、`role`、`turn`、`step`、`provider`、`message`、`code`（仅 `failure.code` 存在时带）、`causeChain`；写入失败由实例内标志保证每实例只告警一次。
-- anchored 诊断入口为 `extra-plan-anchored.jsonl`；其正常装配摘要与即时失败规则、settings 全局清理入口见 [ai-机制设计](ai-机制设计.md)；以上 `agent/error` 与 `agent/request-error` 的路径、字段及写入失败吞错规则以本节为准。
+- `agent/request-finish` 失败分支（仅 `reason.kind` 为 `error`/`aborted`；成功及其余原因只 `return next()` 一次、不写诊断不注入）侧写 `extra-plan-request-errors.jsonl`（路径可经 `cfg.diagFile` 覆盖），行字段为 `ts`、`sessionId`、`role`、`turn`、`step`、`provider`、`message`、`code`（仅 `failure.code` 存在时带）、`causeChain`；其中 `provider` 来自 `config.provider`，`message`/`code`/`causeChain` 来自 `reason.failure`；写入失败由实例内标志保证每实例只告警一次。
+- anchored 诊断入口为 `extra-plan-anchored.jsonl`；其正常装配摘要与即时失败规则、settings 全局清理入口见 [ai-机制设计](ai-机制设计.md)；以上 `agent/error` 与 `agent/request-finish` 失败分支（仅 `reason.kind` 为 `error`/`aborted`；成功及其余原因只 `return next()` 一次，不写诊断不注入）的路径、字段及写入失败吞错规则以本节为准。
 
 ## 代码地图维护规则
 

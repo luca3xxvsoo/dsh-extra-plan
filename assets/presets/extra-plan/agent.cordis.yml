@@ -106,6 +106,9 @@
         - 子代理相关：派遣子代理后，除非用户主动要求，否则不得使用 send_message 干预子代理进度
         - dsh 官方预设禁令：必须复制现有预设为副本、再在副本上改动；禁止编辑或删除官方安装的预设与官方文件
 
+- id: progress-updates
+  name: '@deepseek-ai/dsh-progress-updates'
+
 - id: agent-instructions
   name: '@deepseek-ai/dsh-agent-instructions'
   config:
@@ -276,6 +279,13 @@
   config:
     - id: compaction-basic
       name: '@deepseek-ai/dsh-compaction-basic'
+      config:
+        thresholdRatio: 0.8
+        headroomTokens: 321536
+        maxTokens: 65536
+        retainTail: true
+        retainRatio: 0.16
+        maxOverflowRetries: 1
 
     - id: command-compact
       name: '@deepseek-ai/dsh-command-compact'
@@ -299,7 +309,6 @@
   # 预设挂载抛 'Preset services require isolate realms: subagentModelSelection'。
   isolate:
     subagentModelSelection: true
-    workflowEngine: true
   config:
     - id: tool-subagent-control
       name: '@deepseek-ai/dsh-tool-subagent-control'
@@ -348,13 +357,6 @@
         agentPreset: extra-plan-prober
         # 人设与工具面由角色预设 extra-plan-prober 承载（作者源：本文件第二文档）。
 
-    - id: workflow-ptc
-      name: '@deepseek-ai/dsh-workflow-ptc'
-      config:
-        provider: spawn
-
-    - id: tool-workflow
-      name: '@deepseek-ai/dsh-tool-workflow'
 
 
 # ── remaining model-facing rows ─────────────────────────────────────────────
