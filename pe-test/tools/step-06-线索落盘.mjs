@@ -1174,6 +1174,8 @@ g3EnsureSource(g3LineHitPath, 'repeat title\nababa ababa\nrepeat title\nunique h
 const g3LineCache = createG3SourceResolver(pathContextForDir(work))
 const g3LineEntry = g3LineCache.resolve(g3LineHitPath, { encoding: 'utf-8' })
 checkTrue('G3-K 已授权条目先只保存元数据', g3LineEntry.exists === true && g3LineEntry.buffer === null)
+const g3LineAbsolute = g3LineCache.resolve(join(work, g3LineHitPath), { encoding: 'utf-8' })
+checkTrue('G3-K 同一合法源的绝对和相对核实独立缓存，同类别可复用', g3LineAbsolute.exists && g3LineAbsolute.path === g3LineEntry.path && g3LineAbsolute !== g3LineEntry && g3LineCache.resolve(g3LineHitPath, { encoding: 'UTF-8' }) === g3LineEntry && g3LineCache.resolve(join(work, g3LineHitPath), { encoding: 'utf-8' }) === g3LineAbsolute)
 check('G3-K 严格修改位置保留 L 前缀', parseLocation(' L2-3 '), { start: 2, end: 3 })
 check('G3-K 严格修改位置允许最大安全整数', parseLocation('L9007199254740991'), { start: Number.MAX_SAFE_INTEGER, end: Number.MAX_SAFE_INTEGER })
 for (const range of ['2-3', 'L2-L3', '2-L3']) {
@@ -1484,11 +1486,11 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
   writeFileSync(g3EncUnsupportedPath, '普通 UTF-8 源内容\n', 'utf8')
   const g3EncUnsupportedBefore = readFileSync(g3EncUnsupportedPath)
   const g3EncUnsupportedResults = []
-  for (const label of ['auto', 'AUTO', 'utf-32', 'cp936']) {
+  for (const label of ['auto', 'AUTO', 'utf-32', 'cp936', 'invalid-label\r\nextra-diagnostic']) {
     const before = { formal: g3ExtFormalNames().length, commits: g3ExtEvents.commits, replaces: g3ExtEvents.replaces, drafts: g3ExtDraftNames().length }
     const spec = g3OperationSpec(g3ExtModifyRecord(g3EncUnsupportedPath, '普通 UTF-8 源内容', label))
     const diagnostics = normalizeG3Spec(spec).diagnostics
-    const outcome = await g3ExtAttempt('unsupported-' + label, spec)
+    const outcome = await g3ExtAttempt('unsupported-' + g3EncUnsupportedResults.length, spec)
     g3EncUnsupportedResults.push({
       label, diagnostics, error: outcome.error,
       formalDelta: g3ExtFormalNames().length - before.formal,
@@ -1498,13 +1500,11 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
       draftExtensions: g3ExtDraftNames().slice(-2).every((name) => name.endsWith('.md_mid')),
     })
   }
-  check('G3-ENC 不支持标签auto/AUTO/utf-32/cp936在spec层各自只报一条精确诊断', g3EncUnsupportedResults.map((item) => [item.label, item.diagnostics]), g3EncUnsupportedResults.map((item) => [item.label, ['spec.tasks[0].files[0].encoding：不支持的编码标签：' + item.label]]))
-  checkTrue('G3-ENC 不支持标签真实工厂拒绝且文案不枚举可用标签', g3EncUnsupportedResults.every((item) => item.error.includes('spec.tasks[0].files[0].encoding：不支持的编码标签：' + item.label) && ['gbk', 'gb18030', 'utf-16le', 'windows-1252', 'utf-8', '例如', '可用标签', '可用编码', '支持的编码有'].every((word) => !item.error.includes(word))))
-  checkTrue('G3-ENC 不支持标签真实工厂只保留对应精确spec诊断且无源核实失败或空标签噪声', g3EncUnsupportedResults.every((item) => {
-    const marker = '不支持的编码标签：'
-    const pieces = item.error.split(marker)
+  const unsupportedDiagnostic = 'spec.tasks[0].files[0].encoding：不支持的编码标签'
+  check('G3-ENC 不支持标签在spec层统一一条精确诊断', g3EncUnsupportedResults.map((item) => item.diagnostics), g3EncUnsupportedResults.map(() => [unsupportedDiagnostic]))
+  checkTrue('G3-ENC 不支持标签无回显、额外诊断行或可用值枚举', g3EncUnsupportedResults.every((item) => {
     const diagnosticLines = item.error.split('\n').filter((line) => line.startsWith('- '))
-    return !item.error.includes('源核实失败') && !item.error.includes('锚点反查失败') && pieces.length === 2 && pieces[1].startsWith(item.label) && !item.error.includes(marker + '\n') && !item.error.includes(marker + '\r') && diagnosticLines.length === 1 && diagnosticLines[0] === '- spec.tasks[0].files[0].encoding：不支持的编码标签：' + item.label
+    return diagnosticLines.length === 1 && diagnosticLines[0] === '- ' + unsupportedDiagnostic && !item.error.includes('源核实失败') && !item.error.includes('锚点反查失败') && !item.error.includes(item.label) && !item.error.includes('extra-diagnostic') && ['gbk', 'gb18030', 'utf-16le', 'windows-1252', 'utf-8', '例如', '可用标签', '可用编码', '支持的编码有'].every((word) => !item.error.includes(word))
   }))
   checkTrue('G3-ENC 不支持标签零正式工件零提交只保留待修区md_mid', g3EncUnsupportedResults.every((item) => item.commitDelta === 0 && item.formalDelta === 0 && item.replaceDelta === 1 && item.draftDelta === 2 && item.draftExtensions) && readFileSync(g3EncUnsupportedPath).equals(g3EncUnsupportedBefore))
 
@@ -1586,7 +1586,7 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
   const g3RepairCases = [
     { label: '缺填', slug: 'missing', fileName: 'gbk-missing.txt', bytes: g3GbNoBomBytes, anchor: '中文内容', initial: null, editValue: 'gb18030', canonical: 'gb18030', firstMessage: '修改操作必须填写 encoding' },
     { label: '错填', slug: 'wrong', fileName: 'gbk-wrong.txt', bytes: g3GbNoBomBytes, anchor: '中文内容', initial: 'utf-8', editValue: 'GBK', canonical: 'gbk', firstMessage: '源文件无法按 utf-8 解码' },
-    { label: '不支持标签', slug: 'unsupported', fileName: 'utf8-auto.txt', bytes: Buffer.from('UTF-8 编码锚点\n', 'utf8'), anchor: 'UTF-8 编码锚点', initial: 'auto', editValue: 'UTF-8', canonical: 'utf-8', firstMessage: '不支持的编码标签：auto' },
+    { label: '不支持标签', slug: 'unsupported', fileName: 'utf8-unsupported.txt', bytes: Buffer.from('UTF-8 编码锚点\n', 'utf8'), anchor: 'UTF-8 编码锚点', initial: 'invalid-encoding-label', editValue: 'UTF-8', canonical: 'utf-8', firstMessage: '不支持的编码标签' },
   ]
   for (const item of g3RepairCases) {
     const root = makeWTemp('g3-encoding-repair-' + item.slug)
@@ -1621,10 +1621,9 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
     const draftBase = planDraftName === undefined ? '' : planDraftName.slice('方案-'.length, -'.md_mid'.length)
     const decodedDraft = draftBase === '' ? null : saveContractNamespace.readSpecDraftPair(draftBase, draftPlanText, draftCheckText)
     checkTrue('G3-ENC-DRAFT ' + item.label + ' 首次save_plan失败保留原spec成对草稿且零正式工件', firstError.includes(item.firstMessage) && state.commits === 0 && state.replaces === 1 && draftNames.length === 2 && planDraftName !== undefined && checkDraftName === '验收-' + draftBase + '.md_mid' && draftNames.every((name) => name.endsWith('.md_mid')) && formalAfterFirst.length === 0 && decodedDraft !== null && typeof decodedDraft.json === 'string' && JSON.stringify(JSON.parse(decodedDraft.json)) === JSON.stringify(spec))
-    if (item.initial === null || item.initial === 'auto') {
+    if (item.initial === null || item.slug === 'unsupported') {
       const firstDiagnosticLines = firstError.split('\n').filter((line) => line.startsWith('- '))
-      const unsupportedPieces = firstError.split('不支持的编码标签：')
-      checkTrue('G3-ENC-DRAFT ' + item.label + ' 首轮失败说明只含对应精确spec诊断且无源核实或空标签噪声', firstError.includes('spec.tasks[0].files[0].encoding：' + item.firstMessage) && !firstError.includes('源核实失败') && !firstError.includes('锚点反查失败') && firstDiagnosticLines.length === 1 && firstDiagnosticLines[0] === '- spec.tasks[0].files[0].encoding：' + item.firstMessage && firstError.includes('可用 edit_plan_draft 修改草稿') && (item.initial === 'auto' ? unsupportedPieces.length === 2 && unsupportedPieces[1].startsWith('auto') && !firstError.includes('不支持的编码标签：\n') && !firstError.includes('不支持的编码标签：\r') : !firstError.includes('不支持的编码标签：')))
+      checkTrue('G3-ENC-DRAFT ' + item.label + ' 首轮失败只报告对应字段且不回显非法值', !firstError.includes('源核实失败') && !firstError.includes('锚点反查失败') && firstDiagnosticLines.length === 1 && firstDiagnosticLines[0] === '- spec.tasks[0].files[0].encoding：' + item.firstMessage && firstError.includes('可用 edit_plan_draft 修改草稿') && (item.initial === null ? !firstError.includes('不支持的编码标签') : !firstError.includes(item.initial)))
     } else {
       checkTrue('G3-ENC-DRAFT ' + item.label + ' 合法声明但字节错配只在锚点反查上报解码失败且无源核实失败重复', firstError.includes('save_plan: 锚点反查失败：') && firstError.includes('锚点未找到：' + relativePath + '#M1（源文件无法按 utf-8 解码：' + relativePath + '）') && firstError.split('源文件无法按 utf-8 解码').length - 1 === 1 && firstError.split('save_plan: 源核实失败').length - 1 === 0 && !firstError.includes('修改位置格式无效'))
     }
@@ -1739,11 +1738,13 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
     checkTrue('G3-DEDUP D2 ' + label + ' 锚点语法只保留spec且不反查或重复报源错误', g3DedupDiagIs(result, [expectedDiagnostic]) && sections.spec === 1 && sections.anchor === 0 && sections.source === 0 && g3DedupRejected(result) && !result.error.includes('锚点未找到'))
   }
 
-  // D3：范围倒序语法只在 spec；语法合法但实际越界的范围不得被当成重复吞掉，锚点与源核实各自保留。
+  // D3：倒序是 spec 语法错误；越界是锚点错误，派生空位置不再单报。
   const g3DedupRangeSyntax = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify', { range: 'L3-2' })]))
   checkTrue('G3-DEDUP D3 倒序范围语法只在spec报告且无锚点或源核实级联', g3DedupDiagIs(g3DedupRangeSyntax, ['spec.tasks[0].files[0].points[0].range：行号范围必须是 L12 或 L12-34']) && g3DedupSections(g3DedupRangeSyntax).spec === 1 && g3DedupSections(g3DedupRangeSyntax).anchor === 0 && g3DedupSections(g3DedupRangeSyntax).source === 0 && g3DedupRejected(g3DedupRangeSyntax))
   const g3DedupRangeOob = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify', { range: 'L1-L5' })]))
-  checkTrue('G3-DEDUP D3 语法合法但范围越界仍报锚点且不误吞源核实位置级联', g3DedupDiagIs(g3DedupRangeOob, []) && g3DedupSections(g3DedupRangeOob).spec === 0 && g3DedupSections(g3DedupRangeOob).anchor === 1 && g3DedupSections(g3DedupRangeOob).source === 1 && g3DedupRangeOob.error.includes('锚点范围无效：' + g3DedupOk + '#M1（L1-L5，文件共 2 行）') && g3DedupRangeOob.error.includes('save_plan: 源核实失败：修改位置格式无效：' + g3DedupOk + '#M1') && g3DedupRejected(g3DedupRangeOob))
+  checkTrue('G3-DEDUP D3 范围越界只报锚点、不报派生空位置', g3DedupDiagIs(g3DedupRangeOob, []) && g3DedupSections(g3DedupRangeOob).anchor === 1 && g3DedupSections(g3DedupRangeOob).source === 0 && g3DedupRangeOob.error.includes('锚点范围无效：' + g3DedupOk + '#M1（L1-L5，文件共 2 行）') && !g3DedupRangeOob.error.includes('修改位置格式无效') && g3DedupRejected(g3DedupRangeOob))
+  const g3DedupRangeOobAndCreate = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify', { range: 'L1-L5' }), g3DedupFile(g3DedupProduct, 'create')]))
+  checkTrue('G3-DEDUP D3 范围越界与后续独立新建错误同报', g3DedupSections(g3DedupRangeOobAndCreate).anchor === 1 && g3DedupSections(g3DedupRangeOobAndCreate).source === 1 && g3DedupRangeOobAndCreate.error.includes('锚点范围无效：') && g3DedupRangeOobAndCreate.error.includes('新建目标已存在：' + g3DedupProduct) && !g3DedupRangeOobAndCreate.error.includes('修改位置格式无效') && g3DedupRejected(g3DedupRangeOobAndCreate))
 
   // D4：规范层同根重复路径只报 spec；规范未见重复但真实目标相同的相对/绝对/目录别名仍必须由源核实拒绝。
   const g3DedupDuplicateSame = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify'), g3DedupFile(g3DedupOk, 'modify')]))
@@ -1759,10 +1760,54 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
     try {
       const g3DedupDuplicateAlias = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify'), g3DedupFile('g3-dedup-alias-in/g3-dedup-ok.txt', 'modify')]))
       checkTrue('G3-DEDUP D4 相对路径与目录别名同真实目标仍报源核实重复不吞', g3DedupDiagIs(g3DedupDuplicateAlias, []) && g3DedupSections(g3DedupDuplicateAlias).spec === 0 && g3DedupSections(g3DedupDuplicateAlias).anchor === 0 && g3DedupSections(g3DedupDuplicateAlias).source === 1 && g3DedupDuplicateAlias.error.includes('save_plan: 源核实失败：多个文件记录指向同一真实目标：' + g3DedupOk + ' 与 g3-dedup-alias-in/g3-dedup-ok.txt') && g3DedupRejected(g3DedupDuplicateAlias))
+      for (const operation of ['create', 'generate']) {
+        const name = 'planned-' + operation + '.txt'
+        const actual = join(work, 'fixtures', 'planned-dir', name)
+        const alias = join(g3DedupAliasInside, 'planned-dir', name)
+        const options = { sources: [g3DedupGenSource] }
+        const repeated = await g3DedupRun(g3DedupSpecFor([g3DedupFile(actual, operation, options), g3DedupFile(alias, operation, options)]))
+        const distinct = await g3DedupRun(g3DedupSpecFor([g3DedupFile(actual, operation, options), g3DedupFile(alias + '.other', operation, options)]))
+        check('G3-DEDUP D4 绝对缺失产物按真实父目录判重 ' + operation, {
+          repeated: repeated.error.includes('多个文件记录指向同一真实目标') ? 'duplicate' : repeated.error,
+          rejected: g3DedupRejected(repeated), distinctError: distinct.error, commits: distinct.commits,
+          noTargetWrites: !existsSync(actual) && !existsSync(alias + '.other'),
+        }, { repeated: 'duplicate', rejected: true, distinctError: '', commits: 1, noTargetWrites: true })
+      }
     } finally { g3DedupUnlink(g3DedupAliasInside) }
   } else {
     console.error('G3-DEDUP-ERROR ' + JSON.stringify({ scope: 'D4-alias-fixture', linkType: g3DedupLinkType, message: String(g3DedupAliasInsideError?.message ?? g3DedupAliasInsideError) }))
   }
+
+  const workdirSpec = (workdir) => {
+    const spec = g3DedupSpecFor([g3DedupFile(g3DedupOk, 'modify')])
+    spec.checks[0].workdir = workdir
+    return spec
+  }
+  mkdirSync(join(work, 'fixtures', 'Build$Cache'), { recursive: true })
+  for (const workdir of ['.', 'fixtures', join(work, 'fixtures'), 'fixtures/Build$Cache', 'fixtures/future-directory']) {
+    const result = await g3DedupRun(workdirSpec(workdir))
+    checkTrue('G3-WORKDIR 现有或可安全预声明的目录可保存 ' + workdir, result.error === '' && result.commits === 1 && result.replaces === 0 && !existsSync(join(work, 'fixtures/future-directory')))
+  }
+  for (const workdir of [g3DedupOk, join(work, g3DedupOk)]) {
+    const result = await g3DedupRun(workdirSpec(workdir))
+    checkTrue('G3-WORKDIR 普通文件不是工作目录 ' + workdir, result.error.includes('spec.checks[0].workdir：') && result.error.includes('目标不是目录') && g3DedupRejected(result))
+    if (workdir === g3DedupOk) continue
+    const draftName = result.drafts.find((name) => name.startsWith('方案-'))
+    const draftDef = createPlanDraftToolFactories({ savePlanDir: '.extra-plan', atomicCommit: atomicCommitRaw, atomicReplace: atomicReplaceRaw }).defineEditPlanDraft()
+    const draftArgs = { path: join('.extra-plan', 'draft', draftName ?? ''), edits: [] }
+    const rechecked = await draftDef.execute(draftArgs, execFake(work))
+    checkTrue('G3-WORKDIR 只复验拒绝普通文件且保留草稿', rechecked.status === 'not-saved' && rechecked.error.includes('spec.checks[0].workdir：') && rechecked.error.includes('目标不是目录') && draftName !== undefined && existsSync(join(work, draftArgs.path)))
+    const fixed = await draftDef.execute({ ...draftArgs, edits: [{ jsonPath: 'checks[0].workdir', value: 'fixtures' }] }, execFake(work))
+    checkTrue('G3-WORKDIR 修正目录后成对转正并保留原文本', fixed.status === 'promoted' && fixed.paths.length === 2 && fixed.paths.every((file) => existsSync(file)) && readFileSync(fixed.paths[1], 'utf8').includes('- 工作目录：fixtures'))
+  }
+  const duplicated = workdirSpec('fixtures')
+  duplicated.checks.push({ ...duplicated.checks[0], id: 'check-2', workdir: join(work, 'fixtures') })
+  duplicated.tasks[0].formalAcceptance.push('check-2')
+  const repeatedWorkdir = await g3DedupRun(duplicated)
+  checkTrue('G3-WORKDIR 等价相对绝对目录拒绝重复检查 ID', repeatedWorkdir.error.includes('spec.checks[1].checks：不同检查 ID 不得重复') && g3DedupRejected(repeatedWorkdir))
+  duplicated.checks[1].evidenceMode = '执行取证'
+  const differentEvidence = await g3DedupRun(duplicated)
+  checkTrue('G3-WORKDIR 相同目录的不同取证方式仍是不同签名', differentEvidence.error === '' && differentEvidence.commits === 1)
 
   // D5：生成来源词法只报 spec；同一生成点位的独立缺失来源仍逐一核实并报生成来源文件不存在。
   const g3DedupGenLexicalDiag = 'spec.tasks[0].files[0].points[0].generationSources[0]：拒绝环境变量字面量，请写明实际路径'
@@ -1804,6 +1849,13 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
   checkTrue('G3-DEDUP D8 修改目标缺失只报锚点且不重复报源核实缺失', g3DedupDiagIs(g3DedupModifyMissing, []) && g3DedupSections(g3DedupModifyMissing).spec === 0 && g3DedupSections(g3DedupModifyMissing).anchor === 1 && g3DedupSections(g3DedupModifyMissing).source === 0 && g3DedupModifyMissing.error.includes('锚点未找到：' + g3DedupMissing + '#M1（目标文件不存在，无法反查行号）') && !g3DedupModifyMissing.error.includes('save_plan: 源核实失败') && g3DedupRejected(g3DedupModifyMissing))
   const g3DedupDeleteMissing = await g3DedupRun(g3DedupSpecFor([g3DedupFile(g3DedupMissingDelete, 'delete')]))
   checkTrue('G3-DEDUP D8 删除缺目标不误抑制仍报源核实目标文件不存在', g3DedupDiagIs(g3DedupDeleteMissing, []) && g3DedupSections(g3DedupDeleteMissing).spec === 0 && g3DedupSections(g3DedupDeleteMissing).anchor === 0 && g3DedupSections(g3DedupDeleteMissing).source === 1 && g3DedupDeleteMissing.error.includes('save_plan: 源核实失败：目标文件不存在：' + g3DedupMissingDelete) && g3DedupRejected(g3DedupDeleteMissing))
+  for (const encoding of [undefined, 'invalid-encoding-label']) {
+    const file = g3DedupFile(g3DedupMissing, 'modify', { encoding })
+    if (encoding === undefined) delete file.encoding
+    const result = await g3DedupRun(g3DedupSpecFor([file]))
+    const reason = encoding === undefined ? '修改操作必须填写 encoding' : '不支持的编码标签'
+    checkTrue('G3-DEDUP D8 缺目标仍同轮报告 ' + reason, g3DedupDiagIs(result, ['spec.tasks[0].files[0].encoding：' + reason]) && g3DedupSections(result).spec === 1 && g3DedupSections(result).anchor === 0 && g3DedupSections(result).source === 1 && result.error.split('目标文件不存在：' + g3DedupMissing).length === 2 && g3DedupRejected(result))
+  }
 
   // D9/D10：声明编码下的解码失败与正文 NUL 只在锚点反查报一次，源核实不重复同一文本加载错误。
   const g3DedupBadUtf = 'fixtures/g3-dedup-bad-utf8.bin'

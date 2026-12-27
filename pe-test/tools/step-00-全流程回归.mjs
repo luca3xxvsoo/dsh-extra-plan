@@ -4443,6 +4443,17 @@ const g2AbsoluteWorkdirChecks = [g2Check(1, { workdir: 'D:/outside/review' })]
 const g2AbsoluteWorkdirPair = g2Pair({ tasks: [g2Task(1)], checks: g2AbsoluteWorkdirChecks })
 const g2AbsoluteWorkdirResult = validateRealSavePlanContract(g2AbsoluteWorkdirPair.plan, g2AbsoluteWorkdirPair.checklist, { platform: 'win32' })
 check('G2-D 外部明确绝对工作目录在plan/checklist往返通过', g2AbsoluteWorkdirResult.ok === true && g2AbsoluteWorkdirPair.checklist.includes('- 工作目录：D:/outside/review') && g2AbsoluteWorkdirResult.summary.checks[0].workdir === 'D:/outside/review', true)
+for (const [platform, target, workdir] of [['win32', 'D:/review/input.js', 'D:/'], ['posix', '/opt/review/input.js', '/'], ['posix', '/opt/review/input.js', '/opt/review'], ['win32', 'D:/review/input.js', 'src/Build$Cache']]) {
+  const pair = g2Pair({ tasks: [g2Task(1, { mainFile: target })], checks: [g2Check(1, { workdir })] })
+  const result = validateRealSavePlanContract(pair.plan, pair.checklist, { platform })
+  checkTrue('G2-D 文件与工作目录按相同目标平台解释 ' + platform + ' ' + workdir, result.ok && result.summary.checks[0].workdir === workdir)
+}
+for (const workdir of ['$ROOT/review', '%TEMP%/review', '//fixture-server/share', 'C:relative', 'file:///D:/review', 'a/../b', 'a/\u0001b', 'a/b/']) {
+  g2Reject('G2-D 工作目录非法形态拒绝 ' + JSON.stringify(workdir), g2Pair({ checks: [g2Check(1, { workdir })] }), { platform: 'win32' })
+}
+const g2EquivalentWorkdirs = g2Pair({ tasks: [g2Task(1, { acceptance: '[检查1]、[检查2]' })], checks: [g2Check(1, { workdir: 'review' }), g2Check(2, { workdir: '/opt/w/review' })] })
+const g2EquivResult = validateRealSavePlanContract(g2EquivalentWorkdirs.plan, g2EquivalentWorkdirs.checklist, { platform: 'posix', workspaceRoot: '/opt/w' })
+checkTrue('G2-D 有显式根时等价目录拒绝重复、无根时不猜测', !g2EquivResult.ok && g2EquivResult.diagnostics.some((d) => d.message.includes('不同检查 ID 不得重复')) && validateRealSavePlanContract(g2EquivalentWorkdirs.plan, g2EquivalentWorkdirs.checklist, { platform: 'posix' }).ok)
 g2Reject('G2-D 缺检查动作拒绝', { plan: g2OneTaskPair.plan, checklist: g2OneTaskPair.checklist.replace('- 检查：读取合成文件并核对结果\n', '') })
 g2Reject('G2-D 缺验收证据拒绝', { plan: g2OneTaskPair.plan, checklist: g2OneTaskPair.checklist.replace('- 验收证据：原始结果与期望一致\n', '') })
 const g2OrphanChecks = [g2Check(1), g2Check(2, { checks: ['孤儿检查动作'], evidence: ['孤儿证据'] })]
@@ -4607,7 +4618,7 @@ try {
     normalizeSavePlanSpec(g2NonModifyEncodingSpec).diagnostics,
   ], [
     ['spec.tasks[0].files[0].encoding：修改操作必须填写 encoding'],
-    ['spec.tasks[0].files[0].encoding：不支持的编码标签：auto'],
+    ['spec.tasks[0].files[0].encoding：不支持的编码标签'],
     ['spec.tasks[0].files[0].encoding：只有修改操作可以填写 encoding'],
   ])
   // 阈值 260 的由来（实测，非随手放宽）：备份块是含修改/删除文件方案的必需结构后，用真实 validator 能构造的最短
