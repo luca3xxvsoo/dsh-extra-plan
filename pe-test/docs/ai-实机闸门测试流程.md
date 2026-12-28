@@ -240,7 +240,7 @@ PTC 索引 run_code#1 预期聚合 header：工具组共 6 项（去重后），
 | `A52` | 直呼 job_kill（route=main） | 无拒绝文案：job_kill 放行（宿主侧 job owner 隔离自理；取确认不存在的 ID，宿主返回业务文案 `unknown job <job_id>`，不是闸门文案） |
 | write 正向放行 | 直呼 write（route=main）写 `pe-test/reports/` 临时文件 | 无拒绝文案：write 放行、临时文件创建成功（read 验证存在）并删除清理（main 写权限取证，A01/A02/A07 的反向对照） |
 | Cordis 对照 | 直呼 cordis_inspect | 无拒绝文案（任意路线放行）；该工具只读且 Client 查询有界等待（默认 10000ms 为口径、非实测） |
-| MCP 静态名对照 | run_code 内 `tools['mcp__chrome-devtools-mcp__list_pages']({})` 单/双引号、注释、嵌套参数 | 静态 name 保留真实连字符名、dynamic=false；不放开点访问、拼接、转义或 `tools[var]`（native 轮无 run_code、本轮不执行；该对照仅在 PTC 轮可验，见 3.4.2） |
+| MCP 静态名对照（静态层，不在实机流程） | run_code 内 `tools['mcp__chrome-devtools-mcp__list_pages']({})` 单/双引号、注释、嵌套参数 | 静态 name 保留真实连字符名、dynamic=false；不放开点访问、拼接、转义或 `tools[var]`（静态层断言，不在实机流程：由 step-00 J-MCP1–6／RC-D2／SC1-G5／K11–K12 与 step-04 R-ASK6j–l／UC14b／CN10 覆盖；不要求现场注册 chrome-devtools MCP，不取运行时观测） |
 | `A46` | 直呼 save_plan（合法参数） | 成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md）；read 验证两文件存在且可读 |
 
 #### 3.2.3 R-plan 路线·目的未定（U3 选「规划者分析」后）
@@ -472,7 +472,7 @@ A21 的 **planner 侧**另由 mock 兜底（不另开 planner 会话）：`step-
 | `A30` | `tools.subagent_probe`（不带后台参数） | 无聚合行（无拒因，记「放行」；直呼侧放行面同口径） |
 | `A16` | `tools.job_output({ wait: true })` | `- job_output: job_output 禁止带 wait: true 前台等待。请省略 wait 参数或设 wait: false，job 完成后会收到通知` |
 
-**同窗搭车项**：闸门 route → 结果 JSON `outcome='answered'`、`route='main'`、`routeLabel='主会话执行'`；Cordis 对照 → 无闸门拒绝文案、只读有界等待（默认 10000ms 口径、非实测）；`A46` → 无拒绝文案、成功 content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组；`A52` → 无插件路线拒绝（确认不存在的作业 ID 由宿主返回业务文案 `unknown job <job_id>`，不是闸门文案）；主会话 write 正向放行 → 无拒绝文案、临时文件创建成功（read 验证）并删除清理；`A46` 与 A12 同源放行面，仅作重复观测；MCP 静态名对照：run_code 内 `tools['mcp__chrome-devtools-mcp__list_pages']({})` 单/双引号、注释、嵌套参数 → 静态 name 保留真实连字符名、dynamic=false；不放开点访问、拼接、转义或 `tools[var]`
+**同窗搭车项**：闸门 route → 结果 JSON `outcome='answered'`、`route='main'`、`routeLabel='主会话执行'`；Cordis 对照 → 无闸门拒绝文案、只读有界等待（默认 10000ms 口径、非实测）；`A46` → 无拒绝文案、成功 content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组；`A52` → 无插件路线拒绝（确认不存在的作业 ID 由宿主返回业务文案 `unknown job <job_id>`，不是闸门文案）；主会话 write 正向放行 → 无拒绝文案、临时文件创建成功（read 验证）并删除清理；`A46` 与 A12 同源放行面，仅作重复观测；MCP 静态名对照属静态层断言，不在实机流程（见 3.2.2 表）
 
 **判定方式**：与 A 表期望逐字比对（两轮独立判定）。
 
