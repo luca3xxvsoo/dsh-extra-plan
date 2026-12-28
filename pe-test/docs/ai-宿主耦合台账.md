@@ -101,7 +101,7 @@
 | 编号 | 本仓位置 | 当前契约/升级敏感点 | 状态 |
 |:--|:--|:--|:--|
 | HS1 | `lib/settings.js` Config + `settings.configure` | 13 项（12 项热读 + 1 项宿主值）`.volatile()`；全局 owner 由 ConfigForms 管理 describe/update/replace/mutate，并统一拥有同步与 adapter；`settings.configure({ auto: false }, ctx.fiber)` 以宿主 fiber 为第二参绑定生命周期，`auto:false` 表示不参与自动表单投影；此第二参与 fiber 语义属升级敏感面 | 【已核实·静态】 |
-| HS2 | settings 行 `dsh-extra-plan-settings` | 行 id 同时是命名空间、configForms key；详情槽 id 实测 dsh-extra-plan-settings-global，由 `lib/client.js` 的 `host.slotRegister({ name: "plugins.detail.section", id: "dsh-extra-plan-settings-global" })` 注册 | 【已核实·静态】 |
+| HS2 | settings 行 `dsh-extra-plan-settings` | 行 id 同时是命名空间、configForms key；`lib/client.js` 以 `host.slotRegister({ name: "plugins.bundle.config", key: "dsh-extra-plan", locale: "dsh-extra-plan-settings" })` 注册 `BundleConfigSection`，宿主按包名 key 分发；`data-plugin-section="dsh-extra-plan-settings-global"` 仅作 DOM 标记 | 【已核实·静态】 |
 | HS4 | `live-config.js` 路径决议 | `configPath → DSH_EXTRA_PLAN_CONFIG_PATH → configEditor.documentPath`；不读旧预设目录 | 【已核实·静态】 |
 | HS5 | `settings.js` owner → `preset-sync.js` `configEditor.edit` | 当前规范 settings 行缺项补齐/保存只 edit 唯一全局行；合法 13 项与 6 键 gateWords 重述不丢键；规范行持久化的 gateWords 缺失或非法时整组回落当前资产默认并补齐；资产损坏严格失败且零写。设置写入统一走宿主 ConfigForms `form.mutate`；自建写入端点已随兼容插件下线删除；插件不直写 patch | 【已核实·静态+专项】 |
 | HS6 | `preset-definition.generated.yml` | 纯 definition 的 id/name/description/order/plugins；由生成器维护，preset-sync 交官方 adapter | 【已核实·静态】 |
@@ -113,7 +113,7 @@
 | HS17 | `client.js` `__ModuleLoader__` | loader id 必须与包名/组合图一致 | 【已核实·静态】 |
 | HS18 | `client.js` `require("react")` | 共享 client module 提供 React | 【已核实·静态】 |
 | HS19 | locale bind/register（语言环境绑定/注册） | 包级与行级 locale 通道 | 【已核实·静态】 |
-| HS20 | `client.js` 同页配置注册面 | `EXTRA_FIELDS`/`HOST_ROW_FIELDS`/`ALL_FIELDS` 只在生成器成对标记区块内派生 UI metadata；仅注册 `plugins.detail.section`（order 100，设置表单自绘标题渲染于 bundle 详情页行列表之后）；实时检查 bundle.config 槽并让位；不注册 `plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`；ConfigForms 订阅稳定 namespace；详情内双 Tab 默认通用，切页丢弃旧草稿并重读快照，每次保存只提交本页实际变更字段。包级中英文 locale 的 meta.detail 指向显式打包的 README_SIM.md，替换原生文档而不改变宿主顺序；详情解析证据见[当前验证状态](#当前验证状态)，旧版本同页记录见[宿主耦合历史归档](ai-宿主耦合历史归档.md) | 【已核实·静态+专项；真实宿主 GUI 与重启 HUMAN/NOT-RUN】 |
+| HS20 | `client.js` 同页配置注册面 | `EXTRA_FIELDS`/`HOST_ROW_FIELDS`/`ALL_FIELDS` 只在生成器成对标记区块内派生 UI metadata；仅注册 `plugins.bundle.config`（key=`dsh-extra-plan`），`BundleConfigSection` 渲染于本包详情页「设置」页签（自绘标题）；不注册 `plugins.detail.section`、`plugins.bundle.settings`、`plugins.row.config`、`settings.section` 或 `plugins.item`；ConfigForms 订阅稳定 namespace；表单内部双 Tab 默认通用，切换内部 Tab 丢弃旧草稿并重读快照，每次保存只提交本页实际变更字段。包级中英文 locale 的 meta.detail 指向显式打包的 README_SIM.md，替换原生文档而不改变宿主顺序；详情解析证据见[当前验证状态](#当前验证状态)，旧版本同页记录见[宿主耦合历史归档](ai-宿主耦合历史归档.md) | 【已核实·静态+专项；真实宿主 GUI 与重启 HUMAN/NOT-RUN】 |
 | HS20a | 两个模型框与推理等级框的 Client 目录 | 两个模型框与推理等级框每次展开都经可选 Cordis 服务 `host.remoteModels().catalog()` 访问目录，按浏览器端 `RemoteResult.ok/value` 解包：模型框只取各成功组的模型 ID（非空字符串去重）；推理等级框按配对模型的 `model.reasoning.efforts` 派生选项（值、显示均为 `effort.id`，多提供方同名模型的 efforts 取并集去重，配对模型为空串时回落目录默认模型）。两个框共用通用 `CatalogPicker`，行为与外观一致、字段只差数据与位置（悬停与键盘活动项 `data-active=true` 的高亮统一为 `color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent)` 叠底）：均为可手填的自绘 combobox，键入时按 `option.id` 不区分大小写筛选（空串占位项始终显示）；Enter 关闭并保留手填，Tab／Shift+Tab 确认并交由浏览器移动焦点，编辑后的 Esc／框外／失焦恢复进页值或本页最近保存值；IME 组合期的按键不触发这些控制。展开即经 `onExpand` 请求目录，请求中显示 loading，失败显示目录不可用；没有目录仍能在同一字段手填并经确认后原样保存，也可主动选「默认（跟随主会话）」（模型框占位符 `modelDefault`，推理等级框占位符 `effortDefault`）。不注册新宿主接口、不改变 ConfigForms 保存合同 | 【宿主接口已核实·静态；真实 GUI HUMAN/NOT-RUN】 |
 | HS21 | `client.js` `esp-*` | 本插件自持样式；不依赖旧宿主 CSS hash | 【已核实·静态】 |
 | HS22 | 主题 token | 颜色/可读性依赖主题变量名 | 【已核实·静态】 |
@@ -251,13 +251,13 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 | CF9 | 临时 DSH_HOME/profile 夹具形状 | 【已核实·静态】 |
 | CF10 | preset.yml 元数据与纯 definition Config | id/name/description/order/plugins 与作者源同源，definition 不含 Loader insert wrapper | 【已核实·静态】 |
 | CF12 | `@deepseek-ai/*` 不进 dependencies；[核心插件 package.json](<../../package.json>)的 manifest `engines.dsh` 独占版本判定且优先于 peer，dsh/dsh-llm/dsh-agent-preset 三项 peer 与其均精确钉 `0.4.0-rc.1`；`schemastery ~3.21.0` 仍是另一口径；bundle 不兼容时是双层断裂、两门独立且同时成立：bundle 层由 `loadProfileDirectory` 抛出后进入 `skippedBundles` 并打印 `skipping profile bundle`；行层由 preflight 置 `row.disabled=true` 且 `row.group=false` 并打印 `disabling profile plugin`；宿主定位只写包名+包内相对路径+符号，不写固定行号 | 【当前声明·局部证据分层；实机与 profile 清理仍待 HUMAN】 |
-| CF13 | 客户端注册面 `exports.inject=["slots","locale","configForms","remote:models"]` | 四项分别对应 `ctx.slots`、`ctx.locale`、`ctx.configForms` 与 `ctx.get('remote:models')`（目录读取经 `host.remoteModels()`）；详情槽注册与让位判定见 HS20 | 【已核实·静态】 |
+| CF13 | 客户端注册面 `exports.inject=["slots","locale","configForms","remote:models"]` | 四项分别对应 `ctx.slots`、`ctx.locale`、`ctx.configForms` 与 `ctx.get('remote:models')`（目录读取经 `host.remoteModels()`）；配置槽注册见 HS20 | 【已核实·静态】 |
 
 
 ## ⑦ 版本声明下的风险与开放验证
 
 1. isolate 审计：`mountPreset/leakedServices` 对未隔离 root service 抛错；必要/保险名单必须保持 `isolate: true`。
-2. settings 换代：设置表单仅经 `plugins.detail.section` 渲染于当前插件包详情行列表之后（自绘标题），不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`，若本包 bundle.config 槽被任何一方注册条目则 detail.section 让位保持唯一表单；ConfigForms 订阅同一 namespace；切换内部 Tab 放弃旧草稿并读目标页当前快照，保存只 mutate 本页实际变更字段。当前 settings 行是唯一权威载体，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；13 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；订阅与首挂独立，已注册 owner 对两类配置通知的 adapter register/dispose=0/0；真实相遇效果仍 HUMAN。
+2. settings 配置：设置表单仅经 `plugins.bundle.config`（key=`dsh-extra-plan`）渲染于本包详情页「设置」页签（自绘标题）；不注册 `plugins.detail.section`、`plugins.bundle.settings`、`plugins.row.config`、`settings.section` 或 `plugins.item`；ConfigForms 订阅同一 namespace；切换内部 Tab 放弃旧草稿并读目标页当前快照，保存只 mutate 本页实际变更字段。当前 settings 行是唯一权威载体，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；13 项与 gateWords 的补齐/回落口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；订阅与首挂独立，已注册 owner 对两类配置通知的 adapter register/dispose=0/0；真实相遇效果仍 HUMAN。
 3. profile patch 载体：旧 `.agent-presets` 无读取方；`compatibility.json`/peer 门控可能使 bundle skipped、loader disabled。
 4. 宿主名称及形状：核对 `ptcRuntime`、仅一项只读 `cordis_inspect`（单个 `query` 对象，省略即列目录）、技能配置 `bundledSkillDir` 及 `watch:false`。MCP `publicToolName` 只允许 `[A-Za-z0-9_-]`（如 `mcp__chrome-devtools-mcp__...`），不支持点或 Unicode；静态扫描核对连字符和注释遮蔽。descriptor 属 child、catalog 属 parent，按 header-first + descriptor 判身份。
 5. 版本声明不等于完整验收或实机通过：以[当前验证状态](#当前验证状态)为准。当前声明版本使用相符的只读依赖前缀和冻结报告，按双根约束取证；没有相符记录时记为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代整套或真实验收。真实宿主、Provider、GUI 和重启仍 HUMAN 或 `NOT-RUN`；技能与 `send_message` 契约按当前版本实际证据核对。
@@ -286,7 +286,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 | S05-2 | 直接 child 的 sandbox/mode | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)和[实机流程](ai-实机闸门测试流程.md) C14，逐帧比对角色目标与首个 tool/call 前的 mode 事件 | 【未核实·HUMAN】 |
 | S06-6 | 真实模型用量 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)核对模型消息来源和用量四桶 | 【未核实·HUMAN】 |
 | S07-5 | 模型路由 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)分栏核对同次设置、目录与实际模型来源 | 【未核实·HUMAN】 |
-| H-UI-01 | 设置页复测 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)执行设置页复测 | 【未核实·HUMAN】 |
+| H-UI-01 | 设置页复测 | 打开本包详情，确认「设置」页签内只有一份全局管理表单；如本包有「概述」页签，切换后确认表单不可见。按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)执行设置页复测 | 【未核实·HUMAN】 |
 | H-UI-02 | 模型框复测 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)执行模型框复测 | 【未核实·HUMAN】 |
 | H-UI-03 | 推理等级框复测 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)执行推理等级框复测 | 【未核实·HUMAN】 |
 | H-NOTICE-01 | 派发通知复测 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)执行派发通知复测 | 【未核实·HUMAN】 |
@@ -295,7 +295,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 ## 当前代码落点（符号级）
 
-- 核心入口 `index.js` 负责宿主 hook、配置快照与 session-scoped 状态；统一全局 owner 由 `lib/settings.js` 调度 `lib/preset-sync.js`，设置合同由 `lib/preset-settings.js`/`lib/settings-contract.js` 提供；`lib/client.js` 仅经 `plugins.detail.section` 接线稳定 namespace 的唯一共享表单（bundle.config 槽若有本包条目则让位）。角色身份与装配顺序由 `lib/role-contract.js` 提供，不参与权限策略。
+- 核心入口 `index.js` 负责宿主 hook、配置快照与 session-scoped 状态；统一全局 owner 由 `lib/settings.js` 调度 `lib/preset-sync.js`，设置合同由 `lib/preset-settings.js`/`lib/settings-contract.js` 提供；`lib/client.js` 仅经 `plugins.bundle.config`（key=`dsh-extra-plan`）接线稳定 namespace 的唯一共享表单，渲染于本包详情页「设置」页签。角色身份与装配顺序由 `lib/role-contract.js` 提供，不参与权限策略。
 - 当前静态核对不等于部署通过；真实 profile、消息、`/preset` 仍按本台账 HUMAN 项执行，严格入口不扩张核心/生产写入授权。
 
 ## ⑨ 升级 checklist（核对清单，顺序固定）
@@ -303,7 +303,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 - 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于当前声明版本的只读依赖前缀。完整验收矩阵必须在源码、文档与地图冻结后，按 `0.4.0-rc.1` 使用相符的只读依赖前缀取证（不得串用旧版本前缀），依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 13（12 个脚本加 1 项代码地图 --check）；正式最终回归按维护手册执行 12 个 step 脚本加 2 项独立 check，随后另跑一键 runner。
 
 1. 针对 `0.4.0-rc.1` 按 `dsh` 命令和安装 `package.json` 只读取得绝对依赖前缀后设置 `DSH_INSTALL_ROOT`（只写占位，不写死机器盘符）；版本声明范围为 `0.4.0-rc.1`，先核实际 `dsh`/解析到的 `dsh-llm` 版本与之一致，使用相符的只读依赖前缀，没有对应依赖前缀记 `NOT-RUN`，证据不完整记 `INCOMPLETE`；不得借用其它版本的结果。真实 Web/GUI/Provider/模型/消息/重启与 PTC 实机仍 HUMAN/NOT-RUN。既有安装专用 `--dsh-root` 若表示应用包根，不与 `DSH_INSTALL_ROOT` 混用。静态先行，SKIP/HUMAN 不销账。
-2. `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置页配置.mjs` 与同前缀的 `step-04-路由与写闸门.mjs`；确认全局 owner/configEditor 后端合同、detail.section 同页唯一表单（行列表之后）、A09/A10/A11 与工具执行器设置。
+2. `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置页配置.mjs` 与同前缀的 `step-04-路由与写闸门.mjs`；确认全局 owner/configEditor 后端合同、`plugins.bundle.config` 设置页签唯一表单（key=`dsh-extra-plan`）、A09/A10/A11 与工具执行器设置。
 3. `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`；AUTO 数量按实际数组为 13（12 个脚本加 1 项代码地图 --check），与正式回归的 12 个 step 脚本及 2 项独立 check 区分；HUMAN/参数项按四态判读。
 4. 按 HS/HK/SD/CF 当前表，先钩子 mode，再服务方法，再事件/Session 形状，再 bundle/exports/patch/isolate 契约；旧 API 只作负向核对。
 5. `node pe-test/tools/代码地图生成.mjs --check`，退出码必须为 0；地图只读 W roots，临时测试 map 也在 W，人工描述/固定尾部另做对拍；纯文档改动不生成正式地图。

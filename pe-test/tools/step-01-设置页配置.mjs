@@ -779,7 +779,7 @@ emitHuman("RESTART-AND-GATEWORDS", "真实 Harness 重启、旧词拒绝与非�
 rmSync(liveRoot, { recursive: true, force: true })
 
 
-function makeClientHarness(snapshot, outcome = true, failDetail = false, savingInitial = false, options = {}) {
+function makeClientHarness(snapshot, outcome = true, failBundleConfig = false, savingInitial = false, options = {}) {
   let definition
   const registrations = []
   const injectionDisposers = {}
@@ -979,14 +979,14 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
         } catch (error) {
           record.error = error
           record.active = false
-          if (name === 'plugins.detail.section') surfaceContext.detailRegisterError = error
+          if (name === 'plugins.bundle.config') surfaceContext.bundleConfigRegisterError = error
           throw error
         }
         return off
       },
       register: (registerOptions, component) => {
         slotRegisterCalls.push({ ...registerOptions })
-        if (failDetail && registerOptions.name === 'plugins.detail.section') throw new Error('detail register failed')
+        if (failBundleConfig && registerOptions.name === 'plugins.bundle.config' && registerOptions.key === 'dsh-extra-plan') throw new Error('bundle config register failed')
         const entry = { options: registerOptions, component }
         registrations.push(entry)
         registerCalls[registerOptions.name] = (registerCalls[registerOptions.name] || 0) + 1
@@ -1000,7 +1000,6 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
           if (index >= 0) registrations.splice(index, 1)
         }
       },
-      entries: () => registrations,
     },
     effect: (fn, label) => {
       const record = { fn, label, active: true, cleanup: undefined }
@@ -1064,34 +1063,31 @@ function makeClientHarness(snapshot, outcome = true, failDetail = false, savingI
     const buttons = walkTree(tree).filter((node) => node?.props?.className === 'esp-btn esp-btnPrimary')
     return { entry, button: buttons[0], buttons, panel, tabs, tree }
   }
-  function renderDetailOnce(subject) {
-    const entry = registrations.find((item) => item.options.name === 'plugins.detail.section')
+  function detailChrome() {
+    const entry = registrations.find((item) => item.options.name === 'plugins.bundle.config' && item.options.key === 'dsh-extra-plan')
     if (entry === undefined) return undefined
-    const section = detailRunner.render(entry.component, { subject })
-    if (section === null) { unmountPanel(); detailFormRunner.slots.length = 0; return null }
-    const settingsCard = section.type(section.props)
+    const section = detailRunner.render(entry.component, { view: 'page' })
+    return { entry, settingsCard: section.type(section.props) }
+  }
+  function renderDetailOnce() {
+    const chrome = detailChrome()
+    if (chrome === undefined) return undefined
+    const { entry, settingsCard } = chrome
     const formCandidates = (settingsCard.children || []).filter((child) => child !== null && child !== undefined && typeof child.type === 'function' && child.props !== null && child.props !== undefined && Object.prototype.hasOwnProperty.call(child.props, 'configForm'))
     if (formCandidates.length !== 1) return undefined
     const formElement = formCandidates[0]
     const formTree = detailFormRunner.render(formElement.type, formElement.props)
     return formViewFromTree(formTree, entry)
   }
-  function renderDetail(config = {}, subject = { kind: 'bundle', pkg: { name: 'dsh-extra-plan' } }) {
+  function renderDetail(config = {}) {
     let view
     let rounds = 0
     do {
-      view = renderDetailOnce(subject)
+      view = renderDetailOnce()
       rounds += 1
       if (config.flush === false || (!detailRunner.dirty && !detailFormRunner.dirty && !panelRunner?.dirty && ![...modelRunners.values()].some((runner) => runner.dirty)) || rounds >= 12) break
     } while (true)
     return view
-  }
-  function detailChrome(subject = { kind: 'bundle', pkg: { name: 'dsh-extra-plan' } }) {
-    const entry = registrations.find((item) => item.options.name === 'plugins.detail.section')
-    if (entry === undefined) return undefined
-    const section = detailRunner.render(entry.component, { subject })
-    if (section === null) return null
-    return { section, settingsCard: section.type(section.props) }
   }
   function rebuildSurfaces() {
     if (surfaceEffectRecord === undefined) throw new Error('surface effect not captured')
@@ -1807,28 +1803,22 @@ recoveryFailureClient.unmount()
 
 const surface = makeClientHarness(readySnapshot)
 const surfaceView = surface.renderDetail()
-check('V05 Q05 初始仅注册 detail.section 一份且表单可交互', surfaceView !== undefined && surfaceView.button !== undefined && surface.registerCalls['plugins.detail.section'] === 1 && surface.registerCalls['plugins.bundle.config'] === undefined && surface.registrations.length === 1)
+check('V05 Q05 初始仅注册一份 plugins.bundle.config，且仅传 view=page 时表单可交互', surfaceView !== undefined && surfaceView.button !== undefined && surfaceView.button.props.disabled === false && surface.registerCalls['plugins.bundle.config'] === 1 && surface.registrations.length === 1)
+const expectedBundleConfigOptions = { name: 'plugins.bundle.config', key: 'dsh-extra-plan', locale: 'dsh-extra-plan-settings' }
+check('V05 Q05 bundle 配置槽注册项仅含 name/key/locale，键为包名', isDeepStrictEqual({ ...surfaceView?.entry.options }, expectedBundleConfigOptions))
 const localeRegistration = surface.localeRegisters.find((item) => item.namespace === 'dsh-extra-plan-settings')
 const localeDictionaries = localeRegistration === undefined ? {} : localeRegistration.dictionaries
 const localeZhKeys = Object.keys(localeDictionaries.zh || {}).sort()
 const localeEnKeys = Object.keys(localeDictionaries.en || {}).sort()
 check('超时时长中英文标签保留单位提示', localeDictionaries.zh?.modelProbeTimeoutSeconds === '超时时长' && localeDictionaries.en?.modelProbeTimeoutSeconds === 'Timeout (seconds)')
 const localeDictionaryOk = localeZhKeys.length > 0 && JSON.stringify(localeZhKeys) === JSON.stringify(localeEnKeys) && [localeDictionaries.zh, localeDictionaries.en].every((dict) => dict !== null && typeof dict === 'object' && Object.keys(dict).length === localeZhKeys.length && Object.values(dict).every((value) => typeof value === 'string' && value.trim() !== ''))
-check('V03/V05 locale.register 与 ConfigForms/slot 实际 trace 输入正确', localeRegistration !== undefined && localeDictionaryOk && surface.configFormGets.includes('dsh-extra-plan-settings') && surface.configFormServes.some((names) => names.length === 1 && names[0] === 'dsh-extra-plan-settings') && surface.slotInjectCalls.includes('plugins.detail.section') && surface.slotRegisterCalls.some((item) => item.name === 'plugins.detail.section' && item.id === 'dsh-extra-plan-settings-global'))
-check('V05 Q05 detail 表单自绘区块标题、描述与定位属性', (() => { const chrome = surface.detailChrome(); return chrome !== null && chrome !== undefined && chrome.settingsCard.type === 'section' && chrome.settingsCard.props['data-plugin-section'] === 'dsh-extra-plan-settings-global' && chrome.settingsCard.children[0].type === 'h4' && chrome.settingsCard.children[0].children[0] === 'cardTitle' && chrome.settingsCard.children[1].type === 'p' && chrome.settingsCard.children[1].children[0] === 'cardDescription' })())
-check('V05 Q05 其他包详情为空', surface.renderDetail({}, { kind: 'bundle', pkg: { name: '@other/package' } }) === null)
-const thirdPartyOff = surface.context.slots.register({ name: 'plugins.bundle.config', key: 'dsh-extra-plan', locale: 'third-party', inject: () => ({}) }, () => null)
-const shadowed = surface.renderDetail()
-check('V05 Q05 本包 bundle.config 槽被第三方注册时 detail.section 让位', shadowed === null)
-thirdPartyOff()
-const restored = surface.renderDetail()
-check('V05 Q05 第三方条目移除后 detail.section 恢复唯一表单', restored !== undefined && restored !== null && restored.button !== undefined)
+check('V03/V05 locale.register 与 ConfigForms/slot 实际 trace 输入正确', localeRegistration !== undefined && localeDictionaryOk && surface.configFormGets.includes('dsh-extra-plan-settings') && surface.configFormServes.some((names) => names.length === 1 && names[0] === 'dsh-extra-plan-settings') && isDeepStrictEqual(surface.slotInjectCalls, ['plugins.bundle.config']) && isDeepStrictEqual(surface.slotRegisterCalls, [expectedBundleConfigOptions]))
+check('V05 Q05 bundle 配置表单自绘区块标题、描述与定位属性', (() => { const chrome = surface.detailChrome(); return chrome !== undefined && chrome.settingsCard.type === 'section' && chrome.settingsCard.props['data-plugin-section'] === 'dsh-extra-plan-settings-global' && chrome.settingsCard.children[0].type === 'h4' && chrome.settingsCard.children[0].children[0] === 'cardTitle' && chrome.settingsCard.children[1].type === 'p' && chrome.settingsCard.children[1].children[0] === 'cardDescription' })())
 surface.rebuildSurfaces()
 const rebuiltView = surface.renderDetail()
-check('V05 Q05 effect 重建后仍仅一份 detail.section 注册且表单可见', rebuiltView !== undefined && rebuiltView.button !== undefined && surface.registerCalls['plugins.detail.section'] === 2 && surface.registrations.length === 1)
+check('V05 Q05 effect 重建后累计注册两次且仅一份 bundle 配置表单可见', rebuiltView !== undefined && rebuiltView.button !== undefined && surface.registerCalls['plugins.bundle.config'] === 2 && surface.registrations.length === 1 && surface.registerDisposeCounts['plugins.bundle.config'] === 1)
 const failedSurface = makeClientHarness(readySnapshot, true, true)
-const failedOther = failedSurface.renderDetail({}, { kind: 'bundle', pkg: { name: '@other/package' } })
-check('V05 Q05 detail.section 注册失败时零注册、不崩溃且渲染为空', failedSurface.context.detailRegisterError !== undefined && failedSurface.registerCalls['plugins.detail.section'] === undefined && failedSurface.registrations.length === 0 && failedSurface.renderDetail() === undefined && failedOther === undefined)
+check('V05 Q05 bundle 配置槽注册失败时零注册、不崩溃且渲染为空', failedSurface.context.bundleConfigRegisterError?.message === 'bundle config register failed' && failedSurface.registerCalls['plugins.bundle.config'] === undefined && failedSurface.registrations.length === 0 && failedSurface.renderDetail() === undefined)
 
 const lifecycle = makeClientHarness(readySnapshot)
 lifecycle.renderDetail()
@@ -1838,7 +1828,7 @@ const lifecycleCounts = { disposals: lifecycle.registrationDisposals, styleRemov
 lifecycle.unmount()
 lifecycle.notify(snapshot43)
 const rendersAfterNotify = lifecycle.renderStats.detailRenders + lifecycle.renderStats.formRenders
-check('V05 Q05 卸载精确释放registration=1/style=1/listener=0且旧通知不setState', lifecycle.activeListeners === 0 && lifecycle.unsubscribeCount === 1 && lifecycleCounts.disposals === 1 && lifecycle.registerDisposeCounts['plugins.detail.section'] === 1 && lifecycle.styleRemoves === 1 && rendersAfterNotify === rendersBeforeUnmount && lifecycle.renderStats.postUnmountSetState === 0 && lifecycle.notificationCount === 1)
+check('V05 Q05 卸载精确释放 bundle 配置槽 1 份、style=1、listener=0 且旧通知不 setState', lifecycle.activeListeners === 0 && lifecycle.unsubscribeCount === 1 && lifecycleCounts.disposals === 1 && lifecycle.registerDisposeCounts['plugins.bundle.config'] === 1 && lifecycle.styleRemoves === 1 && rendersAfterNotify === rendersBeforeUnmount && lifecycle.renderStats.postUnmountSetState === 0 && lifecycle.notificationCount === 1)
 check('V05 Q05 重复dispose不增加任何释放计数', lifecycle.registrationDisposals === lifecycleCounts.disposals && lifecycle.styleRemoves === lifecycleCounts.styleRemoves && lifecycle.unsubscribeCount === lifecycleCounts.unsubscribes)
 surface.unmount()
 failedSurface.unmount()

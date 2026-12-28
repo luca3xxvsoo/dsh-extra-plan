@@ -12,7 +12,7 @@
 | **只读用量统计（需参数）** | `step-99-用量统计.mjs` | 默认只读统计一份精确账本；可选 `--compare` 只读对拍（须显式 `--host-root` 与精确账本）；不提供归档。需要核对用量时单独运行。 |
 
 ## 设置管理路径
-设置表单仅经 `plugins.detail.section` 渲染于当前 bundle 详情页行列表之后（自绘标题）；本包不注册 `plugins.bundle.config`、`plugins.row.config`、`settings.plugins.tab` 或 `plugins.item`。若 bundle.config 槽出现本包条目，detail.section 让位，避免重复表单。ConfigForms 使用稳定 namespace，一次提交十三项字段与 revision。
+设置表单仅经 `plugins.bundle.config`（key=`dsh-extra-plan`）渲染于本包详情页「设置」页签（自绘标题）；不注册 `plugins.detail.section`、`plugins.bundle.settings`、`plugins.row.config`、`settings.section` 或 `plugins.item`。ConfigForms 使用稳定 namespace，表单覆盖十三项字段，每次只提交当前内部页签实际改动字段与 revision。
 唯一公开管理组件是 `dsh-extra-plan/settings`；其 PUT 只 edit `dsh-extra-plan-settings` 唯一全局行，保留其它字段与合法 gateWords；只认当前规范 `id=dsh-extra-plan-settings`/`name=dsh-extra-plan/settings`，历史配置 ID 与旧行处置、13 项与 gateWords 的补齐/回落口径统一见 [ai-机制设计](docs/ai-机制设计.md)（唯一真源）。`./preset-sync` 公开出口不提供，包级与 `settings` 的 locale exports 仍保留（`./locale/*.json` 与 `./settings/locale/*`）；`lib/preset-sync.js` 仍由 settings owner 内部相对调用。预设本体来自纯 `preset-definition.generated.yml`，由内部同步交给官方 AgentPreset adapter；`toolPresentationMode` 为装载期值，`runcodeCatchGate` 由 live-config 热读。
 
 ## 非 `@local` 迁移部署（HUMAN）
@@ -51,7 +51,7 @@ node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-07-子代理
 | 步骤 | 跑什么 | 全过 = 说明 |
 |---|---|---|
 | 0 全局逻辑回归 | step-00-全流程回归 / step-00-跨平台写拦截 / step-00-宿主耦合边界围栏 | 插件核心逻辑没被改坏，宿主耦合边界未越界 |
-| 1 安装与配置 | step-01-设置迁移 / 预设完整性 / 宿主工具挂载对齐 / 设置页配置 | 当前规范行补齐/缺省新默认、旧历史 ID 不作来源、格式安全、后端权威行/投影回归、唯一设置表单由 `plugins.detail.section` 渲染，不注册独立设置 tab |
+| 1 安装与配置 | step-01-设置迁移 / 预设完整性 / 宿主工具挂载对齐 / 设置页配置 | 当前规范行补齐/缺省新默认、旧历史 ID 不作来源、格式安全、后端权威行/投影回归、唯一设置表单经 `plugins.bundle.config`（key=`dsh-extra-plan`）渲染于本包详情页「设置」页签，不注册独立设置 tab |
 | 2 anchored 引导开关 | 人工对比（无自动工具） | 开=AI 先看再答；关=直接开干；两遍有区别=开关生效 |
 | 4 路由确认与写闸门 | step-04-路由与写闸门 (+ 工具清单查看) | 路由没确认时 AI 不能改文件；reviewer 不能写 |
 | 5 澄清意图 | 人眼看 step-05-会话解码 | 会话里确认问过澄清问题 |

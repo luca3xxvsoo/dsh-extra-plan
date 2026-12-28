@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-28 13:54:21（脚本自动更新时间戳行）
+> 上次同步：2026-12-28 22:07:26（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -70,7 +70,7 @@
 | 设置值定位与捕获（preset-yaml 行定位与 raw 诊断；13 项全局行解析） | lib/preset-yaml.js | captureRowSettings、resolveSetting、findTextLocatorMatches |
 | 配置生效／12 项热读无需重启；`toolPresentationMode` 是装载期值，切换须重启并新建会话（live-config/hot-read；增强 stamp dev/ino/size/mtimeNs/ctimeNs，兼容回退 ino/size/mtimeMs/ctimeMs；读失败按需限频重试；当前目标与 pathContext 分层） | lib/live-config.js、index.js | createLiveConfig、refresh、read、currentResolved、currentContext、readDiskValues、readStampedValues、statStamp、pick |
 | 预设核对／纯 definition／首启只读注册／启用后自动补写／按需快照／同一 owner 保留已登记组 | lib/preset-sync.js | syncPreset、assetDefinition、definitionWithProjection、resolveUnifiedConfig、restateSettingsConfig、pluginRows、pluginRowIds、requireExecutorRow、activeSettingsRow、backfillSettings、onBundleOperation、structuralFingerprint、mountPresetSync、initialMount、settledSettingsUpdate、requestMount、reportSettledError |
-| 同页双 Tab、切页丢草稿重读快照、仅保存本页实改字段／仅经 detail.section 渲染于 bundle 详情页行列表之后（自绘标题；字段常量只来自生成器标记区块；不注册 bundle.config/row/item/tab，本包 bundle.config 槽被任何一方注册条目时 detail.section 让位） | lib/client.js、scripts/generate-runtime-defaults.mjs | apply、SettingsCard、ExtraPlanForm、SettingsTabForm、savePage、DetailSettingsSection、registerClientSurfaces |
+| 同页双 Tab、切页丢草稿重读快照、仅保存本页实改字段／仅经 plugins.bundle.config（key=dsh-extra-plan）渲染于本包详情页「设置」页签（自绘标题；字段常量只来自生成器标记区块） | lib/client.js、scripts/generate-runtime-defaults.mjs | apply、SettingsCard、ExtraPlanForm、SettingsTabForm、savePage、BundleConfigSection、registerClientSurfaces |
 | 四个同款自绘 combobox（两个模型框与两个推理等级框）共用通用 CatalogPicker，可手填、键入不区分大小写按 option.id 筛选、展开请求目录并显示 loading／目录不可用；模型框 Enter 关闭并保留手填，推理等级框（keyboardSelect）方向键选中候选后 Enter 确认该候选、仅键入时 Enter 保留手填；未确认时 Esc／失焦恢复进页值或本页最近保存值；外观与交互共用同一外壳，字段只差数据与位置，候选项悬停／活动项高亮统一为主标签色 12% 叠底（color-mix）；模型框空值占位符 modelDefault，推理等级框空值占位符 effortDefault／成对行提示跨整行 | lib/client.js | CatalogPicker、PickerCombobox、ModelSelect、ReasoningEffortSelect、loadModelCatalog、onInputKeyDown、onOutsideMouseDown、SettingsTabForm、savePage |
 | 推理等级设置与派发通知（plannerReasoningEffort/otherAgentReasoningEffort 两项设置与 reasoning-effort 自绘 combobox，与模型框共用 CatalogPicker，可手填、键入不区分大小写按 option.id 筛选，选项每次展开按配对模型的 efforts 派生（值、显示均为 effort.id），空值占位符 effortDefault，切换配对模型时恢复跟随主会话，主动方向键选项后 Enter 确认候选、仅键入或继续键入时 Enter 提交手输值，展开经 onExpand 请求目录并显示 loading／目录不可用；主会话 pre-step 以 `plugin:dsh-extra-plan` 追加派发通知 user 消息，文案为「角色(id) 提供方:provider 模型:model 推理等级:effort」，角色按子会话 agentPreset 映射，effort 空串显示「默认」，同一 pre-step 多条合并为一条、每行一个；登记表跨 preset 进程级共享（`lib/host/dispatch-notice-bus.js` 的 `dispatchNoticeBusOf`，以宿主 agents（缺失退回 loader）服务经 Symbol.for('cordis.original') 解包后的稳定原对象为 WeakMap 键），主会话 pre-step 注入前用 `agents.list()` 兜底补齐 `header.parentSession` 为本主会话、`header.origin=subagent` 且尚未登记的驻留 startup 子代理；注入时字段按 child.model.current() → requestHeader().config → 登记值刷新，去重用 dispatchNoticeSent 全量扫描会话快照全部 EVENT.USER 的 texts、不设锚点（预算提醒 budgetReminderSent 仍按主会话锚点），待通知不因条数淘汰） | lib/settings-contract.js、lib/client.js、lib/planner-budget.js、lib/host/dispatch-notice-bus.js | isEffortSetting、CatalogPicker、ReasoningEffortSelect、dispatchNoticeSent、dispatchNoticeMarker、dispatchNoticeText、dispatchNoticeMessage、dispatchNoticeBusOf |
 | 模型 ID 原样优先、唯一大小写变体／跨提供方分轮验证／候选全败直接继承主路由 | lib/model-routing.js | matchCatalogModelId、uniqueCaseVariant、collectStrictProbeCandidates |
@@ -95,7 +95,7 @@
   - CLI：`main` 只做统计用法并在 IO 前拒绝 `--archive`/`usage-removed`；`splitCliOptions(argv)` 拆出 `compare`、`compact` 与 `maintenanceArgv`，`parseMaintenanceArgs(maintenanceArgv)` 解析维护参数（`--compare` 走独立分支，要求显式 `--host-root` 与一份精确账本路径）；随后按 `compare` 选 `readLedgerReadOnly` 只读对拍或 `statLedger` 取账本状态。
   - 严格解析、首行位置、固定键与唯一性校验、归档序列化与发布全部归 lib/usage-ledger.js 的 `archiveLedger`/`startupArchive`，本段不维护机器行号，函数名按函数索引到源码定位。
 
-> client.js 设置入口：`apply` 注册 `DetailSettingsSection` 与 `registerClientSurfaces`；表单仅经 plugins.detail.section 渲染并在 bundle.config 槽被占时让位，订阅与保存细则见 lib/client.js 行与函数索引。
+> client.js 设置入口：`apply` 经 `registerClientSurfaces` 注册 `BundleConfigSection`；配置仅经 `plugins.bundle.config`（key=`dsh-extra-plan`）渲染于本包详情页「设置」页签，订阅与保存细则见 lib/client.js 行与函数索引。
 
 ## 文件总览
 
@@ -106,7 +106,7 @@
 | lib/agent-session.js | 82 | 会话事件与子代理识别的唯一来源：sessionEvents/sessionEventDtos/isSubagentChild/observeSessionLeaseOf 纯函数，只依赖 lib/host/contract.js、port.js、session-events.js；被 index.js、lib/model-routing.js、lib/agent-runtime.js 与 lib/gate-decisions.js 使用；不 import index.js |
 | lib/assembly-presentation.js | 256 | A/C/M 与 skill catalog 的可见投影；SDK 按宿主 programFormat 重建，按 sandboxMode 投影参数；标准沙箱字段由宿主适配器提供。 |
 | lib/client-carrier.js | 7 | settings 内部 Loader Group 的无副作用 Client carrier；不对应 bundle row/公开 export。 |
-| lib/client.js | 758 | 客户端模块加载共享样式/词条和详情内通用/子代理双 Tab；设置表单仅经 detail.section 渲染于当前包详情行列表之后（自绘标题，不注册 bundle.config；若本包 bundle.config 槽出现条目则让位）；后端全局 settings API/Config 与 definition/adapter 由同一 owner 活动。 |
+| lib/client.js | 742 | 客户端模块加载共享样式/词条和详情内通用/子代理双 Tab；设置表单仅经 plugins.bundle.config（key=dsh-extra-plan）渲染于本包详情页「设置」页签（自绘标题）；后端全局 settings API/Config 与 definition/adapter 由同一 owner 活动。 |
 | lib/extra-plan-gate-tool.js | 391 | 闸门专用工具 extra_plan_gate：route/purpose 的选项文案由插件按 gateWords 生成，模型不得构造或改写；clarify 只透传问题；三支都收敛为 outcome 四值（answered/skipped/cancelled/channel-error），execute 从不向外抛错；结果 content 固定为单个 text ContentBlock、正文是返回值整体 JSON |
 | lib/gate-decisions.js | 796 | 闸门状态推导（唯一推进源是 extra_plan_gate 事件）与角色分流判定纯函数集；含会话事件入参归一化 eventDtosOf/isSessionEventDtoSequence |
 | lib/gate-state-notice.js | 20 | 闸门状态重置提醒纯函数模块：只消费 contract 事件 DTO，经 lib/gate-decisions.js 的 deriveFlowStateResetChange 取上一窗口末态复位为初始态的实际差量，有实际变化才转成一条 user 消息文本（固定前缀「闸门状态更新：」，只列实际变化字段的最终值并按 route、purpose、clarified 顺序合并，无变化返回空数组）；消息经 lib/host/llm-message.js 的 userMessageOf 构造，source.kind 固定 plugin:dsh-extra-plan；不持有宿主事件标识与 apply 状态。 |
@@ -276,67 +276,65 @@
 | lib/assembly-presentation.js | renderFilteredToolsSdk | L222-226 | 按 programFormat 调官方 renderer 整体重建 SDK；按 sandboxMode 投影 schema，不修改原输入。 |  |
 | lib/assembly-presentation.js | toolSdkSchemasOf | L228-256 | 优先从工具定义取 schema，失败再回退 schema 列表；两种来源都过滤那一个固定内置呈现工具。 |  |
 | lib/client-carrier.js | apply | L5-7 | 空实现的内部客户端入口：由设置组件经官方加载组动态挂载，真正加载交由客户端清单，无业务副作用。 |  |
-| lib/client.js | factory | L7-757 | 客户端模块加载器工厂：包装生成物入口，返回 exports 并挂 apply 与 inject 依赖声明 |  |
+| lib/client.js | factory | L7-741 | 客户端模块加载器工厂：包装生成物入口，返回 exports 并挂 apply 与 inject 依赖声明 |  |
 | lib/client.js | pairedFieldKey | L122-127 | 按 FIELD_ROWS 成对表返回同行的配对字段键（plannerModel↔plannerReasoningEffort、otherAgentModel↔otherAgentReasoningEffort）；不在任何成对行中返回 undefined。 |  |
-| lib/client.js | createClientHost | L176-191 | 客户端侧宿主适配：宿主作用域成员只在本函数内读取，返回冻结对象，九个方法全部同步、函数体内不做任何异步等待；客户端单入口不 import lib/host。 |  |
+| lib/client.js | createClientHost | L176-187 | 客户端侧宿主适配：宿主作用域成员只在本函数内读取，返回冻结对象，八个方法全部同步、函数体内不做任何异步等待；客户端单入口不 import lib/host。 |  |
 | lib/client.js | onDispose | L178 | 把现成释放函数原样转交宿主 ctx.effect(execute, label)，注册时不执行它。 |  |
 | lib/client.js | translate | L179 | 按 namespace 取客户端翻译函数，等价 ctx.locale.bind(namespace)。 |  |
 | lib/client.js | registerDictionary | L180 | 向客户端词表登记 namespace 与字典，透传 ctx.locale.register 的返回值。 |  |
 | lib/client.js | formOf | L181 | 按 namespace 取已提供的客户端配置表单，未提供即 undefined。 |  |
 | lib/client.js | whileServedForms | L182 | 在指定 namespace 的表单被服务期间执行 run，透传 ctx.configForms.whileServed。 |  |
-| lib/client.js | slotEntries | L183-186 | 取某槽位已登记条目；仅当 ctx.slots.entries 不是函数时回落空数组，不额外守卫 ctx.slots 缺失。 |  |
-| lib/client.js | slotInject | L187 | 按名称向槽位注入注册函数，透传 ctx.slots.inject。 |  |
-| lib/client.js | slotRegister | L188 | 按 spec 向槽位注册组件，透传 ctx.slots.register。 |  |
-| lib/client.js | remoteModels | L189 | 取远程模型目录命名空间：只读 remote:models 服务，缺失即 undefined，由调用方降级。 |  |
-| lib/client.js | apply | L193-752 | 客户端生效入口：注入样式表、注册中英双语字典并登记详情设置区块，不触碰宿主其它槽位与表单实例 |  |
-| lib/client.js | useSharedConfigForm | L207-219 | 订阅共享配置表单快照的 hook，返回只读 state 与转发 mutate 的包装函数 |  |
-| lib/client.js | update | L210 | 内部快照刷新函数：重取共享表单快照写入组件状态，仅在初始化与订阅回调时调用，不参与写盘 |  |
-| lib/client.js | read | L216 | 真实切页从共享服务读取当前宿主同步快照。 |  |
-| lib/client.js | mutate | L217 | 把一组 set 操作与表单修订号原样转发给共享表单 mutate，不在本地合并或校验 |  |
-| lib/client.js | optionLabel | L221-226 | 下拉选项显示文案：先查字段的语言键映射，布尔值取开启或关闭词，其余原样转成字符串返回 |  |
-| lib/client.js | optionValue | L228-232 | 把下拉框回传的字符串值还原成字段声明的原始选项值，未命中任何选项时保留原串而不抛错 |  |
-| lib/client.js | loadModelCatalog | L234-267 | 读取宿主远程模型目录：host.remoteModels().catalog() 缺失、ok 非 true 或 groups 非数组分别抛不可用或目录非法；汇总去重升序的模型 id、catalog.default.model 与按模型 id 聚合的 reasoning.efforts（同名 effort 去重，name 空时取 id）；id 为空且 catalog.failures 非空时抛不可用。 |  |
-| lib/client.js | ReasoningEffortSelect | L270-284 | 推理等级选择器：loadOptions 以配对模型（空白串时回落目录默认模型）的 reasoning.efforts 派生选项，首项为空值 effortDefault、其余 id 与 label 都是 effort.id；以 CatalogPicker 渲染并开启 keyboardSelect（方向键选中候选后 Enter 确认）。 |  |
-| lib/client.js | loadOptions | L271-278 | ReasoningEffortSelect 内的选项加载：配对模型取 model 去空白、空串回落 catalog.defaultModel，取该模型的 reasoning.efforts，前置空值项 effortDefault，其余 value 与显示都用 effort.id；目录无该模型时只有空值项。 |  |
-| lib/client.js | CatalogPicker | L286-292 | 模型框与推理等级框共用的薄适配：把 placeholder、占位项、onExpand=loadOptions 与 keyboardSelect 透传给 PickerCombobox，自身不持状态、不读目录。 |  |
-| lib/client.js | PickerCombobox | L295-469 | 模型框与推理等级框共用的自绘 combobox 外壳：管理开合与请求序号失效、键入不区分大小写按 option.id 过滤（空 id 项常驻）、活动项、键盘、框外点击与失焦撤销未确认手填、选中与关闭；keyboardSelect 开启时记录方向键选中的候选供 Enter 确认。 |  |
-| lib/client.js | onOutsideMouseDown | L326-330 | 捕获框外主键点击，补足未必派发失焦的场景；仅取消已聚焦的未确认手填，保存按钮不豁免。 |  |
-| lib/client.js | close | L336-342 | 幂等关闭列表并使在途目录回包失效，不改手填草稿。 |  |
-| lib/client.js | expand | L344-362 | 首次展开请求一份新目录；同步挡住同轮重入，仅当次请求可提交结果。 |  |
-| lib/client.js | clearManualEdit | L364-367 | 清除当前模型的本地编辑标记及表单待取消回调，不改草稿或焦点。 |  |
-| lib/client.js | finishEdit | L369-376 | 结束手填并收起下拉；取消时写回进页值，按路径决定是否主动使输入框失焦。 |  |
-| lib/client.js | select | L378-385 | 显式点选先结束手填标记，再将准确目录 ID 或空串回传草稿，关闭并聚焦输入，不写盘。 |  |
-| lib/client.js | activateOption | L387-390 | 移动下拉高亮；推理等级选择器记住用户方向键选中的候选。 |  |
-| lib/client.js | onInputKeyDown | L392-422 | 输入法合成期间（isComposing 或 keyCode 229）直接返回；Tab 结束手填并保留当前文本、不拦浏览器焦点导航；Enter 仅在 keyboardSelect、已展开且活动项等于方向键记录的候选时选中该候选（仅推理等级框），否则收起、失焦并保留/提交手填；编辑中 Esc 恢复进页值，未编辑时 Esc 只收起；收起态上下键展开并把活动项置 0（keyboardSelect 记录首项候选），展开态上下键移动活动项。 |  |
-| lib/client.js | onChange | L435-445 | 标记并登记未确认手填，原样回传草稿；关闭态触发展开，已展开时只按 ID 忽略大小写过滤。 |  |
-| lib/client.js | onClick | L446 | 鼠标点文本区在关闭时展开完整目录；已展开时不再请求或关闭。 |  |
-| lib/client.js | onMouseDown | L453 | 箭头鼠标按下时防止夺走可编辑输入的焦点。 |  |
-| lib/client.js | onClick | L454 | 箭头聚焦输入并开关下拉、打开时显示完整候选。 |  |
-| lib/client.js | onMouseDown | L462 | 选择项鼠标按下保持输入焦点，随后点击再显式提交该选项。 |  |
-| lib/client.js | ModelSelect | L472-482 | 原位可编辑模型下拉：管理目录和手填；确认键先清手填标记，离开控件的普通失焦只取消未确认手填。 |  |
-| lib/client.js | loadOptions | L473-476 | ModelSelect 内的选项加载：加载模型目录，返回首项空值 modelDefault 加目录全部模型 id（去重升序）作为选项。 |  |
-| lib/client.js | renderControl | L484-512 | 按字段控件类型分派渲染受控控件：多行文本域、数字框、下拉框与单行文本框，互斥只渲染其一 |  |
-| lib/client.js | onChange | L490 | 文本域输入回调：直接回传当前文本给草稿。 |  |
-| lib/client.js | onChange | L498 | 数字框输入回调：回传原始字符串，由字段取值函数转换数字。 |  |
-| lib/client.js | onChange | L503 | 固定下拉回调：还原字段声明的原选项类型再交给草稿。 |  |
-| lib/client.js | onChange | L510 | 单行文本框输入回调：直接回传当前文本，不作校验或转换。 |  |
-| lib/client.js | ExtraPlanForm | L514-562 | 维护选中标签、切页读取与加载中的单飞保存；只挂载活动页表单。 |  |
-| lib/client.js | selectTab | L521-525 | 仅实际切换时重读共享快照，旧页草稿由 tab key 卸载清理。 |  |
-| lib/client.js | onTabKeyDown | L527-538 | 方向键、Home 与 End 选择并聚焦相应标签。 |  |
-| lib/client.js | mutatePage | L540-546 | 防止重复写入，保存中锁定按钮和标签，结算后恢复。 |  |
-| lib/client.js | ref | L554 | 保存标签按钮引用供键盘导航聚焦。 |  |
-| lib/client.js | onClick | L555 | 激活相应标签。 |  |
-| lib/client.js | SettingsTabForm | L564-708 | 初始化活动页草稿、模型确认语义和保存反馈，随切页卸载。 |  |
-| lib/client.js | updateDraft | L575-578 | 同步更新最新草稿引用和界面状态，确保保存不读取旧渲染的草稿。 |  |
-| lib/client.js | changeField | L598-609 | 在最新草稿上覆盖单项并同步界面，不丢失同一轮其它字段更新。 |  |
-| lib/client.js | fieldValue | L611-618 | 从此次提交的草稿取字段值；数字控件保留原有有限数值转换。 |  |
-| lib/client.js | savePage | L620-654 | 先撤销未确认模型手填；仅提交本页实际修改，无变更不写；保存成功后更新已提交模型的取消恢复值。 |  |
-| lib/client.js | renderField | L656-672 | 渲染字段名、控件和说明；模型框接收进页原值和待取消登记，草稿变化时清空保存提示。 |  |
-| lib/client.js | SettingsCard | L710-718 | 设置卡片外壳：拼装标题、描述文案与表单组件，只做组装不持有状态也不含业务判断逻辑 |  |
-| lib/client.js | hasBundleConfigEntry | L720-727 | 检查 bundle.config 槽是否已有本包条目，查询或读取异常一律按无条目处理，保证表单只渲染一份 |  |
-| lib/client.js | DetailSettingsSection | L729-735 | 详情页设置段：仅包主体且槽内无同包条目时渲染设置卡片，其余情况返回空不占位也不报错 |  |
-| lib/client.js | safeInject | L737-739 | 槽位注入包装：捕获注入过程异常并退回未定义值，不中断其余客户端界面登记与后续渲染 |  |
-| lib/client.js | registerClientSurfaces | L741-748 | 在配置命名空间被服务期间登记详情设置段，返回注销函数供效果清理时调用，避免重复登记 |  |
+| lib/client.js | slotInject | L183 | 按名称向槽位注入注册函数，透传 ctx.slots.inject。 |  |
+| lib/client.js | slotRegister | L184 | 按 spec 向槽位注册组件，透传 ctx.slots.register。 |  |
+| lib/client.js | remoteModels | L185 | 取远程模型目录命名空间：只读 remote:models 服务，缺失即 undefined，由调用方降级。 |  |
+| lib/client.js | apply | L189-736 | 客户端生效入口：注入样式表、注册中英双语字典并登记详情设置区块，不触碰宿主其它槽位与表单实例 |  |
+| lib/client.js | useSharedConfigForm | L203-215 | 订阅共享配置表单快照的 hook，返回只读 state 与转发 mutate 的包装函数 |  |
+| lib/client.js | update | L206 | 内部快照刷新函数：重取共享表单快照写入组件状态，仅在初始化与订阅回调时调用，不参与写盘 |  |
+| lib/client.js | read | L212 | 真实切页从共享服务读取当前宿主同步快照。 |  |
+| lib/client.js | mutate | L213 | 把一组 set 操作与表单修订号原样转发给共享表单 mutate，不在本地合并或校验 |  |
+| lib/client.js | optionLabel | L217-222 | 下拉选项显示文案：先查字段的语言键映射，布尔值取开启或关闭词，其余原样转成字符串返回 |  |
+| lib/client.js | optionValue | L224-228 | 把下拉框回传的字符串值还原成字段声明的原始选项值，未命中任何选项时保留原串而不抛错 |  |
+| lib/client.js | loadModelCatalog | L230-263 | 读取宿主远程模型目录：host.remoteModels().catalog() 缺失、ok 非 true 或 groups 非数组分别抛不可用或目录非法；汇总去重升序的模型 id、catalog.default.model 与按模型 id 聚合的 reasoning.efforts（同名 effort 去重，name 空时取 id）；id 为空且 catalog.failures 非空时抛不可用。 |  |
+| lib/client.js | ReasoningEffortSelect | L266-280 | 推理等级选择器：loadOptions 以配对模型（空白串时回落目录默认模型）的 reasoning.efforts 派生选项，首项为空值 effortDefault、其余 id 与 label 都是 effort.id；以 CatalogPicker 渲染并开启 keyboardSelect（方向键选中候选后 Enter 确认）。 |  |
+| lib/client.js | loadOptions | L267-274 | ReasoningEffortSelect 内的选项加载：配对模型取 model 去空白、空串回落 catalog.defaultModel，取该模型的 reasoning.efforts，前置空值项 effortDefault，其余 value 与显示都用 effort.id；目录无该模型时只有空值项。 |  |
+| lib/client.js | CatalogPicker | L282-288 | 模型框与推理等级框共用的薄适配：把 placeholder、占位项、onExpand=loadOptions 与 keyboardSelect 透传给 PickerCombobox，自身不持状态、不读目录。 |  |
+| lib/client.js | PickerCombobox | L291-465 | 模型框与推理等级框共用的自绘 combobox 外壳：管理开合与请求序号失效、键入不区分大小写按 option.id 过滤（空 id 项常驻）、活动项、键盘、框外点击与失焦撤销未确认手填、选中与关闭；keyboardSelect 开启时记录方向键选中的候选供 Enter 确认。 |  |
+| lib/client.js | onOutsideMouseDown | L322-326 | 捕获框外主键点击，补足未必派发失焦的场景；仅取消已聚焦的未确认手填，保存按钮不豁免。 |  |
+| lib/client.js | close | L332-338 | 幂等关闭列表并使在途目录回包失效，不改手填草稿。 |  |
+| lib/client.js | expand | L340-358 | 首次展开请求一份新目录；同步挡住同轮重入，仅当次请求可提交结果。 |  |
+| lib/client.js | clearManualEdit | L360-363 | 清除当前模型的本地编辑标记及表单待取消回调，不改草稿或焦点。 |  |
+| lib/client.js | finishEdit | L365-372 | 结束手填并收起下拉；取消时写回进页值，按路径决定是否主动使输入框失焦。 |  |
+| lib/client.js | select | L374-381 | 显式点选先结束手填标记，再将准确目录 ID 或空串回传草稿，关闭并聚焦输入，不写盘。 |  |
+| lib/client.js | activateOption | L383-386 | 移动下拉高亮；推理等级选择器记住用户方向键选中的候选。 |  |
+| lib/client.js | onInputKeyDown | L388-418 | 输入法合成期间（isComposing 或 keyCode 229）直接返回；Tab 结束手填并保留当前文本、不拦浏览器焦点导航；Enter 仅在 keyboardSelect、已展开且活动项等于方向键记录的候选时选中该候选（仅推理等级框），否则收起、失焦并保留/提交手填；编辑中 Esc 恢复进页值，未编辑时 Esc 只收起；收起态上下键展开并把活动项置 0（keyboardSelect 记录首项候选），展开态上下键移动活动项。 |  |
+| lib/client.js | onChange | L431-441 | 标记并登记未确认手填，原样回传草稿；关闭态触发展开，已展开时只按 ID 忽略大小写过滤。 |  |
+| lib/client.js | onClick | L442 | 鼠标点文本区在关闭时展开完整目录；已展开时不再请求或关闭。 |  |
+| lib/client.js | onMouseDown | L449 | 箭头鼠标按下时防止夺走可编辑输入的焦点。 |  |
+| lib/client.js | onClick | L450 | 箭头聚焦输入并开关下拉、打开时显示完整候选。 |  |
+| lib/client.js | onMouseDown | L458 | 选择项鼠标按下保持输入焦点，随后点击再显式提交该选项。 |  |
+| lib/client.js | ModelSelect | L468-478 | 原位可编辑模型下拉：管理目录和手填；确认键先清手填标记，离开控件的普通失焦只取消未确认手填。 |  |
+| lib/client.js | loadOptions | L469-472 | ModelSelect 内的选项加载：加载模型目录，返回首项空值 modelDefault 加目录全部模型 id（去重升序）作为选项。 |  |
+| lib/client.js | renderControl | L480-508 | 按字段控件类型分派渲染受控控件：多行文本域、数字框、下拉框与单行文本框，互斥只渲染其一 |  |
+| lib/client.js | onChange | L486 | 文本域输入回调：直接回传当前文本给草稿。 |  |
+| lib/client.js | onChange | L494 | 数字框输入回调：回传原始字符串，由字段取值函数转换数字。 |  |
+| lib/client.js | onChange | L499 | 固定下拉回调：还原字段声明的原选项类型再交给草稿。 |  |
+| lib/client.js | onChange | L506 | 单行文本框输入回调：直接回传当前文本，不作校验或转换。 |  |
+| lib/client.js | ExtraPlanForm | L510-558 | 维护选中标签、切页读取与加载中的单飞保存；只挂载活动页表单。 |  |
+| lib/client.js | selectTab | L517-521 | 仅实际切换时重读共享快照，旧页草稿由 tab key 卸载清理。 |  |
+| lib/client.js | onTabKeyDown | L523-534 | 方向键、Home 与 End 选择并聚焦相应标签。 |  |
+| lib/client.js | mutatePage | L536-542 | 防止重复写入，保存中锁定按钮和标签，结算后恢复。 |  |
+| lib/client.js | ref | L550 | 保存标签按钮引用供键盘导航聚焦。 |  |
+| lib/client.js | onClick | L551 | 激活相应标签。 |  |
+| lib/client.js | SettingsTabForm | L560-704 | 初始化活动页草稿、模型确认语义和保存反馈，随切页卸载。 |  |
+| lib/client.js | updateDraft | L571-574 | 同步更新最新草稿引用和界面状态，确保保存不读取旧渲染的草稿。 |  |
+| lib/client.js | changeField | L594-605 | 在最新草稿上覆盖单项并同步界面，不丢失同一轮其它字段更新。 |  |
+| lib/client.js | fieldValue | L607-614 | 从此次提交的草稿取字段值；数字控件保留原有有限数值转换。 |  |
+| lib/client.js | savePage | L616-650 | 先撤销未确认模型手填；仅提交本页实际修改，无变更不写；保存成功后更新已提交模型的取消恢复值。 |  |
+| lib/client.js | renderField | L652-668 | 渲染字段名、控件和说明；模型框接收进页原值和待取消登记，草稿变化时清空保存提示。 |  |
+| lib/client.js | SettingsCard | L706-714 | 设置卡片外壳：拼装标题、描述文案与表单组件，只做组装不持有状态也不含业务判断逻辑 |  |
+| lib/client.js | BundleConfigSection | L716-719 | bundle 配置视图：自取共享 ConfigForms，向 SettingsCard 传 configForm 与翻译函数；由 plugins.bundle.config 按包名 key 渲染 |  |
+| lib/client.js | safeInject | L721-723 | 槽位注入包装：捕获注入过程异常并退回未定义值，不中断其余客户端界面登记与后续渲染 |  |
+| lib/client.js | registerClientSurfaces | L725-732 | 在配置命名空间被服务期间按包名 key 登记 bundle 配置槽，返回注销函数供效果清理时调用，避免重复登记 |  |
 | lib/extra-plan-gate-tool.js | isCancelError | L40-46 | 取消判别：AbortError 名、取消类错误码或含 cancel/abort 的文案算取消；通道码仍落 channel-error。 |  |
 | lib/extra-plan-gate-tool.js | answersOf | L49-53 | 兼容宿主回传 { answers } 与直接回传数组两种 ask 成功形状，其余形状按空答复处理。 |  |
 | lib/extra-plan-gate-tool.js | recommendValueOf | L56-60 | 推荐值归一：undefined/null 视为不标记返回空串，字符串 trim 后返回，非字符串原样返回交给校验。 |  |
