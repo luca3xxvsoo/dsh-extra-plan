@@ -167,7 +167,7 @@ async function runMultiRootMinimalCases() {
   // 五、observeSession 成功路径：租约恰释放一次（Symbol.dispose 优先，不重复调用 dispose），返回冻结纯字符串数组。
   const releaseCounts = { observed: 0, symbols: 0, disposals: 0 }
   const visibleLease = {
-    data: { getState(key) { return key === 'environment' ? { meta: {}, value: { id: 'env-visible' } } : undefined } },
+    data: { getState(key) { return key === 'environment' ? { meta: { error: false }, value: { id: 'env-visible' } } : undefined } },
     [Symbol.dispose]() { releaseCounts.symbols += 1 },
     dispose() { releaseCounts.disposals += 1 },
   }
@@ -179,7 +179,8 @@ async function runMultiRootMinimalCases() {
     },
   }
   const hostRoots = await additionalWorkspaceRootsOf(visibleHost, 'g4-session', { cwd: mainRoot })
-  check('G4 observeSession 返回可用额外根（过滤主 W/相对/非字符串/子目录）', hostRoots, [extraRoot])
+  check('G4 ROOT-ISOLATION 物理候选保留显式父子根，最终只留合法父根',
+    [hostRoots, pathContextFor(undefined, mainRoot, hostRoots)?.additionalWorkspaceRoots], [[extraRoot, deepRoot], [extraRoot]])
   check('G4 observeSession lease 恰释放一次且优先 Symbol.dispose', [releaseCounts.observed, releaseCounts.symbols, releaseCounts.disposals], [1, 1, 0])
   checkTrue('G4 额外根结果为冻结的纯字符串数组', Object.isFrozen(hostRoots) && hostRoots.every((root) => typeof root === 'string'))
 
@@ -196,18 +197,37 @@ async function runMultiRootMinimalCases() {
       data: { getState(key) { return key === 'environment' ? { meta: {}, value: { id: 'env-overlap' } } : undefined } },
       [Symbol.dispose]() {},
     }
+    const parentRoot = dirname(mainRoot)
+    const badRoot = join(extraSibling, '%PATH%')
+    mkdirSync(badRoot)
+    const candidates = [parentRoot, badRoot, extraRoot, hostHome, installRoot]
     const overlapHost = {
       get(key) {
         if (key === 'profileContext') return { home: hostHome, installAnchor: join(installRoot, 'package.json') }
         if (key === 'sessionQuery') return { observeSession: async () => overlapLease }
-        if (key === 'workspaceRegistry') return { environments: new Map([['env-overlap', { resources: [{ path: extraRoot }, { path: hostHome }, { path: installRoot }] }]]) }
+        if (key === 'workspaceRegistry') return { environments: new Map([['env-overlap', { resources: candidates.map((path) => ({ path })) }]]) }
         return undefined
       },
     }
     const overlapRawRoots = await additionalWorkspaceRootsOf(overlapHost, 'g4-exec-session', { cwd: mainRoot })
     const overlapExecRoots = await plugin.additionalWorkspaceRootsForExec(overlapHost, overlapExec)
-    check('G4 exec 额外根上游候选含 extraRoot 与 H/installRoot 重叠根', overlapRawRoots, [extraRoot, hostHome, installRoot])
-    check('G4 additionalWorkspaceRootsForExec 经 pathContextFor 剔除 H/installRoot 重叠根只留 extraRoot', overlapExecRoots, [extraRoot])
+    check('G4 ROOT-ISOLATION 物理查询保留混合候选，词法不合规项与重叠父根不误杀合法子根', [overlapRawRoots, overlapExecRoots], [candidates, [extraRoot]])
+    const allowedReport = join(extraRoot, 'report.md')
+    const deniedReport = join(extraSibling, 'report.md')
+    for (const report of [allowedReport, deniedReport]) writeFileSync(report, '# 探查证据报告\n')
+    const spec = g3FixtureCases[0][1].spec
+    const source = spec.tasks[0].files[0].path
+    mkdirSync(dirname(join(mainRoot, source)), { recursive: true })
+    writeFileSync(join(mainRoot, source), 'fixture ' + source + '\n')
+    const factory = createSaveToolFactories({ savePlanDir: '.extra-plan', atomicCommit: atomicCommitRaw, atomicReplace: atomicReplaceRaw,
+      getPathContext: (cwd) => pathContextFor(overlapHost, cwd), getAdditionalWorkspaceRoots: (exec) => plugin.additionalWorkspaceRootsForExec(overlapHost, exec) })
+    const plan = factory.defineSavePlan()
+    const withReport = (path) => ({ spec: { ...spec, dispatchNote: spec.dispatchNote + '【探查者已核实】证据来源：' + String.fromCharCode(96) + path + String.fromCharCode(96) } })
+    const saved = await plan.execute(withReport(allowedReport), overlapExec)
+    checkTrue('G4 ROOT-ISOLATION 合法额外根的绝对报告可引用，成对工件仍写主 W',
+      saved.paths.length === 2 && saved.paths.every((path) => dirname(path) === join(mainRoot, '.extra-plan') && existsSync(path)))
+    const denied = await plan.execute(withReport(deniedReport), overlapExec).catch((error) => error)
+    checkTrue('G4 ROOT-ISOLATION 被拒父根未授予其余目录的报告读取权限', denied instanceof Error && denied.message.includes('[path-policy:ROOT_ESCAPE]'))
   } finally {
     process.env.DSH_HOME = isolatedHomeBefore
   }
@@ -274,7 +294,10 @@ async function runMultiRootMinimalCases() {
     checkTrue('G4 降级 ' + name + '：返回 []、不抛错且租约释放恰一次', degraded(outcome) && counts.observed === 1 && counts.symbols === 1 && counts.disposals === 0)
   }
   await leaseFailure('投影 getState 抛错', () => { throw new Error('inject: getState failed') }, registryOk)
-  await leaseFailure('环境投影 meta.error', () => ({ meta: { error: new Error('inject: projection degraded') }, value: { id: 'env-visible' } }), registryOk)
+  let failedProjectionRegistryReads = 0
+  await leaseFailure('环境投影 meta.error=true', () => ({ meta: { error: true }, value: { id: 'env-visible' }, error: new Error('inject: projection degraded') }),
+    { environments: { get() { failedProjectionRegistryReads += 1; return registryOk.environments.get('env-visible') } } })
+  check('G4 失败投影不查询注册表', failedProjectionRegistryReads, 0)
   await leaseFailure('environments.get 抛错', () => entryOk, { environments: { get() { throw new Error('inject: environments.get failed') } } })
   await leaseFailure('环境 id 缺失', () => ({ meta: {}, value: { id: '' } }), registryOk)
 }
@@ -2977,7 +3000,81 @@ for (const scenario of ['success', 'second-rename', 'first-missing', 'postcheck'
   })
 }
 
+async function runSaveAbortCases() {
+  const root = makeWTemp('save-abort')
+  const dir = join(root, '.extra-plan')
+  const draftDir = join(dir, 'draft')
+  const valid = g3FixtureCases[0][1].spec
+  const source = valid.tasks[0].files[0].path
+  mkdirSync(dirname(join(root, source)), { recursive: true })
+  writeFileSync(join(root, source), 'fixture ' + source + '\n')
+  const invalid = structuredClone(valid)
+  invalid.tasks[0].files[0].points[0].anchor = 'missing anchor'
+  mkdirSync(draftDir, { recursive: true })
+  const base = 'abort-fixture'
+  const pair = saveContractNamespace.encodeSpecDraft(base, invalid)
+  const planDraft = join(draftDir, '方案-' + base + '.md_mid')
+  const checkDraft = join(draftDir, '验收-' + base + '.md_mid')
+  writeFileSync(planDraft, pair.planText)
+  writeFileSync(checkDraft, pair.checklistText)
+  const calls = { commit: 0, replace: 0, observed: [], released: 0 }
+  const lease = { data: { getState: () => undefined }, [Symbol.dispose]() { calls.released += 1 } }
+  let releaseObservation
+  let delay = true
+  const queryHost = { get(key) {
+    if (key === 'sessionQuery') return { observeSession(_id, { signal }) {
+      calls.observed.push(signal)
+      return delay ? new Promise((resolve) => { releaseObservation = () => resolve(lease) }) : lease
+    } }
+    if (key === 'workspaceRegistry') return { environments: new Map() }
+  } }
+  const deps = { savePlanDir: '.extra-plan', getPathContext: () => pathContextForDir(root),
+    getAdditionalWorkspaceRoots: (exec) => plugin.additionalWorkspaceRootsForExec(queryHost, exec),
+    atomicCommit: (...args) => { calls.commit += 1; return atomicCommitRaw(...args) },
+    atomicReplace: (...args) => { calls.replace += 1; return atomicReplaceRaw(...args) },
+  }
+  const tools = createSaveToolFactories(deps)
+  const probe = tools.defineSaveProbe()
+  const plan = tools.defineSavePlan()
+  const draft = createPlanDraftToolFactories(deps).defineEditPlanDraft()
+  const probeArgs = { fileMap: [{ path: source, relation: '取消测试源' }], focusAreas: [], exclusions: [], background: [] }
+  const draftArgs = (value) => ({ path: planDraft, edits: [{ jsonPath: 'tasks[0].files[0].points[0].anchor', value }] })
+  for (const [label, tool, args] of [
+    ['save_probe', probe, probeArgs], ['save_plan 正式提交', plan, { spec: valid }],
+    ['save_plan 失败草稿', plan, { spec: invalid }], ['edit_plan_draft 写回', draft, draftArgs('still missing')],
+    ['edit_plan_draft 转正', draft, draftArgs('fixture ' + source)],
+  ]) {
+    for (const preAborted of [true, false]) {
+      const controller = new AbortController()
+      const reason = new Error('cancelled before commit')
+      const before = [calls.observed.length, calls.released]
+      releaseObservation = undefined
+      if (preAborted) controller.abort(reason)
+      const pending = tool.execute(args, { ...execFake(root), signal: controller.signal }).catch((error) => error)
+      if (!preAborted) controller.abort(reason)
+      releaseObservation?.()
+      const result = await pending
+      const observed = preAborted ? calls.observed.length === before[0] && calls.released === before[1]
+        : calls.observed.length === before[0] + 1 && calls.observed.at(-1) === controller.signal && calls.released === before[1] + 1
+      check('SAVE-ABORT ' + label + (preAborted ? ' 预取消' : ' 等待中取消') + ' 原因/观察/提交/替换/原草稿',
+        [result === reason, observed, calls.commit, calls.replace, readFileSync(planDraft, 'utf8') === pair.planText, readFileSync(checkDraft, 'utf8') === pair.checklistText],
+        [true, true, 0, 0, true, true])
+    }
+  }
+  delay = false
+  const run = execFake(root)
+  const savedProbe = await probe.execute(probeArgs, run)
+  const savedPlan = await plan.execute({ spec: valid }, run)
+  const failedPlan = await plan.execute({ spec: invalid }, run).catch((error) => error)
+  const savedDraft = await draft.execute(draftArgs('still missing'), run)
+  const promoted = await draft.execute(draftArgs('fixture ' + source), run)
+  checkTrue('SAVE-ABORT 未取消对照能提交、写回和转正', existsSync(savedProbe.path) && savedPlan.paths.every(existsSync)
+    && failedPlan instanceof Error && savedDraft.status === 'saved-with-errors' && promoted.status === 'promoted'
+    && promoted.paths.every(existsSync) && calls.commit === 3 && calls.replace === 3 && !existsSync(planDraft) && !existsSync(checkDraft))
+}
+
 await runMultiRootMinimalCases()
+await runSaveAbortCases()
 output.detail('证据范围：mock 注册与普通 Node atomicCommit 仅为本脚本夹具；真实 Host read-only save 及 OS shell/node 阻断均为 NOT-RUN，不计入 PASS。', { always: true })
 output.summary(pass, fail, skip > 0 ? { skip } : {})
 process.exitCode = fail === 0 ? 0 : 1

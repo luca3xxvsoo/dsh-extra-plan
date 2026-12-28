@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-27 16:58:12（脚本自动更新时间戳行）
+> 上次同步：2026-12-28 13:54:21（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -101,10 +101,10 @@
 
 | 文件 | 行数 | 说明 |
 |:--|--:|:--|
-| index.js | 1790 | 核心入口：闸门状态与 extra_plan_gate 工具注册、预算、save 工具注册与生命周期；接线 planner/非 planner 路由、A/C/M 投影、P2-2 cache、usage 上下文与路径接线（启动扫描由 settings 调度 Worker）、v4 MALFORMED 自愈。gateWords 只来自 YAML，apply 先校验再副作用；tools/pre-execute 先用原始 `isSubagentChild` 预审 child 控制工具，再进入角色/root 闸门，main 控制与自动最终结果保持；诊断路径与回合错误写入由 lib/runtime-diagnostics.js 提供，入口保留 Hook 与授权事实；不负责诊断日志启动清理。 |
+| index.js | 1795 | 核心入口：闸门状态与 extra_plan_gate 工具注册、预算、save 工具注册与生命周期；接线 planner/非 planner 路由、A/C/M 投影、P2-2 cache、usage 上下文与路径接线（启动扫描由 settings 调度 Worker）、v4 MALFORMED 自愈。gateWords 只来自 YAML，apply 先校验再副作用；tools/pre-execute 先用原始 `isSubagentChild` 预审 child 控制工具，再进入角色/root 闸门，main 控制与自动最终结果保持；诊断路径与回合错误写入由 lib/runtime-diagnostics.js 提供，入口保留 Hook 与授权事实；不负责诊断日志启动清理。 |
 | lib/agent-runtime.js | 106 | 每次 apply 的角色识别、即时读取工具 schema、恢复为 root 的告警去重，以及四角色宿主 mode 基线与显式 override 幂等；不 import index.js |
 | lib/agent-session.js | 82 | 会话事件与子代理识别的唯一来源：sessionEvents/sessionEventDtos/isSubagentChild/observeSessionLeaseOf 纯函数，只依赖 lib/host/contract.js、port.js、session-events.js；被 index.js、lib/model-routing.js、lib/agent-runtime.js 与 lib/gate-decisions.js 使用；不 import index.js |
-| lib/assembly-presentation.js | 276 | A/C/M 与 skill catalog 模型可见投影；从 scoped tools 读 schema/模式，SDK renderer 按 language 整体重建；F/PTC 的 tool:read 由 index.js 手写，L 段回宿主原文。 |
+| lib/assembly-presentation.js | 256 | A/C/M 与 skill catalog 的可见投影；SDK 按宿主 programFormat 重建，按 sandboxMode 投影参数；标准沙箱字段由宿主适配器提供。 |
 | lib/client-carrier.js | 7 | settings 内部 Loader Group 的无副作用 Client carrier；不对应 bundle row/公开 export。 |
 | lib/client.js | 758 | 客户端模块加载共享样式/词条和详情内通用/子代理双 Tab；设置表单仅经 detail.section 渲染于当前包详情行列表之后（自绘标题，不注册 bundle.config；若本包 bundle.config 槽出现条目则让位）；后端全局 settings API/Config 与 definition/adapter 由同一 owner 活动。 |
 | lib/extra-plan-gate-tool.js | 391 | 闸门专用工具 extra_plan_gate：route/purpose 的选项文案由插件按 gateWords 生成，模型不得构造或改写；clarify 只透传问题；三支都收敛为 outcome 四值（answered/skipped/cancelled/channel-error），execute 从不向外抛错；结果 content 固定为单个 text ContentBlock、正文是返回值整体 JSON |
@@ -113,11 +113,11 @@
 | lib/gate-words.js | 108 | 闸门关键词共享契约（唯一值源是 YAML 的 config.gateWords）：字段规格 GATE_WORD_FIELDS/GATE_WORDS_GROUP_DEFINITION（6 键整组）+ 整组严格校验 validateGateWords（错误一律以 extra-plan: config.gateWords 开头）+ 运行时词表 createGateRuntime（显式入参严格校验，无默认词表）；纯模块：不含任何出厂词值、不读文件与环境变量，被 index.js（运行时）与 lib/preset-sync.js（装载期回落与启用后补写）共享；本函数只判定单次入参，持久值缺失/非法的回落补齐在 preset-sync |
 | lib/host/agent-identity.js | 76 | 目标会话 AgentPreset 身份读取适配器（本项目读「某目标 Session 属哪个预设」的唯一入口）：驻留目标同步读 agent.session.header.agentPreset，未驻留走 sessionQuery.observeSession 冷读 observation.header.agentPreset 并在 finally 释放租约；只交出预设名或 null，判定归调用方，缺服务/观察抛错/无观察能力一律折叠 null |
 | lib/host/agent-preset.js | 52 | 官方 AgentPreset adapter 动态加载的唯一出口：createRequire 与 @deepseek-ai/dsh-agent-preset 只在本文件出现，交出的是冻结的 {id, adapter} 描述对象、宿主模块本体不作外露；installAnchor 必须指向 @deepseek-ai/dsh 应用的 package.json，校验与加载失败一律带 cause 抛错，同一锚点只加载一次且失败不缓存。 |
-| lib/host/assembly.js | 140 | 装配投影适配器：PromptAssembly 形状与宿主 SDK 渲染入口的唯一读取点，只做事实读取、契约化投影输入（sections／contexts／tools／variables）与原样回填；裁剪与替换判定留在 lib/assembly-presentation.js，SDK 渲染入口按 installAnchor 单候选解析并按锚点缓存 Promise，导入失败带 cause 抛错且不留失败缓存。 |
+| lib/host/assembly.js | 159 | 装配适配器：读取 PromptAssembly 形状并回填投影，通过安装锚点取得官方 SDK renderer 和沙箱标准字段；模型可见裁剪留在呈现层。 |
 | lib/host/contract.js | 249 | 插件内部事件与会话 DTO 契约（唯一形状真源）：EVENT/SPEAKER/SESSION_ORIGIN/DESCRIPTOR_MODE 常量、SESSION_HEADER/USAGE/EVENT_FIELDS 键清单与纯校验函数（isSessionHeader/isUsage/isSessionEvent*）；不 import 宿主包、无副作用、不做业务判定，文件内不出现宿主事件标识。 |
 | lib/host/dispatch-notice-bus.js | 49 | 派遣通知总线：主会话与子代理经各自 preset 的 apply 共用同一张「主会话 → 子会话」待通知表；以宿主 agents（缺失退回 loader）服务经 Symbol.for('cordis.original') 解包后的稳定原对象作模块级 WeakMap 键，同一键复用同一 Map，取不到可用键时每次新建（不共享）；只经 rawScopeOf(port) 读真作用域，不写宿主对象属性、不写全局对象、不用符号键，host 外只拿到待通知 Map；不跨进程、不是运行队列。 |
 | lib/host/llm-message.js | 13 | dsh-llm 消息构造的唯一出口：宿主 createUserMessage／createDeveloperMessage 只在本文件引用，host 外不得 import @deepseek-ai/dsh-llm；两个封装原样透传实参、不裁剪不重包，消息对象形状与宿主工厂完全一致。 |
-| lib/host/paths.js | 177 | 宿主路径事实适配器：profile 事实与 hostCapabilities 的唯一实现；宿主服务读取一律经 ./services.js。 |
+| lib/host/paths.js | 180 | 宿主路径事实适配器：profile 事实与 hostCapabilities 的唯一实现；宿主服务读取一律经 ./services.js。 |
 | lib/host/plugin-mount.js | 113 | 插件挂载与宿主 fiber 形状的唯一真源：交出的 handle 一律冻结且只有 dispose，fiber 不进任何签名或返回值；carrier 共享表与引用计数只在模块级、以宿主 loader 服务实例为 key，仅当 plugin 与 loader.builtins.group 是同一构造函数才共享，其余挂载逐次独立释放；disposePlugins 逆序释放、逐错回调后重抛首个错误；bindPresentationPolicy 经 scope-registry 由 port 反查真作用域再用其 fiber 调 settings.configure。 |
 | lib/host/port.js | 110 | 宿主作用域入口：port 是项目自有冻结对象，host 外只持有它，方法集固定十项（get／service／serviceUncaught／serviceOrProperty／on／effect／onDispose／withScoped／promptVariable／rootToken），服务读取一律复用 lib/host/services.js；effect 立即执行 callback 并取其返回值为 disposer，onDispose 注册现成 disposer 且注册时不调用，两者不可互换；withScoped 有 inject 时透传 services、无 inject 时降级为根作用域受限 port 立即执行；另有独立导出 onCommittedStepEnd 复用 port.on，只把已提交 step/end 的对应 Session 同步交给业务回调，不改 port 方法集；port 上不放宿主作用域对象、真 root 或其它宿主句柄字段，root 能力只经 rootToken 交出。 |
 | lib/host/prune-state.js | 18 | 诊断日志清理状态的唯一登记处：状态放模块级 WeakMap、key 是经 scope-registry 由 token 取到的真 root，随 root 生命周期自动回收；不在 root 或作用域上写任何属性、不用符号键，真 root 永不外泄，host 外只持不透明 token 经 pruneStateOf 取同一份状态实例。 |
@@ -129,12 +129,12 @@
 | lib/host/tool-subset.js | 98 | 自建工具子集 registry：鸭子类型对齐宿主 AgentToolRegistry（register／get／getAll／set／has／dispose），被 tools.include 收编的源；getAll 无参返回全量、带 scope 只返回该 scope 被 set 过的名，绝不回调宿主或持有作用域对象。 |
 | lib/host/tools.js | 212 | 工具面（tools 服务方法面）访问适配器：方法名常量表只含 include 与 restrict 两项（方法清单与计数由同一常量推导），其它模块一律经常量取用；取数走宿主内部两条通路——registrations.getAll(scope) 供 toolSchemas／toolDefinitions（restriction 之后的定义列表），names(scope).restrictable 供 restrictableNamesOf（restriction 之前的可收窄名集），两者同为本文件私有常量、不进方法名常量表且不得互换；服务或方法缺失一律折叠为降级值不抛错；include 的注册顺序与失败分类（重名、inclusion cycle）、restrict 的 allow／deny 语义与 disposer 释放时机全部留在调用方；不 import 宿主包、不写盘、不 spawn、不做业务判定。 |
 | lib/host/usage-log.js | 456 | 会话日志格式适配器：zstd 多帧解帧、帧边界切分、v4 JSONL 行识别、用量四桶、会话身份事实与错误诊断行三字段（ts/reason/message）的唯一真源；解析失败按明确降级值返回不抛错，账本聚合与归档决策不在本文件。 |
-| lib/host/workspace-roots.js | 100 | （待补充） |
+| lib/host/workspace-roots.js | 99 | （待补充） |
 | lib/live-config.js | 315 | 配置热读：12 项运行时 getter；1 项装载期权威设置（toolPresentationMode）只读并派生到内存 definition，不暴露为 getter；构造期读盘一次，后续按增强 stamp（dev/ino/size/mtimeNs/ctimeNs，兼容 ino/size/mtimeMs/ctimeMs）重读；未读到正文时整组回退并限频按需重试，已读到的解析/校验结果按版本缓存，不读 DSH_HOME 旧目录 |
 | lib/log-retention.js | 191 | 诊断日志保留期裁剪：只处理 <host 根>/logs/dsh-extra-plan 下 .jsonl 普通文件并排除 usage-ledger；该 H 目录下符合条件的诊断 JSONL（不含 W 兜底日志） 统一按固定 UTC+8 北京时间昨日零点保留今天/昨天两个自然日；前缀边界算法两遍式（分界扫描+自分界起字节流复制）经临时文件原子替换，支持背压且源版本变化时不覆盖，分界线=首个可解析且 cutoff<=ts<=now 的行，坏行/空行/未来行随前缀删除，按原始字节保留分界后尾部（含乱序过期行，随保留窗口自然收敛），零写=文件0行或分界为0，全前缀候选清空为空文件；不 import index.js。 |
 | lib/model-routing.js | 673 | planner/非 planner 子代理模型路由：顶层纯判定函数 + createModelRouting per-apply 工厂（per-instance WeakMap、惰性 llm/agents getter；单 Provider 目录有截止，取消不缓存；不 import index.js） |
 | lib/path-policy.js | 621 | 核心包双根路径策略入口：H/W 用途判定、变量与链接边界、只读能力与写入预检，供各工具复用 |
-| lib/plan-draft-tool.js | 429 | edit_plan_draft 工具工厂：校验本次 save_plan 返回的成对 .md_mid 路径；只在方案卷的 spec JSON 待修区按 jsonPath + value 改字段，拒绝行级编辑，空 edits 只复验。可保留错误时写回有效编辑；复验通过时可先写回编辑，随后转正并尝试清理草稿；输出 not-saved、saved-with-errors、promoted。error 是完整权威失败说明（可多行），工具名前缀至多一层；error 已含同批明细的校验失败（spec 结构诊断、合同/源核实等 failures、转正失败）diagnostics=[]，仅待修区 JSON 语法错误位置与未探查标记这两类独有明细留在 diagnostics；spec 结构诊断不回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名路径除外）。 |
+| lib/plan-draft-tool.js | 439 | edit_plan_draft 工具工厂：校验本次 save_plan 返回的成对 .md_mid 路径；只在方案卷的 spec JSON 待修区按 jsonPath + value 改字段，拒绝行级编辑，空 edits 只复验。可保留错误时写回有效编辑；复验通过时可先写回编辑，随后转正并尝试清理草稿；输出 not-saved、saved-with-errors、promoted。error 是完整权威失败说明（可多行），工具名前缀至多一层；error 已含同批明细的校验失败（spec 结构诊断、合同/源核实等 failures、转正失败）diagnostics=[]，仅待修区 JSON 语法错误位置与未探查标记这两类独有明细留在 diagnostics；spec 结构诊断不回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名路径除外）。 |
 | lib/planner-budget.js | 176 | planner 工具计数、消息后缀/预算提示/耗尽文案；**预算提醒消息经宿主 createUserMessage 构造，source 用生产者自有 kind `plugin:dsh-extra-plan`（v4 行准入禁旧包裹 `plugin`，违者会话当场终止）**；默认预算由生成模块提供，FREE_TOOLS 定义在 lib/gate-decisions.js |
 | lib/preset-defaults.generated.js | 19 | 由 YAML 模板生成的十三键 `DEFAULT_SETTINGS` 与兼容别名 runtime fallback（回退）常量；generated（生成）/do not edit（勿手改） |
 | lib/preset-settings.js | 3 | 13 项设置描述与 YAML 定位；settings 行是权威值，声明行只投影 1 项装载期项（toolPresentationMode，靠 executor 行身份）；capture/投影读取、plugins 行整体重述。 |
@@ -157,7 +157,7 @@
 | lib/save-plan-validation.js | 896 | save_plan 文本合同校验与统一编排：模式/任务/引用路径与源编码合同/路径所有权/依赖与执行组 DAG/资源/检查引用与验收组/收尾全局/摘要早拒；调用共享 Markdown 解析器，并兼容转发原解析导出；不启动代理或执行命令。 |
 | lib/save-probe-validation.js | 164 | save_probe 参数校验：数组/条目/长度/总量/path 存在性/range/evidence 聚合拒绝 |
 | lib/save-source-verification.js | 515 | 核实源文件、证据和路径上下文；读取支持工作区相对路径与本机明确绝对路径，按修改记录声明的编码解码，并在路径加规范化编码的缓存上反查与终检；锚点按命中行定位，同一行重复不拦，已授权的同请求同编码源版本稳定才复用。源核实失败附结构化 kind 标记，锚点反查按点位记录失败 kind；提供读取/解码/NUL、编码不支持、resolve 阶段路径策略与位置格式的级联判定，并剔除未完成的缓存条目，使同根级联只报一次而独立错误继续核实。 |
-| lib/save-tool-factories.js | 704 | 创建保存工具；规范化先于上下文，修改文件按声明的源编码解析锚点并核实，无效源编码不进入锚点读取与渲染；正式输出两路径，后段失败可写当次渲染草稿。保存前由规范层结构化失败事实构建账本级联抑制：规范层已记入点位语法事实的点位不再反查，锚点反查失败按点位 kind 记账；源核实按记录序号、点位或来源 id 与结构化 kind 只跳过同根级联（含重复路径同组更早目标、生成来源词法/自指与锚点已报失败），跳过后续核实后其余独立错误仍照报。 |
+| lib/save-tool-factories.js | 719 | 创建保存工具；规范化先于上下文，修改文件按声明的源编码解析锚点并核实，无效源编码不进入锚点读取与渲染；正式输出两路径，后段失败可写当次渲染草稿。保存前由规范层结构化失败事实构建账本级联抑制：规范层已记入点位语法事实的点位不再反查，锚点反查失败按点位 kind 记账；源核实按记录序号、点位或来源 id 与结构化 kind 只跳过同根级联（含重复路径同组更早目标、生成来源词法/自指与锚点已报失败），跳过后续核实后其余独立错误仍照报。 |
 | lib/sdk-text-cache.js | 160 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
 | lib/settings-contract.js | 183 | 服务端设置 descriptor 单一合同：13 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
 | lib/settings.js | 236 | 13 字段 volatile Config 与宿主行投影；settings apply 是诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重、两类调度分离；apply 只经 root effect 注册调度：startupPruneDiagnosticLogsForApply 在 appReady 后 setTimeout(0) 调 lib/log-retention.js 的 pruneDiagnosticLogs，startupArchiveForApply 在 appReady 后 setImmediate 启 lib/usage-ledger-background.js 的 startUsageLedgerBackground（无 appReady 时在 apply 内调度），apply 不等待扫描或清理；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
@@ -184,9 +184,9 @@
 | index.js | malformedRecovery | L211-251 | 仅明确的工具输入 JSON 解析失败按会话与回合步骤兜底一次；普通响应错误交宿主。命中时注入失败或坐标缺失仍可 retry。 |  |
 | index.js | resolveDocumentTargetFor | L255-263 | 按配置文档事实解析精确宿主目标路径，事实非法或矛盾时抛错拒绝热读，缺路径返回空串 |  |
 | index.js | sessionCwdOf | L265-269 | 从 agent 的会话头里取工作目录，缺失或非字符串时返回空串，供路径上下文现算使用 |  |
-| index.js | additionalWorkspaceRootsForExec | L275-284 | （待补充） |  |
+| index.js | additionalWorkspaceRootsForExec | L275-284 | 按原会话身份和信号现取额外根，经路径上下文筛选后返回；不缓存、不注册宿主目录。 |  |
 | index.js | dispatchNoticeRoleOf | L287-296 | 派发通知的角色名：按子代理会话头 agentPreset 映射为规划者／执行者／验收者／探查者，预设未知或会话头缺失一律回落「子代理」；不读模型或提供方。 |  |
-| index.js | apply | L308-1790 | 插件主入口：闸门词表先校验，再接线投影、路由与 save 工具注册（顺序以机制设计为准）；静态可解析 run_code 组在 next 前预审，动态或未解析成员交由实际 pre-execute 重入重新判定；不再接管诊断日志启动清理。 |  |
+| index.js | apply | L308-1795 | 插件主入口：闸门词表先校验，再接线投影、路由与 save 工具注册（顺序以机制设计为准）；静态可解析 run_code 组在 next 前预审，动态或未解析成员交由实际 pre-execute 重入重新判定；不再接管诊断日志启动清理。 |  |
 | index.js | getPathContext | L335 | 传给保存类工具工厂的取上下文回调：按 cwd 现算路径上下文，属宿主接线且不缓存 |  |
 | index.js | getAdditionalWorkspaceRoots | L336 | （待补充） |  |
 | index.js | getPathContext | L343 | 传给草稿修复工具工厂的取上下文回调：按 cwd 现算路径上下文，属宿主接线且不缓存 |  |
@@ -242,10 +242,10 @@
 | index.js | appendDispatchNotices | L1049-1131 | 从主会话通知分支提供的事件快照核对已通知 marker，登记与驻留兜底按子代理合并成一条消息。 | 调用方管理共享租约。 |
 | index.js | appendGateStateNotices | L1134-1140 | 仅对最终批次没有真人输入的步骤，基于共享快照计算并追加未通知的闸门字段差量。 | 主会话派发之后调用；无快照或决策消息时保持输入。 |
 | index.js | warnPreStepFailure | L1142-1146 | pre-step 可降级 C 投影/去重异常的一次性告警 helper；返回路径仍保留已经完成的 source 过滤副本，并保证 next 只调用一次 | 不得在关键 source gate/phase 失败时吞错后发送未过滤 decision |
-| index.js | recordRequestError | L1286-1306 | agent/request-finish 失败分支调用（仅 error/aborted；成功只 next 不写）：按 diagPath 追加 JSONL；准备失败按阶段与代码只警告一次、整体吞错、不改重试 |  |
-| index.js | messageTargetIdOf | L1701-1711 | send_message 目标回调：只认 args.agent 的字符串引用；命中本轮 messageTargetIds 即返回已解析的 Session ID，未命中登记进本轮待解析集合并返回 null；无该引用一律 null，不调用宿主、不跨调用缓存。 | 解析结果由本轮 resolveName 回填，仅在本轮 apply 内有效。 |
-| index.js | targetPresetOf | L1714-1724 | 主闸门同步回调：先读本轮消息目标预取表，未命中再以 targetAgentPresetOf 兜底（驻留目标可同步判定）；冷目标未预取或异常按 fail-open 返回 null。 |  |
-| index.js | finish | L1727-1737 | 本轮 apply 闸门唯一一次性收尾：拒绝先记 run_code deny；最终放行才记列表轮询计数并 next 一次；解析名称的匿名异步闭包复用此收尾，解析异常或取消原样传播。 | 同一 apply 内防重复调用，不把 resolveName 异常吞为 allow 或 deny。 |
+| index.js | recordRequestError | L1285-1311 | 记录实际到达监听的 RC 请求失败与可用关联字段；快照无原始 cause 时链为空，不改变宿主 retry。 |  |
+| index.js | messageTargetIdOf | L1706-1716 | send_message 目标回调：只认 args.agent 的字符串引用；命中本轮 messageTargetIds 即返回已解析的 Session ID，未命中登记进本轮待解析集合并返回 null；无该引用一律 null，不调用宿主、不跨调用缓存。 | 解析结果由本轮 resolveName 回填，仅在本轮 apply 内有效。 |
+| index.js | targetPresetOf | L1719-1729 | 主闸门同步回调：先读本轮消息目标预取表，未命中再以 targetAgentPresetOf 兜底（驻留目标可同步判定）；冷目标未预取或异常按 fail-open 返回 null。 |  |
+| index.js | finish | L1732-1742 | 本轮 apply 闸门唯一一次性收尾：拒绝先记 run_code deny；最终放行才记列表轮询计数并 next 一次；解析名称的匿名异步闭包复用此收尾，解析异常或取消原样传播。 | 同一 apply 内防重复调用，不把 resolveName 异常吞为 allow 或 deny。 |
 | lib/agent-runtime.js | isLiveDelegation | L19-30 | 按父会话 registry 存活状态判定委托是否仍有效 |  |
 | lib/agent-runtime.js | createAgentRuntime | L32-106 | 创建每次 apply 独立的角色判定、工具 schema 查询和子会话权限基线工厂 |  |
 | lib/agent-runtime.js | isChild | L37-45 | 按显式 events 判定 live child 并发出恢复为 root 警示 |  |
@@ -259,23 +259,22 @@
 | lib/agent-session.js | sessionEventDtos | L35-37 | 对 sessionEvents 结果再走一次 DTO 归一化：形状由 lib/host/contract.js 定义、归一化只在 lib/host/session-events.js，长度与顺序与原始事件一一对应。 |  |
 | lib/agent-session.js | observeSessionLeaseOf | L44-60 | sessionQuery 租约探测：能力缺失或异常返回 undefined，lease 由调用方 finally 释放。 |  |
 | lib/agent-session.js | isSubagentChild | L68-82 | 判定会话属于子代理（header.origin/delegationDepth/descriptor 三路探测）；唯一来源，index.js 直接 import，另被 lib/model-routing.js 与 lib/agent-runtime.js 直接使用 |  |
-| lib/assembly-presentation.js | sectionOf | L32-35 | 按名称取 PromptAssembly section |  |
-| lib/assembly-presentation.js | skillCatalogEntriesOf | L39-47 | 校验并提取 skill catalog 的最小 name/description 条目，供 C=0 投影隐藏使用；普通 skill 条目保持，静态注册与 runtime binding 不在此注销。 |  |
-| lib/assembly-presentation.js | renderSkillCatalogText | L49-71 | 按过滤后的条目重建系统 skill catalog 文本，普通 skill 保留；仅重写模型可见文本，不改静态注册或 runtime binding。 |  |
-| lib/assembly-presentation.js | projectSkillCatalogDecision | L73-99 | 在当前消息副本中按 CREATIVE_SKILL_NAMES 暂隐创造 skill，不注销静态 binding；插件注册的 CREATIVE_SKILL_NAMES 仅含 dsh-doc 一名；路线只支持 0.4.0-rc.1，该版本创意技能静态集合为 dsh-doc（宿主物理目录另有 dsh-upgrade-plugin，不进创意集合），展示隐藏不等绑定隔离。 |  |
-| lib/assembly-presentation.js | isCordisPresentationTool | L101-103 | 判断名称是否属于固定 1 项 Cordis 模型可见工具集合（cordis_inspect） | 模型可见投影；不改变 registry binding |
-| lib/assembly-presentation.js | filteredCordisSchemas | L105-108 | 从 schema 数组排除固定 1 项 Cordis 工具（cordis_inspect），供 SDK 整体重建 |  |
-| lib/assembly-presentation.js | hasSection | L110-112 | 判断 PromptAssembly 是否含指定命名 section |  |
-| lib/assembly-presentation.js | hasNonEmptySection | L114-116 | 判断 tools:ptc-only 是否为有效非空 section，识别 Pure PTC |  |
-| lib/assembly-presentation.js | projectAssemblyForPresentation | L121-146 | 创建不原地修改的模型可见 assembly：按当前 schema 交集过滤工具，替换 SDK 文本并隐藏 tool:cordis，另支持 Pure PTC 顶层单入口 | 不改变 registry/restrict/pre-execute |
-| lib/assembly-presentation.js | escalationSchemaFieldsOf | L154-167 | （待补充） |  |
-| lib/assembly-presentation.js | omitCanonicalSandboxParameters | L169-187 | （待补充） |  |
-| lib/assembly-presentation.js | sdkSchemasForRendering | L191-206 | 从 schema 输入排除 run_code 与 Cordis，并确保 renderer 获得输出 schema | 不读取原始 tools:sdk 文本 |
-| lib/assembly-presentation.js | programFormatOf | L212-216 | （待补充） |  |
-| lib/assembly-presentation.js | rendererForProgramFormat | L218-230 | （待补充） |  |
-| lib/assembly-presentation.js | resolveToolsSdkRenderer | L234-237 | 按语言选官方渲染函数（0.4.0-rc.1 宿主 PTC 只有 typescript 版，其余语言抛 unsupported SDK renderer language），模块按锚点隔离缓存。 |  |
-| lib/assembly-presentation.js | renderFilteredToolsSdk | L242-246 | 只接收已过滤 schema，整体调用官方渲染函数重建 SDK 文本，不从原始文本里删块。 |  |
-| lib/assembly-presentation.js | toolSdkSchemasOf | L248-276 | 优先从工具定义取 schema，失败再回退 schema 列表；两种来源都过滤那一个固定内置呈现工具。 |  |
+| lib/assembly-presentation.js | sectionOf | L29-32 | 按名称取 PromptAssembly section |  |
+| lib/assembly-presentation.js | skillCatalogEntriesOf | L36-44 | 校验并提取 skill catalog 的最小 name/description 条目，供 C=0 投影隐藏使用；普通 skill 条目保持，静态注册与 runtime binding 不在此注销。 |  |
+| lib/assembly-presentation.js | renderSkillCatalogText | L46-68 | 按过滤后的条目重建系统 skill catalog 文本，普通 skill 保留；仅重写模型可见文本，不改静态注册或 runtime binding。 |  |
+| lib/assembly-presentation.js | projectSkillCatalogDecision | L70-96 | 在当前消息副本中按 CREATIVE_SKILL_NAMES 暂隐创造 skill，不注销静态 binding；插件注册的 CREATIVE_SKILL_NAMES 仅含 dsh-doc 一名；路线只支持 0.4.0-rc.1，该版本创意技能静态集合为 dsh-doc（宿主物理目录另有 dsh-upgrade-plugin，不进创意集合），展示隐藏不等绑定隔离。 |  |
+| lib/assembly-presentation.js | isCordisPresentationTool | L98-100 | 判断名称是否属于固定 1 项 Cordis 模型可见工具集合（cordis_inspect） | 模型可见投影；不改变 registry binding |
+| lib/assembly-presentation.js | filteredCordisSchemas | L102-105 | 从 schema 数组排除固定 1 项 Cordis 工具（cordis_inspect），供 SDK 整体重建 |  |
+| lib/assembly-presentation.js | hasSection | L107-109 | 判断 PromptAssembly 是否含指定命名 section |  |
+| lib/assembly-presentation.js | hasNonEmptySection | L111-113 | 判断 tools:ptc-only 是否为有效非空 section，识别 Pure PTC |  |
+| lib/assembly-presentation.js | projectAssemblyForPresentation | L118-143 | 创建不原地修改的模型可见 assembly：按当前 schema 交集过滤工具，替换 SDK 文本并隐藏 tool:cordis，另支持 Pure PTC 顶层单入口 | 不改变 registry/restrict/pre-execute |
+| lib/assembly-presentation.js | omitCanonicalSandboxParameters | L149-167 | （待补充） |  |
+| lib/assembly-presentation.js | sdkSchemasForRendering | L171-186 | 按 sandboxMode 决定是否成对隐藏标准沙箱升级字段；常量来自装配适配器，缺常量或同名自定义字段保留。 | 不读取原始 tools:sdk 文本 |
+| lib/assembly-presentation.js | programFormatOf | L192-196 | （待补充） |  |
+| lib/assembly-presentation.js | rendererForProgramFormat | L198-210 | （待补充） |  |
+| lib/assembly-presentation.js | resolveToolsSdkRenderer | L214-217 | 按语言选官方渲染函数（0.4.0-rc.1 宿主 PTC 只有 typescript 版，其余语言抛 unsupported SDK renderer language），模块按锚点隔离缓存。 |  |
+| lib/assembly-presentation.js | renderFilteredToolsSdk | L222-226 | 按 programFormat 调官方 renderer 整体重建 SDK；按 sandboxMode 投影 schema，不修改原输入。 |  |
+| lib/assembly-presentation.js | toolSdkSchemasOf | L228-256 | 优先从工具定义取 schema，失败再回退 schema 列表；两种来源都过滤那一个固定内置呈现工具。 |  |
 | lib/client-carrier.js | apply | L5-7 | 空实现的内部客户端入口：由设置组件经官方加载组动态挂载，真正加载交由客户端清单，无业务副作用。 |  |
 | lib/client.js | factory | L7-757 | 客户端模块加载器工厂：包装生成物入口，返回 exports 并挂 apply 与 inject 依赖声明 |  |
 | lib/client.js | pairedFieldKey | L122-127 | 按 FIELD_ROWS 成对表返回同行的配对字段键（plannerModel↔plannerReasoningEffort、otherAgentModel↔otherAgentReasoningEffort）；不在任何成对行中返回 undefined。 |  |
@@ -418,16 +417,17 @@
 | lib/host/agent-preset.js | errorWithCause | L14-18 | 把 message 与 cause 组装成带原因链的 Error。 |  |
 | lib/host/agent-preset.js | assertInstallAnchor | L20-35 | 校验 installAnchor：绝对路径且文件名是 package.json、文件存在、manifest.name 为 @deepseek-ai/dsh；各失败有专属错误文案，读盘或解析失败带 cause，通过则原样返回锚点。 |  |
 | lib/host/agent-preset.js | loadAgentPresetAdapter | L37-52 | 按 installAnchor 加载官方 adapter：同一锚点命中缓存直接返回，加载后取 default 导出并冻成 {id, adapter}；导出为空或任何失败都包成带 installAnchor 的原因链错误，失败不写缓存。 |  |
-| lib/host/assembly.js | assemblyPresentationInputOf | L31-39 | 把宿主 PromptAssembly 的 sections／contexts／tools 数组与 variables 映射契约化成平坦 DTO，字段缺失或类型不符一律折 null，assembly 不是对象返回 null。 |  |
-| lib/host/assembly.js | withPresentationParts | L43-51 | 只回填 sections 与 tools 两项，null 表示保持宿主原值，其余字段与非数组形态的原始值保留原引用。 |  |
-| lib/host/assembly.js | toolRegistryOf | L55-61 | 经 toolsServiceOf 取作用域工具服务；作用域缺失、无 ctx.get、get 抛错或取到的服务不是对象，一律返回 undefined。 |  |
-| lib/host/assembly.js | toolSchemaSourceOf | L66-73 | 工具契约来源：definitions 优先、schemas 回落，返回来源标记与宿主数组原样（不拷贝不裁剪不排序）。 |  |
-| lib/host/assembly.js | errorWithCause | L75-79 | 构造携带 cause 的 Error，供 installAnchor 校验与 SDK 渲染模块导入失败时保留原始异常。 |  |
-| lib/host/assembly.js | assertInstallAnchor | L81-96 | 校验 installAnchor 是绝对路径、以 package.json 结尾、文件存在且清单 name 为 @deepseek-ai/dsh，任一不符即抛错。 |  |
-| lib/host/assembly.js | dshToolsEntryPath | L99-106 | 从 installAnchor 单候选解析 @deepseek-ai/dsh-tool-registry-ptc 的入口路径，解析失败带 cause 抛错。 |  |
-| lib/host/assembly.js | loadSdkRendererModule | L109-129 | 按 installAnchor 缓存动态 import 的 SDK renderer 模块 Promise，导入失败带 cause 抛错并删除缓存不留失败态。 |  |
-| lib/host/assembly.js | pending | L117-127 | loadSdkRendererModule 内部按入口路径动态 import 的 async 包装，失败时构造带 cause 的 Error。 |  |
-| lib/host/assembly.js | sdkRenderFunctionOf | L135-140 | 按 language 取宿主 renderer 函数引用（仅 typescript 取 renderToolsSdk，其它语言取不到即抛 unsupported SDK renderer language）。 |  |
+| lib/host/assembly.js | assemblyPresentationInputOf | L32-40 | 把宿主 PromptAssembly 的 sections／contexts／tools 数组与 variables 映射契约化成平坦 DTO，字段缺失或类型不符一律折 null，assembly 不是对象返回 null。 |  |
+| lib/host/assembly.js | withPresentationParts | L44-52 | 只回填 sections 与 tools 两项，null 表示保持宿主原值，其余字段与非数组形态的原始值保留原引用。 |  |
+| lib/host/assembly.js | toolRegistryOf | L56-62 | 经 toolsServiceOf 取作用域工具服务；作用域缺失、无 ctx.get、get 抛错或取到的服务不是对象，一律返回 undefined。 |  |
+| lib/host/assembly.js | toolSchemaSourceOf | L67-74 | 工具契约来源：definitions 优先、schemas 回落，返回来源标记与宿主数组原样（不拷贝不裁剪不排序）。 |  |
+| lib/host/assembly.js | errorWithCause | L76-80 | 构造携带 cause 的 Error，供 installAnchor 校验与 SDK 渲染模块导入失败时保留原始异常。 |  |
+| lib/host/assembly.js | assertInstallAnchor | L82-97 | 校验 installAnchor 是绝对路径、以 package.json 结尾、文件存在且清单 name 为 @deepseek-ai/dsh，任一不符即抛错。 |  |
+| lib/host/assembly.js | escalationSchemaFieldsOf | L102-115 | 从可信安装锚点读取官方沙箱标准字段，按锚点缓存；不可用时返回 undefined，不在本地复制字段。 |  |
+| lib/host/assembly.js | dshToolsEntryPath | L118-125 | 从 installAnchor 单候选解析 @deepseek-ai/dsh-tool-registry-ptc 的入口路径，解析失败带 cause 抛错。 |  |
+| lib/host/assembly.js | loadSdkRendererModule | L128-148 | 按 installAnchor 缓存动态 import 的 SDK renderer 模块 Promise，导入失败带 cause 抛错并删除缓存不留失败态。 |  |
+| lib/host/assembly.js | pending | L136-146 | loadSdkRendererModule 内部按入口路径动态 import 的 async 包装，失败时构造带 cause 的 Error。 |  |
+| lib/host/assembly.js | sdkRenderFunctionOf | L154-159 | 按 language 取宿主 renderer 函数引用（仅 typescript 取 renderToolsSdk，其它语言取不到即抛 unsupported SDK renderer language）。 |  |
 | lib/host/contract.js | isPlainRecord | L103-105 | 形状校验公共前置：非 null、typeof object 且非数组的普通对象判定。 |  |
 | lib/host/contract.js | isFiniteCount | L107-109 | 非负有限数判定，用于用量四桶与非负计数位。 |  |
 | lib/host/contract.js | isDepth | L111-113 | 非负整数判定，用于血缘深度与事件原始下标。 |  |
@@ -454,10 +454,10 @@
 | lib/host/paths.js | pathRootsOverlap | L35-43 | 判定两个路径根是否重叠：去尾分隔符并转小写后任一方向前缀包含即重叠，任一侧为空即否。 |  |
 | lib/host/paths.js | profileFacts | L53-109 | profile 事实的唯一实现：汇总 profile、configEditor、dshHomePath 与 DSH_HOME 环境，产出 hostDataRoot/hostState/profilePatch/documentState/documentPath/documentCapability/installAnchor；判定优先级 invalid 高于 conflict、conflict 高于 editorDocument、editorDocument 高于 profilePatch、最后 missing；editorGate 即 actualEditor 口径。 |  |
 | lib/host/paths.js | has | L55 | profileFacts 内部局部谓词：profile 为对象且自有该键，用于区分字段缺失与显式空值，不抛错。 |  |
-| lib/host/paths.js | hostCapabilitiesOf | L118-137 | 构造 hostCapabilities：profilePatch、editorDocument、installAnchor 三项基础能力；includeInstallRoot 时追加 installRoot，与工作区根或 hostDataRoot 任一方向重叠即跳过。 |  |
-| lib/host/paths.js | pathContextFor | L143-160 | index.js 口径的路径上下文：workspaceRoot 取 cwd 绝对根并注册 installRoot，workspaceRoot、hostDataRoot 与能力全空时返回 null，createPathContext 抛错折叠为 null。 |  |
-| lib/host/paths.js | settingsPathContext | L165-172 | lib/settings.js 口径的路径上下文：不注册 workspaceRoot 与 installRoot，editor 参与 editorDocument 判定，空值只看 hostDataRoot 与 capabilities。 |  |
-| lib/host/paths.js | installAnchorOf | L175-177 | 只取 profile 事实里的 installAnchor 单点值。 |  |
+| lib/host/paths.js | hostCapabilitiesOf | L118-137 | 构造基础 Host 能力；安装根与主工作区、有效宿主数据根或最终额外根均不重叠时才登记只读引用能力。 |  |
+| lib/host/paths.js | pathContextFor | L143-163 | 规范化额外根，逐项排除非法及与主工作区、宿主数据根或安装根重叠者，再折叠仍受保留父根覆盖的子根。 |  |
+| lib/host/paths.js | settingsPathContext | L168-175 | lib/settings.js 口径的路径上下文：不注册 workspaceRoot 与 installRoot，editor 参与 editorDocument 判定，空值只看 hostDataRoot 与 capabilities。 |  |
+| lib/host/paths.js | installAnchorOf | L178-180 | 只取 profile 事实里的 installAnchor 单点值。 |  |
 | lib/host/plugin-mount.js | loaderOf | L15-22 | 取作用域的 loader 服务，缺失、空值或读取抛错一律折叠为 undefined。 |  |
 | lib/host/plugin-mount.js | groupOf | L24-28 | 从 loader.builtins 取 group 构造函数，loader 或 builtins 缺失即 undefined。 |  |
 | lib/host/plugin-mount.js | registeredOf | L30-33 | 调用作用域的 plugin 方法挂载插件；作用域没有可调用的 plugin 抛 TypeError，config 为 undefined 时按单参挂载。 |  |
@@ -602,8 +602,8 @@
 | lib/host/workspace-roots.js | releaseLease | L16-24 | （待补充） |  |
 | lib/host/workspace-roots.js | physicalDirectoryOf | L27-40 | （待补充） |  |
 | lib/host/workspace-roots.js | within | L43-46 | （待补充） |  |
-| lib/host/workspace-roots.js | usableRoots | L49-67 | （待补充） |  |
-| lib/host/workspace-roots.js | additionalWorkspaceRootsOf | L70-100 | （待补充） |  |
+| lib/host/workspace-roots.js | usableRoots | L49-66 | 逐项核实可用物理目录，去重并剔除主根及其子目录；保留其他显式子根供后续筛选。 |  |
+| lib/host/workspace-roots.js | additionalWorkspaceRootsOf | L69-99 | 观察当前会话关联环境并交出额外目录候选；缺服务或观察失败降级为空，已取得的租约恰释放一次。 |  |
 | lib/live-config.js | textOf | L37-39 | 把配置项原始值收敛为非空字符串并去掉首尾空白，非字符串或空白串返回空字符串且不抛错 |  |
 | lib/live-config.js | envConfigPath | L41-43 | 读取环境变量里的显式配置路径文本并去空白，未设置或空白时返回空字符串表示未指定路径 |  |
 | lib/live-config.js | sameAbsolutePath | L45-49 | 把两侧路径先解析为绝对路径再判等，Windows 下按小写比较，避免同一路径不同写法误判 |  |
@@ -727,33 +727,33 @@
 | lib/path-policy.js | validateAbsoluteReadTarget | L494-555 | 无根只读核实：lstat、realpath、stat 和类型核对；普通文件实际只读打开并关闭，不读取正文，不检查授权根。 |  |
 | lib/path-policy.js | validateReadTarget | L557-586 | 核心包读校验：目标缺失即 TARGET_MISSING，读后核对类型，返回含真实路径的只读快照 |  |
 | lib/path-policy.js | prepareWriteTarget | L588-621 | 核心包写校验：宿主写须显式用途且能力可写，目标不得是符号链接，目录缺失时不隐式创建 |  |
-| lib/plan-draft-tool.js | pathKey | L25-28 | 仅用于白名单比较的平台归一化键：反斜杠转正斜杠，Windows 下再转小写；落盘路径一律取 resolveWorkspacePath 的 target.path，不用此 key。 |  |
-| lib/plan-draft-tool.js | draftBaseOf | L31-40 | 归一化绝对路径还原成草稿 base：父目录须等于期望草稿目录、后缀恰为 .md_mid、去掉 方案-/验收- 前缀后非空，任一不符返回 null 由调用方一律拒绝。 |  |
-| lib/plan-draft-tool.js | readText | L42-48 | 按 utf8 读取文件，失败统一改抛「edit_plan_draft: 文件读取失败」并附错误文本，供上层转成可读诊断。 |  |
-| lib/plan-draft-tool.js | splitLines | L51-60 | 行级编号基线：识别 CRLF、LF、CR，逐行保留换行符和有无文件终止换行，不制造虚拟末行。 |  |
-| lib/plan-draft-tool.js | joinLines | L62-64 | 按各行的原换行符回拼，保持有无终止换行的约定；空数组返回空串。 |  |
-| lib/plan-draft-tool.js | jsonErrorOf | L66-72 | 把 JSON 语法错误折算为方案草稿物理行号。 |  |
-| lib/plan-draft-tool.js | savedWithErrors | L74-76 | 构造 saved-with-errors 返回值五字段（status/paths/lineCount/diagnostics/error），仅用于草稿已写回但未转正，修改保留可继续编辑；error 承载完整失败说明，diagnostics 仅放 error 未含的独有明细（如待修区 JSON 语法位置、未探查标记）。 |  |
-| lib/plan-draft-tool.js | notSaved | L78-80 | 构造缺稿或受阻标记的 not-saved 五键结果，不表示已经写回。 |  |
-| lib/plan-draft-tool.js | jsonPathSegmentsOf | L90-123 | 把 spec 字段路径解析成键与下标段：允许省略 spec. 前缀、点号键与 [下标]；非法写法返回 null。 |  |
-| lib/plan-draft-tool.js | isWordStart | L92 | 判断键名起始字符：必须是 ASCII 字母、数字、下划线或 $，且首字符不能是数字。 |  |
-| lib/plan-draft-tool.js | readWord | L95-99 | 从当前位置连续读取键名字符，返回切出的词并推进游标。 |  |
-| lib/plan-draft-tool.js | jsonPathChild | L127-136 | 按段取下一层容器：键必须已存在、下标不得越界，父级类型不符即抛错整批不生效。 |  |
-| lib/plan-draft-tool.js | declaredFieldAt | L139-155 | 按 specToolParameters.properties.spec 沿 properties 与 items 逐段下降，判断末段键是否在 spec JSON schema 已声明，供 applyJsonPathEdits 末段补写白名单 |  |
-| lib/plan-draft-tool.js | applyJsonPathEdits | L159-199 | 按 jsonPath 批量修复待修区叶子字段：先整批预审（line/text/drop/insert 一律拒绝、路径越界、重复路径、缺 value），末段键缺失时按 schema 白名单补写、未声明字段拒绝，全部通过才赋值，任一非法整批不写。 |  |
-| lib/plan-draft-tool.js | authorizeDraftFile | L202-205 | 删草稿前的授权：与 save-persistence 内部 authorizeFile 同形，先 resolveWorkspacePath 再 prepareWriteTarget，越界即抛错。 |  |
-| lib/plan-draft-tool.js | createPlanDraftToolFactories | L207-429 | 按 savePlanDir 与 atomicCommit/atomicReplace 显式依赖构造 edit_plan_draft 工具工厂（内部定义超时 60s），不持有宿主会话状态。 |  |
-| lib/plan-draft-tool.js | expectedDraftDirOf | L210-216 | 由可配置的 savePlanDir 推导期望草稿目录 <savePlanDir>/draft 的归一化绝对路径；推导失败返回 null 让调用方按非白名单拒绝，绝不回退硬编码目录。 |  |
-| lib/plan-draft-tool.js | writeDraftFiles | L223-226 | 依草稿授权用 atomicReplace 单卷写回或成对原位换写。 |  |
-| lib/plan-draft-tool.js | defineEditPlanDraft | L228-426 | 组装 edit_plan_draft 工具定义：path/edits 参数合同、promoted、saved-with-errors、not-saved 三态五键输出 schema 及 jsonPath 待修区执行体；输出合同规定 error 为完整权威失败说明、工具名前缀至多一层，diagnostics 仅留 error 未含的独有明细。 |  |
-| lib/plan-draft-tool.js | render | L270-272 | 结果渲染：把返回值整体 JSON 串成恰一个 text ContentBlock，裸字符串会崩宿主。 |  |
-| lib/plan-draft-tool.js | execute | L275-424 | 校验参数、cwd、白名单并读草稿应用编辑；前置错误可抛出；缺稿、待修区格式/JSON 语法错误或受阻标记返回 not-saved 且不写回（JSON 语法位置与未探查标记明细留在 diagnostics）。允许后先写回再校验并尝试转正；spec 结构诊断、合同/源核实等 failures、转正失败写入完整 error 且 diagnostics=[]，失败明细自带的一层工具名前缀先剥离，回执前缀至多一层；失败保留草稿并返回 saved-with-errors；转正后才尝试删除草稿，删除失败随 promoted 报告残留。 |  |
-| lib/plan-draft-tool.js | stripToolLabel | L277 | 失败明细去前缀助手：仅剥离开头一层 edit_plan_draft: 或 save_plan: 前缀，避免回执外层统一加 edit_plan_draft: 时出现双前缀。 |  |
-| lib/plan-draft-tool.js | readPair | L321 | 按请求卷别重组成对正文并核对原状态。 |  |
-| lib/plan-draft-tool.js | reject | L324 | 返回当前路径和修改前行数，error 为外层统一加 edit_plan_draft: 前缀的拒绝原因；diagnostics 仅放 error 未含的独有明细。 |  |
-| lib/plan-draft-tool.js | writeSpecPair | L354-362 | 把本次编辑后的待修区 JSON 封装成对写回草稿目录，写回失败统一转成 edit_plan_draft 错误文案。 |  |
-| lib/plan-draft-tool.js | keepSpecEdits | L363-367 | 仍有可修错误但本次确有改动时保留修改：写回待修区 JSON 并返回 saved-with-errors，标注未转正；校验失败明细由 error 完整承载，diagnostics 为空数组。 |  |
-| lib/plan-draft-tool.js | rejectMarker | L369-375 | 未探查标记按 spec 字段路径定位后拒绝：带命中标记与位置，并说明本次修改未写回草稿。 |  |
+| lib/plan-draft-tool.js | pathKey | L26-29 | 仅用于白名单比较的平台归一化键：反斜杠转正斜杠，Windows 下再转小写；落盘路径一律取 resolveWorkspacePath 的 target.path，不用此 key。 |  |
+| lib/plan-draft-tool.js | draftBaseOf | L32-41 | 归一化绝对路径还原成草稿 base：父目录须等于期望草稿目录、后缀恰为 .md_mid、去掉 方案-/验收- 前缀后非空，任一不符返回 null 由调用方一律拒绝。 |  |
+| lib/plan-draft-tool.js | readText | L43-49 | 按 utf8 读取文件，失败统一改抛「edit_plan_draft: 文件读取失败」并附错误文本，供上层转成可读诊断。 |  |
+| lib/plan-draft-tool.js | splitLines | L52-61 | 行级编号基线：识别 CRLF、LF、CR，逐行保留换行符和有无文件终止换行，不制造虚拟末行。 |  |
+| lib/plan-draft-tool.js | joinLines | L63-65 | 按各行的原换行符回拼，保持有无终止换行的约定；空数组返回空串。 |  |
+| lib/plan-draft-tool.js | jsonErrorOf | L67-73 | 把 JSON 语法错误折算为方案草稿物理行号。 |  |
+| lib/plan-draft-tool.js | savedWithErrors | L75-77 | 构造 saved-with-errors 返回值五字段（status/paths/lineCount/diagnostics/error），仅用于草稿已写回但未转正，修改保留可继续编辑；error 承载完整失败说明，diagnostics 仅放 error 未含的独有明细（如待修区 JSON 语法位置、未探查标记）。 |  |
+| lib/plan-draft-tool.js | notSaved | L79-81 | 构造缺稿或受阻标记的 not-saved 五键结果，不表示已经写回。 |  |
+| lib/plan-draft-tool.js | jsonPathSegmentsOf | L91-124 | 把 spec 字段路径解析成键与下标段：允许省略 spec. 前缀、点号键与 [下标]；非法写法返回 null。 |  |
+| lib/plan-draft-tool.js | isWordStart | L93 | 判断键名起始字符：必须是 ASCII 字母、数字、下划线或 $，且首字符不能是数字。 |  |
+| lib/plan-draft-tool.js | readWord | L96-100 | 从当前位置连续读取键名字符，返回切出的词并推进游标。 |  |
+| lib/plan-draft-tool.js | jsonPathChild | L128-137 | 按段取下一层容器：键必须已存在、下标不得越界，父级类型不符即抛错整批不生效。 |  |
+| lib/plan-draft-tool.js | declaredFieldAt | L140-156 | 按 specToolParameters.properties.spec 沿 properties 与 items 逐段下降，判断末段键是否在 spec JSON schema 已声明，供 applyJsonPathEdits 末段补写白名单 |  |
+| lib/plan-draft-tool.js | applyJsonPathEdits | L160-200 | 按 jsonPath 批量修复待修区叶子字段：先整批预审（line/text/drop/insert 一律拒绝、路径越界、重复路径、缺 value），末段键缺失时按 schema 白名单补写、未声明字段拒绝，全部通过才赋值，任一非法整批不写。 |  |
+| lib/plan-draft-tool.js | authorizeDraftFile | L203-206 | 删草稿前的授权：与 save-persistence 内部 authorizeFile 同形，先 resolveWorkspacePath 再 prepareWriteTarget，越界即抛错。 |  |
+| lib/plan-draft-tool.js | createPlanDraftToolFactories | L208-439 | 按 savePlanDir 与 atomicCommit/atomicReplace 显式依赖构造 edit_plan_draft 工具工厂（内部定义超时 60s），不持有宿主会话状态。 |  |
+| lib/plan-draft-tool.js | expectedDraftDirOf | L211-217 | 由可配置的 savePlanDir 推导期望草稿目录 <savePlanDir>/draft 的归一化绝对路径；推导失败返回 null 让调用方按非白名单拒绝，绝不回退硬编码目录。 |  |
+| lib/plan-draft-tool.js | writeDraftFiles | L224-227 | 依草稿授权用 atomicReplace 单卷写回或成对原位换写。 |  |
+| lib/plan-draft-tool.js | defineEditPlanDraft | L229-436 | 组装 edit_plan_draft 工具定义：path/edits 参数合同、promoted、saved-with-errors、not-saved 三态五键输出 schema 及 jsonPath 待修区执行体；输出合同规定 error 为完整权威失败说明、工具名前缀至多一层，diagnostics 仅留 error 未含的独有明细。 |  |
+| lib/plan-draft-tool.js | render | L271-273 | 结果渲染：把返回值整体 JSON 串成恰一个 text ContentBlock，裸字符串会崩宿主。 |  |
+| lib/plan-draft-tool.js | execute | L276-434 | 校验参数、cwd、白名单并读草稿应用编辑；前置错误可抛出；缺稿、待修区格式/JSON 语法错误或受阻标记返回 not-saved 且不写回（JSON 语法位置与未探查标记明细留在 diagnostics）。允许后先写回再校验并尝试转正；spec 结构诊断、合同/源核实等 failures、转正失败写入完整 error 且 diagnostics=[]，失败明细自带的一层工具名前缀先剥离，回执前缀至多一层；失败保留草稿并返回 saved-with-errors；转正后才尝试删除草稿，删除失败随 promoted 报告残留。 |  |
+| lib/plan-draft-tool.js | stripToolLabel | L280 | 失败明细去前缀助手：仅剥离开头一层 edit_plan_draft: 或 save_plan: 前缀，避免回执外层统一加 edit_plan_draft: 时出现双前缀。 |  |
+| lib/plan-draft-tool.js | readPair | L329 | 按请求卷别重组成对正文并核对原状态。 |  |
+| lib/plan-draft-tool.js | reject | L332 | 返回当前路径和修改前行数，error 为外层统一加 edit_plan_draft: 前缀的拒绝原因；diagnostics 仅放 error 未含的独有明细。 |  |
+| lib/plan-draft-tool.js | writeSpecPair | L362-371 | 在草稿替换前检查取消，再写回两卷待修区；已开始的写入不新增事务回滚。 |  |
+| lib/plan-draft-tool.js | keepSpecEdits | L372-376 | 仍有可修错误但本次确有改动时保留修改：写回待修区 JSON 并返回 saved-with-errors，标注未转正；校验失败明细由 error 完整承载，diagnostics 为空数组。 |  |
+| lib/plan-draft-tool.js | rejectMarker | L378-384 | 未探查标记按 spec 字段路径定位后拒绝：带命中标记与位置，并说明本次修改未写回草稿。 |  |
 | lib/planner-budget.js | countToolCallsOfDtos | L17-37 | 计数内核（消费 DTO 序列）：先收结果 DTO 的成功配对引用再扫调用 DTO；事件级 refused 整体跳过、被拒结果不配对、按外层容器计、子调用不计入。 |  |
 | lib/planner-budget.js | toolCallCount | L41-44 | 统计成功配对的工具调用次数，按调用方传入的 skipNames 跳过豁免名（现为 FREE_TOOLS 两项：save_plan 与 edit_plan_draft），事件非数组直接返回 0。 |  |
 | lib/planner-budget.js | lastMainSessionAnchorIndex | L48-56 | 从消息序列尾部反向定位最近一条主会话锚点的索引；供 toolCallsSinceUser 与 budgetReminderSent 复用同一遍历，避免两处各写一遍反向查找逻辑。 |  |
@@ -1072,7 +1072,7 @@
 | lib/save-source-verification.js | markSourceFailure | L11-16 | 给源核实错误附加冻结的 sourceFailure 结构化标记，并把字符串 kind/encoding 同步到错误自身；返回同一错误，不改对外文案。 |  |
 | lib/save-source-verification.js | probeRefDecorationHint | L22-24 | 证据引用疑似含 Markdown 装饰时的附加提示，裸路径引用返回空串不阻断校验 |  |
 | lib/save-source-verification.js | cwdOf | L27-33 | 只读会话头部的 cwd 字符串，缺失或非字符串一律返回空串，不计算目录、短名与工件基准 |  |
-| lib/save-source-verification.js | pathContextOf | L41-60 | 优先使用外部注入的路径上下文工厂，未提供或返回空时按会话 cwd 新建工作区上下文 |  |
+| lib/save-source-verification.js | pathContextOf | L41-60 | 优先使用注入的路径上下文，合并已筛选的额外根；无可用注入值时按会话 cwd 构建工作区上下文。 |  |
 | lib/save-source-verification.js | resolvePlanDirectoryIdentity | L63-81 | 按原路径策略只读验证目录；目标尚不存在时基于最近可核实的祖先推导目录身份。绝对目录使用真实路径比较别名。 |  |
 | lib/save-source-verification.js | targetOf | L64 | （待补充） |  |
 | lib/save-source-verification.js | sourceVersion | L84-92 | 核实普通文件身份和版本，不能确认时不复用。 |  |
@@ -1117,17 +1117,18 @@
 | lib/save-tool-factories.js | recordAnchorPointFailure | L293-301 | 把锚点反查失败的 kind 记入账本记录的点位失败集合：按点位 id 取或新建 Set，仅接受 kind 为字符串的失败。 |  |
 | lib/save-tool-factories.js | checkWorkdirDiagnostics | L303-332 | 按每条检查的原路径策略只读核实目录身份，定位类型失败，并拒绝上下文中等价目录的重复检查签名。 |  |
 | lib/save-tool-factories.js | preparePlanDocuments | L337-438 | 共享锚点反查、工作目录及源和证据核实、双卷渲染与终检；有效声明编码用于正文核实，无有效编码时仍核实文件目标；只准备不落盘。 |  |
-| lib/save-tool-factories.js | resolveSaveContext | L442-457 | 为两个保存工具统一构造会话标识、产出目录与工件基准名，任一步失败只影响本次调用不重试 |  |
-| lib/save-tool-factories.js | createSaveToolFactories | L460-704 | 按显式目录与持久化依赖构造两个保存工具定义，不持有宿主会话状态，失败只抛错不落盘 |  |
-| lib/save-tool-factories.js | replaceFiles | L463-466 | 草稿写盘的依赖选择：有 atomicReplace 走其覆盖语义，缺省回落 atomicCommit；两者签名不同，按各自形状调用 |  |
-| lib/save-tool-factories.js | dumpDrafts | L471-485 | 失败草稿落盘：仅在上下文可用时写 <context.dir>/draft 下 方案-/验收- 两份 .md_mid 供 edit_plan_draft 就地修复，否则只降级为一句提示；写失败也只降级说明，绝不掩盖调用方原本的报错 |  |
-| lib/save-tool-factories.js | relativeOf | L483 | 草稿提示用的展示路径：把 <savePlanDir>/draft/<name> 拼成反斜杠转正斜杠的串，只出现在提示文案里，不参与白名单或落盘判定 |  |
-| lib/save-tool-factories.js | defineSavePlan | L487-584 | 组装保存方案工具定义：参数合同、路径数组输出渲染与严格落盘执行体，成功只回传文件路径 |  |
-| lib/save-tool-factories.js | render | L499-501 | 方案工具结果渲染：把落盘路径数组交给方案渲染器输出可读文本，不改动结果值与调用参数 |  |
-| lib/save-tool-factories.js | execute | L504-582 | 方案工具执行体：校验参数与合同、核实源文件与证据后原子双写，成功只回传两个落盘路径 |  |
-| lib/save-tool-factories.js | defineSaveProbe | L586-701 | 一次调用取得目录规则并复用；校验后单写报告并返回路径。 |  |
-| lib/save-tool-factories.js | render | L674-676 | 探查工具结果渲染：按是否带证据选择证据报告或线索形态，只影响正文不影响文件名前缀 |  |
-| lib/save-tool-factories.js | execute | L679-699 | 探查工具执行体：先校验参数与路径再落盘线索文件，避免非法调用消耗工件基准序号与目录 |  |
+| lib/save-tool-factories.js | fetchAdditionalRoots | L441-449 | 调用前后检查原取消信号；额外目录只查一次，取消原因原样退出，不进入落盘。 |  |
+| lib/save-tool-factories.js | resolveSaveContext | L452-463 | 用已取的额外根和主工作区构建会话标识、路径上下文、落盘目录与工件基名；相对路径仍锚主根。 |  |
+| lib/save-tool-factories.js | createSaveToolFactories | L466-719 | 按显式目录与持久化依赖构造两个保存工具定义，不持有宿主会话状态，失败只抛错不落盘 |  |
+| lib/save-tool-factories.js | replaceFiles | L469-472 | 草稿写盘的依赖选择：有 atomicReplace 走其覆盖语义，缺省回落 atomicCommit；两者签名不同，按各自形状调用 |  |
+| lib/save-tool-factories.js | dumpDrafts | L477-492 | 可修失败写成对草稿前检查取消；无合法目录只提示，不启动写入。 |  |
+| lib/save-tool-factories.js | relativeOf | L490 | 草稿提示用的展示路径：把 <savePlanDir>/draft/<name> 拼成反斜杠转正斜杠的串，只出现在提示文案里，不参与白名单或落盘判定 |  |
+| lib/save-tool-factories.js | defineSavePlan | L494-597 | 组装保存方案工具定义：参数合同、路径数组输出渲染与严格落盘执行体，成功只回传文件路径 |  |
+| lib/save-tool-factories.js | render | L506-508 | 方案工具结果渲染：把落盘路径数组交给方案渲染器输出可读文本，不改动结果值与调用参数 |  |
+| lib/save-tool-factories.js | execute | L511-595 | 方案工具执行体：校验参数与合同、核实源文件与证据后原子双写，成功只回传两个落盘路径 |  |
+| lib/save-tool-factories.js | defineSaveProbe | L599-716 | 一次调用取得目录规则并复用；校验后单写报告并返回路径。 |  |
+| lib/save-tool-factories.js | render | L687-689 | 探查工具结果渲染：按是否带证据选择证据报告或线索形态，只影响正文不影响文件名前缀 |  |
+| lib/save-tool-factories.js | execute | L692-714 | 探查工具执行体：先校验参数与路径再落盘线索文件，避免非法调用消耗工件基准序号与目录 |  |
 | lib/sdk-text-cache.js | isWeakKey | L7-9 | 判定值能否作为 WeakMap 键：非空对象或函数为真，原始值与 null 一律为假。 |  |
 | lib/sdk-text-cache.js | numberTag | L11-14 | 除负零单独标记外，使用 String 生成稳定数值标签，保留 NaN、正负无穷等数值的区分。 |  |
 | lib/sdk-text-cache.js | isArrayIndexKey | L16-20 | 判定字符串是否为合法数组下标键：非负整数、小于 4294967295 且字符串形式与原值一致。 |  |

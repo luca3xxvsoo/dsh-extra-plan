@@ -179,10 +179,10 @@ export const Config = toHostSchema(F.objectOf({
 // 机制：宿主 dsh-llm-deepseek（src/translate.ts checkToolArguments）在消息流结束处对每个
 // tool-call 参数严格 JSON.parse，失败抛 LlmError('Tool call "<name>": <原因>\n\nReceived arguments:\n<参数原文>',
 // 'INVALID_TOOL_ARGUMENTS')；MALFORMED_RESPONSE 只剩协议违规，不再表示工具参数不可解析。该码在宿主
-// 默认重试码集（DEFAULT_RETRYABLE_CODES）内，llm-retry 先按退避重采样；仍失败则到
-// agent/request-finish waterfall（每个请求尝试结束都会触发，含成功尝试）：监听器先判 payload.reason.kind，
-// 成功等非失败尝试直接 return next()，只有 reason.kind 为 'error' 或 'aborted' 才算失败；若无人返回
-// {kind:'retry'}，本轮整体终止。参数非法时工具 execute 根本不会被调用（解析发生在宿主流层），修复只能
+// 默认重试码集（DEFAULT_RETRYABLE_CODES）内。宿主派发 agent/request-finish 时，llm-retry 与本插件
+// 同在 waterfall，上游可能短路；到达本监听后，成功等非失败只透传，error/适配器 aborted 才处理。
+// 用户取消或异常逃出流时可能在派发前退出，此钩子不兜底。若宿主未得到 retry 动作，不重发失败请求。
+// 参数非法时工具 execute 根本不会被调用（解析发生在宿主流层），修复只能
 // 落在 request-finish 的失败兜底、不能落在 save_probe 工具内；失败回合工具未执行、无副作用，重试一次是安全的。
 // malformedRecovery 为模块级函数（须被导出供回归冒烟直呼，apply 闭包函数无法导出）；
 // per-session 重试账本 malformedRetried 按 sessionId 分桶（本插件每个会话各持一份 apply
@@ -273,12 +273,12 @@ function sessionCwdOf(agent) {
 // 取到候选根后再经 pathContextFor 同口径剔除与主 W（cwd）/ H（hostDataRoot）/ installRoot 重叠的根，
 // 只回传剔除后的额外工作区根；pathContextFor 返回 null（无可用 host facts）时按 fail-closed 返回 []。
 async function additionalWorkspaceRootsForExec(host, exec) {
-  const agent = toolExecutionOf(exec).agentRef
+  const { agentRef: agent, signal } = toolExecutionOf(exec)
   const session = agent !== undefined && agent !== null ? agent.session : undefined
   const header = session !== undefined && session !== null ? session.header : undefined
   const sessionId = header !== undefined && header !== null ? header.id : undefined
   const cwd = header !== undefined && header !== null && typeof header.cwd === 'string' ? header.cwd : ''
-  const roots = await additionalWorkspaceRootsOf(host, sessionId, { cwd })
+  const roots = await additionalWorkspaceRootsOf(host, sessionId, { cwd, signal })
   const context = pathContextFor(host, cwd, roots)
   return context === null ? [] : context.additionalWorkspaceRoots
 }
@@ -1273,9 +1273,8 @@ export function apply(ctx, config) {
     }
   })
 
-  // 2.5) 模型请求失败诊断 + 工具输入 JSON 错误限次自愈：把 failure 的完整
-  // cause 链逐行写进诊断文件，用于定位"save_plan 后请求流中断"的真实底层错误（TRANSPORT
-  // 只是包装码）；记账之外，对明确的工具输入 JSON 错误做一次兜底（malformedRecovery，
+  // 2.5) 记录到达监听的请求失败快照及可用关联字段；RC 快照不保留原始 cause。
+  // 记账之外，对明确的工具输入 JSON 错误做一次兜底（malformedRecovery，
   // 见模块级注释）：llm-retry 已返回 {kind:'retry'} 时原样透传（不与宿主重试叠加、不
   // 重复重试），否则交 malformedRecovery 判定——命中返回 retry 让 dsh-agent-loop 重试该
   // 步，未命中回退原 action 透传（其余失败码行为不变）。
@@ -1285,6 +1284,8 @@ export function apply(ctx, config) {
 
   function recordRequestError(payload) {
     try {
+      const { attemptId, failure } = payload
+      const { requestId, traceId, status } = failure ?? {}
       const row = {
         ts: new Date().toISOString(),
         sessionId: payload.agent !== undefined && payload.agent.session !== undefined ? payload.agent.session.header.id : '',
@@ -1292,9 +1293,13 @@ export function apply(ctx, config) {
         turn: payload.turn,
         step: payload.step,
         provider: payload.provider,
-        message: payload.failure !== undefined && payload.failure !== null && typeof payload.failure.message === 'string' ? payload.failure.message.slice(0, 400) : '',
-        ...(payload.failure !== undefined && payload.failure !== null && payload.failure.code !== undefined ? { code: String(payload.failure.code) } : {}),
-        causeChain: causeChainOf(payload.failure, 8),
+        message: typeof failure?.message === 'string' ? failure.message.slice(0, 400) : '',
+        ...(failure?.code !== undefined ? { code: String(failure.code) } : {}),
+        ...(typeof attemptId === 'string' && attemptId !== '' ? { attemptId } : {}),
+        ...(typeof requestId === 'string' && requestId !== '' ? { requestId } : {}),
+        ...(typeof traceId === 'string' && traceId !== '' ? { traceId } : {}),
+        ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {}),
+        causeChain: failure?.cause == null ? [] : causeChainOf(failure, 8),
       }
       if (!appendDiagnostic(host, payload.agent, diagPath, row, { reportPreparationError: true })) throw new Error('request diagnostics root unavailable')
     } catch (error) {
@@ -1307,7 +1312,7 @@ export function apply(ctx, config) {
 
   host.on('agent/request-finish', async (payload, next) => {
     const reason = payload !== undefined && payload !== null ? payload.reason : undefined
-    // 每个请求尝试结束都会触发本 waterfall（含成功尝试）：只处理 error/aborted，其余原因只调用一次 next() 透传。
+    // 只处理已到达本监听的 error/aborted，其余原因只调用一次 next() 透传。
     if (reason === undefined || reason === null || (reason.kind !== 'error' && reason.kind !== 'aborted')) return next()
     // 归一化回旧的失败 payload 形状，供 recordRequestError/malformedRecovery 原样读取 failure 与 provider。
     const failurePayload = { ...payload, failure: reason.failure, provider: payload.config?.provider }

@@ -1233,7 +1233,8 @@ function makeArmAgent(id, toolsStub, withAppend) {
   }
   const chain = Array.from({ length: 8 }, (_, i) => ({ name: 'Error', message: i === 0 ? 'x'.repeat(400) : 'cause-' + i, code: String(i) }))
   // 0.4 agent/request-finish：reason.kind 标明尝试结果，失败信息在 reason.failure，provider 在 config.provider。
-  const request = { agent, turn: 3, step: 1, attemptId: 'rc-log-attempt', config: { provider: 'fixture-provider' }, reason: { kind: 'error', failure: error } }
+  const failure = Object.freeze({ message: 'x'.repeat(450), code: 'TRANSPORT', requestId: 'rc-request', traceId: 'rc-trace', status: 503 })
+  const request = { agent, turn: 3, step: 1, attemptId: 'rc-log-attempt', config: { provider: 'fixture-provider' }, reason: { kind: 'error', failure } }
   const retry = { kind: 'retry' }
   const rejection = new Error('RC-LOG terminal sentinel')
   const requestAt = (listeners, payload, next) => runWaterfall(listeners, 'agent/request-finish', payload, next)
@@ -1253,7 +1254,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
     const action = await requestAt(listeners, request, () => { nextCalls += 1; nextSawNoLog.push(!existsSync(hReq)); return retry })
     let rejected
     try {
-      await requestAt(listeners, { ...request, step: 2, reason: { kind: 'error', failure: new Error('no code') } }, () => {
+      await requestAt(listeners, { ...request, step: 2, attemptId: 'rc-aborted', reason: { kind: 'aborted', failure: { message: 'adapter aborted', code: 'ABORTED' } } }, () => {
         nextCalls += 1
         nextSawNoLog.push(readRows(hReq).length === 1)
         throw rejection
@@ -1261,10 +1262,13 @@ function makeArmAgent(id, toolsStub, withAppend) {
     } catch (error) { rejected = error }
     checkTrue('RC-LOG3 next 各恰一次且在落盘前、retry 与拒因保持引用', nextCalls === 2 && nextSawNoLog.every(Boolean) && action === retry && rejected === rejection)
     const hRequestRows = readRows(hReq)
-    check('RC-LOG4 request-error H 裸名两行按序、字段和 cause 截断', hRequestRows.map(withoutTs), [
-      { sessionId, role: 'main', turn: 3, step: 1, provider: 'fixture-provider', message: 'x'.repeat(400), code: '0', causeChain: chain },
-      { sessionId, role: 'main', turn: 3, step: 2, provider: 'fixture-provider', message: 'no code', causeChain: [{ name: 'Error', message: 'no code' }] },
+    check('RC-LOG4 RC error/aborted 两行、关联字段和无 cause 的快照', hRequestRows.map(withoutTs), [
+      { sessionId, role: 'main', turn: 3, step: 1, provider: 'fixture-provider', message: 'x'.repeat(400), code: 'TRANSPORT', attemptId: 'rc-log-attempt', requestId: 'rc-request', traceId: 'rc-trace', status: 503, causeChain: [] },
+      { sessionId, role: 'main', turn: 3, step: 2, provider: 'fixture-provider', message: 'adapter aborted', code: 'ABORTED', attemptId: 'rc-aborted', causeChain: [] },
     ])
+    let successCalls = 0
+    const success = await requestAt(listeners, { ...request, reason: { kind: 'stop' } }, () => { successCalls += 1; return retry })
+    checkTrue('RC-LOG4a 成功仅透传 next，不追加失败诊断', successCalls === 1 && success === retry && readRows(hReq).length === 2)
     const emitResult = listeners['agent/error'][0]({ agent, turn: 3, step: 2, error })
     const hAgentRows = readRows(hAgent)
     checkTrue('RC-LOG5 agent/error 返回 void 且回调返回前已落盘', emitResult === undefined && hAgentRows.length === 1)
@@ -4207,6 +4211,40 @@ const routeSdkAnchor = DSH_PACKAGE_MANIFEST
   }
 }
 const p2PresentationHarness = makeHarness({ anchoredBootstrap: true, creativeMode: false })
+{
+  try {
+    const requireHost = createRequire(routeSdkAnchor)
+    const { PtcToolRegistry } = await import(pathToFileURL(requireHost.resolve('@deepseek-ai/dsh-tool-registry-ptc')).href)
+    const standardPair = requireHost('@deepseek-ai/dsh-sandbox').ESCALATION_SCHEMA_FIELDS.operation
+    const outputSchema = { type: 'object', properties: { ok: { type: 'boolean' } } }
+    const definition = (name, fields) => ({ name, description: name, parameters: { type: 'object', properties: { ...fields }, required: ['sandbox_permissions', 'justification'] }, output: { schema: outputSchema, render: () => [] }, execute: () => ({ ok: true }) })
+    const definitions = [definition('canonical_tool', structuredClone(standardPair)), definition('custom_tool', { ...standardPair, justification: { type: 'string', description: 'custom' } })]
+    const schemas = definitions.map(({ name, description, parameters, output }) => ({ name, description, parameters, output: output.schema }))
+    const before = structuredClone(schemas)
+    for (const programFormat of ['function-body', 'scoped-repl']) {
+      for (const sandboxMode of [undefined, 'workspace-write']) {
+        const runtime = { language: 'typescript', programFormat, sandboxMode }
+        const registry = new PtcToolRegistry({ on: () => () => {}, effect: () => () => {} }, { name: 'run_code', runtime })
+        for (const item of definitions) registry.register(item)
+        const expected = registry.renderSdk({ agent: {} })
+        const actual = await routeAssemblyPresentation.renderFilteredToolsSdk(schemas, runtime.language, routeSdkAnchor, runtime)
+        const projected = routeAssemblyPresentation.sdkSchemasForRendering(schemas, runtime, routeSdkAnchor)
+        const canonical = projected.find((tool) => tool.name === 'canonical_tool').parameters
+        const custom = projected.find((tool) => tool.name === 'custom_tool').parameters
+        checkTrue('PTC-HOST-PARITY ' + programFormat + ' / ' + (sandboxMode ?? '无 sandboxMode'),
+          actual === expected && isDeepStrictEqual(schemas, before) && isDeepStrictEqual(custom, schemas[1].parameters)
+          && (sandboxMode === undefined ? isDeepStrictEqual(canonical, schemas[0].parameters)
+            : Object.keys(canonical.properties).length === 0 && canonical.required === undefined))
+      }
+    }
+    const missing = join(ROUTE_FIXTURE.root, 'missing-ptc-anchor', 'package.json')
+    const fallback = routeAssemblyPresentation.sdkSchemasForRendering(schemas, { sandboxMode: 'workspace-write' }, missing)
+    checkTrue('PTC-HOST-PARITY 缺失锚点时不裁剪标准字段', isDeepStrictEqual(fallback, schemas))
+  } catch (error) {
+    checkTrue('PTC-HOST-PARITY 官方安装锚点或渲染调用失败', false)
+    output.error('PTC-HOST-PARITY: ' + String(error?.stack ?? error))
+  }
+}
 const p2FTrapHarness = makeHarness({ anchoredBootstrap: true, creativeMode: false, language: '__p2-unsupported-renderer-sentinel__' })
 // P2-19 第二条的两个真条件各有独立证据：①captureFilteredSdkWarnings 在渲染期间换装 console.warn 并收集警告，
 // 列表为空即「未走完整 SDK renderer 的告警路径」；②调用结束后 console.warn 必须仍等于调用前基线引用（已恢复）。

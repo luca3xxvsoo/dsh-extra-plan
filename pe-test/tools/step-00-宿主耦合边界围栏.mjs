@@ -196,7 +196,6 @@ const BASELINE = {
     // createRequire 白名单：标识符出现次数（import 声明 1 处 + 调用 1 处 = 2）。
     whitelist: {
       'lib/preset-yaml.js': 2,
-      'lib/assembly-presentation.js': 2,
     },
   },
   R3: {
@@ -306,7 +305,7 @@ const BASELINE = {
       'lib/host/session-events.js': ['HOST_EVENT_KINDS', 'toSessionEventDto', 'toSessionEventDtos', 'sessionEventDtosOfLease', 'sessionEventDtosOfSnapshot', 'filterSessionEventDtos', 'countSessionEventDtos', 'hasAdmittedHumanMessage'],
       'lib/host/tools.js': ['TOOLS_METHODS', 'TOOLS_METHOD_KEYS', 'TOOLS_METHOD_COUNT', 'toolsServiceOf', 'hasToolsMethod', 'toolSchemas', 'toolDefinitions', 'restrictableNamesOf', 'restrictTools', 'includeRegistry'],
       'lib/host/tool-subset.js': ['createToolSubset'],
-      'lib/host/assembly.js': ['ASSEMBLY_SHAPE_FIELDS', 'assemblyPresentationInputOf', 'withPresentationParts', 'toolRegistryOf', 'toolSchemaSourceOf', 'dshToolsEntryPath', 'loadSdkRendererModule', 'sdkRenderFunctionOf'],
+      'lib/host/assembly.js': ['ASSEMBLY_SHAPE_FIELDS', 'assemblyPresentationInputOf', 'withPresentationParts', 'toolRegistryOf', 'toolSchemaSourceOf', 'escalationSchemaFieldsOf', 'dshToolsEntryPath', 'loadSdkRendererModule', 'sdkRenderFunctionOf'],
       'lib/host/usage-log.js': ['SESSION_LOG_FILE_NAME', 'SESSION_LOG_VERSION', 'USAGE_TOKEN_KEYS', 'SESSION_LOG_EVENT_TYPES', 'USAGE_ROW_KEYS', 'SESSION_FACTS_KEYS', 'SESSION_LOG_PARSE_KEYS', 'USAGE_ERROR_ROW_KEYS', 'USAGE_ROLE', 'FIRST_FRAME_IDENTITY_KEYS', 'zstdFrameEndAt', 'logLinesOf', 'firstFrameRangeWithin', 'emptySessionIdentityOf', 'firstFrameSessionOf', 'sessionFactsOf', 'resolvedSessionFactsOf', 'usageRowOf', 'parseSessionLogText', 'usageErrorRowOf', 'usageErrorLineOf'],
       'lib/host/tool-execution.js': ['TOOL_EXECUTION_FIELDS', 'TOOL_EXECUTION_FIELD_KEYS', 'TOOL_EXECUTION_FIELD_COUNT', 'ARGS_STATE', 'TOOL_EXECUTION_DTO_KEYS', 'toolExecutionOf', 'toolNameOf', 'toolArgsOf', 'toolCallIdsOf', 'isSubToolCall'],
       'lib/host/port.js': ['createHostPort', 'createScopedPort', 'scopedPortOf', 'onCommittedStepEnd'],
@@ -323,7 +322,7 @@ const BASELINE = {
     imports: {
       'lib/agent-runtime.js': ['lib/host/tools.js:toolSchemas', 'lib/host/tools.js:toolsServiceOf', 'lib/host/port.js:scopedPortOf'],
       'lib/agent-session.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SESSION_ORIGIN', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/port.js:scopedPortOf'],
-      'lib/assembly-presentation.js': ['lib/host/assembly.js:assemblyPresentationInputOf', 'lib/host/assembly.js:dshToolsEntryPath', 'lib/host/assembly.js:loadSdkRendererModule', 'lib/host/assembly.js:sdkRenderFunctionOf', 'lib/host/assembly.js:toolRegistryOf', 'lib/host/assembly.js:toolSchemaSourceOf', 'lib/host/assembly.js:withPresentationParts'],
+      'lib/assembly-presentation.js': ['lib/host/assembly.js:assemblyPresentationInputOf', 'lib/host/assembly.js:dshToolsEntryPath', 'lib/host/assembly.js:loadSdkRendererModule', 'lib/host/assembly.js:sdkRenderFunctionOf', 'lib/host/assembly.js:toolRegistryOf', 'lib/host/assembly.js:toolSchemaSourceOf', 'lib/host/assembly.js:withPresentationParts', 'lib/host/assembly.js:escalationSchemaFieldsOf'],
       'lib/extra-plan-gate-tool.js': ['lib/host/tool-execution.js:toolExecutionOf'],
       'lib/gate-decisions.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDto', 'lib/host/tool-execution.js:ARGS_STATE', 'lib/host/tool-execution.js:toolExecutionOf', 'lib/host/contract.js:EVENT_KINDS', 'lib/host/session-events.js:toSessionEventDtos'],
       'lib/planner-budget.js': ['lib/host/contract.js:EVENT', 'lib/host/contract.js:SPEAKER', 'lib/host/session-events.js:toSessionEventDtos', 'lib/host/llm-message.js:userMessageOf'],
@@ -338,6 +337,7 @@ const BASELINE = {
       'lib/model-routing.js': ['lib/host/llm-message.js:userMessageOf'],
       'lib/preset-sync.js': ['lib/host/agent-preset.js:loadAgentPresetAdapter', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/services.js:SERVICES'],
       'lib/gate-state-notice.js': ['lib/host/llm-message.js:userMessageOf'],
+      'lib/plan-draft-tool.js': ['lib/host/tool-execution.js:toolExecutionOf'],
     },
   },
   R8: {
@@ -1369,6 +1369,22 @@ function selfTestCases() {
       name: '域逻辑文件新增 createRequire 判红（R2/R5）',
       sources: injectLines(base, 'lib/synth-zero-r2.js', ['const extraRequire = createRequire(import.meta.url)']),
       expect: ['R2', 'R5'],
+    },
+    {
+      name: 'R2 反例：PTC 呈现层旧式宿主包加载判红',
+      sources: injectLines(base, 'lib/assembly-presentation.js', [
+        "import { createRequire } from 'node:module'",
+        "const sandboxModule = createRequire(installAnchor)('@deepseek-ai/dsh-sandbox')",
+      ]),
+      expect: ['R2'],
+    },
+    {
+      name: 'R2 正例：lib/host 同形宿主包加载放行',
+      sources: injectLines(base, 'lib/host/assembly.js', [
+        "import { createRequire } from 'node:module'",
+        "const sandboxModule = createRequire(installAnchor)('@deepseek-ai/dsh-sandbox')",
+      ]),
+      expect: [],
     },
     {
       name: 'lib/host/** 在 R1-R4 免检（宿主触点不报）',

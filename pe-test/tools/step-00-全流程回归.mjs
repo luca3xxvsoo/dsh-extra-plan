@@ -757,7 +757,9 @@ check('CFG11 diagFile 默认裸日志名（实际落点由授权H/W根解析）'
     const failure = { message: '不应出现在新告警中的宿主原始正文', code: 'TRANSPORT' }
     const agentPayload = { agent, turn: 1, step: 2, error: failure }
     // 0.4 agent/request-finish：失败信息在 reason.failure，provider 在 config.provider。
-    const requestPayload = { agent, turn: 1, step: 2, attemptId: 'attempt-diag', config: { provider: 'fixture' }, reason: { kind: 'error', failure } }
+    const config = { provider: 'fixture' }
+    const reason = { kind: 'error', failure }
+    const requestPayload = { agent, turn: 1, step: 2, attemptId: 'attempt-diag', config, reason }
     diag.recordAgentError({ ...agentPayload, agent: undefined }, { ctx: missing })
     const rootless = listen({}, undefined)
     check('DIAG 请求缺根不改变 terminal', await rootless.get('agent/request-finish')({ ...requestPayload, agent: undefined }, async () => undefined), undefined)
@@ -781,7 +783,8 @@ check('CFG11 diagFile 默认裸日志名（实际落点由授权H/W根解析）'
       && warnings.some((text) => text.includes('request-error diagnostics') && text.includes('resolve-target') && text.includes('ROOT_ESCAPE')))
     checkTrue('DIAG 新告警不带路径／原始宿主错误，原 payload 不改', warnings.every((text) => !text.includes(w) && !text.includes(h)
       && !text.includes(failure.message)) && agentPayload.error === failure && requestPayload.reason.failure === failure && requestPayload.reason.kind === 'error'
-      && requestPayload.config.provider === 'fixture' && requestPayload.failure === undefined && requestPayload.error === undefined && failure.code === 'TRANSPORT')
+      && requestPayload.config === config && requestPayload.reason === reason && requestPayload.config.provider === 'fixture'
+      && !Object.hasOwn(requestPayload, 'provider') && requestPayload.failure === undefined && requestPayload.error === undefined && failure.code === 'TRANSPORT')
     check('DIAG 未授权目标不落盘', existsSync(unauthorized), false)
   } finally {
     console.warn = warn

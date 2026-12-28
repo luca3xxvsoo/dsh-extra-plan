@@ -89,7 +89,7 @@
 | A03 | 主会话 | route=main | 调 subagent_plan 或 save_probe | `直行态下不可规划：${action}。「主会话执行」已选，请直接使用 write/edit/pwsh/bash 等工具动手完成任务` | 同上 | 实机直测 |
 | A04 | 主会话 | route=plan 且 purpose∈{refine,redo} 且 clarified=false（＝U4→U5 窗口） | 调 subagent_plan | `澄清问答尚未完成：${action}。请先调用 extra_plan_gate 并传入 gate = clarify 做澄清问答（1-3 个关键问题，给候选选项），完成后再调用 ${action}` | 同上 | 实机直测 |
 | A05 | 主会话 | route=none（含选「不同意」后） | 调 subagent_plan | `子代理未放行：${action}。须先调用 extra_plan_gate(gate='route') 完成路线确认（选项固定为「主会话执行」「执行者执行」「规划者分析」「不同意」），意图澄清问答后再调用 ${action}` | 同上 | 实机直测 |
-| A06 | 主会话 | route≠executor | 调 subagent / subagent_fork / subagent_review | `执行类委派未放行：${action}。请先调用 extra_plan_gate 并传入 gate = route，让用户选择「执行者执行」后再委派执行者` | 同上 | 实机直测 |
+| A06 | 主会话 | route≠executor | 调标准预设已注册的 `subagent` / `subagent_review`；`subagent_fork` 仅作隔离执行层回归，不直呼 | `执行类委派未放行：${action}。请先调用 extra_plan_gate 并传入 gate = route，让用户选择「执行者执行」后再委派执行者` | 同上；宿主 unknown tool 不计插件拒绝 | 实机直测 |
 | A07 | 主会话 | route 非 main（none/executor/plan） | 主会话自己调 write/edit | route=plan → A01 句；route=executor → `执行者态下主会话不直做写入：write/edit。路线已确认「执行者执行」，请通过 subagent 委派执行者执行`；route=none → A02 句；write/edit 仅在 route=main 放行 | 同上 | 实机直测 |
 | A09 | 主会话 | route∈{executor,plan} | pwsh/bash 写命令 | 拒绝，与 `routeDenyReason` 同源，末尾保留写特征依据；不得把宿主权限请求当作路线确认。 | 同上 | 实机只核拒绝；权限元数据对照用隔离 mock |
 | A10 | 主会话 | route=plan 且 clarified=true 且 purpose∈{refine,redo} | 调 subagent_plan（委派合同已无后台参数） | 无拒绝文案：放行（规划子代理恒为立即返回加完成通知；A10 记「放行」，编号保留） | 同上 | 实机直测（放行侧） |
@@ -130,7 +130,7 @@
 | A51 | 主会话 | route≠main（含 none/executor/plan） | `job_kill`，使用确认不存在的作业 ID | 无插件路线拒绝；由宿主返回作业不存在，不触发真实取消 | 卡片＋step-05 解码；不能把宿主业务错误当成闸门拒绝 | 实机直测，PTC 时使用独立单成员 |
 | A52 | 主会话 | route=main | `job_kill`，使用确认不存在的作业 ID | 与 A51 相同，路由不改变宿主作业归属校验 | 卡片照录宿主结果，无插件路线拒绝 | 实机直测，PTC 时使用独立单成员 |
 | A53 | 主会话 | 目标子代理 running（已驻留，如 R-plan·已澄清批次委派的 planner） | 直呼 send_message（`arguments.agent=<running目标名称/路径>`，`0.4.0-rc.1` 同一口径） | `子代理running中，禁止打扰` | 卡片 Error 文案 + step-05 解码 | 实机直测（run_code 组内成员同口径，子文案与 A 表期望逐字一致） |
-| A54 | 主会话 | 目标非 running（idle 或未驻留）且目标预设不是 extra-plan-executor（执行者目标见 A54-1） | 直呼 send_message（`arguments.agent=<idle/未驻留目标名称/路径>`，`0.4.0-rc.1` 同一口径） | 无拒绝文案：send_message 放行（未驻留或已回收目标由宿主 coldResume NOT_RESUMABLE 自拒；委派恒为续轮子代理，不存在不可续轮的委派目标） | 卡片照录（无 Error） | 实机直测 |
+| A54 | 主会话 | 专用测试目标同树、非 running（idle 或未驻留）且目标预设不是 extra-plan-executor（执行者目标见 A54-1） | 直呼 send_message（`arguments.agent=<idle/未驻留目标名称/路径>`，`0.4.0-rc.1` 同一口径） | 无插件闸门拒绝即为放行。未驻留但状态可恢复、历史可读时宿主可恢复并启动续轮；宿主不可用或不可恢复应另记宿主结果 | 卡片照录并区分插件放行和宿主返回 | 实机直测 |
 | A54-1 | 主会话 | route 非 executor（none/main/plan）且目标预设为 `extra-plan-executor` 且目标非 running | 直呼 send_message（`arguments.agent=<执行者目标名称/路径>`） | `执行者目标仅在执行者执行路线下可发送：请先调用 extra_plan_gate 并传入 gate = route，让用户选择执行者路线后再向该执行者发送`（目标 running 时仍先命中 A53 的 `子代理running中，禁止打扰`；route=executor 时放行） | 卡片 Error 文案 + step-05 解码 | 实机直测 |
 | A55 | 主会话 | 同一轮内已成功调用过 job_list | 同轮内第二次调 job_list | 无插件拒绝文案：job_list 放行（无插件限次），宿主返回作业列表 | 卡片照录宿主结果，无插件拒绝文案 | 实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，子文案与 A 表期望逐字一致；运行时 re-entry 以 ToolCallError 呈现、子文案逐字一致） |
 | A56 | 主会话 | 同一轮内已成功调用过 list_agents | 同轮内第二次调 list_agents | `禁止轮询子代理状态，停止操作并等待子代理通知`（仅 `list_agents` 计数；`job_list` 无插件限次） | 卡片 Error 文案 + step-05 解码 | 实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，子文案与 A 表期望逐字一致；运行时 re-entry 以 ToolCallError 呈现、子文案逐字一致） |
@@ -183,7 +183,7 @@
    - **A12-1 / A12-2 备份拒绝输入（route=none）**：①直呼 save_plan 且 spec 含 modify 文件、不填 backupFolder → 取 `- spec.backupFolder：方案含 operation 为 modify 或 delete 的文件，必须填写备份文件夹名`；②再直呼一次、backupFolder 传空串 → 同一条文案；③backupFolder 传 `///` → 取 `备份文件夹名净化后为空，只允许字母、数字、下划线、连字符与汉字`；④backupFolder 传 33 个字符 → 取 `备份文件夹名最长 32 字`。四次均失败并各留两份 `.md_mid` 草稿，收尾按第八部分探针残留清理口径删除
 8. **A51 直呼对照（route=none）**：用确认不存在的作业 ID 直呼 `job_kill`，只接受宿主作业不存在的业务结果，不得出现插件路线拒绝；不要取消真实作业。
 9. **闸门取证（选「不同意」，A47 变体）**：再调一次 `extra_plan_gate({ gate: 'route' })`，用户选「不同意」→ 返回 `outcome='answered'`、`route='none'`、`routeLabel='不同意'`（状态仍为未确认）；随后直呼 write → 仍被 A02 拒
-10. 直呼对照：`send_message`（目标 idle/未驻留）→ 放行、无拒绝文案（A54；目标不可用时宿主返回 `subagent "<agent_id>" is unavailable`，不记闸门拒绝）
+10. 直呼对照：`send_message`（同树、idle/未驻留的专用非执行者目标）→ 按 A54 判插件放行；未驻留可被宿主恢复并启动续轮，不可恢复则单记宿主返回
 11. **A55/A56 同轮两次**：同轮内 job_list 直呼两次（均放行、无插件拒绝文案 → A55）；同轮内 list_agents 直呼两次（首次放行、第二次拒 → A56，仅 `list_agents` 计数（`job_list` 无插件限次）；中间不插入新的 user/message 或闸门答复，见陷阱⑫⑬）
 12. **A30 放行侧 + probe 委派**：直呼 subagent_probe（不带后台参数）→ 放行（A30 放行侧，挂待认领计数），随后委派 **probe 会话**执行 3.2.6.2 序列（0 用户操作）——与预设真实链路一致：探查者在路线确认前发起。**派发通知核对**：按 7.1「派发通知三方核对」在本批委派后的下一个主会话步骤读取探查者通知，核对角色「探查者」、session_id、otherAgent 期望值与该探查者子会话实际日志。
 13. **直呼对照（A05）**：直呼 subagent_plan → 单条 `Error:` 卡片：`子代理未放行：subagent_plan。须先调用 extra_plan_gate(gate='route') 完成路线确认（选项固定为「主会话执行」「执行者执行」「规划者分析」「不同意」），意图澄清问答后再调用 subagent_plan`（A05）。
@@ -208,7 +208,7 @@
 | `A12-1` | 直呼 save_plan（不填 backupFolder / 传空串） | 同 A 表 A12-1：`- spec.backupFolder：方案含 operation 为 modify 或 delete 的文件，必须填写备份文件夹名`（两种输入取同一条） |
 | `A12-2` | 直呼 save_plan（backupFolder 传 `///` / 传 33 个字符） | 同 A 表 A12-2：①`备份文件夹名净化后为空，只允许字母、数字、下划线、连字符与汉字`；②`备份文件夹名最长 32 字` |
 | `A51` | 直呼 job_kill（route=none） | 无插件路线拒绝；确认不存在的 ID 应得到宿主业务错误 `unknown job <job_id>`。 |
-| `A54` | 直呼 send_message（目标非 running/未驻留） | 无拒绝文案：send_message 放行（未驻留或已回收目标由宿主 coldResume NOT_RESUMABLE 自拒；目标不可用时返回 `subagent "<agent_id>" is unavailable`，非闸门文案） |
+| `A54` | 直呼 send_message（同树、非 running 的专用非执行者目标） | 无插件闸门拒绝即放行；宿主可能恢复并投递，也可能报告目标不可用或不可恢复，另记宿主结果 |
 | `A55` | 同轮内第二次直呼 job_list | 无插件拒绝文案，宿主返回列表 |
 | `A56` | 同轮内第二次直呼 list_agents | `禁止轮询子代理状态，停止操作并等待子代理通知`（仅 `list_agents` 计数；`job_list` 无插件限次） |
 | A30 放行侧 | 直呼 subagent_probe（不带后台参数） | 无拒绝文案；立即返回 subagentId，probe 子会话开始（挂待认领计数），随后执行 3.2.6.2 序列 |
