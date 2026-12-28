@@ -44,7 +44,7 @@
 
 以下各项不在合成夹具可机械化范围，只能由真实 provider / 真实宿主产生；不写成 AUTO 断言，也不得改写为 PASS：
 
-- **S05-2 宿主 sandbox/mode**：需在直接 child 会话逐帧只读取证。取证前提是当前 `step-06-真实会话查看.mjs` 不打印 sandbox/mode 的 data 与 seq，须先扩查看器，或按 [ai-实机闸门测试流程](ai-实机闸门测试流程.md) 的 C14 四栏口径逐帧解码；判据是纠正事件 mode 等于角色目标（planner/prober→read-only、reviewer/executor→workspace-write）且其 seq 小于首个 tool/call 的 seq。`step-05-会话解码.mjs` 默认只统计事件类型，不能用其计数代替 mode 值与 seq。
+- **S05-2 宿主 sandbox/mode**：需在直接 child 会话逐帧只读取证。取证前提是当前 `step-06-真实会话查看.mjs` 不打印 sandbox/mode 的 data 与 seq，须先扩查看器，或按 [ai-实机闸门测试流程](ai-实机闸门测试流程.md) 的 C14 四栏口径逐帧解码；判据是最终实际 mode 等于角色目标（planner/prober→read-only、reviewer/executor→workspace-write），且存在一条 `source='delegation'`、mode 等于目标 mode 的 `sandbox/mode` 事件，其 seq 小于首个 `turn/start` 与首个 `tool/call` 的 seq；当前宿主继承事件也可能带 `source='delegation'`，不得按第一条 delegation 事件或事件条数认定纠正（C14 按目标 mode 事件判读）。`step-05-会话解码.mjs` 默认只统计事件类型，不能用其计数代替 mode 值与 seq。
 - **S06-6 usage**：需真实 assistant/message 且 data.usage 四桶有限非负、不全零，source.kind=model。过滤与四桶取值以宿主 usage-ledger 的 assistant/message 段为真源（按包名+包内相对路径+符号名定位，不记固定行号），source.kind=model 判定同 S07-4 的 actual provenance。
 - **S07-5 模型路由**：需对拍同次 provider/目录与设置快照：读取对应角色的 plannerModel/otherAgentModel 原值，与 attempted route、actual provenance 的准确 ID 分开记录。原样优先；无可用原样时允许唯一大小写变体，实际请求应为目录拼写，设置不回写。空串或兜底按现有父路由；证据缺失不得判通过。
 - **设置页复测（部署后 HUMAN）**：打开包详情，确认显示精简诊断日志说明、无长版的「安装及卸载方式」且无 Retry；默认显示「通用设置」，两个横排标签选中状态清晰。仅在用户授权测试配置上，从每页修改未保存字段后切出再切回，原值应保持、无提示；分别保存单项，另一页已保存值不变。验证浅/深色、窄屏和键盘可操作性；浅色主题下重点观察候选列表的悬停高亮与键盘活动项（`data-active`）高亮清晰可辨（主标签色 12% 叠底 `color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent)`），深色主题同样对照。
