@@ -70,8 +70,8 @@
 
 | 项 | 当前值/口径 | 状态 |
 |:--|:--|:--|
-| DSH | `0.4.0-rc.1` | 单版本精确声明 `0.4.0-rc.1`（不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为版本真源，`schemastery` peer 为 `~3.21.0` 且不参与 engines/peer 版本值并集 |
-| 核心插件 | `dsh-extra-plan` `1.9.1` | 当前包契约；仓库子目录安装路径不变 |
+| DSH | `0.4.0-rc.2 || 0.4.0-rc.1` | 双版本精确声明，最新在前；不含正式版、其它 RC 或更旧版本。[核心插件 package.json](<../../package.json>) 中 `engines.dsh` 与三个 DSH peer 为真源，`schemastery` 独立为 `~3.21.0`。 |
+| 核心插件 | `dsh-extra-plan` `1.9.2` | 当前包契约；仓库子目录安装路径不变 |
 | 预设载体 | `dsh-extra-plan-settings` 全局管理行 + 内部纯 definition（主 1 + 角色 4） | `dsh.bundle.patch` 只装载一行；只认当前规范 id/name，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；当前行补齐与 gateWords 补齐口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；官方 adapter 由 settings owner 内部按主在前、角色 101..104 在后的顺序尝试挂载 5 个 definition；真实相遇效果仍 HUMAN |
 | 状态判读 | `【已核实】` 表示台账静态/源码核对；`【未核实】`、`HUMAN`、`SKIP` 不得改为通过 | 当前台账纪律 |
 
@@ -83,7 +83,7 @@
 
 ### 当前声明与证据口径
 
-当前声明 dsh `0.4.0-rc.1`（精确声明 `0.4.0-rc.1`），不包含 0.4.0 正式版、其它 rc 或更旧版本。当前声明版本的证据等级、适用范围和未执行项统一记录在[当前验证状态](#当前验证状态)，静态或隔离证据不等于运行通过。更早版本只作[历史导航](ai-宿主耦合历史归档.md#当前入口)。
+当前声明仅支持 dsh `0.4.0-rc.2 || 0.4.0-rc.1`（最新版在前；不含正式版、其它 RC 或更旧版本）。两版分别取证；各自的证据等级、适用范围和未执行项统一记录在[当前验证状态](#当前验证状态)，静态或隔离证据不等于运行通过。更早版本只作[历史导航](ai-宿主耦合历史归档.md#当前入口)。
 
 
 
@@ -185,7 +185,7 @@
 | HK34 | `toolNamesFor` 的 F 空集与锚定判据 | 插件工具按 agent 名字集下发，不使用注册期 `when`。`toolNamesFor(agent)` 的 F 空集只针对锚定目标：判据为 `bootstrapOn && isBootstrapPhase && (isPlannerChild 或 !isChild(live delegation))`（即 A=1 且 bootstrapOn 开启的 main/planner，与 `isAnchoredContextGate` 同源），命中才返回 `[]`、四个插件工具均隐藏；`index.js` 传入的 `isAnchoredBootstrapPhase` 直接委托 `isAnchoredContextGate`。未命中时按角色给名单：`save_plan`/`edit_plan_draft` 给规划者或非子代理，`save_probe` 给非子代理或已认领/精确 prober，`extra_plan_gate` 只给非子代理；prober、已认领匿名只读子代理、A=0 的 main/planner 首请求即含各自插件工具；探查者与 A=0 不登记 `step/end` 交接。 | 【未核实·`0.4.0-rc.1` 受控宿主回归未执行，记 `NOT-RUN`】静态合同仅作核对面；受控证据不等同于真实 provider、生产或部署，三者保持 `HUMAN`/`NOT-RUN`。 |
 | HK35 | 主会话 `agent/pre-step` 追加派发通知 | 以 `userMessageOf({ source: { kind: 'plugin:dsh-extra-plan' } })` 生成 user 消息（与预算提醒注入同型），主会话（`!isSubagentChild`）把派发通知追加进 `decision.messages`。登记表进程级共享：`lib/host/dispatch-notice-bus.js` 的 `dispatchNoticeBusOf(port)` 经 `rawScopeOf(port)` 读取真作用域，优先 `agents` 服务、缺失退回 `loader` 服务，再以 `Symbol.for('cordis.original')` 解包服务实例得到稳定原对象作 WeakMap 键（解包结果不可用则保留原值，无可用键时每次返回新 Map）；主 preset 与子角色 preset 的插件实例读写同一张 Map；待通知不因条数淘汰。主会话 pre-step 注入前对 `agents.list()` 中 `header.parentSession` 等于本主会话、`header.origin` 为 `subagent` 且尚未登记的驻留子代理兜底补登记（覆盖登记晚于 pre-step 的慢路径；provider/model/reasoningEffort 优先取 `child.model.current()` 的对应字段，读取异常或字段为空时回落 `child.options` 的对应字符串，缺失为空串，已有登记不覆盖，异常只告警不阻断注入）；补登记项与既有条目一样经实时刷新与 marker 去重。文案为「角色(id) 提供方:provider 模型:model 推理等级:effort」，即 `角色(<id>) 提供方:<provider> 模型:<model> 推理等级:<effort>`（effort 即推理等级，默认显示「默认」），角色按子会话 `header.agentPreset` 映射为规划者/执行者/验收者/探查者，未知或缺失回落「子代理」，id 为子代理 session_id，effort 空串或缺失显示「默认」；同一 pre-step 的 N 条待通知合并为一条 user 消息，每行一个子代理（单条时无多余换行）；注入时 provider/model/effort 依次取 `child.model.current()` → `requestHeader().config` → 登记值：`model.current()` 的 provider/model 取非空字符串、reasoningEffort 取字符串（空串有效，表示默认），异常或取不到时保留上一级值；`requestHeader().config` 同样只以非空 provider/model 与字符串 reasoningEffort 覆盖，读取失败沿用登记值；以子代理 id 的 marker `(<id>)` 对会话事件幂等去重，`dispatchNoticeSent(events, marker)` 不设锚点，遍历快照中全部 `EVENT.USER` 的 `texts`，任一文本块含 marker 即判已注入，已含 marker 的条目只消费不重复注入，租约不可用时不注入也不消费；预算提醒的 `budgetReminderSent` 仍只扫描主会话锚点之后的 user 事件，锚点语义独立；不触碰 inbox、不唤醒、不改 `route`/`purpose`/`clarified` 三锚点、不重置计数 | 【静态合同；真实消息可见性待部署复测 `HUMAN`/`NOT-RUN`】宿主在 step 边界落盘属预算提醒同型契约；当前实现按本行合同静态核对，不作实机通过结论。 |
 | HK36 | 客户端 `models.catalog` 推理等级元数据 | `lib/client.js` 经 `host.remoteModels().catalog()` 读取目录，推理等级框与模型框共用通用 `CatalogPicker`（可手填的自绘 combobox），选项在每次展开时按配对模型的 `model.reasoning.efforts` 派生（值、显示均为 `effort.id`），空值占位符 `effortDefault`（跟随主会话默认）；展开经 `onExpand` 请求目录并显示 loading／目录不可用状态，键入按 `option.id` 不区分大小写筛选，Enter 关闭并保留手填，编辑后的 Esc／框外／失焦恢复进页值或本页最近保存值，IME 组合期按键不触发这些控制；多提供方同名模型的 efforts 取并集去重，配对模型为空串时回落目录默认模型 `default.model`；当前实现不读取 `model.reasoning.defaultEffort` | 【已核实·静态】真实宿主 GUI 自绘下拉渲染与保存仍为 HUMAN/NOT-RUN |
-| HK37 | `agent.model.select` 写入 `selection.reasoningEffort` 与 strict 探针 | `startup` 子代理模型解析时按角色取值：规划者及跟随规划者的验收者取 `plannerReasoningEffort`，其他子代理取 `otherAgentReasoningEffort`；非空即作为最终 `selection.reasoningEffort`，同一值传入 strict 候选探针 `prepareCall` 与全败回退；空串继承主会话。不做能力校验、不升降档；跨提供方 strict 下推理等级被拒候选仍被淘汰，单提供方路径在请求期以 `UNSUPPORTED_REASONING_EFFORT` 失败 | 【已核实·静态】各真实提供方对推理等级设置的接受/拒绝表现未实机取证，记 HUMAN/NOT-RUN |
+| HK37 | `agent.model.select` / `llm.resolveCallConfig` 与 strict 探针 | 创建期单提供方以主会话当前选择补齐模型和推理等级，仅采用在主提供方确认的完整组合，配置预检不发生成；不支持或无法确认即整组回退，主未指定档位时保持省略。strict 路径维持同一有效档位用于候选探针、选中及全败继承，角色取值与额度见[机制设计](ai-机制设计.md#四模型路由与真实探针)。 | 【源码合同】真实 Provider 与模型结果保持 HUMAN/NOT-RUN |
 | HK38 | 主会话 `agent/pre-step` 追加闸门状态重置提醒 | 主会话（`!isSubagentChild`）分支在派发通知之后经 `appendGateStateNotices` 调用 `gateStateNoticeTextsForEvents`：仅当本步已接纳真人新消息（`hasAdmittedHumanMessage` 识别最终 `decision.messages` 中的真人来源，即使该真人消息尚未落盘）时，用 `deriveFlowStateResetChange` 取上一窗口末态（`deriveFlowState` 自最近真人消息回放）复位为初始态（route=none、purpose=none、clarified=false）的实际差量，并用 `gateStateNoticeMessage`（`userMessageOf`，`source.kind` 固定 `plugin:dsh-extra-plan`）生成 user 消息追加进 `decision.messages`；文案固定前缀「闸门状态更新：」，只列实际变化字段的最终值（route、purpose、clarified 顺序，`字段=值` 以「、」连接）合并为一条；新消息开启新状态窗，上一窗口末态已是初始态或无变化时不注入；工具调用后的同轮步骤（未接纳真人新消息）不注入、子代理不注入；两类通知共享一次会话事件快照，先处理派发，不影响派发通知；租约不可用或 `decision.messages` 非数组时原样返回 decision；注入异常只告警，不使 pre-step 失败，也不丢已生成的派发通知。实现：`lib/gate-state-notice.js`、`lib/gate-decisions.js` 的 `deriveFlowStateResetChange`、`index.js` | 【已核实·静态】宿主在 step 边界持久化注入消息与预算提醒同型契约；本提醒的真实消息可见性待部署复测 |
 
 HK23 当前无定义，不补造编号；HS3、HS7-HS11、HS27 与 HK18 均为空号，定义见历史归档；历史/旧钩子见归档。
@@ -250,7 +250,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 | CF8 | dependencies 仅 js-yaml | 【已核实·静态】 |
 | CF9 | 临时 DSH_HOME/profile 夹具形状 | 【已核实·静态】 |
 | CF10 | preset.yml 元数据与纯 definition Config | id/name/description/order/plugins 与作者源同源，definition 不含 Loader insert wrapper | 【已核实·静态】 |
-| CF12 | `@deepseek-ai/*` 不进 dependencies；[核心插件 package.json](<../../package.json>)的 manifest `engines.dsh` 独占版本判定且优先于 peer，dsh/dsh-llm/dsh-agent-preset 三项 peer 与其均精确钉 `0.4.0-rc.1`；`schemastery ~3.21.0` 仍是另一口径；bundle 不兼容时是双层断裂、两门独立且同时成立：bundle 层由 `loadProfileDirectory` 抛出后进入 `skippedBundles` 并打印 `skipping profile bundle`；行层由 preflight 置 `row.disabled=true` 且 `row.group=false` 并打印 `disabling profile plugin`；宿主定位只写包名+包内相对路径+符号，不写固定行号 | 【当前声明·局部证据分层；实机与 profile 清理仍待 HUMAN】 |
+| CF12 | `@deepseek-ai/*` 不进 dependencies；[核心插件 package.json](<../../package.json>)的 manifest `engines.dsh` 独占版本判定且优先于 peer，dsh/dsh-llm/dsh-agent-preset 三项 peer 与其均使用 `0.4.0-rc.2 || 0.4.0-rc.1`；`schemastery ~3.21.0` 仍是另一口径；bundle 不兼容时是双层断裂、两门独立且同时成立：bundle 层由 `loadProfileDirectory` 抛出后进入 `skippedBundles` 并打印 `skipping profile bundle`；行层由 preflight 置 `row.disabled=true` 且 `row.group=false` 并打印 `disabling profile plugin`；宿主定位只写包名+包内相对路径+符号，不写固定行号 | 【当前声明·局部证据分层；实机与 profile 清理仍待 HUMAN】 |
 | CF13 | 客户端注册面 `exports.inject=["slots","locale","configForms","remote:models"]` | 四项分别对应 `ctx.slots`、`ctx.locale`、`ctx.configForms` 与 `ctx.get('remote:models')`（目录读取经 `host.remoteModels()`）；配置槽注册见 HS20 | 【已核实·静态】 |
 
 
@@ -273,7 +273,8 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 | 版本/角色 | 当前证据与边界 | 当前结论 |
 |:--|:--|:--|
-| `0.4.0-rc.1`（当前唯一声明） | 截至本次台账同步，尚无 `0.4.0-rc.1` 的自动预检回归、受控宿主回归或实机执行记录登记到当前验证状态；源码静态对照只按各项标注的静态合同记录，不升级为集成或实机通过；不得沿用旧版本证据。实机（真实 profile/provider/GUI/部署）未执行，记 `HUMAN`/`NOT-RUN`。 | 受控回归与实机运行证据 `NOT-RUN`；真实装载、重启、PTC、部署与 GUI 保持 `HUMAN`；局部静态证据不等同于真实 profile/provider/GUI、部署或实机运行 |
+| `0.4.0-rc.2` | 目标安装包版本与静态合同已核对；独立 app-boot 准入和依赖前缀解析已只读验证。完整受控验证按本版报告判定，不以局部检查代替。 | 实机加载、真实 Provider、GUI、部署与重启均为 HUMAN/NOT-RUN。 |
+| `0.4.0-rc.1` | 对应安装包版本与静态合同已核对，已单独验证依赖解析；完整受控验证按本版报告判定，不借用另一根结果。 | 实机加载、真实 Provider、GUI、部署与重启均为 HUMAN/NOT-RUN。 |
 
 历史证据见[宿主耦合历史归档](ai-宿主耦合历史归档.md#当前入口)，不回填当前结论。
 
@@ -300,9 +301,9 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 
 ## ⑨ 升级 checklist（核对清单，顺序固定）
 
-- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于当前声明版本的只读依赖前缀。完整验收矩阵必须在源码、文档与地图冻结后，按 `0.4.0-rc.1` 使用相符的只读依赖前缀取证（不得串用旧版本前缀），依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 13（12 个脚本加 1 项代码地图 --check）；正式最终回归按维护手册执行 12 个 step 脚本加 2 项独立 check，随后另跑一键 runner。
+- 维护数据取证先显式选择 `--host-root` 与精确 `--profile`/`--file`/会话目标；会话只能用 `--session-dir`，或 `--session`+`--sessions-dir`，`--discover-children` 才开启一层发现（最多 512 候选、每个日志头 262144 字节）。无选择为 `NOT-RUN`/目标 IO 0，Host 统计最多两次稳定观察，Host archive/清理 `--apply` 零写拒绝；`DSH_INSTALL_ROOT`+host-preload 仅用于当前声明版本的只读依赖前缀。完整验收矩阵必须在源码、文档与地图冻结后，按 `0.4.0-rc.2`、`0.4.0-rc.1` 分别使用相符的只读依赖前缀取证（不得串用另一版），依双根约束执行，并以当次完整报告逐项判定；没有相符报告/结论为 `NOT-RUN` 或 `INCOMPLETE`，局部执行不得替代完整/真实验收。AUTO 数量按实际 runner 数组为 13（12 个脚本加 1 项代码地图 --check）；正式最终回归按维护手册执行 12 个 step 脚本加 2 项独立 check，随后另跑一键 runner。
 
-1. 针对 `0.4.0-rc.1` 按 `dsh` 命令和安装 `package.json` 只读取得绝对依赖前缀后设置 `DSH_INSTALL_ROOT`（只写占位，不写死机器盘符）；版本声明范围为 `0.4.0-rc.1`，先核实际 `dsh`/解析到的 `dsh-llm` 版本与之一致，使用相符的只读依赖前缀，没有对应依赖前缀记 `NOT-RUN`，证据不完整记 `INCOMPLETE`；不得借用其它版本的结果。真实 Web/GUI/Provider/模型/消息/重启与 PTC 实机仍 HUMAN/NOT-RUN。既有安装专用 `--dsh-root` 若表示应用包根，不与 `DSH_INSTALL_ROOT` 混用。静态先行，SKIP/HUMAN 不销账。
+1. 分别针对 `0.4.0-rc.2` 与 `0.4.0-rc.1` 按 `dsh` 命令和安装 `package.json` 只读取得绝对依赖前缀后设置 `DSH_INSTALL_ROOT`（只写占位，不写死机器盘符）；版本声明范围为 `0.4.0-rc.2 || 0.4.0-rc.1`，先核实际 `dsh`/解析到的 `dsh-llm` 版本与之一致，使用相符的只读依赖前缀，没有对应依赖前缀记 `NOT-RUN`，证据不完整记 `INCOMPLETE`；不得借用其它版本的结果。真实 Web/GUI/Provider/模型/消息/重启与 PTC 实机仍 HUMAN/NOT-RUN。既有安装专用 `--dsh-root` 若表示应用包根，不与 `DSH_INSTALL_ROOT` 混用。静态先行，SKIP/HUMAN 不销账。
 2. `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-设置页配置.mjs` 与同前缀的 `step-04-路由与写闸门.mjs`；确认全局 owner/configEditor 后端合同、`plugins.bundle.config` 设置页签唯一表单（key=`dsh-extra-plan`）、A09/A10/A11 与工具执行器设置。
 3. `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs`；AUTO 数量按实际数组为 13（12 个脚本加 1 项代码地图 --check），与正式回归的 12 个 step 脚本及 2 项独立 check 区分；HUMAN/参数项按四态判读。
 4. 按 HS/HK/SD/CF 当前表，先钩子 mode，再服务方法，再事件/Session 形状，再 bundle/exports/patch/isolate 契约；旧 API 只作负向核对。
@@ -420,7 +421,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 - R4 排除项（不计入 R4）：`agent/*` 与 `tools/*` 钩子名——agent/created、agent/pre-step、agent/request-finish、agent/disposed、agent/request、agent/inbox/claimed、agent/error、system-prompt/assemble、tools/pre-execute、tools/post-execute、model/selection、internal/update、plugin-manager/operation（这些钩子名不进 R4 事件清单，也不单独登记 R3 位置：R3 只看 ctx 站在哪个位置，不看钩子名字面量）；以及血缘行 agent-preset/selected（usage 侧自证，由 usage-ledger 侧单独判定，不并入本表）。
 - R5 零触点 24 文件（R1-R4 全部必须 0 命中）：`lib/gate-words.js`、`lib/log-retention.js`、`lib/path-policy.js`、`lib/plan-draft-tool.js`、`lib/preset-defaults.generated.js`、`lib/preset-settings.js`、`lib/role-contract.js`、`lib/run-code-scanner.js`、`lib/runtime-static.js`、`lib/save-contract.js`、`lib/save-persistence.js`、`lib/save-plan-markdown-parser.js`、`lib/save-plan-model-summary.js`、`lib/save-plan-render.js`、`lib/save-plan-shared-checks.js`、`lib/save-plan-spec.js`、`lib/save-plan-validation-diagnostics.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/sdk-text-cache.js`、`lib/settings-contract.js`、`lib/usage-ledger-background.js`、`lib/usage-ledger-protocol.js`、`lib/usage-ledger-worker.js`。
 - R6 exec 形状直读守卫（策略型：exec 形状只允许宿主适配层读）：先剥离注释与字符串字面量，再按五类形态（任意成员 exec.x、计算成员 exec[x]、解构 const { x } = exec、展开 ...exec、遍历 Object.keys(exec) 与 for-of exec）判红；`lib/host/` 前缀免检，当前无额外豁免（仅 `lib/host/` 前缀；清单只能人工改，`--update` 永不回写）。
-- R7 lib/host 导出封闭白名单（策略型 allowedExports 117 项 + internalOnlyFiles；观测型 imports）：内部独占＝`lib/host/scope-registry.js`，仅供宿主内使用；其他非 host 引用须满足登记。策略型字段只手工维护，--update 不回写。
+- R7 lib/host 导出封闭白名单（策略型 allowedExports 119 项 + internalOnlyFiles；观测型 imports）：内部独占＝`lib/host/scope-registry.js`，仅供宿主内使用；其他非 host 引用须满足登记。策略型字段只手工维护，--update 不回写。
 - R8 宿主事实旁路守卫（策略型 forbiddenSpecifiers／forbiddenIdentifiers／allowedEnvReads + 观测型 facts）：非 host 文件禁止 node:os 导入、禁止 DSH_ 前缀环境变量直读与宿主根标识符；允许清单只能人工改，`--update` 不回写策略型三字段；`lib/host/` 前缀免检。
 - R9 路径授权链守卫（策略型 fdPositionMethods／allowedPathArgs／allowedCallees + 观测型 callFacts）：fs 路径实参必须来自授权函数产物（member 形态或已登记 callee 的 call 形态）或登记变量（variable 形态），字面量与当场构造（join／拼接等 computed 形态）一律判红；fd 位方法豁免；pathContext 不得以含 workspaceRoot/hostDataRoot/hostCapabilities/additionalWorkspaceRoots 键的对象字面量构造；`lib/host/` 前缀免检。
 <!-- END GENERATED: ⑯-R1-R9-BASELINE -->

@@ -4905,10 +4905,10 @@ const PM = [
   ['PM8 不同准确 ID 折叠歧义视为未命中', decidePlannerModelUse('GPT-6.2-SOL', 'p', CAT_OK(['gpt-6.2-sol', 'Gpt-6.2-Sol'])), { use: false, degraded: true, diag: 'inherit-parent', reason: 'catalog-miss' }],
   ['PM9 原样 ID 优先不受变体歧义影响', decidePlannerModelUse('GPT-6.2-SOL', 'p', CAT_OK(['gpt-6.2-sol', 'Gpt-6.2-Sol', 'GPT-6.2-SOL'])), { use: true, degraded: false, diag: null, reason: 'catalog-hit' }],
   ['PM2 未命中+清单非空 → 不覆盖（静默降级 inherit-parent）', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', CAT_OK(['deepseek-flash', 'deepseek-v4-pro'])), { use: false, degraded: true, diag: 'inherit-parent', reason: 'catalog-miss' }],
-  ['PM3 清单空 → 沿用（空清单≠不可用）', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', { kind: 'empty' }), { use: true, degraded: false, diag: 'keep-planner-model', reason: 'catalog-empty' }],
-  ['PM4 目录查询抛错（NO_ADAPTER）→ 沿用', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', { kind: 'error' }), { use: true, degraded: false, diag: 'keep-planner-model', reason: 'catalog-error' }],
-  ['PM4b 取不到 llm 服务 → 沿用', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', { kind: 'no-llm' }), { use: true, degraded: false, diag: 'keep-planner-model', reason: 'catalog-unavailable' }],
-  ['PM5 provider 无值（父会话空闲）→ 沿用且不落诊断', decidePlannerModelUse('deepseek-v4-pro', undefined, { kind: 'no-llm' }), { use: true, degraded: false, diag: null, reason: 'no-provider' }],
+  ['PM3 清单空 → 无法确认候选，继承主会话', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', { kind: 'empty' }), { use: false, degraded: true, diag: 'inherit-parent', reason: 'catalog-empty' }],
+  ['PM4 目录查询抛错 → 无法确认候选，继承主会话', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', { kind: 'error' }), { use: false, degraded: true, diag: 'inherit-parent', reason: 'catalog-error' }],
+  ['PM4b 取不到 llm 服务 → 无法确认候选，继承主会话', decidePlannerModelUse('gpt-5.6-terra', 'deepseek-official', { kind: 'no-llm' }), { use: false, degraded: true, diag: 'inherit-parent', reason: 'catalog-unavailable' }],
+  ['PM5 provider 无值 → 不接受候选', decidePlannerModelUse('deepseek-v4-pro', undefined, { kind: 'no-llm' }), { use: false, degraded: true, diag: 'inherit-parent', reason: 'no-provider' }],
   ['PM6 plannerModel 空串（T4 置空=继承主会话）→ 不覆盖', decidePlannerModelUse('', 'deepseek-official', CAT_OK(['deepseek-v4-pro'])), { use: false, degraded: false, diag: null, reason: 'empty-config' }],
 ]
 for (const [name, got, expected] of PM) check(name, got, expected)
@@ -4942,7 +4942,7 @@ function plannerRequestShape(call) {
 }
 
 function makePlannerFake(spec, timeline) {
-  const state = { listProviders: 0, listModels: [], prepareCalls: [], streamCalls: [] }
+  const state = { listProviders: 0, listModels: [], preflightCalls: [], prepareCalls: [], streamCalls: [] }
   const providers = Array.isArray(spec.providers) ? spec.providers : []
   const catalogs = spec.catalogs || {}
   const behaviors = spec.behaviors || {}
@@ -4960,6 +4960,17 @@ function makePlannerFake(spec, timeline) {
       if (catalog === 'reject') return Promise.reject(new Error('synthetic listModels failure: ' + provider))
       if (catalog === 'timeout') return new Promise(() => {})
       return Promise.resolve(Array.isArray(catalog) ? catalog : [])
+    },
+    async resolveCallConfig(config, signal) {
+      state.preflightCalls.push({ ...config })
+      const behavior = behaviorFor(config.provider, config.model)
+      if (behavior.rejectEffort !== undefined && config.reasoningEffort === behavior.rejectEffort) {
+        throw Object.assign(new Error('unsupported reasoning effort'), { code: 'UNSUPPORTED_REASONING_EFFORT' })
+      }
+      if (behavior.preflight === 'timeout') return new Promise(() => {})
+      if (behavior.preflightGate !== undefined) await behavior.preflightGate.promise
+      signal?.throwIfAborted()
+      return { ...config, ...behavior.resolvedConfig }
     },
     prepareCall(config, signal) {
       const provider = config.provider
@@ -5035,6 +5046,7 @@ function makePlannerHarness(options = {}) {
   const config = {
     anchoredBootstrap: false,
     plannerModel: options.plannerModel === undefined ? 'planner-model' : options.plannerModel,
+    plannerReasoningEffort: options.plannerReasoningEffort ?? '',
     otherAgentModel: options.otherAgentModel === undefined ? '' : options.otherAgentModel,
   }
   if (Object.prototype.hasOwnProperty.call(options, 'crossProviderPlannerModel')) config.crossProviderPlannerModel = options.crossProviderPlannerModel
@@ -5241,7 +5253,7 @@ const PLANNER = [
     }
     return { success: await run('stop'), failure: await run('error') }
   }, { success: { result: { provider: 'p-parent', model: 'parent-model' }, message: '', listProviders: 0, listModels: 0, prepareCalls: 0, streamCalls: 0 }, failure: { result: { provider: 'p-parent', model: 'parent-model' }, message: '', listProviders: 0, listModels: 0, prepareCalls: 0, streamCalls: 0 } }],
-  ['PL8 False/缺失/非法开关严格走旧单 provider 且空模型零 probe', async () => {
+  ['PL8 False/缺失/非法开关只验证主 provider，空组合零 probe', async () => {
     const modes = [
       { label: 'missing', set: false },
       { label: 'false', set: true, value: false },
@@ -5391,7 +5403,7 @@ function makeNonPlannerHarness(options = {}) {
     const selectionState = { value: undefined }
     const agent = {
       session: {
-        header: { id: spec.id, origin: 'subagent', delegationDepth: 2, parentSession: spec.parentSession || 'main-id' },
+        header: { id: spec.id, origin: 'subagent', delegationDepth: 2, parentSession: spec.parentSession || 'main-id', ...(role === 'probe' ? { agentPreset: 'extra-plan-prober' } : {}) },
         snapshotEvents: () => [],
         append: () => {},
       },
@@ -5427,6 +5439,7 @@ function makeNonPlannerHarness(options = {}) {
     anchoredBootstrap: false,
     plannerModel: 'planner-model',
     otherAgentModel: options.otherAgentModel === undefined ? OTHER_MODEL : options.otherAgentModel,
+    otherAgentReasoningEffort: options.otherAgentReasoningEffort ?? '',
   }
   if (Object.prototype.hasOwnProperty.call(options, 'crossProviderPlannerModel')) config.crossProviderPlannerModel = options.crossProviderPlannerModel
   applyPlugin(ctx, config)
@@ -5553,8 +5566,8 @@ const NON_PLANNER = [
     }
     return outputs
   }, [
-    { role: 'executor', route: { provider: 'p-main', model: OTHER_MODEL, maxTokens: 1024, reasoningEffort: 'low' }, listModels: 'p-main', prepareCalls: 0, streamCalls: 0 },
-    { role: 'probe', route: { provider: 'p-main', model: OTHER_MODEL, maxTokens: 4096, reasoningEffort: 'low' }, listModels: 'p-main', prepareCalls: 0, streamCalls: 0 },
+    { role: 'executor', route: { provider: 'p-main', model: OTHER_MODEL, maxTokens: 1024, reasoningEffort: 'high' }, listModels: 'p-main', prepareCalls: 0, streamCalls: 0 },
+    { role: 'probe', route: { provider: 'p-main', model: OTHER_MODEL, maxTokens: 4096, reasoningEffort: 'high' }, listModels: 'p-main', prepareCalls: 0, streamCalls: 0 },
   ]],
   ['NP case 原样优先、精确候选皆失败时才复验唯一变体，实际请求使用准确 ID', async () => {
     const wanted = 'GPT-6.2-SOL'
@@ -5746,7 +5759,7 @@ const NON_PLANNER = [
     try { await invokeNonPlanner(harness, undefined, undefined, controller.signal) } catch (error) { message = String(error && error.message || error) }
     return { message, listProviders: fake.state.listProviders, listModels: fake.state.listModels.length, prepareCalls: fake.state.prepareCalls.length }
   }, { message: 'caller-aborted', listProviders: 0, listModels: 0, prepareCalls: 0 }],
-  ['NP12 上溯链断裂（顶层 main-id 不存在）→ 回退直接父 planner 会话配置', async () => {
+  ['NP12 上溯链断裂时不伪造顶层选择，由宿主保留路由', async () => {
     const harness = makeNonPlannerHarness({
       role: 'probe',
       parentSession: 'planner-id',
@@ -5755,18 +5768,83 @@ const NON_PLANNER = [
     })
     harness.registry.delete('main-id')
     const out = await invokeNonPlanner(harness)
-    return { provider: out.provider, model: out.model, maxTokens: out.maxTokens }
-  }, { provider: 'p-pro', model: 'deepseek-v4-pro', maxTokens: 16384 }],
-  ['NP13 effort 以直接父为准、顶层 high 不渗入（完整链）', async () => {
+    return { provider: out.provider, model: out.model, maxTokens: out.maxTokens, selected: harness.agent.model.current() !== undefined }
+  }, { provider: 'p-pro', model: 'deepseek-v4-pro', maxTokens: 16384, selected: false }],
+  ['NP13 单 provider 继承顶层档，strict 保持直接父档位来源（完整链）', async () => {
+    const result = []
+    for (const crossProviderPlannerModel of [false, true]) {
     const harness = makeNonPlannerHarness({
       role: 'probe',
       parentSession: 'planner-id',
       plannerConfig: { provider: 'p-pro', model: 'deepseek-v4-pro', maxTokens: 16384 },
       mainConfig: { provider: 'p-main', model: 'main-model', maxTokens: 8192, reasoningEffort: 'high' },
+      otherAgentModel: '', crossProviderPlannerModel,
     })
     const out = await invokeNonPlanner(harness)
-    return typeof out.reasoningEffort === 'string' ? out.reasoningEffort : ''
-  }, ''],
+      result.push(out.reasoningEffort ?? '')
+    }
+    return result
+  }, ['high', '']],
+  ['NP14 逐项补空、组合预检和成对回退：缺模型、拒档、无档位及 pending', async () => {
+    const combinations = [
+      ['valid', OTHER_MODEL, 'high', 'low', true, false],
+      ['miss', OTHER_MODEL, 'high', 'low', false, false],
+      ['reject', OTHER_MODEL, 'high', 'low', true, true],
+      ['unset', OTHER_MODEL, 'high', undefined, true, true],
+      ['effort-only', '', 'high', 'low', false, false],
+      ['effort-only-rejected', '', 'high', 'low', false, true],
+      ['model-only', OTHER_MODEL, '', 'low', true, false],
+      ['model-only-default', OTHER_MODEL, '', undefined, true, false],
+      ['pending', '', '', undefined, false, false],
+      ['pending-stale-header', OTHER_MODEL, 'high', 'low', true, false],
+    ]
+    const rows = []
+    for (const [label, otherAgentModel, otherAgentReasoningEffort, mainEffort, listed, rejected] of combinations) {
+      const fake = makePlannerFake({ catalogs: { 'p-main': listed ? [{ id: OTHER_MODEL }] : [{ id: 'main-model' }] }, behaviors: { 'p-main': { rejectEffort: rejected ? 'high' : undefined, resolvedConfig: label === 'model-only-default' ? { reasoningEffort: 'adapter-default' } : undefined } } }, [])
+      const h = makeNonPlannerHarness({ otherAgentModel, otherAgentReasoningEffort, llm: fake.llm, crossProviderPlannerModel: false, mainConfig: { provider: 'p-main', model: 'main-model', reasoningEffort: mainEffort } })
+      if (label === 'pending') { h.main.model = { current: () => ({ provider: 'p-main', model: 'pending-model' }) }; delete h.main.session.requestHeader }
+      if (label === 'pending-stale-header') { h.main.model = { current: () => ({ provider: 'p-main', model: 'pending-model' }) }; h.agent.options = { provider: 'p-main', model: 'pending-model' } }
+      await fireAgentCreated(h, h.agent, plannerSignal())
+      const out = h.agent.model.current()
+      rows.push([label, out.model, Object.hasOwn(out, 'reasoningEffort'), out.reasoningEffort ?? null, fake.state.preflightCalls.map(c => [c.model, c.reasoningEffort ?? null]), fake.state.listProviders + fake.state.prepareCalls.length + fake.state.streamCalls.length])
+    }
+    return rows
+  }, [
+    ['valid', OTHER_MODEL, true, 'high', [[OTHER_MODEL, 'high']], 0],
+    ['miss', 'main-model', true, 'low', [], 0],
+    ['reject', 'main-model', true, 'low', [[OTHER_MODEL, 'high']], 0],
+    ['unset', 'main-model', false, null, [[OTHER_MODEL, 'high']], 0],
+    ['effort-only', 'main-model', true, 'high', [['main-model', 'high']], 0],
+    ['effort-only-rejected', 'main-model', true, 'low', [['main-model', 'high']], 0],
+    ['model-only', OTHER_MODEL, true, 'low', [[OTHER_MODEL, 'low']], 0],
+    ['model-only-default', OTHER_MODEL, false, null, [[OTHER_MODEL, null]], 0],
+    ['pending', 'pending-model', false, null, [], 0],
+    ['pending-stale-header', OTHER_MODEL, true, 'high', [[OTHER_MODEL, 'high']], 0],
+  ]],
+  ['NP15 单 provider 预检超时整组回主；父取消原样传播且不选择', async () => {
+    const builds = (behavior) => {
+      const fake = makePlannerFake({ catalogs: { 'p-parent': plannerModelCatalog }, behaviors: { 'p-parent': behavior } }, [])
+      const h = makePlannerHarness({ llm: fake.llm, crossProviderPlannerModel: false, plannerReasoningEffort: 'high' })
+      return { fake, h }
+    }
+    const timeout = await withFastPlannerDeadline(async (active) => {
+      const { fake, h } = builds({ preflight: 'timeout' })
+      await fireAgentCreated(h, h.agent, plannerSignal())
+      return [h.selectionState.value, active.size, fake.state.prepareCalls.length]
+    })
+    const gate = deferredPlanner()
+    const { fake, h } = builds({ preflightGate: gate })
+    const entered = deferredPlanner()
+    const preflight = fake.llm.resolveCallConfig
+    fake.llm.resolveCallConfig = (...args) => { entered.resolve(); return preflight(...args) }
+    const owner = new AbortController()
+    const reason = new Error('single provider caller cancelled')
+    const pending = fireAgentCreated(h, h.agent, owner.signal).catch(e => e)
+    await entered.promise
+    owner.abort(reason)
+    gate.resolve()
+    return { timeout, sameError: await pending === reason, selected: h.selectionState.value !== undefined }
+  }, { timeout: [{ provider: 'p-parent', model: 'parent-model', reasoningEffort: 'low' }, 0, 0], sameError: true, selected: false }],
 ]
 for (const [name, fn, expected] of NON_PLANNER) check(name, await fn(), expected)
 

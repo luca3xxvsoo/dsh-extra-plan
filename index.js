@@ -109,6 +109,7 @@ export const inject = ['systemPrompt']
 import { resolveHostPath, absoluteRoot } from './lib/path-policy.js'
 import { profileFacts, pathContextFor, installAnchorOf } from './lib/host/paths.js'
 import { additionalWorkspaceRootsOf } from './lib/host/workspace-roots.js'
+import { readMainModelSelection } from './lib/host/model-selection.js'
 import { SERVICES, serviceGetUncaught, userQuestionsOf } from './lib/host/services.js'
 import { targetAgentPresetOf } from './lib/host/agent-identity.js'
 import { dispatchNoticeBusOf } from './lib/host/dispatch-notice-bus.js'
@@ -594,9 +595,11 @@ export function apply(ctx, config) {
     try {
       const planner = isPlannerChild(agent)
       const reviewerRoute = isReviewerChild(agent) && reviewerUsesPlannerModel(agent)
+      const crossProvider = crossProviderPlannerModel(agent)
       // 父会话当前路由与力度：显式判定与 effort 来源都取它（宿主 resolveChildAgentOptions
       // 已把父 provider/model/effort 合成进 agent.options）。
       let parentConfig = null
+      let currentParentSelection = null
       try {
         const parentId = agent.session !== undefined && agent.session !== null && agent.session.header !== undefined && agent.session.header !== null
           ? agent.session.header.parentSession
@@ -606,18 +609,21 @@ export function apply(ctx, config) {
         const header = parent !== undefined && parent.session !== undefined && typeof parent.session.requestHeader === 'function' ? parent.session.requestHeader() : undefined
         const pcfg = header !== undefined && header !== null && header.config !== undefined && header.config !== null ? header.config : null
         if (pcfg !== null) parentConfig = pcfg
+        if (!crossProvider) currentParentSelection = readMainModelSelection(parent)
       } catch (error) {
         parentConfig = null
       }
       // 显式路由优先：与 isExplicitRoute 判据一致（options 与父路由不同即显式），
       // 显式时不 select、不探目录，保持「显式选择不被覆盖」。
-      if (!planner && parentConfig !== null) {
+      // 单 provider 的继承选项来自父选择态，包括比最近请求头更新的 pending 路由。
+      const explicitBaseline = currentParentSelection ?? parentConfig
+      if ((!planner || !crossProvider) && explicitBaseline !== null) {
         const optProvider = agent.options !== undefined && agent.options !== null && typeof agent.options.provider === 'string' ? agent.options.provider : ''
         const optModel = agent.options !== undefined && agent.options !== null && typeof agent.options.model === 'string' ? agent.options.model : ''
-        if (isExplicitRoute(optProvider, optModel, parentConfig.provider, parentConfig.model)) {
+        if (isExplicitRoute(optProvider, optModel, explicitBaseline.provider, explicitBaseline.model)) {
           // 显式路由不 select：按 options 力度登记，空串回落父会话力度（与实际生效力度同口径）。
           const explicitEffort = agent.options !== undefined && agent.options !== null && typeof agent.options.reasoningEffort === 'string' ? agent.options.reasoningEffort : ''
-          const registeredEffort = explicitEffort !== '' ? explicitEffort : (typeof parentConfig.reasoningEffort === 'string' ? parentConfig.reasoningEffort : '')
+          const registeredEffort = explicitEffort !== '' ? explicitEffort : (typeof explicitBaseline.reasoningEffort === 'string' ? explicitBaseline.reasoningEffort : '')
           recordDispatchNotice(agent, optProvider, optModel, registeredEffort)
           return
         }
@@ -627,7 +633,7 @@ export function apply(ctx, config) {
         ? agent.session.header.agentPreset
         : undefined
       const probe = presetOfAgent === PROBER_PRESET_ID
-      // 探针和正式选择使用同一个 effectiveEffort（角色设置优先，空串回落 options 优先、否则取直接父，而不是顶层父）。
+      // strict 使用原 effectiveEffort；单 provider 在路由内以主会话组合逐项补空。
       const optionEffort = agent.options !== undefined && agent.options !== null && typeof agent.options.reasoningEffort === 'string' ? agent.options.reasoningEffort : ''
       const parentEffort = parentConfig !== null && typeof parentConfig.reasoningEffort === 'string' ? parentConfig.reasoningEffort : ''
       const selectedEffort = optionEffort !== '' ? optionEffort : parentEffort
@@ -636,9 +642,9 @@ export function apply(ctx, config) {
       const effectiveEffort = roleEffort !== '' ? roleEffort : selectedEffort
       let entry
       try {
-        if (planner) entry = await resolvePlannerEntry(agent, signal, effectiveEffort)
-        else if (reviewerRoute) entry = await resolveReviewerEntry(agent, signal, effectiveEffort)
-        else entry = await resolveOtherAgentEntry(agent, signal, probe, effectiveEffort)
+        if (planner) entry = await resolvePlannerEntry(agent, signal, effectiveEffort, roleEffort, crossProvider)
+        else if (reviewerRoute) entry = await resolveReviewerEntry(agent, signal, effectiveEffort, roleEffort, crossProvider)
+        else entry = await resolveOtherAgentEntry(agent, signal, probe, effectiveEffort, roleEffort, crossProvider)
       } catch (error) {
         throwIfRouteAborted(signal)
         startupRoute.failure = error
@@ -651,7 +657,7 @@ export function apply(ctx, config) {
       if (provider === '' || model === '') return startupRoute
       const selection = { provider, model }
       const effort = Object.hasOwn(entry, 'reasoningEffort') ? entry.reasoningEffort : effectiveEffort
-      if (effort !== '') selection.reasoningEffort = effort
+      if (typeof effort === 'string' && effort !== '') selection.reasoningEffort = effort
       throwIfRouteAborted(signal)
       agent.model.select(selection)
       recordDispatchNotice(agent, provider, model, effort)

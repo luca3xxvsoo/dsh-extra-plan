@@ -27,13 +27,13 @@
 
 - save_probe 的证据引用根为 W 工作区、H 数据根与已注册 Host capability；宿主只读代码根 `installRoot` 的形态与注册条件见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（双根合同 B1a）（`installRoot` 为 `installAnchor` 的 dirname，即应用包目录；`DSH_INSTALL_ROOT` 为依赖前缀，含 `node_modules/@deepseek-ai/*`，二者不是同一个根）。该根仅用于引用宿主源码作为证据，不授予任何写权限。该口径与「`DSH_INSTALL_ROOT`+host-preload 只是独立只读依赖前缀许可，不是数据 H」一致。
 
-- 当前声明范围为 dsh `0.4.0-rc.1`（精确声明 `0.4.0-rc.1`，不放宽到正式版、其它 rc 或更旧版本）：版本真源为核心插件以[核心插件 package.json](<package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 为 `~3.21.0`。历史版本见[宿主耦合历史归档](pe-test/docs/ai-宿主耦合历史归档.md)。当前版本证据等级、NOT-RUN/HUMAN 状态与待复测项统一见[ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)的当前验证状态；局部静态/隔离证据不替代完整矩阵或生产实测，未执行项保持 `NOT-RUN`；生产、真实消息、`/preset`、question/approval、GUI 与模型行为仍需部署后 HUMAN 复测。
+- 当前声明仅支持 dsh `0.4.0-rc.2 || 0.4.0-rc.1`（最新版在前；不含正式版、其它 RC 或更旧版本）：版本真源为核心插件以[核心插件 package.json](<package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为准，`schemastery` peer 为 `~3.21.0`。历史版本见[宿主耦合历史归档](pe-test/docs/ai-宿主耦合历史归档.md)。当前版本证据等级、NOT-RUN/HUMAN 状态与待复测项统一见[ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)的当前验证状态；局部静态/隔离证据不替代完整矩阵或生产实测，未执行项保持 `NOT-RUN`；生产、真实消息、`/preset`、question/approval、GUI 与模型行为仍需部署后 HUMAN 复测。
 - 五角色：主会话、探查者、规划子代理、执行者、验收者。main 保留官方 `send_message`/`list_agents`；官方 `interrupt: false` 不注册 `interrupt_agent`，中断由用户操作。四角色 definition 不挂 control 包，运行时按原始 `isSubagentChild` 硬拒 `send_message` 的直呼和 `run_code` 成员（含 unknown/断链 child）；自动最终结果正常返回。main 的消息目标限直属父子，不打扰 running 子代理；向已知执行者预设目标发送（含 idle 续轮）须 `route=executor`。四角色按预设保留一个只读 Cordis 工具 `cordis_inspect`，省略 `query` 即列目录。`job_kill` 不受插件路线限制，`FREE_TOOLS` 为 `save_plan` 与 `edit_plan_draft`。状态锚点为 `route`、`purpose`、`clarified`；主会话的普通写入按 `route=main` 直行，执行者委派按 `route=executor`。
 - A/C/M 是模型可见投影维度：A=anchoredBootstrap，C=creativeMode，M=`native|ptc`（仅接受这两个值；装载期校验不通过时使用资产默认 `native`）；F/L 以首个 `tool/call` 为界。MCP public tool 名遵循 `[A-Za-z0-9_-]`，静态 `tools['mcp__...-...'](...)` 可被预审识别，真正动态/拼接/转义访问由运行时逐成员兜底、静态成员名识别不变（run_code 内 ask/闸门调用形态不受限制）。展示隐藏不等于运行时 binding 安全隔离，真实取证见实机流程。
 - 当前路径采用两种 W 口径：维护 W 取可信源树布局（按已知 `pe-test` 目录与仓库根包身份锚定，绝不取 `process.cwd`、插件安装目录或普通文件 `dirname`）；部署/会话 W 取保存方案的运行时 `session.header.cwd`。数据 H 的授权来源、拒绝规则与 H/W 重叠分类见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（双根合同 B1）。Web 设置页由宿主按 bundle 包名 key 分发配置槽；维护/测试默认零 Host 写。详见 [ai-机制设计](pe-test/docs/ai-机制设计.md) 与 [ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)。
 - AI 不执行生产部署；仓库验收通过后由用户操作部署与实测。工作区外写入被委派边界拒绝时，不逐条尝试，不设置 `sandbox_permissions`，只在汇报中列越界清单。
 
-- 当前设置共 13 项（12 项热读 + 1 项装载期）：`plannerReasoningEffort` / `otherAgentReasoningEffort` 为空串时跟随主会话推理等级，非空时原样作为该角色最终 `reasoningEffort`；`reviewerUsesPlannerModel=true` 时验收者模型与推理等级都跟随规划者；不做能力校验或升降档。13 项与 gateWords 的唯一真源、补齐与回落口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md#五acm-投影p2-2-与配置默认链)。
+- 当前设置共 13 项（12 项热读 + 1 项装载期）：跨提供方关闭时按角色读模型和推理等级，空项分别取主会话对应值；在主提供方确认完整组合后才采用，否则整组继承主会话；主会话未指定推理等级时保持省略。跨提供方开启时使用 strict 探针及其现有有效档位规则。`reviewerUsesPlannerModel=true` 时按规划者的两项设置独立解析。13 项与 gateWords 的唯一真源、补齐与回落口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md#五acm-投影p2-2-与配置默认链)。
 - 子代理派发通知与主会话闸门状态重置提醒的现行注入边界、去重与取证口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md#四模型路由与真实探针)；实现入口为 [dispatch-notice-bus.js](lib/host/dispatch-notice-bus.js) 与 [gate-state-notice.js](lib/gate-state-notice.js)。
 
 ## 真相源短表

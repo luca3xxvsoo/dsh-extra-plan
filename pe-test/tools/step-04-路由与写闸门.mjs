@@ -334,9 +334,9 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
     getLlm: () => llm, getAgents: () => registry, getDiagPath: () => undefined,
   })
   const roles = [
-    ['planner', (r, a, s) => r.resolvePlannerEntry(a, s), 'target'],
+    ['planner', (r, a, s) => r.resolvePlannerEntry(a, s), 'parent-model'],
     ['ordinary', (r, a, s) => r.resolveOtherAgentEntry(a, s, false), 'parent-model'],
-    ['reviewer', (r, a, s) => r.resolveReviewerEntry(a, s), 'target'],
+    ['reviewer', (r, a, s) => r.resolveReviewerEntry(a, s), 'parent-model'],
   ]
   const { getEventListeners } = await import('node:events')
   const usualSetTimeout = globalThis.setTimeout
@@ -386,7 +386,7 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
         listProviders: () => ++calls === 1 ? wait.promise : [{ id: 'parent-provider' }],
         listModels: () => [{ id: 'target' }],
         prepareCall: async config => ({ config, stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } } }),
-      } : { listModels: () => ++calls === 1 ? wait.promise : [{ id: 'target' }] }
+      } : { listModels: () => ++calls === 1 ? wait.promise : [{ id: 'target' }], resolveCallConfig: async config => config }
       const r = makeRouting(service, cross)
       const child = { session: planner.session }
       const owner = new AbortController()
@@ -893,7 +893,7 @@ async function fireAgentCreatedForArm(listeners, agent) {
   let calls = 0
   const selected = []
   const routeHarness = makeHarness({ anchoredBootstrap: false, crossProviderPlannerModel: false, plannerModel: 'target', otherAgentModel: 'target', agents: registry,
-    llm: { listModels: () => ++calls === 1 ? firstList : [{ id: 'target' }] },
+    llm: { listModels: () => ++calls === 1 ? firstList : [{ id: 'target' }], resolveCallConfig: async config => config },
   })
   const dispatch = async (h, agent, source, signal) => {
     for (const listener of h['agent/created']) await listener({ agent, source, signal })
@@ -925,6 +925,11 @@ async function fireAgentCreatedForArm(listeners, agent) {
   const beforeSelection = selected.length
   await dispatch(routeHarness, explicit, 'startup')
   checkTrue('MR14 显式启动仍不查询或重选', calls === beforeExplicit && selected.length === beforeSelection)
+  const explicitPlanner = childAgent('mr14-explicit-planner', PLANNER_PRESET)
+  explicitPlanner.options = { provider: 'explicit-provider', model: 'explicit-model' }
+  explicitPlanner.model = agent.model
+  await dispatch(routeHarness, explicitPlanner, 'startup')
+  checkTrue('MR14 单 provider 规划者的显式模型也不被主会话组合覆盖', calls === beforeExplicit && selected.length === beforeSelection)
 
   let strictCalls = 0
   const strictHarness = makeHarness({ anchoredBootstrap: false, crossProviderPlannerModel: true, plannerModel: 'target', llm: { listProviders: () => { strictCalls += 1; return [] } } })
@@ -3732,7 +3737,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
 // 使用真实 registry schema 形状的 mock；只断言模型可见 assembly，不把隐藏误报为 runtime binding 安全隔离。
 // M12 独立协议期望：固定工具名不从被测 CORDIS_PRESENTATION_TOOLS 导出生成 fixture；导出相等另行断言。
 const MATRIX_CORDIS_TOOLS = ['cordis_inspect']
-// 创造模式合成 catalog 只保留当前唯一创造 skill dsh-doc（0.4.0-rc.1 路线）；旧三名不在当前集合，
+// 两个当前支持版本的创造模式合成 catalog 均只保留创造 skill dsh-doc，
 // agent-experience 是普通项，不进入隐藏集合。
 const MATRIX_CREATIVE_SKILLS = ['dsh-doc']
 const MATRIX_ORDINARY_SKILLS = ['matrix-ordinary-skill', 'agent-experience']
@@ -3987,11 +3992,12 @@ const projectionSource = { tools: [{ name: 'read' }, { name: MATRIX_CORDIS_TOOLS
 const projectionCopy = projectAssemblyForPresentation(projectionSource, projectionSource.tools, { sdkText: 'read:' })
 checkTrue('projectAssemblyForPresentation 返回新 assembly 且不原地修改', projectionCopy !== projectionSource && projectionSource.tools.length === 2 && projectionSource.sections[0].name === 'tool:cordis' && projectionCopy.tools.length === 1 && projectionCopy.tools[0].name === 'read' && sectionText(projectionCopy, 'tool:cordis') === '' && sectionText(projectionCopy, 'tools:sdk') === 'read:')
 // C=1 创造 skill 面（换通道后）：预设 skill-filesystem 行的 config.bundledSkillDir
-// 按实际 DSH_PACKAGE_MANIFEST 版本检查官方包内 skills/：0.4.0-rc.1 只有 dsh-doc（创造集合期望只有 dsh-doc）；且 bundledSkillDir 配 watch: false；旧键 customSkillDirs 已删（坏通道）。
+// 按实际 DSH_PACKAGE_MANIFEST 版本检查包内创造技能；bundledSkillDir 的 watch 为 false。
 // 合成投影期望独立于物理 bundledSkillDir：单名 dsh-doc 参与 C0/C1 目录投影。
 const expectedCreativeSkills = MATRIX_CREATIVE_SKILLS.slice()
-// 路线前提：插件当前只支持 dsh 0.4.0-rc.1，故只保留该版本的物理根期望；未列版本和缺根不判为通过。
+// 仅允许两个已声明版本的物理根期望；未列版本和缺根不判为通过。
 const physicalCreativeSkillsByVersion = {
+  '0.4.0-rc.2': ['dsh-doc'],
   '0.4.0-rc.1': ['dsh-doc'],
 }
 const hostManifestVersion = (() => {
@@ -4843,6 +4849,20 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     let inherited
     try { inherited = await mrUnsupported.resolveReviewerEntry(mr10Child('mr10-unsupported', 'mr10-parent-a'), undefined, 'xhigh') } catch {}
     check('MR 验收者候选不支持 xhigh 时继承主模型并保留当前有效档位', [inherited?.provider ?? null, inherited?.model ?? null, inherited?.reasoningEffort ?? null, inheritedAttempts], ['mr10-provider', 'mr10-model-a', 'xhigh', ['mr10-pro-fail']])
+    const mrSingleAttempts = []
+    const mrSingle = mrRouting({ plannerModel: '', otherAgentModel: 'mr10-other', cross: false, agents: mr10Agents, llm: {
+      listModels: () => [{ id: 'mr10-other' }],
+      resolveCallConfig: async (config) => {
+        mrSingleAttempts.push([config.model, config.reasoningEffort])
+        throw Object.assign(new Error('unsupported effort'), { code: 'UNSUPPORTED_REASONING_EFFORT' })
+      },
+    } })
+    const mrFollowA = await mrSingle.resolveReviewerEntry(mr10Child('mr-single-follow', 'mr10-parent-a'), undefined, 'xhigh')
+    const mrFollowB = await mrSingle.resolveReviewerEntry(mr10Child('mr-single-unset', 'mr10-parent-b'), undefined, 'xhigh')
+    const mrNoFollow = await mrSingle.resolveOtherAgentEntry(mr10Child('mr-single-other', 'mr10-parent-a'), undefined, false, 'medium')
+    check('MR 单 provider 跟随规划者校验仅档位、不跟随校验普通模型；失败成对回退且保持主档位省略态',
+      [mrFollowA.model, mrFollowA.reasoningEffort, mrFollowB.model, mrFollowB.reasoningEffort, mrNoFollow.model, mrNoFollow.reasoningEffort, mrSingleAttempts],
+      ['mr10-model-a', 'high', 'mr10-model-b', '', 'mr10-model-a', 'high', [['mr10-model-a', 'xhigh'], ['mr10-model-b', 'xhigh'], ['mr10-other', 'medium']]])
     checkTrue('MR11 普通失败兜底仍取各自父模型',
       mr10FailA !== null && mr10FailB !== null && mr10FailA.provider === 'mr10-provider' && mr10FailA.model === 'mr10-model-a' && mr10FailB.provider === 'mr10-provider' && mr10FailB.model === 'mr10-model-b')
   }

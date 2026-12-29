@@ -43,6 +43,7 @@ dsh-extra-plan/
 │   │   ├── contract.js                                       # 事件与会话 DTO 契约：形状真源与纯校验函数
 │   │   ├── dispatch-notice-bus.js                            # 派遣通知总线：跨 preset 共享的待通知表
 │   │   ├── llm-message.js                                    # dsh-llm 消息构造的唯一出口：宿主消息工厂只在本文件引用
+│   │   ├── model-selection.js                                # 模型选择及校验候选组合
 │   │   ├── paths.js                                          # 宿主路径事实：profile 事实与 hostCapabilities 的唯一实现（纯路径规范化在 path-policy.js）
 │   │   ├── plugin-mount.js                                   # 插件挂载与宿主 fiber 形状的唯一真源（lib/host 之外不得直接触达 fiber）
 │   │   ├── port.js                                           # 宿主作用域入口：port 是项目自有且冻结的对象，host 外只持有它、不持有宿主作用域
