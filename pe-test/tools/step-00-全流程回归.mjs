@@ -6799,6 +6799,8 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   }
   // ① DRAFT29 jsonPath 编辑校验矩阵：执行序仍是「读草稿 → 识别待修区 → 预审整批 → 才写回」，
   //    任一条不合法即整批不生效并返回 not-saved；每条子用例先落一份合法 spec-draft 草稿，避免退化成「草稿不存在」。
+  const draftOverlapEdits = [{ jsonPath: 'tasks[0].selfChecks', value: ['换整组'] }, { jsonPath: 'spec.tasks[0].selfChecks[0]', value: '换单项' }]
+  const draftOverlapError = 'edit_plan_draft: 字段路径冲突：tasks[0].selfChecks 与 spec.tasks[0].selfChecks[0] 不能同批修改（整批不生效，未写入任何修改）'
   const draftXorCases = [
     { label: 'line 与 jsonPath 并存', fragment: 'line 编辑不支持：请改用 jsonPath 与 value', edits: [{ line: 1, jsonPath: 'checks', value: [] }] },
     { label: '缺 jsonPath', fragment: '缺少 jsonPath：必须给出形如 tasks[0].files[0].points[0].anchor 的字段路径', edits: [{ value: [] }] },
@@ -6807,6 +6809,8 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     { label: '字段不存在', fragment: '不存在字段 noSuchKey', edits: [{ jsonPath: 'tasks[0].noSuchKey', value: 'x' }] },
     { label: '下标越界', fragment: '下标 [9] 越界', edits: [{ jsonPath: 'tasks[9].title', value: 'x' }] },
     { label: '同字段重复', fragment: '.jsonPath 重复', edits: [{ jsonPath: 'tasks[0].title', value: 'a' }, { jsonPath: 'spec.tasks[0].title', value: 'b' }] },
+    { label: '父路径在前', fragment: '字段路径冲突', edits: draftOverlapEdits, exactError: draftOverlapError },
+    { label: '子路径在前', fragment: '字段路径冲突', edits: [...draftOverlapEdits].reverse(), exactError: draftOverlapError },
   ]
   const draftXorRoots = []
   for (const draftXorCase of draftXorCases) {
@@ -6816,12 +6820,16 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     mkdirSync(draftXorDir, { recursive: true })
     const draftXorName = '方案-' + draftEditBase + '-xor.md_mid'
     const draftXorPath = join(draftXorDir, draftXorName)
+    const draftXorCheckPath = join(draftXorDir, draftXorName.replace('方案-', '验收-'))
     const draftXorTexts = encodeSpecDraft(draftEditBase + '-xor', validDraftSpec())
     writeFileSync(draftXorPath, draftXorTexts.planText, 'utf8')
-    writeFileSync(join(draftXorDir, draftXorName.replace('方案-', '验收-')), draftXorTexts.checklistText, 'utf8')
+    writeFileSync(draftXorCheckPath, draftXorTexts.checklistText, 'utf8')
     const draftXorResult = await draftXorTools.draft.execute({ path: draftSavePlanDir + '/draft/' + draftXorName, edits: draftXorCase.edits }, draftExecOf(draftXorRoot))
     checkTrue('DRAFT29 edits 的 ' + draftXorCase.label + ' → 返回 not-saved 且 error 含「整批不生效」与「' + draftXorCase.fragment + '」（已到 jsonPath 预审，不是更早的「草稿不存在」）、草稿磁盘内容零变化、零写盘', draftXorResult !== null && typeof draftXorResult === 'object' && draftXorResult.status === 'not-saved' && draftXorResult.error.includes('整批不生效') && draftXorResult.error.includes(draftXorCase.fragment) && !draftXorResult.error.includes('草稿不存在') && readFileSync(draftXorPath, 'utf8') === draftXorTexts.planText && draftXorTools.io.length === 0)
     draftXorRoots.push(draftXorRoot)
+    if (draftXorCase.exactError !== undefined) {
+      checkTrue('DRAFT29 ' + draftXorCase.label + '：单行冲突提示、两卷原字节、零转正', draftXorResult?.error === draftXorCase.exactError && isDeepStrictEqual(draftXorResult.diagnostics, []) && Buffer.from(draftXorTexts.planText).equals(readFileSync(draftXorPath)) && Buffer.from(draftXorTexts.checklistText).equals(readFileSync(draftXorCheckPath)) && draftXorTools.io.length === 0 && !draftNamesOf(join(draftXorRoot, draftSavePlanDir)).some(name => name.endsWith('.md')))
+    }
   }
   // ② DRAFT30 空数组 edits 契约：合法且合同本就通过的成对草稿 + edits: [] → 零编辑、直接重跑全套检测并转正；
   //    正式工件逐字等于草稿原文（写回落地的是同一内容，转正取 editedText）。
@@ -6923,6 +6931,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     ['CRLF 与终止换行', lineEditTexts.planText.split('\n').join('\r\n'), [{ jsonPath: 'tasks[0].title', value: '换标题' }]],
     ['纯 CR 和终止换行', lineEditTexts.planText.split('\n').join('\r'), [{ jsonPath: 'tasks[0].selfChecks[0]', value: '换自检' }]],
     ['混合换行多字段整批', mixedEolDraft, [{ jsonPath: 'tasks[0].title', value: '换标题' }, { jsonPath: 'tasks[0].files[0].points[0].action', value: '换动作' }]],
+    ['标题与自检单项独立编辑', lineEditTexts.planText, [{ jsonPath: 'tasks[0].title', value: '换标题' }, { jsonPath: 'tasks[0].selfChecks[0]', value: '换自检' }]],
     ['值含 CRLF 文本由序列化器转义', lineEditTexts.planText, [{ jsonPath: 'tasks[0].title', value: '甲\r\n乙' }]],
   ]
   for (const [label, original, edits] of validLineEdits) {

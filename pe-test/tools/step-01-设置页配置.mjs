@@ -1742,6 +1742,27 @@ for (const key of ['plannerReasoningEffort', 'otherAgentReasoningEffort']) {
     h.unmount()
   }
 }
+{
+  const value = { ...values, plannerModel: 'fixture-effort-a', otherAgentModel: 'fixture-effort-b', plannerReasoningEffort: 'low', otherAgentReasoningEffort: 'high' }
+  const pairedCatalog = { groups: [{ models: [
+    { id: 'fixture-effort-a', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } },
+    { id: 'fixture-effort-b', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
+  ] }], failures: [] }
+  for (const [key, expected] of [
+    ['plannerReasoningEffort', ['effortDefault', 'low']],
+    ['otherAgentReasoningEffort', ['effortDefault', 'high']],
+  ]) {
+    const h = makeClientHarness({ ...readySnapshot, value }, true, false, false, { modelCatalog: () => remoteOk(pairedCatalog) })
+    try {
+      showTab(h, 'proSection')
+      await modelTrigger(rowOf(h, key)).props.onClick()
+      const row = rowOf(h, key)
+      check('异构档位 ' + key + ' 只显示配对模型的档位且不保存', isDeepStrictEqual(modelLabels(row), expected) && statusOf(row) === undefined && h.modelCatalogCalls === 1 && h.calls.length === 0)
+    } finally {
+      h.unmount()
+    }
+  }
+}
 if (readOnlyView !== undefined && readOnlyView.button !== undefined) await readOnlyView.button.props.onClick()
 check('V05 readonly 实际按钮禁用且不调用 mutate', readOnlyView !== undefined && readOnlyView.button.props.disabled === true && readOnly.calls.length === 0)
 const unavailable = makeClientHarness({ ...readySnapshot, status: 'unavailable' }, true)

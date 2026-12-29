@@ -759,6 +759,38 @@ check('publication helper不把agent/inbox/spliced当user/message发布', userMe
 // 第一层：纯决策函数与真实生产绑定。
 check('数组tool/call与字符串tool/call均结束F', gate.isBootstrapPhase({ session: { snapshotEvents: () => [{ type: ['assistant', 'tool/call'] }] } }) === false && gate.isBootstrapPhase({ session: { snapshotEvents: () => [{ type: 'tool/call' }] } }) === false)
 
+class FirstRouteAdapter extends LlmAdapter {
+  constructor(allowHigh) {
+    super()
+    this.allowHigh = allowHigh
+    this.catalogs = []
+    this.resolved = []
+    this.prepared = []
+    this.streams = []
+  }
+  providerInfo(provider) { return { id: provider, name: 'controlled first-route adapter' } }
+  listModels(provider) {
+    const models = ['fixture-route-a', 'fixture-route-b']
+    this.catalogs.push({ provider, models })
+    return Promise.resolve(models.map(id => ({ provider, id, name: id, inputModalities: ['text'] })))
+  }
+  async resolveModel(provider, model) {
+    this.resolved.push({ provider, model })
+    if (model !== 'fixture-route-a' && model !== 'fixture-route-b') return null
+    const efforts = model === 'fixture-route-a' && !this.allowHigh ? ['low'] : ['low', 'high']
+    return { provider, id: model, name: model, inputModalities: ['text'], context: { contextWindow: 32768 }, defaultMaxTokens: 128, reasoning: { efforts: efforts.map(id => ({ id, name: id })) } }
+  }
+  async prepareCall(provider, model) {
+    this.prepared.push({ provider, model })
+    return { model: await this.resolveModel(provider, model), stream: options => this.stream(options) }
+  }
+  async *stream(options) {
+    this.streams.push({ sessionId: options.sessionId, provider: options.provider, model: options.model, reasoningEffort: options.reasoningEffort })
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'controlled first request' } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+}
+
 class ControlledAdapter extends LlmAdapter {
   constructor() { super(); this.calls = 0 }
   providerInfo(provider) { return { id: provider, name: 'context-gate controlled adapter' } }
@@ -1186,6 +1218,78 @@ try {
   if (persistenceEvidence.ok) check('真实JSONL持久化flush/stat/list/open/read/close与最终durable prefix核对', true)
   else if (/缺少|missing|not found|not installed|dependency/i.test(persistenceDetail)) incompleteCheck('真实JSONL持久化集成层', persistenceDetail)
   else check('真实JSONL持久化flush/stat/list/open/read/close与最终durable prefix核对', false, persistenceDetail)
+
+  // 独立 Native 夹具：由插件启动期选路，由真实宿主发首个生成请求。
+  const firstRouteEvidence = []
+  const routeProvider = 'fixture-route-provider'
+  const parentRoute = { provider: routeProvider, model: 'fixture-route-b', reasoningEffort: 'low' }
+  const firstRouteOf = value => ({ provider: value?.provider, model: value?.model, reasoningEffort: value?.reasoningEffort })
+  const routeMatches = (value, expected) => value?.provider === expected.provider && value?.model === expected.model && value?.reasoningEffort === expected.reasoningEffort
+  const routeHeadersOf = agent => agent.session.snapshotEvents().filter(event => event?.type === 'request/header')
+  for (const [label, allowHigh] of [['候选接受', true], ['候选拒档', false]]) {
+    const description = '首请求默认选路 ' + label
+    const routeRoot = new Context()
+    const adapter = new FirstRouteAdapter(allowHigh)
+    const id = allowHigh ? 'first-route-accept' : 'first-route-fallback'
+    const childId = id + '-child'
+    const diagFile = join('first-route', id + '.jsonl')
+    const diagPath = join(WORKSPACE, diagFile)
+    const expected = allowHigh ? { provider: routeProvider, model: 'fixture-route-a', reasoningEffort: 'high' } : parentRoute
+    const observed = []
+    let parentHandle, childHandle, unregister
+    try {
+      await routeRoot.plugin(Loader, { baseUrl: import.meta.url })
+      for (const row of rows) {
+        if (row.id === 'session-persistence-jsonl') await routeRoot.loader.create({ ...row, config: { ...row.config, root: join(BATCH_DIR, id + '-sessions') } })
+        else if (row.id === 'extra-plan') await routeRoot.loader.create({ ...row, config: { ...row.config, crossProviderPlannerModel: false, plannerModel: 'fixture-route-a', plannerReasoningEffort: 'high', diagFile } })
+        else await routeRoot.loader.create(row)
+      }
+      await routeRoot.loader.await()
+      if (typeof routeRoot.agents?.create !== 'function' || typeof routeRoot.llm?.registerAdapter !== 'function') {
+        incompleteCheck(description, '缺少真实宿主创建或适配器注册服务')
+        continue
+      }
+      unregister = routeRoot.llm.registerAdapter([routeProvider], adapter)
+      routeRoot.on('llm/stream', (options, next) => {
+        observed.push({ sessionId: options.sessionId, ...firstRouteOf(options) })
+        return next()
+      })
+      const parentId = id + '-parent'
+      parentHandle = await routeRoot.agents.create({ sessionId: parentId, meta: { cwd: WORKSPACE }, agentOptions: parentRoute })
+      const inherited = parentHandle.agent.model.current()
+      check(description + ' 父驻留并提供继承路由', routeRoot.agents.get(parentId) === parentHandle.agent && routeMatches(inherited, parentRoute), JSON.stringify(firstRouteOf(inherited)))
+      childHandle = await routeRoot.agents.create({ sessionId: childId, meta: { cwd: WORKSPACE, parentSession: parentId, origin: 'subagent', delegationDepth: 1, agentPreset: 'extra-plan-planner' }, agentOptions: { ...inherited, subagentDepth: 1 } })
+      const child = childHandle.agent
+      if (typeof child.model?.current !== 'function' || typeof child.session?.snapshotEvents !== 'function') {
+        incompleteCheck(description, '缺少宿主选择或会话事件的观察能力')
+        continue
+      }
+      const before = { selection: firstRouteOf(child.model.current()), headers: routeHeadersOf(child).length, catalogs: [...adapter.catalogs], resolved: [...adapter.resolved], prepares: adapter.prepared.length, hostStreams: observed.length, adapterStreams: adapter.streams.length }
+      const degrade = existsSync(diagPath) ? readFileSync(diagPath, 'utf8').trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line)).filter(row => row.type === 'degrade' && row.sessionId === childId) : []
+      check(description + ' 创建期目录及精确配置预检零生成', routeMatches(before.selection, expected) && before.headers === 0 && before.prepares === 0 && before.hostStreams === 0 && before.adapterStreams === 0 && before.catalogs.length === 1 && before.catalogs[0].provider === routeProvider && before.catalogs[0].models.includes('fixture-route-a') && before.resolved.some(row => row.provider === routeProvider && row.model === 'fixture-route-a'), JSON.stringify(before))
+      check(description + ' 只在明确拒档时回退', allowHigh ? degrade.length === 0 : degrade.length === 1 && degrade[0].provider === routeProvider && degrade[0].plannerModel === 'fixture-route-a' && degrade[0].decision === 'inherit-parent' && degrade[0].reason === 'effort-unsupported', JSON.stringify(degrade))
+      child.followup({ id: id + '-prompt', role: 'user', content: [{ type: 'text', text: 'controlled first-route fixture prompt' }], source: { kind: 'user' } })
+      await child.whenIdle()
+      const headers = routeHeadersOf(child).map(event => ({ ...firstRouteOf(event.data?.header?.config), reason: event.data?.reason, adapterDefault: event.data?.header?.adapterDefaults?.reasoningEffort === true }))
+      const after = { headers, hostStreams: observed, adapterStreams: adapter.streams, prepares: adapter.prepared, catalogs: adapter.catalogs.length }
+      check(description + ' 首个正式请求三方组合一致', child.session.header.id === childId && headers.length === 1 && headers[0].reason === 'initial' && !headers[0].adapterDefault && routeMatches(headers[0], expected) && observed.length === 1 && observed[0].sessionId === childId && routeMatches(observed[0], expected) && adapter.streams.length === 1 && adapter.streams[0].sessionId === childId && routeMatches(adapter.streams[0], expected) && adapter.prepared.length === 1 && adapter.catalogs.length === before.catalogs.length, JSON.stringify(after))
+      firstRouteEvidence.push({ label, childId, inherited: firstRouteOf(inherited), expected, before, degrade, after })
+    } catch (error) {
+      const detail = error instanceof Error ? error.stack || error.message : String(error)
+      if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND') incompleteCheck(description, detail)
+      else check(description, false, detail)
+    } finally {
+      try { await childHandle?.dispose() } finally {
+        try { await parentHandle?.dispose() } finally {
+          try { unregister?.() } finally { await routeRoot.fiber?.dispose() }
+        }
+      }
+    }
+  }
+  const firstRouteEvidencePath = join(BATCH_DIR, 'first-request-route-evidence.json')
+  const firstRouteHostVersion = JSON.parse(readFileSync(join(INSTALL_ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')).version
+  writeFileSync(firstRouteEvidencePath, JSON.stringify({ hostVersion: firstRouteHostVersion, installRoot: INSTALL_ROOT, adapter: 'controlled', actualProvider: 'NOT-RUN', cases: firstRouteEvidence }, null, 2), 'utf8')
+  console.log('FIRST_ROUTE_EVIDENCE_PATH=' + firstRouteEvidencePath)
 
   // 独立 PTC 轨迹：真实 AgentLoop + 正式 PTC registry/runtime；受控 adapter 只决定模型响应，不替代宿主装配或事件。
   // 夹具仅使用 W 隔离目录；真实 provider/生产/GUI/HUMAN 始终 NOT-RUN，底层 PTC worker 的实际失败如实落证据。
