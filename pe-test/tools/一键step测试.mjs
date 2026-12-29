@@ -1,14 +1,13 @@
 // 一键step测试.mjs — 运行工作区回归矩阵，并分类 AUTO/SKIP/HUMAN 结果。
 // 用法: node 一键step测试.mjs；报告在 W，子进程 capture/home/temp/cache 均在 W fixture；依赖缺失不伪装为通过。
-import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { join, dirname, relative } from 'node:path'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, join, dirname } from 'node:path'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 let findSession
 let createIsolatedEnv
 let makeFixtureDir
 let writeRawEvidence
+let reportHelpers
 let maintenanceContext
 let runnerSelection
 
@@ -22,10 +21,12 @@ let runnerFixture
 let runnerEnv
 
 async function loadRuntimeHelpers() {
-  const [pathHelpers, outputHelpers] = await Promise.all([
+  const [pathHelpers, outputHelpers, reports] = await Promise.all([
     import('../_shared/workspace-paths.mjs'),
     import('../_shared/test-output.mjs'),
+    import('../_shared/test-cli-report.mjs'),
   ])
+  reportHelpers = reports
   const { parseMaintenanceArgs, createMaintenanceContext } = pathHelpers
   const argv = process.argv.slice(2)
   const parsed = parseMaintenanceArgs(argv)
@@ -291,40 +292,21 @@ function nodeArgsForChild(scriptPath, args, env) {
   return preloadArgs.concat([scriptPath], Array.isArray(args) ? args : [])
 }
 
-// spawnSync 结果的超时判定：AUTO 项与 HUMAN 取证项共用同一表达式，避免两条分类路径再次漂移。
-function timedOutOf(result) {
-  const error = result === undefined || result === null ? undefined : result.error
-  return error !== undefined && error !== null && String(error.code || '') === 'ETIMEDOUT'
-}
-
 function captureChild(file, args, auto) {
   // 用 W 文件描述符而非子进程管道；保留原始字节供 raw 证据使用。
   const captureDir = captureDirOf(auto ? 'auto-' : 'human-')
-  const stdoutPath = join(captureDir, 'stdout.log')
-  const stderrPath = join(captureDir, 'stderr.log')
   const env = childEnv({}, auto)
   const argv = nodeArgsForChild(join(HERE, file), args, env)
-  let stdoutFd, stderrFd, r
   try {
-    stdoutFd = openSync(stdoutPath, 'w')
-    stderrFd = openSync(stderrPath, 'w')
-    r = spawnSync(process.execPath, argv, { timeout: 120000, stdio: ['ignore', stdoutFd, stderrFd], env })
-    const stdout = readFileSync(stdoutPath)
-    const stderr = readFileSync(stderrPath)
-    // 解析时分隔两个通道，避免前一通道缺尾 LF 吞掉下一通道行首标记。
-    return { status: r.status, signal: r.signal, error: r.error, timedOut: timedOutOf(r),
-      started: Boolean(r.pid), argv, stdout, stderr, out: stdout.toString('utf8') + '\n' + stderr.toString('utf8') }
+    return reportHelpers.captureTestInvocation({ argv, captureDir, env })
   } finally {
-    if (stdoutFd !== undefined) closeSync(stdoutFd)
-    if (stderrFd !== undefined) closeSync(stderrFd)
     rmSync(captureDir, { recursive: true, force: true })
   }
 }
 
 function runOne(file, args) {
   const result = captureChild(file, args, true)
-  const detail = /FAIL|Error:|地图与代码不一致|疑似漏检|导航失效|^\s*- \[规则 |^\s*\[(?:文件新增|文件删除|文件行数|文件总览|新增|删除|行号|未入表|禁止|违规|越界)[^\]]*\]/u
-  return { ...result, ...parseAutoOutput(result.out), failLines: result.out.split(/\r?\n/).filter((line) => detail.test(line)) }
+  return { ...result, ...parseAutoOutput(result.out) }
 }
 function escapeCell(value) {
   return String(value === undefined || value === null ? '' : value).replace(/\r?\n/g, '<br>').replace(/\|/g, '\\|')
@@ -465,7 +447,8 @@ export function classifyForensic(result) {
 }
 
 function evidenceRelative(filePath) {
-  return relative(HERE, filePath).replaceAll('\\', '/')
+  // 主报告、分项报告与原文都在同一个批次目录。
+  return './' + basename(filePath)
 }
 
 function printTerminal(lines) {
@@ -475,28 +458,12 @@ function printTerminal(lines) {
   console.log(clipped.join('\n'))
 }
 
-function byteEvidence(buffer) {
-  const text = buffer.toString('utf8')
-  return { bytes: buffer.length, lines: text === '' ? 0 : text.split(/\r?\n/).length - (text.endsWith('\n') ? 1 : 0),
-    sha256: createHash('sha256').update(buffer).digest('hex') }
-}
-
-function persistCapture(baseName, result) {
+function persistCapture(directory, baseName, result, anomalies) {
   const { stdout, stderr } = result
-  const raw = writeRawEvidence({ directory: REPORTS_DIR, baseName, stdout: stdout.toString('utf8'), stderr: stderr.toString('utf8') })
-  // 共享 writer 面向文本。遇非 UTF-8 时，在已校验的同一路径恢复确切字节。
-  const combined = Buffer.concat([stdout, stderr])
-  for (const item of raw.files) {
-    const bytes = result[item.channel]
-    const exact = byteEvidence(bytes)
-    if (exact.sha256 !== item.sha256) writeFileSync(item.path, bytes)
-    Object.assign(item, exact)
-  }
-  Object.assign(raw, byteEvidence(combined))
-  const metadataPath = join(REPORTS_DIR, baseName + '.meta.json')
+  const raw = writeRawEvidence({ directory, baseName, stdout, stderr, exclusive: true })
   const { argv, started, status, signal, timedOut, error, notRunReason } = result
-  writeFileSync(metadataPath, JSON.stringify({ command: process.execPath, argv, started, status, signal, timedOut,
-    error: error ? { name: error.name, code: error.code, message: error.message } : null, notRunReason: notRunReason ?? null, raw }, null, 2) + '\n')
+  const metadataPath = reportHelpers.writeTestReport(join(directory, baseName + '.meta.json'), JSON.stringify({ command: process.execPath, argv, started, status, signal, timedOut,
+    error: error ? { name: error.name, code: error.code, message: error.message } : null, notRunReason: notRunReason ?? null, raw, anomalies }, null, 2) + '\n')
   return { ...raw, metadataPath }
 }
 
@@ -511,8 +478,9 @@ export function autoExitCode(failures) {
   return failures === 0 ? 0 : 1
 }
 
-function runMain() {
+function runMain(anomalies) {
   const stamp = ts()
+  const batch = reportHelpers.newReportDirectory('一键-' + stamp)
   const sessionSelection = runnerSelection.value
   // 未选 session 时不调用定位器、不探测 Host sessions，也不启动任何 HUMAN 子进程。
   const sessionLoc = sessionSelection === undefined
@@ -552,8 +520,7 @@ function runMain() {
   let autoPartial = 0
   let autoSkip = 0
   let autoFail = 0
-  mkdirSync(REPORTS_DIR, { recursive: true })
-  const reportFile = join(REPORTS_DIR, '测试报告-' + stamp + '.md')
+  const reportFile = join(batch, '测试报告-' + stamp + '.md')
   const autoRecords = []
   lines.push('## 一、自动判定项')
   lines.push('| 自动项 | 状态 | 退出码 | 统计 | 诊断/备注 |')
@@ -565,9 +532,10 @@ function runMain() {
     else if (state === '部分执行') autoPartial += 1
     else if (state === '未执行') autoSkip += 1
     else autoFail += 1
-    const issue = state === '失败' || r.error !== undefined
-    const raw = issue ? persistCapture('测试报告-AUTO-' + file.replace(/\.mjs$/, '') + '-' + stamp, r) : null
-    const diagnostic = [childStateNote(r), structuredMarkerSummary(r), issue ? r.failLines[0]?.trim() : '', known]
+    const exceptions = reportHelpers.collectTestAnomalies(file, r, state)
+    for (const item of exceptions) anomalies.push(item)
+    const raw = persistCapture(batch, '测试报告-AUTO-' + file.replace(/\.mjs$/, '') + '-' + stamp, r, exceptions)
+    const diagnostic = [childStateNote(r), structuredMarkerSummary(r), exceptions.length ? '异常 ' + exceptions.length + ' 条' : '', known]
       .filter(Boolean).join('；')
     const index = raw ? '证据=' + evidenceRelative(raw.metadataPath) : ''
     autoRecords.push({ file, state, raw, index, diagnostic })
@@ -595,8 +563,10 @@ function runMain() {
   for (const [file, note] of HUMAN) {
     const tool = file.replace(/\.mjs$/, '')
     const r = runForensic(file, runnerSelection)
-    const raw = persistCapture('测试报告-' + tool + '-' + stamp, r)
     const state = classifyForensic(r)
+    const exceptions = reportHelpers.collectTestAnomalies(file, r, state, true)
+    for (const item of exceptions) anomalies.push(item)
+    const raw = persistCapture(batch, '测试报告-' + tool + '-' + stamp, r, exceptions)
     const keyLines = forensicKeyLines(r.out)
     const body = []
     body.push(`# pe-test 人眼项取证摘要 · ${tool} · ${stamp}`)
@@ -624,26 +594,24 @@ function runMain() {
     for (const item of raw.files) body.push(`- ${item.channel}: ${evidenceRelative(item.path)}；bytes=${item.bytes}；lines=${item.lines}；sha256=${item.sha256}`)
     body.push(`- combined: bytes=${raw.bytes}；lines=${raw.lines}；sha256=${raw.sha256}`)
     body.push('')
-    const summaryPath = join(REPORTS_DIR, `测试报告-${tool}-${stamp}.md`)
-    writeFileSync(summaryPath, body.join('\n') + '\n')
+    const summaryPath = reportHelpers.writeTestReport(join(batch, `测试报告-${tool}-${stamp}.md`), body.join('\n') + '\n')
     humanRecords.push({ file, state, summaryPath, raw, stateNote })
   }
   lines.push('', '## 五、人眼取证raw索引（不计AUTO PASS）')
   const humanIndex = humanRecords.map(({ file, state, summaryPath, raw, stateNote }) =>
     '- ' + file + ': ' + state + '；摘要=' + evidenceRelative(summaryPath) + '；元数据=' + evidenceRelative(raw.metadataPath)
     + '；raw=' + raw.files.map((item) => evidenceRelative(item.path)).join(', ') + (stateNote ? '；' + stateNote : ''))
-  lines.push(...humanIndex, '', '## 六、AUTO 异常原始证据')
+  lines.push(...humanIndex, '', '## 六、AUTO 原始证据')
   for (const { file, state, raw, index } of autoRecords) {
     if (!raw) continue
     lines.push('- ' + file + ': ' + state + '；' + index)
     for (const item of raw.files) lines.push('  - ' + item.channel + ': ' + evidenceRelative(item.path)
       + '；bytes=' + item.bytes + '；lines=' + item.lines + '；sha256=' + item.sha256)
   }
-  writeFileSync(reportFile, lines.join('\n') + '\n')
-  printTerminal([lines[0], '报告已保存: ' + evidenceRelative(reportFile),
-    '- 自动判定项结论：通过 ' + autoPass + ' / 部分执行 ' + autoPartial + ' / 未执行 ' + autoSkip + ' / 失败 ' + autoFail + '，共 ' + AUTO.length + ' 项',
-    ...autoRecords.map(({ file, state, index, diagnostic }) => '- ' + file + ': ' + state + (index ? '；' + index : '') + (diagnostic ? '；' + diagnostic : '')),
-    ...humanIndex])
+  reportHelpers.writeTestReport(reportFile, lines.join('\n') + '\n')
+  const humanNotRun = humanRecords.filter(({ state }) => state === 'NOT-RUN').length
+  const summary = '自动判定 ' + AUTO.length + ' 项：通过 ' + autoPass + ' / 部分执行 ' + autoPartial + ' / 未执行 ' + autoSkip + ' / 失败 ' + autoFail + '；会话取证未执行 ' + humanNotRun + '/' + HUMAN.length
+  process.stdout.write(reportHelpers.formatTestSummary(summary, anomalies, reportFile))
   process.exitCode = autoExitCode(autoFail)
 }
 
@@ -662,8 +630,13 @@ async function main() {
   const fixture = makeFixtureDir({ label: 'one-key-step' })
   runnerFixture = fixture
   runnerEnv = createIsolatedEnv({ fixture })
+  const anomalies = []
   try {
-    runMain()
+    runMain(anomalies)
+  } catch (error) {
+    anomalies.push({ file: '一键step测试.mjs', state: '运行异常', location: '运行或报告', reason: error?.message ?? String(error) })
+    process.stdout.write(reportHelpers.formatTestSummary('一键测试未完成。', anomalies))
+    process.exitCode = 1
   } finally {
     try { fixture.cleanup() } finally { runnerFixture = undefined; runnerEnv = undefined }
   }
@@ -671,7 +644,7 @@ async function main() {
 
 if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url) {
   main().catch((error) => {
-    console.error(error)
+    console.error('一键初始化或收尾异常：' + String(error?.message ?? error).replace(/[\r\n]+/gu, ' '))
     process.exitCode = 1
   })
 }

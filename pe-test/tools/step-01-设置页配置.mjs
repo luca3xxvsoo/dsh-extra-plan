@@ -13,8 +13,11 @@ import { createPathContext } from '../../lib/path-policy.js'
 import { createHostPort } from '../../lib/host/port.js'
 import { pruneStateOf } from '../../lib/host/prune-state.js'
 import { fileURLToPath } from 'node:url'
-import { createOutput } from '../_shared/test-output.mjs'
+import { createOutput, recordTestAnomaly } from '../_shared/test-output.mjs'
 import { runInNewContext } from 'node:vm'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { host: true })
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const TARGET_INSTALL_ROOT = typeof process.env.DSH_INSTALL_ROOT === 'string' && process.env.DSH_INSTALL_ROOT.trim() !== ''
@@ -2388,7 +2391,11 @@ for (const cancelMount of [false, true]) {
   console.log('EARLY_APPLY_ERROR_CLEANUP=' + JSON.stringify({ message: earlyError?.message, cleanupError: earlyError?.cleanupError }))
 }
 check('G5-R5 root cleanupError统一进入最终FAIL计数', rootCleanupErrors.length === 0)
-for (const error of rootCleanupErrors) output.error(String(error?.stack ?? error))
+for (const [index, error] of rootCleanupErrors.entries()) {
+  const detail = String(error?.stack ?? error)
+  recordTestAnomaly('清理异常', 'G5-R5 root ' + (index + 1), error?.message ?? String(error), { detail })
+  output.error(detail)
+}
 
 // ── G3：diagnostic prune 全局 owner 调度生命周期隔离取证 ──
 {

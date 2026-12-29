@@ -9,8 +9,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import { decodedJsonlLines, framesOf } from '../_shared/zstd-frames.mjs'
 import { createOutput, sha256Text, writeRawEvidence } from '../_shared/test-output.mjs'
+import { enterTestCli, testRawEnv } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { host: true })
 import { badIdentityResult, call, descriptor, g5MultiFrame, inboxResult, replayJsonl, result, session, skippable, syntheticFrame, writeSession } from '../_shared/session-fixture.mjs'
-import { shellMutationReason, childReadonlyGateReason } from '../../lib/gate-decisions.js'
+const { shellMutationReason, childReadonlyGateReason } = await import('../../lib/gate-decisions.js')
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..', '..')
@@ -172,7 +175,8 @@ function runScript(script, args, extraEnv = {}) {
   const stderrPath = join(captureDir, 'stderr.log')
   const stdoutFd = openSync(stdoutPath, 'w')
   const stderrFd = openSync(stderrPath, 'w')
-  const env = { ...process.env, ...extraEnv, TEMP: childTemp, TMP: childTemp, TMPDIR: childTemp }
+  const envBase = { ...process.env, ...extraEnv, TEMP: childTemp, TMP: childTemp, TMPDIR: childTemp }
+  const env = [STEP04, STEP05, STEP06, STEP07].includes(script) ? testRawEnv(envBase, script) : envBase
   delete env.DSH_HOME
   delete env.DSH_PROFILE
   delete env.DSH_EXTRA_PLAN_CONFIG_PATH

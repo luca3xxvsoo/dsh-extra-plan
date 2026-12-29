@@ -8,6 +8,9 @@ import { createServer } from 'node:http'
 import { Worker } from 'node:worker_threads'
 import { assertionLine, createOutput, parseOutputMode, stableStringify, sha256Text, writeRawEvidence } from '../_shared/test-output.mjs'
 import { renderPlanFile as g2PlanFile, renderChecklistFile as g2ChecklistFile } from '../_shared/plan-text.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { host: true })
 // host-deps 只按命令显式 DSH_INSTALL_ROOT 解析宿主真包；运行时由 node --import ../_shared/host-preload.mjs 预加载。
 const step00Fixture = makeFixtureDir({ label: 'step00' })
 const isolatedDshHome = step00Fixture.home
@@ -72,9 +75,9 @@ import { makeFixtureDir, resolveEvidencePath } from '../_shared/workspace-paths.
 import { createPathContext, prepareWriteTarget as prepareDraftPolicyWrite, resolveWorkspacePath, validateReadTarget } from '../../lib/path-policy.js'
 import { atomicCommit as commitDraftPair } from '../../lib/save-persistence.js'
 import { dirname, join, parse, relative, sep } from 'node:path'
-import { parsePresetYaml, createDefaultSettings, DEFAULT_SETTINGS } from '../../lib/preset-settings.js'
+const { parsePresetYaml, createDefaultSettings, DEFAULT_SETTINGS } = await import('../../lib/preset-settings.js')
 import { ROLE_IDS, ROLE_ORDERS, PLANNER_PRESET_ID, PROBER_PRESET_ID } from '../../lib/role-contract.js'
-import { ROLE_IDS as PRESET_SYNC_ROLE_IDS, ROLE_DEFINITION_FILES } from '../../lib/preset-sync.js'
+const { ROLE_IDS: PRESET_SYNC_ROLE_IDS, ROLE_DEFINITION_FILES } = await import('../../lib/preset-sync.js')
 import { GATE_WORD_FIELDS, createGateRuntime, validateGateWords } from '../../lib/gate-words.js'
 import { probePathOf } from '../../lib/save-probe-validation.js'
 import { validateSavePlanContract as validateRealSavePlanContract } from '../../lib/save-plan-validation.js'

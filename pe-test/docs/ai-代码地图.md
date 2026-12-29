@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-29 12:42:16（脚本自动更新时间戳行）
+> 上次同步：2026-12-29 20:46:12（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -171,7 +171,8 @@
 | pe-test/_shared/plan-text.mjs | 27 | 测试侧：plan/checklist 渲染文本共享实现，step-00-全流程回归.mjs 消费拼装逻辑。 |
 | pe-test/_shared/session-finder.mjs | 245 | 按会话ID或目录扫描定位日志并兼容三代命名 |
 | pe-test/_shared/session-fixture.mjs | 117 | step-06-08-v4取证回归专用夹具：session/request-header/tool-call/tool-result 事件构造、session.v4.jsonl.zstd 落盘、zstd 帧与多帧/可跳过帧构造；11 项导出（canonicalResultMessage 私有未导出） |
-| pe-test/_shared/test-output.mjs | 209 | 统一compact、verbose、full输出合同与raw证据哈希 |
+| pe-test/_shared/test-cli-report.mjs | 182 | （待补充） |
+| pe-test/_shared/test-output.mjs | 247 | 统一compact、verbose、full输出合同与raw证据哈希 |
 | pe-test/_shared/v4-tool-result.mjs | 22 | 从 v4 事件提取 tool result（纯解析，无文件定位） |
 | pe-test/_shared/workspace-paths.mjs | 688 | 测试侧工作区路径合同：结构锚定维护根、夹具与隔离环境构造、维护参数解析与目标授权视图。 |
 | pe-test/_shared/zstd-frames.mjs | 126 | 解析zstd帧并解码会话文本 |
@@ -1339,29 +1340,47 @@
 | pe-test/_shared/session-fixture.mjs | syntheticFrame | L87-97 | 入参 block 数组与 contentSize，手工拼 zstd 帧头与 3 字节 block header，返回 Buffer |  |
 | pe-test/_shared/session-fixture.mjs | g5MultiFrame | L99-108 | 入参 raw Buffer 与切点数组，按切点分帧压缩拼接，cuts 末项必须为 raw.length 否则抛错，返回单 Buffer。 |  |
 | pe-test/_shared/session-fixture.mjs | skippable | L109-115 | 入参 payload，写 0x184d2a50 魔数与长度，返回可跳过帧 Buffer |  |
-| pe-test/_shared/test-output.mjs | digest | L13-15 | 计算UTF-8文本SHA-256摘要 |  |
-| pe-test/_shared/test-output.mjs | normalize | L17-37 | 递归稳定化值并处理循环引用与特殊类型，以无原型对象保留 __proto__ 等自有键。 |  |
-| pe-test/_shared/test-output.mjs | stableStringify | L39-43 | 按键排序序列化断言值 |  |
-| pe-test/_shared/test-output.mjs | parseOutputMode | L47-70 | 解析 compact、verbose、full 模式及优先级；--output-mode 至多出现一次，每个值逐次校验。 |  |
-| pe-test/_shared/test-output.mjs | setExplicit | L51-57 | parseOutputMode 内部辅助：逐项校验显式输出模式值、拒绝重复并记录最终显式值。 |  |
-| pe-test/_shared/test-output.mjs | summarizeValue | L72-84 | 将成功大对象压缩为类型、键数和预览摘要，超长键名截断并附长度与摘要。 |  |
-| pe-test/_shared/test-output.mjs | createBoundedEmitter | L87-107 | 创建有界诊断输出 emitter：每个实例独立计数，默认（或非法上限回落）单次最多输出 200 条普通行、单行最多 1000 字符，超长截断并加省略号；普通行经 sink 输出并返回 true，超过行数上限后首次再调用仅向该 sink 输出一条 OUTPUT-LIMIT 提示，后续静默并返回 false，不改全局状态或退出码。 |  |
-| pe-test/_shared/test-output.mjs | assertionLine | L109-114 | 按模式渲染断言并始终保留失败差异 |  |
-| pe-test/_shared/test-output.mjs | createOutput | L116-146 | 创建统一断言、结构化输出与统计接口 |  |
-| pe-test/_shared/test-output.mjs | emit | L120-123 | 将普通行或错误行写入对应通道 |  |
-| pe-test/_shared/test-output.mjs | assertion | L124-127 | 输出断言行并返回布尔结果 |  |
-| pe-test/_shared/test-output.mjs | structured | L128-133 | 按模式输出完整值或稳定摘要 |  |
-| pe-test/_shared/test-output.mjs | detail | L134-136 | 仅在full或强制条件下输出细节 |  |
-| pe-test/_shared/test-output.mjs | marker | L137 | 输出SKIP、HUMAN等结构化状态标记 |  |
-| pe-test/_shared/test-output.mjs | summary | L138-144 | 输出统一通过失败及扩展状态统计 |  |
-| pe-test/_shared/test-output.mjs | workspaceTarget | L150-153 | 测试侧：把输出相对路径按工作区策略解析为受控目标，空串或非字符串直接抛错，不做兜底。 |  |
-| pe-test/_shared/test-output.mjs | workspacePathOf | L155-157 | 测试侧：返回工作区受控目标的绝对路径字符串，供证据读取与写盘复用，越界时直接抛错。 |  |
-| pe-test/_shared/test-output.mjs | prepareOutputDirectory | L159-167 | 测试侧：准备输出目录，目标缺失时按文件语义重试准备，仅吞目标缺失一类错误，其余抛出。 |  |
-| pe-test/_shared/test-output.mjs | prepareOutputFile | L169-172 | 测试侧：在工作区策略下准备输出文件目标，路径越界或非法即抛错，不做静默回退或兜底。 |  |
-| pe-test/_shared/test-output.mjs | contentEvidence | L174-176 | 统计文本 UTF-8 字节数、CRLF/LF 行数与 SHA-256，供 fileEvidence 与合并 raw 证据共用。 |  |
-| pe-test/_shared/test-output.mjs | fileEvidence | L178-183 | 读取文件并计算 bytes、lines、SHA-256，只接收单参路径。 |  |
-| pe-test/_shared/test-output.mjs | writeRawEvidence | L185-205 | 保存 stdout、stderr 并返回合并证据统计，与 fileEvidence 共用 contentEvidence。 |  |
-| pe-test/_shared/test-output.mjs | sha256Text | L207-209 | 对文本返回SHA-256用于raw复核 |  |
+| pe-test/_shared/test-cli-report.mjs | clean | L16 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | brief | L17 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | firstLine | L18 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | reportTarget | L20-22 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | newReportDirectory | L24-35 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | writeTestReport | L37-41 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | testRawEnv | L44-49 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | captureTestInvocation | L51-76 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | legacyAnomaly | L78-84 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | collectTestAnomalies | L86-114 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | items | L87 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | formatTestSummary | L116-124 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | writeStream | L126-130 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | combinedState | L132-134 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | enterTestCli | L137-182 | （待补充） |  |
+| pe-test/_shared/test-output.mjs | digest | L14-16 | 计算UTF-8文本SHA-256摘要 |  |
+| pe-test/_shared/test-output.mjs | normalize | L18-38 | 递归稳定化值并处理循环引用与特殊类型，以无原型对象保留 __proto__ 等自有键。 |  |
+| pe-test/_shared/test-output.mjs | stableStringify | L40-44 | 按键排序序列化断言值 |  |
+| pe-test/_shared/test-output.mjs | parseOutputMode | L48-71 | 解析 compact、verbose、full 模式及优先级；--output-mode 至多出现一次，每个值逐次校验。 |  |
+| pe-test/_shared/test-output.mjs | setExplicit | L52-58 | parseOutputMode 内部辅助：逐项校验显式输出模式值、拒绝重复并记录最终显式值。 |  |
+| pe-test/_shared/test-output.mjs | summarizeValue | L73-85 | 将成功大对象压缩为类型、键数和预览摘要，超长键名截断并附长度与摘要。 |  |
+| pe-test/_shared/test-output.mjs | createBoundedEmitter | L88-108 | 创建有界诊断输出 emitter：每个实例独立计数，默认（或非法上限回落）单次最多输出 200 条普通行、单行最多 1000 字符，超长截断并加省略号；普通行经 sink 输出并返回 true，超过行数上限后首次再调用仅向该 sink 输出一条 OUTPUT-LIMIT 提示，后续静默并返回 false，不改全局状态或退出码。 |  |
+| pe-test/_shared/test-output.mjs | assertionLine | L110-115 | 按模式渲染断言并始终保留失败差异 |  |
+| pe-test/_shared/test-output.mjs | createOutput | L117-157 | 创建统一断言、结构化输出与统计接口 |  |
+| pe-test/_shared/test-output.mjs | emit | L122-125 | 将普通行或错误行写入对应通道 |  |
+| pe-test/_shared/test-output.mjs | assertion | L126-131 | 输出断言行并返回布尔结果 |  |
+| pe-test/_shared/test-output.mjs | structured | L132-137 | 按模式输出完整值或稳定摘要 |  |
+| pe-test/_shared/test-output.mjs | detail | L138-140 | 仅在full或强制条件下输出细节 |  |
+| pe-test/_shared/test-output.mjs | marker | L141-148 | 输出SKIP、HUMAN等结构化状态标记 |  |
+| pe-test/_shared/test-output.mjs | summary | L149-155 | 输出统一通过失败及扩展状态统计 |  |
+| pe-test/_shared/test-output.mjs | recordTestAnomaly | L166-183 | （待补充） |  |
+| pe-test/_shared/test-output.mjs | workspaceTarget | L185-188 | 测试侧：把输出相对路径按工作区策略解析为受控目标，空串或非字符串直接抛错，不做兜底。 |  |
+| pe-test/_shared/test-output.mjs | workspacePathOf | L190-192 | 测试侧：返回工作区受控目标的绝对路径字符串，供证据读取与写盘复用，越界时直接抛错。 |  |
+| pe-test/_shared/test-output.mjs | prepareOutputDirectory | L194-202 | 测试侧：准备输出目录，目标缺失时按文件语义重试准备，仅吞目标缺失一类错误，其余抛出。 |  |
+| pe-test/_shared/test-output.mjs | prepareOutputFile | L204-207 | 测试侧：在工作区策略下准备输出文件目标，路径越界或非法即抛错，不做静默回退或兜底。 |  |
+| pe-test/_shared/test-output.mjs | contentEvidence | L209-211 | 统计文本 UTF-8 字节数、CRLF/LF 行数与 SHA-256，供 fileEvidence 与合并 raw 证据共用。 |  |
+| pe-test/_shared/test-output.mjs | fileEvidence | L213-218 | 读取文件并计算 bytes、lines、SHA-256，只接收单参路径。 |  |
+| pe-test/_shared/test-output.mjs | writeRawEvidence | L220-238 | 保存 stdout、stderr 并返回合并证据统计，与 fileEvidence 共用 contentEvidence。 |  |
+| pe-test/_shared/test-output.mjs | bytesOf | L227 | （待补充） |  |
+| pe-test/_shared/test-output.mjs | byteEvidence | L240-243 | （待补充） |  |
+| pe-test/_shared/test-output.mjs | sha256Text | L245-247 | 对文本返回SHA-256用于raw复核 |  |
 | pe-test/_shared/v4-tool-result.mjs | isObject | L2 | 判定非空普通对象 |  |
 | pe-test/_shared/v4-tool-result.mjs | isToolResultType | L4-6 | 判定事件是否为tool/result类型 |  |
 | pe-test/_shared/v4-tool-result.mjs | toolResultOf | L8-22 | 从v4事件提取调用ID、错误标记和文本 |  |

@@ -7,7 +7,10 @@ import path from 'node:path'
 import { decodedJsonlLines } from '../_shared/zstd-frames.mjs'
 import { authorizedSessionLogPath, findSession } from '../_shared/session-finder.mjs'
 import { parseMaintenanceArgs, createMaintenanceContext } from '../_shared/workspace-paths.mjs'
-import { createOutput, summarizeValue, createBoundedEmitter } from '../_shared/test-output.mjs'
+import { createOutput, summarizeValue, createBoundedEmitter, recordTestAnomaly } from '../_shared/test-output.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { forensic: true })
 
 const maintenanceArgs = parseMaintenanceArgs(process.argv.slice(2))
 const maintenanceContext = createMaintenanceContext(maintenanceArgs)
@@ -176,7 +179,11 @@ for (const dir of found.dirs) {
     else compactEmitter(line)
   }
   if (incompleteReasons.length > 0) {
-    console.log('INCOMPLETE [' + dir + '] ' + boundedIncompleteReasons(incompleteReasons))
+    const legacy = 'INCOMPLETE [' + dir + '] ' + boundedIncompleteReasons(incompleteReasons)
+    for (const [index, reason] of incompleteReasons.entries()) {
+      recordTestAnomaly('INCOMPLETE', dir, reason, { legacy: index === 0 ? legacy : undefined })
+    }
+    console.log(legacy)
     process.exitCode = 1
   }
 }

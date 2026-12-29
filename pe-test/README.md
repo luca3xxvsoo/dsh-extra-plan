@@ -39,7 +39,8 @@ DSH_INSTALL_ROOT='/绝对路径/依赖前缀' \
 用实际包含 `node_modules/@deepseek-ai/dsh/package.json` 的绝对目录作为前缀。若是 POSIX 的 npm 全局安装，先运行 `npm root -g` 定位实际 `node_modules`（例如 `/usr/local/lib/node_modules` 的前缀是 `/usr/local/lib`，不是 `npm prefix -g` 的 `/usr/local`）。前缀不是 `…/node_modules/@deepseek-ai/dsh` 应用包根，也不是 `DSH_HOME`，只读解析依赖、不授数据 H。纯 W/只读取证工具直接 `node`；AUTO 不透传真实 Host 选择，实机/provider 项按 HUMAN/NOT-RUN 单列。
 
 → 缺少 `DSH_INSTALL_ROOT` 或值为空白时，一键入口报错并退出 `1`，不猜安装路径、不启动分项、不生成报告。
-→ 自动跑一键脚本 AUTO 数组中的全部自动判定项（项数以 runner 的 AUTO 数组实际项为准），按实际结果分级为通过/部分执行/未执行/失败，结果保存到 `pe-test/reports/测试报告-<时间>.md`；历史批次数字不作为当前通过数。
+→ 自动运行 AUTO 中的全部自动判定项，按通过/部分执行/未执行/失败分级。每批一键和独立分项各生成自己的 `pe-test/reports/` 报告；按预检流程两轮都跑，不能互相代替。
+→ 默认终端只给汇总、每条实际异常的一行定位与原因，以及一个完整报告的绝对路径。不列成功细目，不设异常条数或总行数上限；长原文、堆栈和完整 stdout/stderr 在报告中按需读取。测试未启动或报告无法发布时会明确说明。
 → 判读：中文「未完成」与英文 `INCOMPLETE` 均计入未完成；`NOT-RUN`/`HUMAN`/`SKIP` 正数不计 PASS；一键脚本正常生成报告时，退出码只由 AUTO 失败数决定，不包括人眼项自身状态；exit 0 不等于全量执行。目录不完整或运行器自身异常时，按结构化状态及原始输出判读。「保真断言」（唯一入口 = `step-06-08-v4取证回归.mjs` 的 `checkFidelity`）只验证取证工具对畸形或异常输入如实呈现且不崩，成功只计入 fidelity 独立赛道、不计入通过数，失败仍计入失败并使脚本退出码非零。
 → 报告末尾会列出「人眼项/需参数项」——那些需要你自己跑并人工判读，不是自动的；HUMAN 独立报告保留 stdout/stderr 全量原文
 
@@ -57,7 +58,7 @@ PLANNER_PROMPT_SUFFIX='' \
 若会话位于 H，给对应命令追加 `--host-root 'H 数据根的绝对路径'`，不要把依赖前缀传给该参数。Bash 示例中的空串同样仅用于实际 suffix 为空；以上是命令用法，不是 Linux/macOS 实测。`SESSION_ID` 只作报告/输出字段，不作选择参数。
 共享 `session-finder/logPath` 按顺序兼容定位三代候选日志：`session.v4.jsonl.zstd` / `session.v3.jsonl.zstd` / `session.jsonl.zstd`；step-06/07 两个独立查看器只接受 `session.v4.jsonl.zstd`。`step-06-08-v4取证回归` 使用 W 内隔离夹具进入 AUTO，覆盖 v4 与旧名负例，不接收真实会话。脚本分开报告 request/header（attempted route，尝试路由）和 assistant/message.data.message.source（actual provenance，实际产出），只区分 pro规划/非pro规划；完整 planner 文本、budgetNotice、宿主 guidance、header.system 与 suffix 等级照实输出（对应 C11/C12）。会话在宿主数据根（H）时另加 `--host-root <H 数据根>`；无会话选择 = `NOT-RUN`（exit 0）；会话选择非法/不完整、或选择后缺 `PLANNER_PROMPT_SUFFIX` = 输入错误（exit 1）。
 
-单文件涉及 Host 代码或 Host 版本核验时，也须先显式设置 `DSH_INSTALL_ROOT=<本次真实代码依赖前缀>`，并用 `node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-01-预设完整性.mjs` 运行；完整原文应使用 `--full` 或分流文件捕获，这些输出方式不能解决 `MODULE_NOT_FOUND`。纯 W 工具仍可直接 `node`，保留该既有边界。
+**单独运行分项**：设好与一键相同的 `DSH_INSTALL_ROOT` 后，直接执行 `node pe-test/tools/step-01-预设完整性.mjs`。依赖宿主安装的分项会先检验前缀是否非空，并给原始执行进程添加预加载；平时不用额外写 `--import`、`--compact` 或 `--full`。纯工作区检查和会话查看器不强制安装前缀，真实会话位于 H 时才另需显式 `--host-root`。调试时可使用各分项既有的显示开关；改变显示不改变断言或读取权限。
 
 
 **看结果的通用规则**：step-00 类回归脚本看退出码与统计行——出现 FAIL 或退出码≠0 = 有问题，记下 FAIL 行的内容；无 FAIL 只表示无失败，是否全过按报告的通过/部分执行/未执行/失败分级判读，不等于全量执行；代码地图 --check 看退出码（exit=0 且含「地图与代码一致」= 全过，其他输出=有问题）。

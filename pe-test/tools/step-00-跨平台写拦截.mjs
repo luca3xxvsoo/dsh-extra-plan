@@ -5,6 +5,9 @@
 // 再传入本脚本路径；宿主入口虽被导入，本脚本只调用解析和判定函数。
 
 import { createOutput, stableStringify } from '../_shared/test-output.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { host: true })
 
 const output = createOutput({ argv: process.argv.slice(2) })
 

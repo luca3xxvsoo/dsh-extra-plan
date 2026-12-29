@@ -6,6 +6,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolveAbsoluteReadTarget } from '../../lib/path-policy.js'
 import { DEFAULT_SETTINGS, EXECUTOR_TOOL_NAME_PREFIX, HOST_ROW_IDS } from '../../lib/settings-contract.js'
 import { createOutput } from '../_shared/test-output.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { host: true })
 
 const SCOPE = 'HOST-TOOL-ALIGN'
 const WEB_PACKAGE = '@deepseek-ai/dsh-web-app'

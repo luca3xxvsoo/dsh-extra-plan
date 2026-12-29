@@ -8,7 +8,10 @@ import { decodedJsonlLines } from '../_shared/zstd-frames.mjs'
 import { authorizedSessionLogPath, findSession } from '../_shared/session-finder.mjs'
 import { parseMaintenanceArgs, createMaintenanceContext } from '../_shared/workspace-paths.mjs'
 import { toolResultOf } from '../_shared/v4-tool-result.mjs'
-import { createBoundedEmitter } from '../_shared/test-output.mjs'
+import { createBoundedEmitter, recordTestAnomaly } from '../_shared/test-output.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { forensic: true, fixedCompact: true })
 
 const maintenanceArgs = parseMaintenanceArgs(process.argv.slice(2))
 const maintenanceContext = createMaintenanceContext(maintenanceArgs)
@@ -28,6 +31,11 @@ if (found.kind === 'notfound') { console.error('未找到目录：' + found.arg 
 
 let invalidLog = false
 for (const dir of found.dirs) {
+  const incomplete = (reason, at = '') => {
+    const line = 'INCOMPLETE ' + (at ? at + ' ' : '') + reason
+    recordTestAnomaly('INCOMPLETE', at ? dir + ':' + at : dir, reason, { legacy: line.length > 1000 ? line.slice(0, 1000) + '…' : line })
+    bounded(line, console.error)
+  }
   bounded(`\n===== 会话 ${dir} =====`)
   const targetDir = path.join(found.base, dir)
   let lp
@@ -35,12 +43,12 @@ for (const dir of found.dirs) {
     lp = authorizedSessionLogPath(targetDir, found.pathContext, { kind: found.pathKind, names: ['session.v4.jsonl.zstd'] })
   } catch (error) {
     invalidLog = true
-    bounded('INCOMPLETE 授权会话日志失败：' + (error instanceof Error ? error.message : String(error)), console.error)
+    incomplete('授权会话日志失败：' + (error instanceof Error ? error.message : String(error)))
     continue
   }
   if (lp === null) {
     invalidLog = true
-    bounded('INCOMPLETE 仅支持 v4 会话日志：目标日志必须是 session.v4.jsonl.zstd：' + targetDir, console.error)
+    incomplete('仅支持 v4 会话日志：目标日志必须是 session.v4.jsonl.zstd：' + targetDir)
     continue
   }
   let buf
@@ -48,7 +56,7 @@ for (const dir of found.dirs) {
     buf = fs.readFileSync(lp.realPath)
   } catch (error) {
     invalidLog = true
-    bounded('INCOMPLETE 读取会话日志失败：' + (error instanceof Error ? error.message : String(error)) + '：' + lp.realPath, console.error)
+    incomplete('读取会话日志失败：' + (error instanceof Error ? error.message : String(error)) + '：' + lp.realPath)
     continue
   }
   let recordCount = 0
@@ -61,7 +69,7 @@ for (const dir of found.dirs) {
         ev = JSON.parse(line)
       } catch (error) {
         invalidLog = true
-        bounded('INCOMPLETE L' + lineNo + ' invalid JSON: ' + (error instanceof Error ? error.message : String(error)), console.error)
+        incomplete('invalid JSON: ' + (error instanceof Error ? error.message : String(error)), 'L' + lineNo)
         continue
       }
       const validEvent = ev !== null && typeof ev === 'object' && !Array.isArray(ev) && (
@@ -70,7 +78,7 @@ for (const dir of found.dirs) {
       )
       if (!validEvent) {
         invalidLog = true
-        bounded('INCOMPLETE L' + lineNo + ' invalid event structure', console.error)
+        incomplete('invalid event structure', 'L' + lineNo)
         continue
       }
       recordCount += 1
@@ -123,21 +131,24 @@ for (const dir of found.dirs) {
       if (hasType('tool/result')) {
         const result = toolResultOf(ev)
         if (result !== null && result.isError === true) {
+          recordTestAnomaly('TOOL-ERROR', dir + ':L' + lineNo + (result.callId ? ' callId=' + result.callId : ''), result.text || 'tool result isError=true')
           bounded('L' + lineNo + ' TOOL-ERROR ' + trunc(result.text || 'tool result isError=true', 260))
           if (typeof result.callId === 'string' && result.callId.length > 0) bounded('L' + lineNo + ' RESULT-ID ' + trunc(result.callId, 120))
         }
       }
       if (!isCompound && /retry|error|failed/i.test(t)) {
-        bounded('L' + lineNo + ' EVENT[' + t + '] ' + trunc(JSON.stringify(data), 300))
+        const reason = JSON.stringify(data)
+        recordTestAnomaly('EVENT[' + t + ']', dir + ':L' + lineNo, reason)
+        bounded('L' + lineNo + ' EVENT[' + t + '] ' + trunc(reason, 300))
       }
     }
   } catch (error) {
     invalidLog = true
-    bounded('INCOMPLETE ' + (error instanceof Error ? error.message : String(error)), console.error)
+    incomplete(error instanceof Error ? error.message : String(error))
   }
   if (recordCount === 0) {
     invalidLog = true
-    bounded('INCOMPLETE no valid events', console.error)
+    incomplete('no valid events')
   }
 }
 process.exitCode = invalidLog ? 1 : 0

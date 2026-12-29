@@ -7,10 +7,13 @@ import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_SETTINGS } from '../../lib/preset-defaults.generated.js'
-import * as presetSettings from '../../lib/preset-settings.js'
-import * as presetSyncModule from '../../lib/preset-sync.js'
 import { GATE_WORD_FIELDS, validateGateWords } from '../../lib/gate-words.js'
 import { createOutput } from '../_shared/test-output.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { optionalHost: true })
+const presetSettings = await import('../../lib/preset-settings.js')
+const presetSyncModule = await import('../../lib/preset-sync.js')
 
 const {
   SETTING_DEFINITIONS, SETTINGS_ROW_ID, SETTINGS_ROW_NAME, PROJECTION_SETTING_DEFINITIONS,

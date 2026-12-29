@@ -21,8 +21,11 @@ import { dirname, join, relative as pathRelative, sep } from 'node:path'
 
 const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
 import { registerHostDeps } from '../_shared/host-deps.mjs'
-import { createOutput, summarizeValue } from '../_shared/test-output.mjs'
-// host-deps 先于隔离完成解析（它按候选① DSH_HOME/profiles/web 锚定宿主真包）。
+import { createOutput, recordTestAnomaly, summarizeValue } from '../_shared/test-output.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { host: true })
+// 独立入口先检查显式安装前缀；内部原文执行仍使用隔离夹具。
 const clueFixture = makeFixtureDir({ label: 'clue' })
 const isolatedDshHome = clueFixture.home
 const CLUE_INSTALL_ROOT = typeof process.env.DSH_INSTALL_ROOT === 'string' && process.env.DSH_INSTALL_ROOT.trim() !== '' ? process.env.DSH_INSTALL_ROOT.trim() : null
@@ -70,7 +73,7 @@ const { validateProbe } = await import(pathToFileURL(fileURLToPath(new URL('../.
 const saveFactories = await import(pathToFileURL(fileURLToPath(new URL('../../lib/save-tool-factories.js', import.meta.url))).href)
 const { createSaveToolFactories, preparePlanDocuments } = saveFactories
 import { DEFAULT_EXPLORE_BUDGET } from '../../lib/preset-defaults.generated.js'
-import { parsePresetYaml } from '../../lib/preset-settings.js'
+const { parsePresetYaml } = await import('../../lib/preset-settings.js')
 import { createGateRuntime } from '../../lib/gate-words.js'
 const { deriveFlowState, FREE_TOOLS } = plugin.decisions
 
@@ -1976,7 +1979,10 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
       }
     } finally { g3DedupUnlink(g3DedupAliasInside) }
   } else {
-    console.error('G3-DEDUP-ERROR ' + JSON.stringify({ scope: 'D4-alias-fixture', linkType: g3DedupLinkType, message: String(g3DedupAliasInsideError?.message ?? g3DedupAliasInsideError) }))
+    const detail = { scope: 'D4-alias-fixture', linkType: g3DedupLinkType, message: String(g3DedupAliasInsideError?.message ?? g3DedupAliasInsideError) }
+    const legacy = 'G3-DEDUP-ERROR ' + JSON.stringify(detail)
+    recordTestAnomaly('夹具异常', detail.scope, detail.message, { detail, legacy })
+    console.error(legacy)
   }
 
   const workdirSpec = (workdir) => {

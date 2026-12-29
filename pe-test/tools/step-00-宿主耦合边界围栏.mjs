@@ -4,6 +4,10 @@
 import { chmodSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { recordTestAnomaly } from '../_shared/test-output.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { maintenance: ['--update', '--print-doc'] })
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -2077,6 +2081,12 @@ function printDoc() {
 }
 
 function printFailures(items, full) {
+  // 先登记全部违规；原始通道继续兼容原来的显示模式。
+  for (const item of items) for (const detail of item.failures) {
+    const legacy = formatFailure(detail)
+    const where = detail.file + (detail.line > 0 ? ':' + detail.line : '')
+    recordTestAnomaly('FAIL', detail.rule + ' ' + where, detail.message, { detail, legacy })
+  }
   const maxLines = 60, maxLength = 500
   let count = 0, clipped = false
   for (const item of items) {

@@ -10,6 +10,9 @@ import { parseMaintenanceArgs, createMaintenanceContext } from '../_shared/works
 import { validateReadTarget } from '../../lib/path-policy.js'
 import { CORDIS_PRESENTATION_TOOLS } from '../../lib/assembly-presentation.js'
 import { createOutput, createBoundedEmitter } from '../_shared/test-output.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { forensic: true })
 
 const maintenanceArgs = parseMaintenanceArgs(process.argv.slice(2))
 const maintenanceContext = createMaintenanceContext(maintenanceArgs)

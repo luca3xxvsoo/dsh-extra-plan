@@ -7,7 +7,10 @@ import { decodedJsonlLines } from '../_shared/zstd-frames.mjs'
 import { authorizedSessionLogPath, findSession } from '../_shared/session-finder.mjs'
 import { parseMaintenanceArgs, createMaintenanceContext } from '../_shared/workspace-paths.mjs'
 import { toolResultOf } from '../_shared/v4-tool-result.mjs'
-import { createBoundedEmitter, createOutput, sha256Text } from '../_shared/test-output.mjs'
+import { createBoundedEmitter, createOutput, recordTestAnomaly, sha256Text } from '../_shared/test-output.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { forensic: true })
 
 const failInput = (message) => {
   console.error('输入错误：' + message)
@@ -116,14 +119,18 @@ function parseSession(dir) {
       events.push({ line: lineNo, event: JSON.parse(line) })
     } catch (error) {
       parseFailures += 1
-      console.error('L' + lineNo + ' JSON解析失败（' + dir + '）：' + (error instanceof Error ? error.message : String(error)))
+      const reason = error instanceof Error ? error.message : String(error)
+      recordTestAnomaly('INCOMPLETE', dir + ':L' + lineNo, 'JSON 解析失败：' + reason)
+      console.error('L' + lineNo + ' JSON解析失败（' + dir + '）：' + reason)
     }
   }
   try {
     for (const row of decodedJsonlLines(buf)) consumeLine(row)
   } catch (error) {
     decodeFailures += 1
-    console.error('L' + String(lineCount + 1) + ' 解码失败（' + dir + '）：' + (error instanceof Error ? error.message : String(error)))
+    const reason = error instanceof Error ? error.message : String(error)
+    recordTestAnomaly('INCOMPLETE', dir + ':L' + (lineCount + 1), '解码失败：' + reason)
+    console.error('L' + String(lineCount + 1) + ' 解码失败（' + dir + '）：' + reason)
   }
   const first = events.find((item) => hasType(item.event, 'session'))
   return {
@@ -706,6 +713,7 @@ function reportSessions(parent) {
   printParentEvidence(parentBundle, parent)
   console.log('A44 parent association ambiguity count=' + parentBundle.ambiguities.length)
   for (const ambiguity of parentBundle.ambiguities) {
+    recordTestAnomaly('证据歧义', 'A44 parentLine=L' + ambiguity.parentLine, ambiguity.reason, { detail: ambiguity })
     console.log('A44 parent association ambiguity reason=' + ambiguity.reason + ' callId=' + valueText(ambiguity.callId) + ' parentLine=L' + valueText(ambiguity.parentLine) + ' resultLine=' + (ambiguity.resultLine === null ? '?' : 'L' + ambiguity.resultLine) + ' aliases=' + jsonText(ambiguity.aliases) + ' candidates=' + jsonText(ambiguity.candidates))
     if (output.mode === 'full') console.log('A44 parent association ambiguity full=' + jsonText(ambiguity))
   }
@@ -732,7 +740,10 @@ function reportSessions(parent) {
     if (session === parent) continue
     const { links, mode, role, route, provenance, messages, first, exact, level, routeStatus } = recordsBySession.get(session)
     emit('child谱系：parentSession=' + valueText(session.header.parentSession) + ' origin=' + valueText(session.header.origin) + ' delegationDepth=' + valueText(session.header.delegationDepth) + ' descriptor.mode=' + valueText(mode) + ' role=' + role)
-    if (links.length === 0) emit('父工具关联：role-evidence-insufficient（无可关联 parent call/result child ID）')
+    if (links.length === 0) {
+      recordTestAnomaly('证据不足', session.dir, '无可关联的父工具调用或结果 child ID')
+      emit('父工具关联：role-evidence-insufficient（无可关联 parent call/result child ID）')
+    }
     for (const link of links) emit('父工具关联：' + link.name + ' call=L' + (link.call === undefined ? '?' : link.call.line) + ' result=L' + (link.result === null ? '?' : link.result.line) + ' child ID=' + session.dir + ' complete=' + (link.complete ? 'yes' : 'no'))
     printRouteEvidence(route)
     printProvenanceEvidence(provenance)

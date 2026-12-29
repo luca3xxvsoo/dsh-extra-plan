@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { appendFileSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { getWorkspaceRoot } from './workspace-paths.mjs'
 import { createPathContext, prepareWriteTarget, resolveWorkspacePath, validateReadTarget } from '../../lib/path-policy.js'
 
@@ -117,12 +118,15 @@ export function createOutput(options = {}) {
   const mode = options.mode || parseOutputMode(options.argv === undefined ? process.argv.slice(2) : options.argv)
   const write = typeof options.write === 'function' ? options.write : (line) => console.log(line)
   const errorWrite = typeof options.errorWrite === 'function' ? options.errorWrite : (line) => console.error(line)
+  const track = options.write === undefined && options.errorWrite === undefined
   const emit = (line, error = false) => {
     if (line === undefined || line === null || line === '') return
     ;(error ? errorWrite : write)(String(line))
   }
   const assertion = (ok, label, expected, actual) => {
-    emit(assertionLine(mode, ok, label, expected, actual), !ok)
+    const line = assertionLine(mode, ok, label, expected, actual)
+    if (!ok && track) recordTestAnomaly('FAIL', label, '实际：' + stableStringify(actual), { detail: { expected, actual }, legacy: line })
+    emit(line, !ok)
     return ok
   }
   const structured = (label, fullValue, compactValue = summarizeValue(fullValue), options2 = {}) => {
@@ -134,7 +138,14 @@ export function createOutput(options = {}) {
   const detail = (line, options2 = {}) => {
     if (mode === OUTPUT_MODES.FULL || options2.always === true) emit(line, options2.error === true)
   }
-  const marker = (state, value) => emit(state + '  ' + (typeof value === 'string' ? value : stableStringify(value)), state === 'FAIL')
+  const marker = (state, value) => {
+    const text = typeof value === 'string' ? value : stableStringify(value)
+    const line = state + '  ' + text
+    if (track && (state === 'FAIL' || state === 'INCOMPLETE')) {
+      recordTestAnomaly(state, value?.scope ?? value?.id ?? '', value?.reason ?? value?.message ?? text, { detail: value, legacy: line })
+    }
+    emit(line, state === 'FAIL')
+  }
   const summary = (pass, fail, extras = {}) => {
     const parts = ['通过 ' + pass, '失败 ' + fail]
     if (extras.skip !== undefined) parts.push('跳过 ' + extras.skip)
@@ -146,6 +157,30 @@ export function createOutput(options = {}) {
 }
 
 const WORKSPACE_CONTEXT = createPathContext({ workspaceRoot: resolve(getWorkspaceRoot()) })
+
+let diagnosticPath
+let diagnosticSequence = 0
+let diagnosticUnavailable = false
+
+// 与呈现保留量无关。仅父收集器验证过的子脚本批次写入这一旁路。
+export function recordTestAnomaly(state, location, reason, options = {}) {
+  const entry = process.argv[1]
+  const target = process.env.DSH_TEST_DIAGNOSTICS
+  if (diagnosticUnavailable || !target || !entry || process.env.DSH_TEST_RAW_ENTRY !== pathToFileURL(entry).href) return
+  try {
+    if (diagnosticPath === undefined) {
+      if (basename(target) !== 'anomalies.jsonl') throw new Error('异常索引文件名无效')
+      const prepared = prepareOutputFile(target, 'test-anomalies')
+      if (!prepared.exists) throw new Error('当前运行的异常索引不存在')
+      diagnosticPath = prepared.path
+    }
+    const item = { seq: ++diagnosticSequence, state, location, reason, detail: options.detail, legacy: options.legacy }
+    appendFileSync(diagnosticPath, stableStringify(item) + '\n', 'utf8')
+  } catch (error) {
+    diagnosticUnavailable = true
+    console.error('INCOMPLETE  异常索引写入失败：' + (error?.message ?? String(error)))
+  }
+}
 
 function workspaceTarget(value, label) {
   if (typeof value !== 'string' || value.trim() === '') throw new Error('test-output: ' + label + ' must be a non-empty path')
@@ -189,19 +224,22 @@ export function writeRawEvidence(options) {
   prepareOutputDirectory(directory, 'raw evidence directory')
   mkdirSync(directory, { recursive: true })
   prepareOutputDirectory(directory, 'raw evidence directory after mkdir')
-  const entries = [
-    ['stdout', String(options.stdout === undefined ? '' : options.stdout)],
-    ['stderr', String(options.stderr === undefined ? '' : options.stderr)],
-  ]
+  const bytesOf = (value) => Buffer.isBuffer(value) ? value : Buffer.from(String(value === undefined ? '' : value), 'utf8')
+  const entries = [['stdout', bytesOf(options.stdout)], ['stderr', bytesOf(options.stderr)]]
   const files = []
   for (const [channel, content] of entries) {
     const filePath = workspacePathOf(join(directory, baseName + '.' + channel + '.raw.log'), 'raw evidence file')
     const writeTarget = prepareOutputFile(filePath, 'raw evidence file')
-    writeFileSync(writeTarget.path, content, 'utf8')
-    files.push({ channel, ...fileEvidence(filePath) })
+    writeFileSync(writeTarget.path, content, { flag: options.exclusive === true ? 'wx' : 'w' })
+    files.push({ channel, path: filePath, ...byteEvidence(content) })
   }
-  const combined = entries.map((entry) => entry[1]).join('')
-  return { files, ...contentEvidence(combined) }
+  const combined = Buffer.concat(entries.map((entry) => entry[1]))
+  return { files, ...byteEvidence(combined) }
+}
+
+export function byteEvidence(buffer) {
+  const text = buffer.toString('utf8')
+  return { bytes: buffer.length, lines: text === '' ? 0 : text.split(/\r?\n/).length - (text.endsWith('\n') ? 1 : 0), sha256: createHash('sha256').update(buffer).digest('hex') }
 }
 
 export function sha256Text(value) {

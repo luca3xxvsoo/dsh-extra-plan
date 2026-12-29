@@ -9,19 +9,22 @@ import { createRequire } from 'node:module'
 import { isDeepStrictEqual } from 'node:util'
 import { Script } from 'node:vm'
 import { buildAsyncHookSource } from '../_shared/host-deps.mjs'
-import {
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { host: true })
+const {
   SETTING_DEFINITIONS,
   parsePresetYaml,
   resolveSetting,
   findTextLocatorMatches,
   resolveTemplateSettingDefault,
-} from '../../lib/preset-settings.js'
+} = await import('../../lib/preset-settings.js')
 import { DEFAULT_SETTINGS, DEFAULT_EXPLORE_BUDGET, DEFAULT_PLANNER_PROMPT_SUFFIX } from '../../lib/preset-defaults.generated.js'
-import { generateRuntimeDefaults, renderRuntimeDefaults, renderPresetDefinition, renderRoleDefinitions, secondDocumentOf, ROLE_IDS, roleDefinitionFile, ROLE_LAST_ROW_BY_MODE } from '../../scripts/generate-runtime-defaults.mjs'
+const { generateRuntimeDefaults, renderRuntimeDefaults, renderPresetDefinition, renderRoleDefinitions, secondDocumentOf, ROLE_IDS, roleDefinitionFile, ROLE_LAST_ROW_BY_MODE } = await import('../../scripts/generate-runtime-defaults.mjs')
 import { HOST_CORDIS_TOOLS } from '../../lib/assembly-presentation.js'
 import { HOST_ROW_IDS, EXECUTOR_TOOL_NAME_PREFIX, MODE_BY_ROW_ID } from '../../lib/settings-contract.js'
-import { parsePresetDefinition, pluginRows } from '../../lib/preset-sync.js'
-import { YAML_SCHEMA } from '../../lib/preset-yaml.js'
+const { parsePresetDefinition, pluginRows } = await import('../../lib/preset-sync.js')
+const { YAML_SCHEMA } = await import('../../lib/preset-yaml.js')
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const DSH_INSTALL_ROOT = typeof process.env.DSH_INSTALL_ROOT === 'string' && process.env.DSH_INSTALL_ROOT.trim() !== ''

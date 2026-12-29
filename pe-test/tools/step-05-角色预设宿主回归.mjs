@@ -12,6 +12,9 @@ import { createOutput } from '../_shared/test-output.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
 import { createHostPort } from '../../lib/host/port.js'
 import { registerHostDeps } from '../_shared/host-deps.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { host: true })
 
 
 

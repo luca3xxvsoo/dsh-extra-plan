@@ -8,6 +8,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createIsolatedEnv, makeFixtureDir } from '../_shared/workspace-paths.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
 import { registerHostDeps } from '../_shared/host-deps.mjs'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+import { recordTestAnomaly } from '../_shared/test-output.mjs'
+
+enterTestCli(import.meta.url, { host: true })
 
 
 
@@ -41,11 +45,18 @@ let durableEvents = []
 let publicationState
 function check(label, condition, detail = '') {
   if (condition) { pass += 1; console.log('PASS  ' + label) }
-  else { fail += 1; console.log('FAIL  ' + label + (detail === '' ? '' : '：' + detail)) }
+  else {
+    fail += 1
+    const legacy = 'FAIL  ' + label + (detail === '' ? '' : '：' + detail)
+    recordTestAnomaly('FAIL', label, detail, { legacy })
+    console.log(legacy)
+  }
 }
 function incompleteCheck(label, detail) {
   incomplete += 1
-  console.log('INCOMPLETE  ' + label + '：' + detail)
+  const legacy = 'INCOMPLETE  ' + label + '：' + detail
+  recordTestAnomaly('INCOMPLETE', label, detail, { legacy })
+  console.log(legacy)
 }
 function sourceKind(message) {
   return message !== null && typeof message === 'object' && message.source !== null && typeof message.source === 'object' ? message.source.kind : undefined

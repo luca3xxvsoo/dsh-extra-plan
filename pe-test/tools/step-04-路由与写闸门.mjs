@@ -14,6 +14,9 @@ import { createPathContext } from '../../lib/path-policy.js'
 import { profileFacts } from '../../lib/host/paths.js'
 // S4 降耦合：探查预算上限唯一来源（生成值）；上限断言一律由 DEFAULT_EXPLORE_BUDGET 派生，不内嵌固定数值。
 import { DEFAULT_EXPLORE_BUDGET } from '../../lib/preset-defaults.generated.js'
+import { enterTestCli } from '../_shared/test-cli-report.mjs'
+
+enterTestCli(import.meta.url, { host: true })
 
 const output = createOutput({ argv: process.argv.slice(2) })
 const ROUTE_INSTALL_ROOT = process.env.DSH_INSTALL_ROOT
@@ -104,11 +107,11 @@ const shellMutationModule = await routeInit('shell-mutation', () => import(pathT
 import { createSdkTextCache, sdkSchemasFingerprint, sdkTextCacheEntryMatches } from '../../lib/sdk-text-cache.js'
 import { toolSdkSchemasOf } from '../../lib/assembly-presentation.js'
 import { createGateRuntime } from '../../lib/gate-words.js'
-import { createLiveConfig } from '../../lib/live-config.js'
+const { createLiveConfig } = await import('../../lib/live-config.js')
 import { CREATIVE_SKILL_NAMES as CREATIVE_SKILL_NAMES_FOR_TEST } from '../../lib/assembly-presentation.js'
 const routeAssemblyPresentation = await routeInit('assembly-presentation', () => import('../../lib/assembly-presentation.js'), 'FAIL')
-import { SETTING_DEFINITIONS as SETTING_DEFINITIONS_E, SETTING_GROUPS as SETTING_GROUPS_E, SETTINGS_ROW_ID as SETTINGS_ROW_ID_E, SETTINGS_ROW_NAME as SETTINGS_ROW_NAME_E, EXTRA_PLAN_SETTING_DEFINITIONS as EXTRA_PLAN_SETTING_DEFINITIONS_E } from '../../lib/preset-settings.js'
-import { ASSET_DEFINITION_FILE as ASSET_DEFINITION_FILE_E, roleDefinitionOf } from '../../lib/preset-sync.js'
+const { SETTING_DEFINITIONS: SETTING_DEFINITIONS_E, SETTING_GROUPS: SETTING_GROUPS_E, SETTINGS_ROW_ID: SETTINGS_ROW_ID_E, SETTINGS_ROW_NAME: SETTINGS_ROW_NAME_E, EXTRA_PLAN_SETTING_DEFINITIONS: EXTRA_PLAN_SETTING_DEFINITIONS_E } = await import('../../lib/preset-settings.js')
+const { ASSET_DEFINITION_FILE: ASSET_DEFINITION_FILE_E, roleDefinitionOf } = await import('../../lib/preset-sync.js')
 // 说明：不 import lib/settings.js——它顶层 import '@deepseek-ai/schemastery'，解析环境依赖宿主副本
 // （本机 npm 全局 dsh 与 profiles/web 的 profile 内副本都可能提供该依赖）；
 // 故 Config 的 volatile/默认值契约改用源码文本静态核对（机械可核对），不依赖本机 schemastery 版本。
