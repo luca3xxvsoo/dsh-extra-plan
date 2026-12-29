@@ -24,23 +24,23 @@
 ## 怎么跑
 
 **一键体检**（推荐）：
-```
-node pe-test/tools/一键step测试.mjs
-```
-→ 自动跑一键脚本 AUTO 数组中的全部自动判定项（项数以 runner 的 AUTO 数组实际项为准），按实际结果分级为通过/部分执行/未执行/失败，结果保存到 `pe-test/reports/测试报告-<时间>.md`；历史批次数字不作为当前通过数。
-→ 涉及 Host 代码依赖项时，须显式设置本次真实依赖前缀并使用预加载。Windows PowerShell 示例：
+先进入**完整、可写的源码仓库根目录**（含 `index.js` 和 `pe-test`），使用目标 DSH 版本所要求的 Node.js，显式设置本次测试的 `DSH_INSTALL_ROOT`。一键脚本会给子进程加上宿主依赖预加载，不需要在一键命令上另加 `--import`。
+
+Windows（PowerShell）：
 ```powershell
 $env:DSH_INSTALL_ROOT = 'C:\绝对路径\依赖前缀'
-node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs
+node pe-test/tools/一键step测试.mjs
 ```
-POSIX（Bash，路径按实际安装修改）：
+Linux / macOS（Bash，路径按实际安装修改）：
 ```bash
 DSH_INSTALL_ROOT='/绝对路径/依赖前缀' \
-  node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/一键step测试.mjs
+  node pe-test/tools/一键step测试.mjs
 ```
 用实际包含 `node_modules/@deepseek-ai/dsh/package.json` 的绝对目录作为前缀。若是 POSIX 的 npm 全局安装，先运行 `npm root -g` 定位实际 `node_modules`（例如 `/usr/local/lib/node_modules` 的前缀是 `/usr/local/lib`，不是 `npm prefix -g` 的 `/usr/local`）。前缀不是 `…/node_modules/@deepseek-ai/dsh` 应用包根，也不是 `DSH_HOME`，只读解析依赖、不授数据 H。纯 W/只读取证工具直接 `node`；AUTO 不透传真实 Host 选择，实机/provider 项按 HUMAN/NOT-RUN 单列。
+
+→ 缺少 `DSH_INSTALL_ROOT` 或值为空白时，一键入口报错并退出 `1`，不猜安装路径、不启动分项、不生成报告。
+→ 自动跑一键脚本 AUTO 数组中的全部自动判定项（项数以 runner 的 AUTO 数组实际项为准），按实际结果分级为通过/部分执行/未执行/失败，结果保存到 `pe-test/reports/测试报告-<时间>.md`；历史批次数字不作为当前通过数。
 → 判读：中文「未完成」与英文 `INCOMPLETE` 均计入未完成；`NOT-RUN`/`HUMAN`/`SKIP` 正数不计 PASS；一键脚本正常生成报告时，退出码只由 AUTO 失败数决定，不包括人眼项自身状态；exit 0 不等于全量执行。目录不完整或运行器自身异常时，按结构化状态及原始输出判读。「保真断言」（唯一入口 = `step-06-08-v4取证回归.mjs` 的 `checkFidelity`）只验证取证工具对畸形或异常输入如实呈现且不崩，成功只计入 fidelity 独立赛道、不计入通过数，失败仍计入失败并使脚本退出码非零。
-→ 跑之前先确认：**在完整目录（仓库根含 index.js 与 pe-test）下运行**才有完整结果
 → 报告末尾会列出「人眼项/需参数项」——那些需要你自己跑并人工判读，不是自动的；HUMAN 独立报告保留 stdout/stderr 全量原文
 
 **step-06 / step-07 实机会话取证（HUMAN，须显式选会话）**：step-06 可直接指定单会话目录；step-07 显式提供顶层 ID、其直接父目录与同一部署配置快照的 `PLANNER_PROMPT_SUFFIX`（空串也要显式设置）。两者只读日志，直接 `node`；需 Host 代码的预检仍使用上面的依赖前缀与预加载。

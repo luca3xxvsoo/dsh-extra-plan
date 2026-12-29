@@ -648,6 +648,11 @@ function runMain() {
 }
 
 async function main() {
+  if (!process.env.DSH_INSTALL_ROOT?.trim()) {
+    console.error('缺少 DSH_INSTALL_ROOT：请指定包含 node_modules 的 DSH 安装前缀。')
+    process.exitCode = 1
+    return
+  }
   if (!FULL_DIR) {
     reportIncompleteDirectory()
     process.exitCode = 0

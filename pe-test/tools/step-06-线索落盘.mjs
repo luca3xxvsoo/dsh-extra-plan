@@ -17,7 +17,7 @@ import { parseAnchorRange, parseLocation, pathKey } from '../../lib/save-plan-sh
 import { renderPlanMarkdown as renderG3PlanMarkdown, renderChecklistMarkdown as renderG3ChecklistMarkdown } from '../../lib/save-plan-render.js'
 import { createSourceEntryResolver as createG3SourceResolver, anchorLookupPoint as lookupG3Anchor, isProbeEvidenceReport, pathContextOf, verifyPlanSources as verifyG3PlanSources, verifyProbeEvidenceRef } from '../../lib/save-source-verification.js'
 import { parseTaskDocument as parseG3TaskDocument } from '../../lib/save-plan-markdown-parser.js'
-import { dirname, join, relative as pathRelative } from 'node:path'
+import { dirname, join, relative as pathRelative, sep } from 'node:path'
 
 const PLUGIN_PATH = fileURLToPath(new URL('../../index.js', import.meta.url))
 import { registerHostDeps } from '../_shared/host-deps.mjs'
@@ -1763,8 +1763,8 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
     ['百分号变量', '%TEMP%\\g3-ext-var.txt', '拒绝环境变量字面量'],
     ['美元变量', '$HOME/g3-ext-var.txt', '拒绝环境变量字面量'],
     ['URI', 'file:///C:/outside/a.js', '拒绝 URI'],
-    ['盘符相对', 'C:relative\\a.js', '拒绝盘符相对路径'],
-    ['点段绝对路径', g3ExtOutside + '\\..\\outside-dot\\a.js', '拒绝点段路径'],
+    ['盘符相对', 'C:relative\\a.js', process.platform === 'win32' ? '拒绝盘符相对路径' : '拒绝 URI'],
+    ['点段绝对路径', g3ExtOutside + sep + '..' + sep + 'outside-dot' + sep + 'a.js', '拒绝点段路径'],
   ]
   const g3ExtBadPathResults = []
   for (const [label, value, expectedMessage] of g3ExtBadPathCases) {
@@ -1914,7 +1914,7 @@ await assertG3SourceFailure('最近父目录越界', escapePair, 'spec.tasks[0].
   const g3DedupD1Cases = [
     ['环境变量', '%TEMP%/g3-dedup-env.txt', 'spec.tasks[0].files[0].path：拒绝环境变量字面量，请写明实际路径', 'VARIABLE_PATH'],
     ['点段越界', '../g3-dedup-outside.txt', 'spec.tasks[0].files[0].path：拒绝点段路径', 'ROOT_ESCAPE'],
-    ['UNC', '//fixture-server/share/g3-dedup.txt', 'spec.tasks[0].files[0].path：拒绝 UNC/网络路径，必须是工作区相对路径或本机明确绝对路径', 'AMBIGUOUS_ABSOLUTE'],
+    ['UNC', '//fixture-server/share/g3-dedup.txt', 'spec.tasks[0].files[0].path：拒绝 UNC/网络路径，必须是工作区相对路径或本机明确绝对路径', process.platform === 'win32' ? 'AMBIGUOUS_ABSOLUTE' : 'ROOT_ESCAPE'],
     ['控制字符', 'fixtures/g3-dedup-nul' + String.fromCharCode(0) + '.txt', 'spec.tasks[0].files[0].path：拒绝包含控制字符的路径', 'NUL_PATH'],
   ]
   const g3DedupRawCodes = g3DedupD1Cases.map((item) => {

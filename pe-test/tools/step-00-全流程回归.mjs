@@ -8051,10 +8051,11 @@ checkTrue('GWC11 定制 runtime 与出厂 runtime 对同一结构化结果推进
       checkTrue('M10 CLI --compare缺少唯一目标时拒绝且零账本IO零扫描', m8CliMissingTarget.exit === 1 && m8CliMissingTarget.lines.some((line) => line.includes('必须显式提供 --host-root 和一个精确账本路径')) && m8CliMissingTargetIo.read === 0 && m8CliMissingTargetIo.stat === 0 && m8CliMissingTargetIo.write === 0 && m8CliMissingTargetScanIo.read === 0 && m8CliMissingTargetScanIo.readdir === 0 && m8CliRejectedScanMatches(m8CliMissingTargetRejectedTrace.scan, m8CliRejectedExpectedStats.missingTarget) && m8CliSnapshotsStable(m8CliMissingTargetRejectedTrace))
 
       const m8CliUnauthorizedBeforeSnapshot = m8CliSnapshot()
+      const m8CliUnauthorizedLedger = join(dirname(m8CliMaintenanceRoot), parse(m8CliMaintenanceRoot).base + '-m10-unauthorized', 'extra-plan-usage-ledger.jsonl')
       m8InstallScanObserver('rejected')
       const m8CliUnauthorizedIoBefore = m8CliIoCounts()
       const m8CliUnauthorizedScanBefore = m8ScanIoCounts()
-      m8CliUnauthorized = m8CaptureMain(['--compare', '--host-root', m8CliHostRoot, 'C:/dsh-g3-m10-unauthorized/extra-plan-usage-ledger.jsonl'], { fsOps: m8CliFsOps })
+      m8CliUnauthorized = m8CaptureMain(['--compare', '--host-root', m8CliHostRoot, m8CliUnauthorizedLedger], { fsOps: m8CliFsOps })
       const m8CliUnauthorizedIo = m8CliIoDelta(m8CliUnauthorizedIoBefore)
       const m8CliUnauthorizedScanIo = m8ScanIoDelta(m8CliUnauthorizedScanBefore)
       m8RestoreScanObserver()
