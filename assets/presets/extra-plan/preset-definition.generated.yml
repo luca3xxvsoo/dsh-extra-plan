@@ -265,13 +265,6 @@ plugins:
     config:
       - id: compaction-basic
         name: '@deepseek-ai/dsh-compaction-basic'
-        config:
-          thresholdRatio: 0.8
-          headroomTokens: 321536
-          maxTokens: 65536
-          retainTail: true
-          retainRatio: 0.16
-          maxOverflowRetries: 1
 
       - id: command-compact
         name: '@deepseek-ai/dsh-command-compact'

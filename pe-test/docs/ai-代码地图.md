@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-28 22:07:26（脚本自动更新时间戳行）
+> 上次同步：2026-12-29 12:42:16（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -117,7 +117,7 @@
 | lib/host/contract.js | 249 | 插件内部事件与会话 DTO 契约（唯一形状真源）：EVENT/SPEAKER/SESSION_ORIGIN/DESCRIPTOR_MODE 常量、SESSION_HEADER/USAGE/EVENT_FIELDS 键清单与纯校验函数（isSessionHeader/isUsage/isSessionEvent*）；不 import 宿主包、无副作用、不做业务判定，文件内不出现宿主事件标识。 |
 | lib/host/dispatch-notice-bus.js | 49 | 派遣通知总线：主会话与子代理经各自 preset 的 apply 共用同一张「主会话 → 子会话」待通知表；以宿主 agents（缺失退回 loader）服务经 Symbol.for('cordis.original') 解包后的稳定原对象作模块级 WeakMap 键，同一键复用同一 Map，取不到可用键时每次新建（不共享）；只经 rawScopeOf(port) 读真作用域，不写宿主对象属性、不写全局对象、不用符号键，host 外只拿到待通知 Map；不跨进程、不是运行队列。 |
 | lib/host/llm-message.js | 13 | dsh-llm 消息构造的唯一出口：宿主 createUserMessage／createDeveloperMessage 只在本文件引用，host 外不得 import @deepseek-ai/dsh-llm；两个封装原样透传实参、不裁剪不重包，消息对象形状与宿主工厂完全一致。 |
-| lib/host/paths.js | 180 | 宿主路径事实适配器：profile 事实与 hostCapabilities 的唯一实现；宿主服务读取一律经 ./services.js。 |
+| lib/host/paths.js | 174 | 宿主路径事实适配器：profile 事实与 hostCapabilities 的唯一实现；宿主服务读取一律经 ./services.js。 |
 | lib/host/plugin-mount.js | 113 | 插件挂载与宿主 fiber 形状的唯一真源：交出的 handle 一律冻结且只有 dispose，fiber 不进任何签名或返回值；carrier 共享表与引用计数只在模块级、以宿主 loader 服务实例为 key，仅当 plugin 与 loader.builtins.group 是同一构造函数才共享，其余挂载逐次独立释放；disposePlugins 逆序释放、逐错回调后重抛首个错误；bindPresentationPolicy 经 scope-registry 由 port 反查真作用域再用其 fiber 调 settings.configure。 |
 | lib/host/port.js | 110 | 宿主作用域入口：port 是项目自有冻结对象，host 外只持有它，方法集固定十项（get／service／serviceUncaught／serviceOrProperty／on／effect／onDispose／withScoped／promptVariable／rootToken），服务读取一律复用 lib/host/services.js；effect 立即执行 callback 并取其返回值为 disposer，onDispose 注册现成 disposer 且注册时不调用，两者不可互换；withScoped 有 inject 时透传 services、无 inject 时降级为根作用域受限 port 立即执行；另有独立导出 onCommittedStepEnd 复用 port.on，只把已提交 step/end 的对应 Session 同步交给业务回调，不改 port 方法集；port 上不放宿主作用域对象、真 root 或其它宿主句柄字段，root 能力只经 rootToken 交出。 |
 | lib/host/prune-state.js | 18 | 诊断日志清理状态的唯一登记处：状态放模块级 WeakMap、key 是经 scope-registry 由 token 取到的真 root，随 root 生命周期自动回收；不在 root 或作用域上写任何属性、不用符号键，真 root 永不外泄，host 外只持不透明 token 经 pruneStateOf 取同一份状态实例。 |
@@ -450,12 +450,12 @@
 | lib/host/paths.js | documentFact | L19-23 | 把配置文档路径归一为 missing、invalid、valid 三态事实，未标记存在或空值一律按缺失，再走根路径规范化。 |  |
 | lib/host/paths.js | sameRoot | L27-32 | 比较两个绝对根是否指向同一目录，任一侧为 null 即否，Windows 下按小写路径比较。 |  |
 | lib/host/paths.js | pathRootsOverlap | L35-43 | 判定两个路径根是否重叠：去尾分隔符并转小写后任一方向前缀包含即重叠，任一侧为空即否。 |  |
-| lib/host/paths.js | profileFacts | L53-109 | profile 事实的唯一实现：汇总 profile、configEditor、dshHomePath 与 DSH_HOME 环境，产出 hostDataRoot/hostState/profilePatch/documentState/documentPath/documentCapability/installAnchor；判定优先级 invalid 高于 conflict、conflict 高于 editorDocument、editorDocument 高于 profilePatch、最后 missing；editorGate 即 actualEditor 口径。 |  |
+| lib/host/paths.js | profileFacts | L53-103 | profile 事实的唯一实现：汇总 profile、configEditor 与 dshHomePath；H 仅由宿主已解析的 profileContext.home 和 dshHomePath() 决议，产出 hostDataRoot/hostState/profilePatch/documentState/documentPath/documentCapability/installAnchor；判定优先级 invalid 高于 conflict、conflict 高于 editorDocument、editorDocument 高于 profilePatch、最后 missing；editorGate 即 actualEditor 口径。 |  |
 | lib/host/paths.js | has | L55 | profileFacts 内部局部谓词：profile 为对象且自有该键，用于区分字段缺失与显式空值，不抛错。 |  |
-| lib/host/paths.js | hostCapabilitiesOf | L118-137 | 构造基础 Host 能力；安装根与主工作区、有效宿主数据根或最终额外根均不重叠时才登记只读引用能力。 |  |
-| lib/host/paths.js | pathContextFor | L143-163 | 规范化额外根，逐项排除非法及与主工作区、宿主数据根或安装根重叠者，再折叠仍受保留父根覆盖的子根。 |  |
-| lib/host/paths.js | settingsPathContext | L168-175 | lib/settings.js 口径的路径上下文：不注册 workspaceRoot 与 installRoot，editor 参与 editorDocument 判定，空值只看 hostDataRoot 与 capabilities。 |  |
-| lib/host/paths.js | installAnchorOf | L178-180 | 只取 profile 事实里的 installAnchor 单点值。 |  |
+| lib/host/paths.js | hostCapabilitiesOf | L112-131 | 构造基础 Host 能力；安装根与主工作区、有效宿主数据根或最终额外根均不重叠时才登记只读引用能力。 |  |
+| lib/host/paths.js | pathContextFor | L137-157 | 规范化额外根，逐项排除非法及与主工作区、宿主数据根或安装根重叠者，再折叠仍受保留父根覆盖的子根。 |  |
+| lib/host/paths.js | settingsPathContext | L162-169 | lib/settings.js 口径的路径上下文：不注册 workspaceRoot 与 installRoot，editor 参与 editorDocument 判定，空值只看 hostDataRoot 与 capabilities。 |  |
+| lib/host/paths.js | installAnchorOf | L172-174 | 只取 profile 事实里的 installAnchor 单点值。 |  |
 | lib/host/plugin-mount.js | loaderOf | L15-22 | 取作用域的 loader 服务，缺失、空值或读取抛错一律折叠为 undefined。 |  |
 | lib/host/plugin-mount.js | groupOf | L24-28 | 从 loader.builtins 取 group 构造函数，loader 或 builtins 缺失即 undefined。 |  |
 | lib/host/plugin-mount.js | registeredOf | L30-33 | 调用作用域的 plugin 方法挂载插件；作用域没有可调用的 plugin 抛 TypeError，config 为 undefined 时按单参挂载。 |  |

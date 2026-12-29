@@ -630,7 +630,7 @@ try {
   check('step-06 v4 fixture 退出码为 0', step06.status === 0, String(step06.status))
   check('step-06 错误文本恰展示一次', countOf(step06.output, 'TOOL-ERROR') === 1 && countOf(step06.output, 'fixture-error-text') === 1)
   check('step-06 成功 result 不产生 TOOL-ERROR', !step06.output.includes('TOOL-ERROR fixture save ok'))
-  // S06 断言块（合成夹具）：S06-1/2/3 + pwsh 与 retry/error/failed 分支覆盖。
+  // S06 断言块（合成夹具）：S06-1/2/3、PowerShell/Bash 与 retry/error/failed 分支覆盖。
   const s06Workspace = join(sessionsRoot, 's06-workspace')
   // 夹具拒因改为手写常量：S06-2/S06-3 的期望值来源与被测实现（lib/gate-decisions.js）互相独立，
   // 生产侧改词不会再带着期望值一起漂移。实况与手写常量的差异由下方规约锁断言暴露为失败。
@@ -707,6 +707,31 @@ try {
     type: ['tool/result', 'agent/inbox/spliced'],
     data: { message: { id: 'result-' + callId, role: 'tool', source: { kind: 'tool', callId: sourceCallId }, toolCallId: callId, isError, content: [{ type: 'text', text }] } },
   })
+  const s06BashDir = join(s06Workspace, 's06-bash')
+  const longBashCommand = 'printf %s ' + 'x'.repeat(230)
+  const longBashId = 's06-bash-' + 'i'.repeat(125)
+  const longBashError = 'fixture Bash failure ' + 'e'.repeat(270)
+  const compoundBashCall = (callId, args) => ({ type: ['tool/call', 'agent/inbox/spliced'], data: { name: 'bash', callId, arguments: JSON.stringify(args) } })
+  writeSession(s06BashDir, SESSION_LOG_NAME, [
+    session('s06-bash'),
+    call('bash', 's06-bash-ordinary', { command: 'pwd' }),
+    result('s06-bash-ordinary', false, 'fixture Bash success'),
+    compoundBashCall(longBashId, { command: longBashCommand }),
+    s06CompoundResult(longBashId, true, longBashError),
+    compoundBashCall('s06-bash-missing-command', {}),
+    compoundBashCall('s06-bash-nonstring-command', { command: 17 }),
+  ])
+  saveFixtureProof('s06-bash', s06BashDir)
+  const s06Bash = runScript(STEP06, exactSessionArgs(s06BashDir))
+  const bashRows = s06Bash.stdout.split(/\r?\n/).map((line) => line.replace(/^L\d+ /, '')).filter((line) => /^(BASH-CALL|PWSH-CALL|TOOL-ERROR|RESULT-ID) /.test(line))
+  const expectedBashRows = [
+    'BASH-CALL pwd callId=s06-bash-ordinary',
+    'BASH-CALL ' + longBashCommand.slice(0, 220) + '… callId=' + longBashId.slice(0, 120) + '…',
+    'TOOL-ERROR ' + longBashError.slice(0, 260) + '…',
+    'RESULT-ID ' + longBashId.slice(0, 120) + '…',
+  ]
+  check('S06 Bash 普通/复合调用、成功/失败结果和截断按 callId 精确对应，畸形复合命令不输出', s06Bash.status === 0 && !s06Bash.output.includes('INCOMPLETE') && JSON.stringify(bashRows) === JSON.stringify(expectedBashRows), childDiagnostic(s06Bash))
+
   const s06CompoundDir = join(s06Workspace, 's06-compound-results')
   writeSession(s06CompoundDir, SESSION_LOG_NAME, [
     session('s06-compound-results'),

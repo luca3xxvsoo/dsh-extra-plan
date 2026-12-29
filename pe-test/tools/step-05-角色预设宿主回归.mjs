@@ -218,7 +218,9 @@ async function runMode(mode, defaultSandboxMode) {
       { id: 'working-directory', name: '@deepseek-ai/dsh-working-directory', config: { defaultDirectory: modeWorkspace } },
       { id: 'shell', name: '@deepseek-ai/dsh-shell' },
       { id: 'shell-env', name: '@deepseek-ai/dsh-shell-env', config: { dshHome: modeHome } },
-      { id: 'pwsh-local', name: '@deepseek-ai/dsh-pwsh-local' },
+      process.platform === 'win32'
+        ? { id: 'pwsh-local', name: '@deepseek-ai/dsh-pwsh-local' }
+        : { id: 'bash-local', name: '@deepseek-ai/dsh-bash-local' },
       { id: 'jobs', name: '@deepseek-ai/dsh-jobs' },
       { id: 'jobs-local', name: '@deepseek-ai/dsh-jobs-local' },
       { id: 'skills', name: '@deepseek-ai/dsh-skill' },
@@ -561,18 +563,19 @@ async function runMode(mode, defaultSandboxMode) {
     check('组3 ' + scenarioKey + ' 真实主会话在所有child创建后无状态串改或sandbox/mode append', mainSnapshotOk, mainSnapshotDetail)
     output.detail('ROOT_SESSION_STATE=' + JSON.stringify({ scenario: scenarioKey, role: 'root', id: mainSession.header?.id, rootLike: mainIsRootLike, snapshotUnchanged: mainSnapshotUnchanged, modeEventsUnchanged: mainModeEventsUnchanged, initialModeEvents: mainInitialModeEvents, finalModeEvents: mainCurrentModeEvents }))
     const plannerTools = await reachableToolNames(plannerAgent)
+    const hasReadAndShell = (names) => names.includes('read') && (names.includes('pwsh') || names.includes('bash'))
+    const plannerToolLabel = '组5 ' + scenarioKey + ' planner 工具面含 read 及可用 shell（pwsh/bash），不含 write/edit'
+    const plannerFaceDetail = JSON.stringify({ scenarioKey, role: 'planner', mode, sdkObserved: plannerTools.observed, detail: plannerTools.error, names: plannerTools.names, declaredNames: plannerTools.declaredNames, sectionNames: plannerTools.sectionNames, toolArgsMapPresent: plannerTools.toolArgsMapPresent })
     if (plannerTools.observed) {
-      check('组5 ' + scenarioKey + ' planner 工具面不含 write/edit 且含只读 shell pwsh', !plannerTools.names.includes('write') && !plannerTools.names.includes('edit') && plannerTools.names.includes('pwsh'), JSON.stringify({ write: plannerTools.names.includes('write'), edit: plannerTools.names.includes('edit'), pwsh: plannerTools.names.includes('pwsh') }))
+      check(plannerToolLabel, hasReadAndShell(plannerTools.names) && !plannerTools.names.includes('write') && !plannerTools.names.includes('edit'), plannerFaceDetail)
     } else if (mode === 'ptc') {
-      const plannerFaceDetail = JSON.stringify({ scenarioKey, role: 'planner', mode, sdkObserved: false, detail: plannerTools.error, names: plannerTools.names, expected: { write: false, edit: false, pwsh: true }, declaredNames: plannerTools.declaredNames, sectionNames: plannerTools.sectionNames, toolArgsMapPresent: plannerTools.toolArgsMapPresent })
       check('组5 ' + scenarioKey + ' planner PTC F 声明面与顶层恰为 run_code 且不发布 tools:sdk', JSON.stringify([...plannerTools.declaredNames].sort()) === JSON.stringify(['run_code']) && JSON.stringify(namesOf(plannerTools.assembly.tools)) === JSON.stringify(['run_code']) && !plannerTools.sectionNames.includes('tools:sdk') && plannerTools.toolArgsMapPresent === false, plannerFaceDetail)
     } else {
-      incompleteCheck('组5 ' + scenarioKey + ' planner 工具面不含 write/edit 且含只读 shell pwsh', JSON.stringify({ scenarioKey, role: 'planner', mode, sdkObserved: false, detail: plannerTools.error, names: plannerTools.names, expected: { write: false, edit: false, pwsh: true } }))
+      incompleteCheck(plannerToolLabel, plannerFaceDetail)
     }
     // M1（组5）真实收窄口径：宿主 tools.getAll(agent) 是 registry 视图（不含 `when` 判据、scope 自有注册豁免 restrict），
     // 模型可见面必须取「本步 admission」（ToolStep.capture 的 declarations）口径，才与真实会话 F 面 toolNames 同源。
-    // 相位先显式判定：会话未落盘任何 tool/call 事件即 F 相位；F 相位必须恰为 pwsh+read（win32 无 bash），
-    // 不含 web_search/cordis（引导期 allow = bootstrapShellTools ∪ bootstrapCommonTools 与角色无关）与 save_plan（A=1 planner 属锚定角色，F 由 toolNamesFor 按锚定判据隐藏插件工具）。
+    // F 相位在首个 durable tool/call 前；Native 声明只允许 read 与宿主可见 shell。
     const plannerSnapshotEvents = typeof plannerAgent.session.snapshotEvents === 'function' ? plannerAgent.session.snapshotEvents() : []
     const plannerSawToolCall = Array.isArray(plannerSnapshotEvents) && plannerSnapshotEvents.some((event) => event !== null && typeof event === 'object' && (event.type === 'tool/call' || (Array.isArray(event.type) && event.type.includes('tool/call'))))
     const plannerPhase = plannerSawToolCall ? 'L' : 'F'
@@ -581,13 +584,16 @@ async function runMode(mode, defaultSandboxMode) {
     const plannerStep = ToolStep.capture(root.tools, plannerAgent)
     const plannerStepNames = namesOf(plannerStep.declarations)
     const plannerStepSorted = [...plannerStepNames].sort()
-    const PLANNER_F_FORBIDDEN = ['web_search', 'cordis_inspect', 'save_plan', 'bash']
-    // 精确排序集合 ['pwsh','read'] 已蕴含 PLANNER_F_FORBIDDEN 全部不在场；列表仅留给 forbiddenPresent 失败说明。
-    const plannerFLabel = '组5 ' + scenarioKey + ' F 相位 planner 本步可见面恰为 pwsh+read（win32 无 bash）且不含 web_search/cordis/save_plan'
+    const allowedNativeF = new Set(['read', 'pwsh', 'bash'])
+    const isNativeF = (names) => hasReadAndShell(names) && names.every((name) => allowedNativeF.has(name)) && new Set(names).size === names.length
+    const plannerFLabel = '组5 ' + scenarioKey + ' F 相位 planner 仅含 read 及至少一种 shell（pwsh/bash）'
     const ptcPlannerFLabel = '组5 ' + scenarioKey + ' F 相位 planner 仅声明 run_code、sections 恰 extra-plan-bootstrap+tool:read 且无 tools:sdk'
-    const plannerFDetail = JSON.stringify({ phase: plannerPhase, admitted: plannerStepNames, registryFace: plannerTools.names, forbiddenPresent: PLANNER_F_FORBIDDEN.filter((name) => plannerStepNames.includes(name)), sdkObserved: plannerTools.observed, detail: plannerTools.error ?? null, declaredNames: plannerTools.declaredNames, sectionNames: plannerTools.sectionNames, toolArgsMapPresent: plannerTools.toolArgsMapPresent })
+    const plannerFDetail = JSON.stringify({ phase: plannerPhase, admitted: plannerStepNames, registryFace: plannerTools.names, forbiddenPresent: plannerStepNames.filter((name) => !allowedNativeF.has(name)), sdkObserved: plannerTools.observed, detail: plannerTools.error ?? null, declaredNames: plannerTools.declaredNames, sectionNames: plannerTools.sectionNames, toolArgsMapPresent: plannerTools.toolArgsMapPresent })
     if (mode === 'native') {
-      check(plannerFLabel, plannerPhase === 'F' && JSON.stringify(plannerStepSorted) === JSON.stringify(['pwsh', 'read']), plannerFDetail)
+      const accepted = [['pwsh', 'read'], ['read', 'bash'], ['bash', 'read', 'pwsh']]
+      const rejected = [['pwsh'], ['read'], ['read', 'bash', 'write'], ['read', 'pwsh', 'edit'], ['read', 'pwsh', 'web_search'], ['read', 'bash', 'cordis_inspect'], ['read', 'pwsh', 'save_plan']]
+      check('组5 ' + scenarioKey + ' Native F 接受三种 shell 组合，拒绝缺项或额外工具', accepted.every(isNativeF) && rejected.every((names) => !isNativeF(names)))
+      check(plannerFLabel, plannerPhase === 'F' && isNativeF(plannerStepNames), plannerFDetail)
     } else if (mode === 'ptc') {
       check(ptcPlannerFLabel, plannerPhase === 'F' && JSON.stringify(plannerStepSorted) === JSON.stringify(['run_code']) && JSON.stringify(plannerTools.sectionNames) === JSON.stringify(['extra-plan-bootstrap', 'tool:read']) && plannerTools.toolArgsMapPresent === false, plannerFDetail)
     } else {

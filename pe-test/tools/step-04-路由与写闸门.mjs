@@ -11,6 +11,7 @@ import { runInNewContext } from 'node:vm'
 import { readFileSync, writeFileSync, existsSync, readdirSync, rmSync, mkdirSync } from 'node:fs'
 import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
+import { profileFacts } from '../../lib/host/paths.js'
 // S4 降耦合：探查预算上限唯一来源（生成值）；上限断言一律由 DEFAULT_EXPLORE_BUDGET 派生，不内嵌固定数值。
 import { DEFAULT_EXPLORE_BUDGET } from '../../lib/preset-defaults.generated.js'
 
@@ -1203,13 +1204,13 @@ function makeArmAgent(id, toolsStub, withAppend) {
     ['agent/request-finish', false], ['agent/error', false], ['agent/disposed', false], ['system-prompt/assemble', false],
     ['agent/request', false], ['tools/pre-execute', false], ['tools/post-execute', false],
   ]
+  const diagnosticRootServices = (home, homeProvider) => (name) => name === 'profileContext' && home !== undefined ? { home }
+    : name === 'dshHomePath' && homeProvider !== undefined ? () => homeProvider : undefined
   function diagnosticHarness(diagFile, home, homeProvider) {
     const hookOrder = []
     const listeners = {}
     const ctx = {
-      get: (name) => name === 'profileContext' && home !== undefined ? { home }
-        : name === 'dshHomePath' && homeProvider !== undefined ? () => homeProvider : undefined,
-      systemPrompt: { variable: () => () => {} },
+      get: diagnosticRootServices(home, homeProvider),
       effect: (fn) => fn(),
       on(name, fn, options) {
         hookOrder.push([name, options?.prepend === true])
@@ -1287,6 +1288,34 @@ function makeArmAgent(id, toolsStub, withAppend) {
       check('RC-LOG8 ' + label + ' 命中预期路径、行数及去 ts 字段', rows.map(withoutTs), hRequestRows.slice(0, 1).map(withoutTs))
       checkTrue('RC-LOG9 ' + label + ' ISO 时间戳', rows.length === 1 && rows.every(validTs))
     }
+    const rawOnlyRoot = join(ROUTE_FIXTURE.root, 'diagnostics-raw-only')
+    for (const [index, rawHome] of ['relative-host', '~/.dsh', rawOnlyRoot].entries()) {
+      process.env.DSH_HOME = rawHome
+      const basename = 'raw-home-' + index + '.jsonl'
+      const { listeners: hooks } = diagnosticHarness(basename, h)
+      const start = warnings.length
+      await requestAt(hooks, request, () => retry)
+      const target = join(hLogs, basename)
+      checkTrue('RC-LOG8a raw DSH_HOME 变体 ' + index + ' 不改变可信 H 日志落点', existsSync(target) && readRows(target).length === 1 && !existsSync(join(wLogs, basename)) && !existsSync(rawOnlyRoot) && warnings.length === start)
+    }
+    const rawOnlyBasename = 'raw-only.jsonl'
+    const { listeners: rawOnlyHooks } = diagnosticHarness(rawOnlyBasename)
+    await requestAt(rawOnlyHooks, request, () => retry)
+    const rawOnlyFallback = join(wLogs, rawOnlyBasename)
+    checkTrue('RC-LOG8b 只有 raw DSH_HOME 时仍只写 W 裸名备用目录', existsSync(rawOnlyFallback) && readRows(rawOnlyFallback).length === 1 && !existsSync(rawOnlyRoot) && !existsSync(join(hLogs, rawOnlyBasename)))
+    for (const [label, home, provider, state, root] of [
+      ['无可信源', undefined, undefined, 'missing', null],
+      ['仅 profile', h, undefined, 'valid', h],
+      ['仅 provider', undefined, h, 'valid', h],
+      ['可信源一致', h, h, 'valid', h],
+      ['可信源冲突', h, w, 'conflict', null],
+      ['profile 非法', 'relative-host', h, 'invalid', null],
+      ['provider 非法', h, 'relative-host', 'invalid', null],
+    ]) {
+      const facts = profileFacts({ get: diagnosticRootServices(home, provider) })
+      check('RC-LOG9a raw DSH_HOME 不参与状态决议：' + label, [facts.hostState, facts.hostDataRoot], [state, root])
+    }
+    // 保留 raw 绝对异值，同时验证可信冲突/非法的下游错误码。
     for (const [label, configured, home, provider, untouched, reason] of [
       ['H 非法裸名', 'invalid.jsonl', 'relative-host', undefined, join(wLogs, 'invalid.jsonl'), 'resolve-target [HOST_ROOT_INVALID]'],
       ['H 冲突裸名', 'conflict.jsonl', h, w, join(wLogs, 'conflict.jsonl'), 'resolve-target [HOST_ROOT_CONFLICT]'],
@@ -1299,7 +1328,7 @@ function makeArmAgent(id, toolsStub, withAppend) {
       const second = await requestAt(hooks, request, () => retry)
       checkTrue('RC-LOG10 ' + label + ' 无写入且此 apply 只告警一次', first === retry && second === retry && warnings.length - start === 1 &&
         warnings.at(-1).startsWith('extra-plan: request-error diagnostics write failed: ' + reason + ': ') &&
-        (untouched === null ? readdirSync(directoryLeaf).length === 0 : !existsSync(untouched)))
+        (untouched === null ? readdirSync(directoryLeaf).length === 0 : !existsSync(untouched)) && !existsSync(join(hLogs, 'invalid.jsonl')) && !existsSync(join(hLogs, 'conflict.jsonl')) && !existsSync(rawOnlyRoot))
     }
     const badA = diagnosticHarness(undefined, 'relative-host')
     const badB = diagnosticHarness(undefined, 'relative-host')

@@ -1,6 +1,6 @@
 // step-06-真实会话查看.mjs — 只读显式选择的 extra-plan 会话冒烟取证。
 // 用法: node step-06-真实会话查看.mjs <显式会话目录路径> | --session-dir <单会话目录> | --session <ID> --sessions-dir <根>；裸目录名不合法；无选择=NOT-RUN，不扫描会话目录。
-// 输出: 每个会话的 request/header（model/effort/tools 数）、pwsh 调用命令与拒绝、
+// 输出: 每个会话的 request/header（model/effort/tools 数）、PowerShell/Bash 调用命令与拒绝、
 //       subagent_plan/ask 调用与结果摘要、error/retry 相关事件。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -95,17 +95,18 @@ for (const dir of found.dirs) {
       }
       if (hasType('tool/call')) {
         const callIdSuffix = typeof data.callId === 'string' && data.callId.length > 0 ? ' callId=' + trunc(data.callId, 120) : ''
+        const shellLabel = data.name === 'pwsh' ? 'PWSH-CALL' : data.name === 'bash' ? 'BASH-CALL' : null
         if (!isCompound) {
-          if (data.name === 'pwsh') {
+          if (shellLabel !== null) {
             let cmd = ''
             try { cmd = JSON.parse(data.arguments || '{}').command ?? '' } catch { cmd = String(data.arguments) }
-            bounded('L' + lineNo + ' PWSH-CALL ' + trunc(cmd, 220) + callIdSuffix)
+            bounded('L' + lineNo + ' ' + shellLabel + ' ' + trunc(cmd, 220) + callIdSuffix)
           } else if (CALL_TOOL_NAMES.has(data.name)) {
             bounded('L' + lineNo + ' CALL ' + data.name + ' ' + trunc(data.arguments, 220) + callIdSuffix)
           }
         } else {
           const argumentsText = typeof data.arguments === 'string' ? data.arguments : null
-          if (data.name === 'pwsh') {
+          if (shellLabel !== null) {
             let cmd = ''
             if (argumentsText !== null) {
               try {
@@ -113,7 +114,7 @@ for (const dir of found.dirs) {
                 if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.command === 'string' && parsed.command.length > 0) cmd = parsed.command
               } catch {}
             }
-            if (cmd.length > 0) bounded('L' + lineNo + ' PWSH-CALL ' + trunc(cmd, 220) + callIdSuffix)
+            if (cmd.length > 0) bounded('L' + lineNo + ' ' + shellLabel + ' ' + trunc(cmd, 220) + callIdSuffix)
           } else if (CALL_TOOL_NAMES.has(data.name) && argumentsText !== null && argumentsText.length > 0) {
             bounded('L' + lineNo + ' CALL ' + data.name + ' ' + trunc(argumentsText, 220) + callIdSuffix)
           }

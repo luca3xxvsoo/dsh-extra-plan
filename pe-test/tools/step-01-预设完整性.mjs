@@ -233,7 +233,13 @@ const compactionIsolate = compactionGroup?.isolate !== null && typeof compaction
 const planningIsolate = planningGroup?.isolate !== null && typeof planningGroup?.isolate === 'object' && !Array.isArray(planningGroup?.isolate) ? planningGroup.isolate : {}
 const extraPlanIsolate = extraPlanGroup?.isolate !== null && typeof extraPlanGroup?.isolate === 'object' && !Array.isArray(extraPlanGroup?.isolate) ? extraPlanGroup.isolate : {}
 const groupIsolatesAreObjects = [delegationGroup, compactionGroup, planningGroup, extraPlanGroup].every((group) => group?.isolate !== null && typeof group?.isolate === 'object' && !Array.isArray(group?.isolate))
-check('T1 四组 isolate 全部为 true、保留模型选择隔离与 planMode 隔离', groupIsolatesAreObjects && delegationIsolate.subagentModelSelection === true && planningIsolate.planMode === true && compactionIsolate.toolResultPruner === true && Object.values(delegationIsolate).concat(Object.values(compactionIsolate), Object.values(planningIsolate), Object.values(extraPlanIsolate)).every((value) => value === true))
+check('T1 四组 isolate 全部为 true、保留模型选择隔离与 planMode 隔离', groupIsolatesAreObjects && delegationIsolate.subagentModelSelection === true && planningIsolate.planMode === true && compactionIsolate.compaction === true && compactionIsolate.toolResultPruner === true && Object.values(delegationIsolate).concat(Object.values(compactionIsolate), Object.values(planningIsolate), Object.values(extraPlanIsolate)).every((value) => value === true))
+check('T1 压缩三行与 Standard 对齐：Basic 使用宿主默认值、保留手动压缩与裁剪限制',
+  isDeepStrictEqual(compactionGroup?.config, [
+    { id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic' },
+    { id: 'command-compact', name: '@deepseek-ai/dsh-command-compact' },
+    { id: 'tool-result-pruner', name: '@deepseek-ai/dsh-compaction-tool-result-pruner', config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 } },
+  ]))
 check('T1 definition 保留 raw !!js marker 文本与官方技能表达式', definitionText.includes('!!js') && definitionText.includes("createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')") && definitionText.includes("'skills')"))
 check('T1 官方适配器与技能文件未复制进本仓', !existsSync(join(PRESET_DIR, 'skills')) && !existsSync(join(PRESET_DIR, 'agent.cordis.official.yml')))
 // skill-filesystem 作者真源仍需保留 watch:false/bundledSkillDir。

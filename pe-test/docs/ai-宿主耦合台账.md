@@ -71,7 +71,7 @@
 | 项 | 当前值/口径 | 状态 |
 |:--|:--|:--|
 | DSH | `0.4.0-rc.1` | 单版本精确声明 `0.4.0-rc.1`（不放宽到正式版、其它 rc 或更旧版本）：核心插件以[核心插件 package.json](<../../package.json>)中的 `engines.dsh` 与三项 @deepseek-ai peer 为版本真源，`schemastery` peer 为 `~3.21.0` 且不参与 engines/peer 版本值并集 |
-| 核心插件 | `dsh-extra-plan` `1.9.0` | 当前包契约；仓库子目录安装路径不变 |
+| 核心插件 | `dsh-extra-plan` `1.9.1` | 当前包契约；仓库子目录安装路径不变 |
 | 预设载体 | `dsh-extra-plan-settings` 全局管理行 + 内部纯 definition（主 1 + 角色 4） | `dsh.bundle.patch` 只装载一行；只认当前规范 id/name，当前资产 definition 决定非用户内容、当前 settings 行决定用户值；当前行补齐与 gateWords 补齐口径见 [ai-机制设计](ai-机制设计.md)（唯一真源）；两个历史配置 ID 不读取、不一次性迁移、不回退、不判旧 owner、不承诺旧值，真实旧行不编辑、不删除；官方 adapter 由 settings owner 内部按主在前、角色 101..104 在后的顺序尝试挂载 5 个 definition；真实相遇效果仍 HUMAN |
 | 状态判读 | `【已核实】` 表示台账静态/源码核对；`【未核实】`、`HUMAN`、`SKIP` 不得改为通过 | 当前台账纪律 |
 
@@ -79,7 +79,7 @@
 
 - W 有两种用途口径：维护 W 取可信源树布局，不取进程 cwd、插件安装目录或普通文件 `dirname`；部署/会话 W 取运行时 `session.header.cwd`。H 只接受真实 Host ctx 的精确能力（包括 `profileContext.home`、`patchPath`、`installAnchor`、Boot 提供的 `dshHomePath`）或维护测试显式 `--host-root` 与精确目标；`profileContext.cwd` 不能充 W。多目录最小档下，部署/会话 W 的主根仍取运行时 `session.header.cwd`；额外工作区根只来自当前 session 的 session-environment 授权目录，经 `sessionQuery` 宿主接触点 `observeSession(sessionId, { projectionMode: 'all' })` 的观察租约读取 `environment` 投影（先查 `meta.error`，租约在 finally 释放），再从可选服务 `workspaceRegistry` 的 `environments.get(id)` 取 `resources[].path`，只返回纯字符串路径、不返回宿主对象；每次现取、不缓存、不跨会话复用，任一服务缺失、读取失败或无有效环境时降级为空数组。额外根逐根规范化并核对合法性、物理目录与互不包含，剔除与主 W、H 或 `installRoot` 重叠者；相对路径仍固定锚主 W，仅 workspace 用途的绝对路径在 `[workspaceRoot, ...additionalWorkspaceRoots]` 内按最长前缀根匹配，不以 `exists` 跨根试探。宿主服务键共 15 个，以 `lib/host/services.js` 的 `SERVICES`/`SERVICE_KEYS` 为唯一真源；其中 `workspaceRegistry` 是可选服务，只用于读取额外根，缺失或不可用时降级为空数组，不阻断主根路径与保存行为。保存类工具额外根在 `index.js` 的 `additionalWorkspaceRootsForExec` 返回前先经 `pathContextFor(host, cwd, roots)` 同口径剔除与 W/H/installRoot 重叠者，仅回传 `additionalWorkspaceRoots`（null→[]）；`pathContextOf` 合并只做规范化去重、回落分支仅测试兜底。
 - `configEditor` 只授予其对应 profile/精确文档能力，不升格共同父目录；`installAnchor` 是 dsh 应用 `package.json` 文件，用标准解析只读宿主代码。显式 `DSH_INSTALL_ROOT`+host-preload 只作本次只读代码验证，不能代替运行时真实 Host data/adapter 根；`DSH_HOME`/`DSH_PROFILE`/`SESSION_ID` 的存在不授权，普通文件参数不自授权。
-- 普通相对值、CLI 覆盖、工件、fixture、temp、home、cache、capture、report 与测试输出归 W；运行时账本按用途归 H。无盘符/drive-relative、URI、变量/NUL、前缀相似 Other、非法原始根与 native junction 在授权前拒绝；真实路径、最近存在父级与链接不能证明时拒绝。H/W 合法重叠按用途分类而非一概拒绝，Host 只读资源保护真实身份；来源同时存在且冲突时阻塞对应 IO。
+- 普通相对值、CLI 覆盖、工件、fixture、temp、home、cache、capture、report 与测试输出归 W；运行时账本按用途归 H。无盘符/drive-relative、URI、变量/NUL、前缀相似 Other、非法原始根与 native junction 在授权前拒绝；真实路径、最近存在父级与链接不能证明时拒绝。H/W 合法重叠按用途分类而非一概拒绝，Host 只读资源保护真实身份；运行时 H 只由宿主已解析的 `profileContext.home` 与 `dshHomePath()` 决议；可信来源非法或互相冲突时阻塞对应 IO，原始 `DSH_HOME` 不授权也不否决。
 
 ### 当前声明与证据口径
 

@@ -123,7 +123,7 @@ for (const key of settingsEnvKeys) {
   if (value === undefined) delete process.env[key]
   else process.env[key] = value
 }
-// 业务夹具均有明确 profile/document 根；不让宿主环境 DSH_HOME 与该根形成矛盾来源。
+// 固定业务夹具输入：不将外层 DSH_HOME 传给隔离场景；显式 raw 用例单独保存并恢复。
 delete process.env.DSH_HOME
 const descriptorKeys = SETTING_DEFINITIONS.map((definition) => definition.key)
 const configDict = Config !== undefined && Config !== null && Config.dict !== undefined && Config.dict !== null ? Config.dict : {}
@@ -2761,7 +2761,7 @@ for (const error of rootCleanupErrors) output.error(String(error?.stack ?? error
       this.threadId = 9100 + constructionLog.length + 1
       this.listeners = new Map()
       this.postedMessages = []
-      constructionLog.push({ url: String(url), id: data.id, threadId: this.threadId })
+      constructionLog.push({ url: String(url), id: data.id, threadId: this.threadId, hostDataRoot: data.pathContext?.hostDataRoot })
       setImmediate(() => this.emitStubTerminal())
     }
     on(event, listener) {
@@ -2822,22 +2822,30 @@ for (const error of rootCleanupErrors) output.error(String(error?.stack ?? error
   try {
     workerThreads.Worker = CountingWorker
     syncBuiltinESMExports()
-    const opened = await openReadyRun(readyFixture)
+    const savedRawHome = process.env.DSH_HOME
     try {
-      constructedAfterStart = constructionLog.length
-      listenerCountAfterStart = opened.ready.listenerCount()
-      check('G5-R7 appReady启动后Worker构造数为0', constructedAfterStart === 0)
-      check('G5-R7 appReady等待诊断裁剪和账本各一个listener', listenerCountAfterStart === 2)
-      opened.ready.service.commit()
-      constructedAfterCommitStack = constructionLog.length
-      check('G5-R7 commit同一同步栈内Worker构造数仍为0', constructedAfterCommitStack === 0)
-      await nextImmediate()
-      constructedAfterImmediate = constructionLog.length
-      check('G5-R7 commit后一拍setImmediate Worker构造数为1', constructedAfterImmediate === 1)
-      // 再让一拍，等 stub 的 ready/running/result/exit 协议终态收敛，使 dispose 走正常退出而非取消协议。
-      await nextImmediate()
+      process.env.DSH_HOME = '~/.dsh'
+      const opened = await openReadyRun(readyFixture)
+      try {
+        constructedAfterStart = constructionLog.length
+        listenerCountAfterStart = opened.ready.listenerCount()
+        check('G5-R7 appReady启动后Worker构造数为0', constructedAfterStart === 0)
+        check('G5-R7 appReady等待诊断裁剪和账本各一个listener', listenerCountAfterStart === 2)
+        opened.ready.service.commit()
+        constructedAfterCommitStack = constructionLog.length
+        check('G5-R7 commit同一同步栈内Worker构造数仍为0', constructedAfterCommitStack === 0)
+        await nextImmediate()
+        constructedAfterImmediate = constructionLog.length
+        check('G5-R7 commit后一拍setImmediate Worker构造数为1', constructedAfterImmediate === 1)
+        check('G5-R7 Worker 快照只含宿主已解析的夹具数据根', constructionLog[0]?.hostDataRoot === readyFixture.root)
+        // 再让一拍，等 stub 的 ready/running/result/exit 协议终态收敛，使 dispose 走正常退出而非取消协议。
+        await nextImmediate()
+      } finally {
+        await closeReadyRun(opened.run, readyFixture)
+      }
     } finally {
-      await closeReadyRun(opened.run, readyFixture)
+      if (savedRawHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = savedRawHome
     }
     // clearImmediate 路径：commit 已排好待起扫宏任务后同栈 dispose，待起扫任务被清掉，构造数不增。
     const clearImmediateFixture = makeSyncFixture()
