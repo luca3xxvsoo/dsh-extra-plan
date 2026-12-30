@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-30 09:33:21（脚本自动更新时间戳行）
+> 上次同步：2026-12-30 11:05:38（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -124,7 +124,7 @@
 | lib/host/prune-state.js | 18 | 诊断日志清理状态的唯一登记处：状态放模块级 WeakMap、key 是经 scope-registry 由 token 取到的真 root，随 root 生命周期自动回收；不在 root 或作用域上写任何属性、不用符号键，真 root 永不外泄，host 外只持不透明 token 经 pruneStateOf 取同一份状态实例。 |
 | lib/host/schema.js | 67 | 宿主 schemastery 的唯一出口：宿主 z 本体不导出、不返回，业务层只见 F 构造器与 boxed 链式 API；boxed 只暴露 default／required／volatile／step／min／max／unwrap 七项，前六项各返回新 boxed、unwrap 取回宿主真节点；F 的七个构造器全部返回 boxed，objectOf／dictOf 先把 boxed 还原成宿主节点再交 z；fieldOf 承接 settings 描述符到字段的转换，integer 分支保留 step(1) 与 min(1)。 |
 | lib/host/scope-registry.js | 56 | 作用域对象与真 root 的唯一登记处（lib/host 内部使用，host 外不得 import）：三份登记状态都只放模块级 WeakMap（port 到真作用域、真 root 到不透明 token、token 到真 root），不把状态挂到宿主对象或全局对象、不用符号键；token 是唯一的 root 出口且只是冻结的小壳对象，真 root 绝不作返回值交给 host 外；真 root 判定（作用域自带 root 就用它，否则用作用域自身）。 |
-| lib/host/services.js | 125 | 宿主服务访问适配器：15 个服务键的唯一真源与统一 getter，读取异常折叠为 undefined，能力探测只做形状判定，降级分支与告警文案留在调用方。 |
+| lib/host/services.js | 109 | 宿主服务访问适配器：15 个服务键的唯一真源与统一 getter，读取异常折叠为 undefined，能力探测只做形状判定，降级分支与告警文案留在调用方。 |
 | lib/host/session-events.js | 359 | 宿主会话事件行 → contract DTO 的唯一适配器：HOST_EVENT_KINDS 是全仓唯一宿主事件标识清单，各构造器只读 data.* 归一化、认不出的行落 unknown 并保留原下标；不丢弃/去重/排序，不写盘、不派生进程、不做闸门或预算判定。 |
 | lib/host/tool-execution.js | 181 | ToolExecution 形状适配器：八个宿主字段名与 16 键 DTO 的唯一登记点，toolExecutionOf 把执行对象摊成纯数据（含 hasSubFlag 严格 sub===true、parentRef 原值、isSubCall 判据），任何输入都不抛错，闸门判定与 deny 文案全部留在调用方。 |
 | lib/host/tool-subset.js | 98 | 自建工具子集 registry：鸭子类型对齐宿主 AgentToolRegistry（register／get／getAll／set／has／dispose），被 tools.include 收编的源；getAll 无参返回全量、带 scope 只返回该 scope 被 set 过的名，绝不回调宿主或持有作用域对象。 |
@@ -136,7 +136,7 @@
 | lib/model-routing.js | 618 | planner/非 planner 子代理模型路由：顶层纯判定函数 + createModelRouting per-apply 工厂（per-instance WeakMap、惰性 llm/agents getter；单 Provider 目录有截止，取消不缓存；不 import index.js） |
 | lib/path-policy.js | 621 | 核心包双根路径策略入口：H/W 用途判定、变量与链接边界、只读能力与写入预检，供各工具复用 |
 | lib/plan-draft-tool.js | 445 | edit_plan_draft 工具工厂：校验本次 save_plan 返回的成对 .md_mid 路径；只在方案卷的 spec JSON 待修区按 jsonPath + value 改字段，拒绝行级编辑，空 edits 只复验。可保留错误时写回有效编辑；复验通过时可先写回编辑，随后转正并尝试清理草稿；输出 not-saved、saved-with-errors、promoted。error 是完整权威失败说明（可多行），工具名前缀至多一层；error 已含同批明细的校验失败（spec 结构诊断、合同/源核实等 failures、转正失败）diagnostics=[]，仅待修区 JSON 语法错误位置与未探查标记这两类独有明细留在 diagnostics；spec 结构诊断不回显模型提交的原始字符串，只给字段路径与格式/取值要求（未声明键名路径除外）。 |
-| lib/planner-budget.js | 176 | planner 工具计数、消息后缀/预算提示/耗尽文案；**预算提醒消息经宿主 createUserMessage 构造，source 用生产者自有 kind `plugin:dsh-extra-plan`（v4 行准入禁旧包裹 `plugin`，违者会话当场终止）**；默认预算由生成模块提供，FREE_TOOLS 定义在 lib/gate-decisions.js |
+| lib/planner-budget.js | 177 | planner 工具计数、消息后缀/预算提示/耗尽文案；**预算提醒消息经宿主 createUserMessage 构造，source 用生产者自有 kind `plugin:dsh-extra-plan`（v4 行准入禁旧包裹 `plugin`，违者会话当场终止）**；默认预算由生成模块提供，FREE_TOOLS 定义在 lib/gate-decisions.js |
 | lib/preset-defaults.generated.js | 19 | 由 YAML 模板生成的十三键 `DEFAULT_SETTINGS` 与兼容别名 runtime fallback（回退）常量；generated（生成）/do not edit（勿手改） |
 | lib/preset-settings.js | 3 | 13 项设置描述与 YAML 定位；settings 行是权威值，声明行只投影 1 项装载期项（toolPresentationMode，靠 executor 行身份）；capture/投影读取、plugins 行整体重述。 |
 | lib/preset-sync.js | 754 | 严格核对资产，从规范 settings 行合法值与默认值派生内存 definition 并顺序挂载官方 AgentPreset；settled 回调只交付快照；仅在宿主成功应用启用操作后独立通过 ConfigEditor 补写，卸载不等待。 |
@@ -455,12 +455,12 @@
 | lib/host/paths.js | documentFact | L19-23 | 把配置文档路径归一为 missing、invalid、valid 三态事实，未标记存在或空值一律按缺失，再走根路径规范化。 |  |
 | lib/host/paths.js | sameRoot | L27-32 | 比较两个绝对根是否指向同一目录，任一侧为 null 即否，Windows 下按小写路径比较。 |  |
 | lib/host/paths.js | pathRootsOverlap | L35-43 | 判定两个路径根是否重叠：去尾分隔符并转小写后任一方向前缀包含即重叠，任一侧为空即否。 |  |
-| lib/host/paths.js | profileFacts | L53-103 | profile 事实的唯一实现：汇总 profile、configEditor 与 dshHomePath；H 仅由宿主已解析的 profileContext.home 和 dshHomePath() 决议，产出 hostDataRoot/hostState/profilePatch/documentState/documentPath/documentCapability/installAnchor；判定优先级 invalid 高于 conflict、conflict 高于 editorDocument、editorDocument 高于 profilePatch、最后 missing；editorGate 即 actualEditor 口径。 |  |
+| lib/host/paths.js | profileFacts | L53-103 | profile 事实的唯一实现：汇总 profile、configEditor 与 dshHomePath；H 仅由宿主已解析的 profileContext.home 和 dshHomePath() 决议，产出 hostDataRoot/hostState/profilePatch/documentState/documentPath/documentCapability/installAnchor；判定优先级 invalid 高于 conflict、conflict 高于 editorDocument、editorDocument 高于 profilePatch、最后 missing；editorGate 非 true 时使用已解析句柄，等于 true 时只有非空且与传入 editor 同一对象才读取 documentPath。 |  |
 | lib/host/paths.js | has | L55 | profileFacts 内部局部谓词：profile 为对象且自有该键，用于区分字段缺失与显式空值，不抛错。 |  |
 | lib/host/paths.js | hostCapabilitiesOf | L112-131 | 构造基础 Host 能力；安装根与主工作区、有效宿主数据根或最终额外根均不重叠时才登记只读引用能力。 |  |
 | lib/host/paths.js | pathContextFor | L137-157 | 规范化额外根，逐项排除非法及与主工作区、宿主数据根或安装根重叠者，再折叠仍受保留父根覆盖的子根。 |  |
 | lib/host/paths.js | settingsPathContext | L162-169 | lib/settings.js 口径的路径上下文：不注册 workspaceRoot 与 installRoot，editor 参与 editorDocument 判定，空值只看 hostDataRoot 与 capabilities。 |  |
-| lib/host/paths.js | installAnchorOf | L172-174 | 只取 profile 事实里的 installAnchor 单点值。 |  |
+| lib/host/paths.js | installAnchorOf | L172-174 | 按默认选项构造完整 profile 事实，再返回其中的 installAnchor。 |  |
 | lib/host/plugin-mount.js | loaderOf | L15-22 | 取作用域的 loader 服务，缺失、空值或读取抛错一律折叠为 undefined。 |  |
 | lib/host/plugin-mount.js | groupOf | L24-28 | 从 loader.builtins 取 group 构造函数，loader 或 builtins 缺失即 undefined。 |  |
 | lib/host/plugin-mount.js | registeredOf | L30-33 | 调用作用域的 plugin 方法挂载插件；作用域没有可调用的 plugin 抛 TypeError，config 为 undefined 时按单参挂载。 |  |
@@ -513,15 +513,15 @@
 | lib/host/scope-registry.js | rawScopeOf | L33-37 | 按 port 取已登记的真作用域，port 不可用或未登记返回 null。 |  |
 | lib/host/scope-registry.js | rootTokenOf | L39-50 | 由 port 逐级取真 root 并交出冻结的不透明 token：同一 root 复用同一 token，同时登记 token 到 root；作用域或 root 不可用返回 null。 |  |
 | lib/host/scope-registry.js | rootOfToken | L52-56 | 按 token 取回真 root（只供 lib/host 内部使用），token 不可用或未登记返回 null。 |  |
-| lib/host/services.js | serviceGet | L48-54 | 安全读取宿主服务：ctx 缺失、无 get 方法或取值抛错一律返回 undefined，绝不外抛。 |  |
-| lib/host/services.js | serviceGetUncaught | L58-60 | 读取宿主服务但不吞错，仅 ctx 缺失或无 get 方法时返回 undefined，用于需要保留原始抛错的读取点。 |  |
-| lib/host/services.js | serviceGetOrProperty | L64-68 | 从 child 或 agent 句柄取值：有 get 方法就调用，否则读同名属性，不吞错。 |  |
-| lib/host/services.js | probeService | L72-75 | 通用能力探测：present 只判非 undefined 且非 null，value 原样返回，不替调用方合并形状判定。 |  |
-| lib/host/services.js | hasService | L78-81 | 布尔能力探测：服务存在且非 null 即 true，等价 probeService 结果的 present。 |  |
-| lib/host/services.js | configEditorOf | L84-87 | 取 configEditor 句柄，需同时具备 configuration 与 edit 两个函数成员，否则返回 null。 |  |
-| lib/host/services.js | dshHomeProviderOf | L90-93 | 取 dshHomePath 提供者，仅函数形态可用，否则返回 null。 |  |
-| lib/host/services.js | appReadyOf | L97-100 | 取 appReady 句柄，需具备 onReady 函数成员，否则返回 null。 |  |
-| lib/host/services.js | userQuestionsOf | L107-125 | 两级探测：agent 作用域优先、apply 级 ctx 兜底；需具备 ask 函数成员，不可用返回 undefined 供判 NO_PROVIDER。 |  |
+| lib/host/services.js | serviceGet | L32-38 | 安全读取宿主服务：ctx 缺失、无 get 方法或取值抛错一律返回 undefined，绝不外抛。 |  |
+| lib/host/services.js | serviceGetUncaught | L42-44 | 读取宿主服务但不吞错，仅 ctx 缺失或无 get 方法时返回 undefined，用于需要保留原始抛错的读取点。 |  |
+| lib/host/services.js | serviceGetOrProperty | L48-52 | 从 child 或 agent 句柄取值：有 get 方法就调用，否则读同名属性，不吞错。 |  |
+| lib/host/services.js | probeService | L56-59 | 通用能力探测：present 只判非 undefined 且非 null，value 原样返回，不替调用方合并形状判定。 |  |
+| lib/host/services.js | hasService | L62-65 | 布尔能力探测：服务存在且非 null 即 true，等价 probeService 结果的 present。 |  |
+| lib/host/services.js | configEditorOf | L68-71 | 取 configEditor 句柄，需同时具备 configuration 与 edit 两个函数成员，否则返回 null。 |  |
+| lib/host/services.js | dshHomeProviderOf | L74-77 | 取 dshHomePath 提供者，仅函数形态可用，否则返回 null。 |  |
+| lib/host/services.js | appReadyOf | L81-84 | 取 appReady 句柄，需具备 onReady 函数成员，否则返回 null。 |  |
+| lib/host/services.js | userQuestionsOf | L91-109 | 两级探测：agent 作用域优先、apply 级 ctx 兜底；需具备 ask 函数成员，不可用返回 undefined 供判 NO_PROVIDER。 |  |
 | lib/host/session-events.js | isPlainRecord | L28-30 | 本文件内的普通对象判定，不复用契约文件，保持适配器自足。 |  |
 | lib/host/session-events.js | textOf | L32-34 | 字符串归一：非字符串一律取 ''。 |  |
 | lib/host/session-events.js | textOrNull | L36-38 | 可空字符串归一：非字符串一律取 null。 |  |
@@ -768,10 +768,11 @@
 | lib/planner-budget.js | dispatchNoticeMarker | L120-122 | 派发通知去重标记：返回由子会话 id 包成的标记，用于在会话全文里判断该子代理是否已注入通知。 |  |
 | lib/planner-budget.js | dispatchNoticeText | L124-128 | 组装通知文案「角色(id) 提供方:provider 模型:model 推理等级:effort」；role 非非空字符串回落「子代理」，effort 为 null 或空串显示「默认」。 |  |
 | lib/planner-budget.js | dispatchNoticeMessage | L130-132 | 把通知文案包成 source.kind 固定为本插件自有 `plugin:dsh-extra-plan` 的用户消息，复用 lib/host/llm-message.js 的 userMessageOf。 |  |
-| lib/planner-budget.js | dispatchNoticeSent | L135-146 | 派发通知去重：先把事件归一到 DTO，不设锚点扫描全部 USER DTO 的 texts，任一文本含 marker 即返回 true；非数组或无命中返回 false。 |  |
-| lib/planner-budget.js | budgetReminderSent | L155-168 | 判定最近用户锚点之后是否已发过含标记的提醒消息，事件非数组或无该标记返回 false。 |  |
-| lib/planner-budget.js | budgetExhaustedReason | L170-172 | 生成含已用次数、上限及落盘或申请继续探查两个分支的耗尽提示，不判定是否耗尽。 |  |
-| lib/planner-budget.js | budgetExceeded | L174-176 | 预算超限判定：已用严格大于上限才为真，相等不算超限，也不负责计数增删与文案生成。 |  |
+| lib/planner-budget.js | userDtoContainsMarker | L134-141 | 只在单条 USER DTO 的全部 texts 中按顺序查找标记，首个匹配即返回；不决定扫描窗口。 |  |
+| lib/planner-budget.js | dispatchNoticeSent | L144-151 | 派发通知去重：先把事件归一到 DTO，不设锚点扫描全部 USER DTO 的 texts，任一文本含 marker 即返回 true；非数组或无命中返回 false。 |  |
+| lib/planner-budget.js | budgetReminderSent | L160-169 | 判定最近主会话人类或代理锚点之后是否已发过含标记的提醒消息；无锚点从开始扫，事件非数组或无该标记返回 false。 |  |
+| lib/planner-budget.js | budgetExhaustedReason | L171-173 | 生成含已用次数、上限及落盘或申请继续探查两个分支的耗尽提示，不判定是否耗尽。 |  |
+| lib/planner-budget.js | budgetExceeded | L175-177 | 预算超限判定：已用严格大于上限才为真，相等不算超限，也不负责计数增删与文案生成。 |  |
 | lib/preset-sync.js | loadOfficialAgentPreset | L36-38 | 按 installAnchor 加载官方 preset adapter 并按锚点缓存，失败包成带 cause 的错误 |  |
 | lib/preset-sync.js | assetReadTarget | L65-71 | 把预设资产相对路径在只读能力上下文里解析并校验为文件，返回绝对路径，越界或缺失即抛错 |  |
 | lib/preset-sync.js | readAssetBytes | L73-82 | 读取预设资产文件字节，目标缺失时改抛带 label 的中文错误，其它异常原样上抛 |  |
