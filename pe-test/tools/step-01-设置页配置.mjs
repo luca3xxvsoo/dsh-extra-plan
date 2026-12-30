@@ -1711,6 +1711,51 @@ for (const key of ['plannerReasoningEffort', 'otherAgentReasoningEffort']) {
       check(effortKey + ' 保存意图 ' + scenario, ops[modelKey] === 'new-model' && ops[effortKey] === expected && !Object.hasOwn(ops, otherEffort))
       h.unmount()
     }
+    for (const via of ['Escape', 'mouse', 'direct', 'explicit-default', 'explicit-option', 'explicit-typed', 'last-saved', 'empty-baseline']) {
+      const baseline = { ...start }
+      if (via === 'empty-baseline') { baseline[modelKey] = ''; delete baseline[effortKey] }
+      const h = makeClientHarness({ ...readySnapshot, value: baseline }, true, false, false, { modelCatalog: () => remoteOk(catalog(['m', 'child-model', 'new-model', 'another-model'])) })
+      try {
+        showTab(h, 'proSection')
+        const model = () => rowOf(h, modelKey)
+        const effort = () => rowOf(h, effortKey)
+        const focus = observeModelBlur(model, h)
+        const choose = async (row, id) => {
+          await modelTrigger(row()).props.onClick()
+          modelOptions(row()).find(option => option.props.key === id).props.onClick()
+        }
+        await choose(model, 'new-model')
+        check(modelKey + ' 撤销夹具先自动清档 ' + via, valueOf(effort()) === '' && valueOf(rowOf(h, otherEffort)) === start[otherEffort] && h.calls.length === 0)
+        let expected = baseline[effortKey] ?? ''
+        let expectedModel = baseline[modelKey]
+        if (via === 'last-saved') {
+          expected = start[effortKey] === 'low' ? 'high' : 'low'
+          expectedModel = 'new-model'
+          await choose(effort, expected)
+          await h.renderDetail().button.props.onClick()
+          check(modelKey + ' 最近基线确实保存了新的模型与档位', h.calls.length === 1 && isDeepStrictEqual(opValues(h.calls[0]), { [modelKey]: expectedModel, [effortKey]: expected }))
+          await choose(model, 'another-model')
+        } else if (via === 'explicit-default' || via === 'explicit-option') {
+          expected = via === 'explicit-default' ? '' : start[effortKey] === 'low' ? 'high' : 'low'
+          await choose(effort, expected)
+        } else if (via === 'explicit-typed') {
+          expected = 'typed-effort'
+          await inputText(effort(), expected)
+          modelInput(effort()).props.onKeyDown(keyEvent('Enter'))
+        }
+        const before = h.calls.length
+        if (via === 'mouse' || via === 'direct' || via === 'last-saved') changeControl(h, 'exploreBudget', '271')
+        focus.focus()
+        await inputText(model(), 'unconfirmed-third')
+        const click = h.renderDetail().button.props.onClick
+        if (via === 'mouse') focus.mouseDown(focus.saveChild, focus.save)
+        else if (via !== 'direct') modelInput(model()).props.onKeyDown(keyEvent('Escape'))
+        await click()
+        const commits = h.calls.slice(before)
+        const expectedOps = via.startsWith('explicit-') ? [{ [effortKey]: expected }] : via === 'Escape' || via === 'empty-baseline' ? [] : [{ exploreBudget: 271 }]
+        check(modelKey + ' 撤销配对档位与实际提交 ' + via, valueOf(model()) === expectedModel && valueOf(effort()) === expected && valueOf(rowOf(h, otherEffort)) === start[otherEffort] && isDeepStrictEqual(commits.map(opValues), expectedOps) && commits.every(call => call.revision === (via === 'last-saved' ? 43 : 42)))
+      } finally { h.unmount() }
+    }
   }
 }
 {

@@ -342,11 +342,17 @@ function effectiveIncompleteCount(result) {
   return Math.max(statsIncomplete, declared, marker)
 }
 
+// 只认捕获器的原始结构诊断，不以展示时补录的文本异常定案。
+export function hasCapturedAutoFailure(result) {
+  return Array.isArray(result?.diagnostics) && result.diagnostics.some(item => item?.state === 'FAIL')
+}
+
 export function classifyAuto(result) {
   const stats = result.stats
   if (result.timedOut === true) return '失败'
   if (result.error !== undefined) return '未执行'
   if (result.signal || result.status == null) return '失败'
+  if (hasCapturedAutoFailure(result)) return '失败'
   if (stats !== null && stats !== undefined && positiveCount(stats.fail) > 0) return '失败'
   if (effectiveIncompleteCount(result) > 0) return '部分执行'
   if (result.status !== 0) return '失败'
@@ -367,10 +373,11 @@ function markerCountSuffix(result) {
   return parts.length === 0 ? '' : ', ' + parts.join(', ')
 }
 
-export function statsSummary(result) {
-  const suffix = markerCountSuffix(result)
+export function statsSummary(result, autoState) {
+  const capturedFailure = autoState === '失败' && hasCapturedAutoFailure(result)
+  const suffix = markerCountSuffix(result) + (capturedFailure ? '；结构化断言失败' : '')
   if (result.stats !== null && result.stats !== undefined) {
-    return '通过 ' + positiveCount(result.stats.pass) + ', 失败 ' + positiveCount(result.stats.fail) + suffix + (positiveCount(result.stats.incomplete) > 0 ? ', 未完成 ' + positiveCount(result.stats.incomplete) : '')
+    return (capturedFailure ? '原统计：' : '') + '通过 ' + positiveCount(result.stats.pass) + ', 失败 ' + positiveCount(result.stats.fail) + suffix + (positiveCount(result.stats.incomplete) > 0 ? ', 未完成 ' + positiveCount(result.stats.incomplete) : '')
   }
   if (suffix !== '') return (result.status === 0 ? '无统计行' : '失败') + suffix
   return result.status === 0 ? '通过（无统计行）' : '失败'
@@ -523,7 +530,7 @@ function runMain(anomalies) {
   const reportFile = join(batch, '测试报告-' + stamp + '.md')
   const autoRecords = []
   lines.push('## 一、自动判定项')
-  lines.push('| 自动项 | 状态 | 退出码 | 统计 | 诊断/备注 |')
+  lines.push('| 自动项 | 状态 | 子进程退出码 | 统计 | 诊断/备注 |')
   lines.push('|:--|:--|--:|:--|:--|')
   for (const [file, known, extraArgs] of AUTO) {
     const r = runOne(file, extraArgs ?? [modeArg(output.mode)])
@@ -540,7 +547,7 @@ function runMain(anomalies) {
     const index = raw ? '证据=' + evidenceRelative(raw.metadataPath) : ''
     autoRecords.push({ file, state, raw, index, diagnostic })
     lines.push('| ' + escapeCell(file) + ' | ' + state + ' | ' + (r.status ?? 'null') + ' | '
-      + escapeCell(statsSummary(r)) + ' | ' + escapeCell([index, diagnostic].filter(Boolean).join('；') || '—') + ' |')
+      + escapeCell(statsSummary(r, state)) + ' | ' + escapeCell([index, diagnostic].filter(Boolean).join('；') || '—') + ' |')
   }
   lines.push('')
   lines.push('## 二、人眼项（无自动判定，请人工运行判读）')

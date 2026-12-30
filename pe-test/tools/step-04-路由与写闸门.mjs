@@ -3640,6 +3640,119 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   checkTrue('GS16 租约观察与释放次数按 pre-step 次数计数', gs16Holder.observed === 12 && gs16Holder.disposed === 12)
 }
 
+// GS17/18：只在独立测试快照上注入租约失败和复位回放失败。
+{
+  const human = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'new request' }] }
+  const sentinel = 'fixture-reset-read-failed'
+  const fixture = async (id) => {
+    let events = [umE(), ...routeGateE('plan', id)]
+    let fault = '', observed = 0, next = 0, hits = 0, effects = 0
+    let disposed = []
+    const parent = {
+      session: { ...makeRouteSession({ id, cwd: 'C:/work' }, () => events), requestHeader: () => ({ config: { provider: 'parent-provider', model: 'parent-model' } }) },
+      ctx: { get: name => name === 'sessionQuery' ? { observeSession() {
+        const n = ++observed
+        if (n === 2 && fault === 'lease') throw new Error('fixture-notice-lease-unavailable')
+        const current = n !== 2 || fault !== 'reset' ? events : events.map(e => e.type === 'tool/call' ? { ...e, data: { ...e.data, arguments: Object.freeze({ get gate() { hits += 1; throw new Error(sentinel) } }) } } : e)
+        return { events: current, [Symbol.dispose]() { disposed.push(n) } }
+      } } : undefined },
+      options: {}, wake: () => { effects += 1 }, inbox: { send: () => { effects += 1 } },
+    }
+    const hooks = makeHarness({ anchoredBootstrap: false, agents: { get: childId => childId === id ? parent : undefined, list: () => [] } })
+    const childId = id + '-child'
+    const child = { ...childAgent(childId, 'extra-plan-executor', [], { parentSession: id }), options: { provider: 'notice-provider', model: 'notice-model', reasoningEffort: 'high' } }
+    const register = async () => { for (const callback of hooks['agent/created']) await callback({ agent: child, source: 'startup' }) }
+    await register()
+    return { register,
+      persist: message => { events = events.concat({ type: 'user/message', data: message }) },
+      async run(kind, admitted = human) {
+        fault = kind; observed = 0; next = 0; disposed = []; hits = 0
+        events = [...events]
+        const before = parent.session.snapshotEvents()
+        const decision = await runWaterfall(hooks, 'agent/pre-step', { agent: parent }, () => { next += 1; return { kind: 'enter', messages: [admitted] } })
+        return { decision, observed, next, disposed, hits, effects, unchanged: isDeepStrictEqual(parent.session.snapshotEvents(), before) }
+      },
+      expected: '执行者(' + childId + ') 提供方:notice-provider 模型:notice-model 推理等级:high',
+    }
+  }
+  const text = result => result.decision.messages.slice(1).map(message => message?.content?.[0]?.text)
+  const valid = (result, released) => result.decision.kind === 'enter' && result.decision.messages[0] === human && result.next === 1 && result.observed === 3 && isDeepStrictEqual(result.disposed, released) && result.effects === 0 && result.unchanged
+  const lease = await fixture('gs17-lease')
+  const skipped = await lease.run('lease')
+  const recovered = await lease.run('')
+  checkTrue('GS17 第二次租约不可用不注入不消费，恢复无需重登且严格按序', valid(skipped, [1, 3]) && text(skipped).length === 0 && valid(recovered, [1, 2, 3]) && isDeepStrictEqual(text(recovered), [lease.expected, '闸门状态更新：route=none']))
+  if (text(recovered).length === 2) { lease.persist(recovered.decision.messages[1]); await lease.register() }
+  const ordinary = { ...human, source: { kind: 'user-message' } }
+  const replayed = await lease.run('', ordinary)
+  checkTrue('GS17 历史 marker 重登记仍不重复', text(recovered).length === 2 && replayed.decision.messages.length === 1 && replayed.decision.messages[0] === ordinary && replayed.unchanged && replayed.effects === 0)
+  const broken = await fixture('gs18-reset')
+  const warnings = []
+  const warn = console.warn
+  let failure
+  try { console.warn = message => warnings.push(String(message)); failure = await broken.run('reset') } finally { console.warn = warn }
+  const normal = await fixture('gs18-normal')
+  const control = await normal.run('')
+  checkTrue('GS18 复位回放独自抛错仍保留派发且第2租约恰释放一次', valid(failure, [1, 2, 3]) && failure.hits === 1 && warnings.length === 1 && warnings[0].includes(sentinel) && isDeepStrictEqual(text(failure), [broken.expected]) && valid(control, [1, 2, 3]) && isDeepStrictEqual(text(control), [normal.expected, '闸门状态更新：route=none']))
+}
+
+// 实际 session/event 回调：提交后同步释放，不借下一次 pre-step 刷新。
+{
+  const hooks = makeHarness({ anchoredBootstrap: true, creativeMode: true, ptcRuntime: null })
+  const subset = hooks.includedSubsets[0]
+  const watchers = new Map()
+  const set = subset.set.bind(subset)
+  subset.set = (agent, names) => {
+    watchers.get(agent)?.updates.push({ released: watchers.get(agent).calls.released, names: [...names].sort() })
+    return set(agent, names)
+  }
+  const sample = (id, session) => {
+    const recorder = makeArmRecorder([{ name: 'read' }, { name: 'pwsh' }])
+    const agent = makeArmAgent(id, recorder.tools, true)
+    if (session !== undefined) agent.session = session
+    const state = { agent, calls: recorder.calls, updates: [] }
+    watchers.set(agent, state)
+    return state
+  }
+  const register = async ({ agent }) => {
+    await fireAgentCreatedForArm(hooks, agent)
+    await runWaterfall(hooks, 'agent/pre-step', { agent }, () => ({ kind: 'enter', messages: [] }))
+  }
+  const subscriptions = () => hooks['session/event']?.length ?? 0
+  const view = s => subset.getAll(s.agent).map(tool => tool.name).sort()
+  const snapshot = s => [s.calls.released, s.updates.length, view(s)]
+  const emit = (session, type = 'step/end') => hooks['session/event']?.[0]?.(session, { type, data: { turn: 1, step: 1 } })
+  const commit = (session) => {
+    session.append('tool/call', { name: 'read', callId: 'fixture-sync-read', arguments: {} })
+    session.append('step/end', { turn: 1, step: 1 })
+  }
+  const expected = ['edit_plan_draft', 'extra_plan_gate', 'save_plan', 'save_probe']
+  const same = (s, before) => isDeepStrictEqual(snapshot(s), before)
+  const transitioned = (s, [released, sets]) => s.calls.released === released + 1 && s.updates.length === sets + 1 && isDeepStrictEqual(s.updates.at(-1), { released: released + 1, names: expected }) && isDeepStrictEqual(view(s), expected)
+  const a = sample('sync-shared-id'), b = sample('sync-shared-id')
+  const unregistered = makeRouteSession(a.agent.session.header)
+  const eager = subscriptions()
+  await register(a)
+  const first = subscriptions()
+  await register(b)
+  const [beforeA, beforeB] = [snapshot(a), snapshot(b)]
+  checkTrue('SE1 监听按 apply 惰性唯一，两个同 ID 不同对象都处于 F', eager === 0 && first === 1 && subscriptions() === 1 && a.agent.session !== b.agent.session && a.agent.session.header.id === b.agent.session.header.id && beforeA[2].length === 0 && beforeB[2].length === 0 && a.calls.restrict.length === 1 && b.calls.restrict.length === 1)
+  emit(a.agent.session)
+  commit(a.agent.session); commit(unregistered)
+  emit(a.agent.session, 'turn/end'); emit(b.agent.session); emit(unregistered)
+  checkTrue('SE2 无持久工具调用、非 step/end 或未登记 Session 均不刷新', same(a, beforeA) && same(b, beforeB))
+  const events = a.agent.session.snapshotEvents()
+  const returned = emit(a.agent.session)
+  checkTrue('SE3 匹配 Session 同步先释放再刷新且不产生事件', returned === undefined && transitioned(a, beforeA) && same(b, beforeB) && isDeepStrictEqual(a.agent.session.snapshotEvents(), events))
+  emit(a.agent.session); commit(b.agent.session); emit(b.agent.session); emit(b.agent.session)
+  checkTrue('SE4 同 ID 两 Session 分别消费，重复广播各一次', transitioned(a, beforeA) && transitioned(b, beforeB))
+  const old = sample('sync-replace'), fresh = sample('sync-replace', old.agent.session), gone = sample('sync-gone')
+  await register(old); await register(fresh); await register(gone)
+  const [oldBefore, freshBefore, goneBefore] = [snapshot(old), snapshot(fresh), snapshot(gone)]
+  disposedListener(hooks, old.agent); disposedListener(hooks, gone.agent)
+  commit(fresh.agent.session); emit(fresh.agent.session); commit(gone.agent.session); emit(gone.agent.session)
+  checkTrue('SE5 旧 Agent 销毁不删新登记，当前 Agent 销毁后不刷新', same(old, oldBefore) && transitioned(fresh, freshBefore) && same(gone, goneBefore) && subscriptions() === 1)
+}
+
 // P4-3：两个 session 同 rootCallId 各自 cap 内 allow、cap+1 次 deny（cap = DEFAULT_EXPLORE_BUDGET；计数按 session 隔离）
 {
   // 上限由 DEFAULT_EXPLORE_BUDGET 派生；拒句逐字对拍 runCodeDispatchCapText(rid, cap+1, cap)（不再匹配文案片段）。

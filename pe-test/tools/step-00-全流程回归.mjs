@@ -552,6 +552,60 @@ check('RUNNER36 HUMAN信号保留人工判读', runnerModule.classifyForensic(ru
 check('RUNNER37 HUMAN超时与启动错误分流', [runnerModule.classifyForensic({ ...runnerInterrupted, timedOut: true, error: { code: 'ETIMEDOUT' } }), runnerModule.classifyForensic({ ...runnerInterrupted, error: { code: 'ENOENT' } })], ['失败', 'NOT-RUN'])
 check('RUNNER38 顶层普通/结构化NOT-RUN不混为S07-3局部', ['NOT-RUN：根不可用', 'NOT-RUN  取证未启动', 'S07-3 样本 NOT-RUN（原因=无样本）'].map(out => runnerModule.classifyForensic({ status: 0, out })), ['NOT-RUN', 'NOT-RUN', 'HUMAN'])
 check('RUNNER39 主退出只由AUTO失败数决定', [runnerModule.autoExitCode(0), runnerModule.autoExitCode(1)], [0, 1])
+{
+  const { captureTestInvocation, collectTestAnomalies } = await import('../_shared/test-cli-report.mjs')
+  const { spawnSync } = await import('node:child_process')
+  const { openSync, closeSync } = await import('node:fs')
+  const mirror = makeWTemp('runner-sidecar')
+  try {
+    const copy = (rel) => {
+      const dest = join(mirror, rel)
+      mkdirSync(dirname(dest), { recursive: true })
+      copyFileSync(join(HERE, '..', '..', rel), dest)
+    }
+    for (const rel of ['lib/path-policy.js', 'pe-test/_shared/test-cli-report.mjs', 'pe-test/_shared/test-output.mjs', 'pe-test/_shared/workspace-paths.mjs', 'pe-test/tools/一键step测试.mjs']) copy(rel)
+    writeFileSync(join(mirror, 'package.json'), JSON.stringify({ name: 'dsh-extra-plan', type: 'module' }))
+    writeFileSync(join(mirror, 'index.js'), '')
+    writeFileSync(join(mirror, 'cordis.patch.yml'), '')
+    const env = { ...process.env, DSH_HOME: join(mirror, 'home'), HOME: join(mirror, 'home'), USERPROFILE: join(mirror, 'home') }
+    for (const key of ['DSH_TEST_RAW_ENTRY', 'DSH_TEST_DIAGNOSTICS', 'DSH_PROFILE', 'DSH_SESSION_ID', 'SESSION_ID', 'DSH_EXTRA_PLAN_CONFIG_PATH']) delete env[key]
+    const label = 'sidecar-fixture-negative'
+    const entry = join(mirror, 'pe-test', 'tools', 'fixture-autofail.mjs')
+    const source = [
+      "import { enterTestCli } from '../_shared/test-cli-report.mjs'",
+      "import { createOutput, recordTestAnomaly } from '../_shared/test-output.mjs'",
+      "const mode = process.argv[2]",
+      "enterTestCli(import.meta.url, { forensic: mode === 'forensic' })",
+      "if (mode === 'legacy') console.error('FAIL  sidecar-fixture-negative')",
+      "else if (mode === 'sidecar-only') recordTestAnomaly('FAIL', 'sidecar-fixture-negative', 'injected assertion')",
+      "else if (mode !== 'exit7') createOutput().assertion(false, 'sidecar-fixture-negative', 1, 2)",
+      "createOutput().summary(0, 0)",
+      "if (mode === 'exit7') process.exitCode = 7",
+    ].join('\n')
+    writeFileSync(entry, source)
+    for (const mode of ['assertion', 'sidecar-only', 'legacy']) {
+      const captureDir = join(mirror, 'capture-' + mode)
+      mkdirSync(captureDir)
+      const raw = captureTestInvocation({ argv: [entry, mode], captureDir, env, cwd: mirror })
+      const result = { ...raw, ...runnerModule.parseAutoOutput(raw.out) }
+      const state = runnerModule.classifyAuto(result)
+      const expected = mode === 'legacy' ? '通过' : '失败'
+      const anomalies = collectTestAnomalies('fixture-autofail.mjs', result, state)
+      checkTrue('RUNNER40 真实旁路捕获、分类、合并退出与去重 ' + mode, raw.started && raw.status === 0 && result.stats.fail === 0 && raw.diagnostics.length === (mode === 'legacy' ? 0 : 1) && anomalies.length === 1 && anomalies[0].state === 'FAIL' && anomalies[0].location.concat(anomalies[0].reason).includes(label) && state === expected && runnerModule.autoExitCode(Number(state === '失败')) === (mode === 'legacy' ? 0 : 1))
+      if (mode === 'sidecar-only') check('RUNNER41 真实结构失败优先于部分执行且无 stdout/stderr 失败字样', [raw.out.includes(label), runnerModule.classifyAuto({ ...result, incompleteCount: 1 })], [false, '失败'])
+    }
+    for (const [mode, expectedCode, expectedState] of [['assertion', 1, '失败'], ['legacy', 0, '通过'], ['forensic', 0, 'HUMAN'], ['exit7', 7, '失败']]) {
+      const fd = openSync(join(mirror, mode + '.stdout'), 'wx')
+      let result
+      try { result = spawnSync(process.execPath, [entry, mode], { env, cwd: mirror, stdio: ['ignore', fd, fd] }) } finally { closeSync(fd) }
+      const output = readFileSync(join(mirror, mode + '.stdout'), 'utf8')
+      const report = /^完整报告：(.+)$/m.exec(output)?.[1]?.trim()
+      const meta = report ? JSON.parse(readFileSync(join(dirname(report), '运行详情.json'), 'utf8')) : null
+      const rawOut = report ? readFileSync(join(dirname(report), '分项.stdout.raw.log'), 'utf8') : ''
+      checkTrue('RUNNER42 独立包装真实退出、分类及原进程码 ' + mode, result.status === expectedCode && output.startsWith('fixture-autofail.mjs：' + expectedState) && meta?.status === (mode === 'exit7' ? 7 : 0) && meta.raw.files.find(file => file.channel === 'stdout')?.sha256 === sha256Text(rawOut) && (mode !== 'assertion' || meta.anomalies.length === 1))
+    }
+  } finally { rmSync(mirror, { recursive: true, force: true }) }
+}
 
 const scannerKeys = ['collectRunCodeSites', 'hasDynamicRunCodeAccess', 'maskCodeLiteralsAndComments', 'readRunCodeBracketLiteral', 'skipRunCodeTrivia', 'sliceBalancedArgs']
 checkTrue('SC1 run-code-scanner 保留四项并仅增加两项共享助手，facade 复用三项', JSON.stringify(Object.keys(runCodeScanner).sort()) === JSON.stringify(scannerKeys) && scannerKeys.every((name) => typeof runCodeScanner[name] === 'function') && maskCodeLiteralsAndComments === runCodeScanner.maskCodeLiteralsAndComments && sliceBalancedArgs === runCodeScanner.sliceBalancedArgs && staticRunCode.collectRunCodeSites === runCodeScanner.collectRunCodeSites && !Object.hasOwn(staticRunCode, 'readRunCodeBracketLiteral') && !Object.hasOwn(staticRunCode, 'skipRunCodeTrivia'))
