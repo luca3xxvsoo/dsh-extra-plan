@@ -1,7 +1,7 @@
 // extra-plan 预设静态校验：只读工作区模板，不访问生产 DSH_HOME。
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { makeFixtureDir } from '../_shared/workspace-paths.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -1109,19 +1109,35 @@ if (h1ManifestPath === null || h1Entry === null || h1AdapterEntry === null || h1
       'await import(' + JSON.stringify(plannerBudgetUrl) + ');',
     ].join('\n')
     h1Stage = 'H1 子进程显式缺根负例'
-    const negativeChild = spawnSync(process.execPath, ['--input-type=module', '-e', childCode], {
-      cwd: REPO_ROOT,
-      env: { ...process.env, DSH_INSTALL_ROOT: h1EmptyRoot },
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    const negativeChildOk = negativeChild.error === undefined
-      && negativeChild.signal === null
-      && Number.isInteger(negativeChild.status)
-      && negativeChild.status !== 0
-      && typeof negativeChild.stderr === 'string'
-      && negativeChild.stderr.includes('[host-deps] 显式安装根内未找到宿主真包 @deepseek-ai/dsh-llm')
-    check('H1 显式缺根/缺包失败且不回退 profile/全局' + (negativeChildOk ? '' : '，status=' + String(negativeChild.status) + ' signal=' + String(negativeChild.signal) + ' stderr=' + JSON.stringify(negativeChild.stderr) + ' error=' + String(negativeChild.error)), negativeChildOk)
+    // 用工作区文件接收 stderr，不依赖受限 Windows 环境中的管道。
+    const stderrPath = join(h1Fixture, 'negative.stderr.log')
+    const stderrFd = openSync(stderrPath, 'wx')
+    let negativeChild
+    try {
+      negativeChild = spawnSync(process.execPath, ['--input-type=module', '-e', childCode], {
+        cwd: REPO_ROOT,
+        env: { ...process.env, DSH_INSTALL_ROOT: h1EmptyRoot },
+        timeout: 15000,
+        stdio: ['ignore', 'ignore', stderrFd],
+      })
+    } finally {
+      closeSync(stderrFd)
+    }
+    const stderr = readFileSync(stderrPath, 'utf8')
+    const notStarted = negativeChild.error?.code === 'EPERM'
+      && typeof negativeChild.error.syscall === 'string' && negativeChild.error.syscall.startsWith('spawnSync ')
+      && !(negativeChild.pid > 0) && negativeChild.status === null && negativeChild.signal === null && stderr === ''
+    if (notStarted) {
+      skipped += 1
+      console.log('SKIP  ' + JSON.stringify({ scope: 'H1-NEGATIVE-SPAWN', code: 'EPERM', reason: 'spawnSync EPERM，H1 缺包负例子进程未启动' }))
+    } else {
+      const negativeChildOk = negativeChild.error === undefined
+        && negativeChild.signal === null
+        && Number.isInteger(negativeChild.status)
+        && negativeChild.status !== 0
+        && stderr.includes('[host-deps] 显式安装根内未找到宿主真包 @deepseek-ai/dsh-llm')
+      check('H1 显式缺根/缺包失败且不回退 profile/全局' + (negativeChildOk ? '' : '，status=' + String(negativeChild.status) + ' signal=' + String(negativeChild.signal) + ' stderr=' + JSON.stringify(stderr) + ' error=' + String(negativeChild.error)), negativeChildOk)
+    }
 
     h1Stage = 'H1 子进程声明版本正例'
     const positiveChild = spawnSync(process.execPath, ['--input-type=module', '-e', childCode], {

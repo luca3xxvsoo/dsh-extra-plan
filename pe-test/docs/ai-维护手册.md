@@ -33,6 +33,7 @@
 ## MJS 测试输出合同与 HUMAN 取证分层
 
 - 一键和独立分项分别执行、分别留报告。默认公开终端只给状态/计数、每条实际异常的编号、定位与短因，以及一个完整报告绝对路径。普通成功细节不逐条打印；预期 SKIP、HUMAN、NOT-RUN 合并计数但报告保留原因。不设异常条数或总物理行上限。
+  - 预设完整性的 H1 缺包负例仍实际启动，仅在确切 `spawnSync EPERM` 且子进程未启动时自动记一条 SKIP，无需设置变量。独立分项和一键回归在各自默认摘要末尾提示一次，不计异常。见此提示，先记录该项未验收，继续本轮可做的工作，轮末向用户汇报；不为此主动申请沙箱外权限或停等。报告只说明启动被拒，不据此断定具体沙箱规则。
 - `pe-test/_shared/test-cli-report.mjs` 负责公开输出和保真捕获；`test-output.mjs` 保留内部 `compact`/`verbose`/`full` 格式与旧结构化计数，先记录异常再做普通行限量。显示不能改变断言、分类、计数、退出码和运行顺序。AUTO 同时读取原始诊断索引中的结构化 FAIL；普通输出和旧文本补录只展示，不参与这条判定。独立 AUTO 因该索引判失败、子进程原退出 0 时包装退出 1，既有非零原码保留；原统计、原退出码和 raw 保真，取证不使用这条规则。单条短因可缩写，长值、validator 原文、deny reason、stage/cause、清理错误留在 W 报告；不把真实会话正文当成诊断。
 - `step-07-子代理模型与引导取证.mjs` 在原始输出和报告中包含 A42/A43 索引：SESSION_ID、父 `subagent_plan` 关联、父子行号、attempted route、actual provenance、首个 planner 文本块摘要、suffix 等级与 exact match；`--full` 才输出 prompt/event/text 原文。`step-04-工具清单查看.mjs` 内部默认摘要保留精确工具名，但不消费请求 trace；`--messages` 严格模式保留消息 ID/角色/source/行号，INBOX_ONLY 只引用已输出 MESSAGE；仅在该模式提供合法的 `--request-trace <工作区trace>` 时输出 `REQUEST_EXACT`；`step-05-会话解码.mjs` 内部默认保留 plan/mode 行号与计数摘要。
 - `一键step测试.mjs` 主报告只做索引；人眼工具按能力传参：step-04/05/07 追加 `--full`，人眼 step-06 真实会话查看不加 `--full`；`step-06-08-v4取证回归` 使用 W 内隔离夹具作为 AUTO，覆盖 v4 与旧名负例，不接收真实会话。每批报告在 W 的独立目录，完整 stdout/stderr 写入双通道 raw，元数据登记实际命令、状态、bytes、lines、SHA-256 和逐条异常；原文指当前授权运行产生的证据，不是整份源会话的复制；step-07 完整前置为显式 `--session`+`--sessions-dir`（会话在宿主数据根加 `--host-root`，取直接 child 加 `--discover-children`）与显式存在的 `PLANNER_PROMPT_SUFFIX`（空串也算）；独立 step-07 无选择时记 `NOT-RUN`（exit 0），已选择而缺 suffix 时输入错误（exit 1）。一键预检无选择或缺少 step-07 的 suffix 时，相关人眼项记 `NOT-RUN`，子进程未启动（状态为 null）。一键公共参数在初始化失败（如只给 `--session`）时运行器将参数错误写入 stderr 并退出 1，不生成该次人眼 raw；仅报告流程已生成的 raw 由索引引用。`SESSION_ID` 只作报告/输出字段。`pe-test/reports/` 的 raw/Markdown 是临时证据，不纳入源改动；报告中的 HUMAN、SKIP、NOT-RUN、INCOMPLETE 均不计 AUTO PASS。
@@ -124,7 +125,7 @@
 2. 严格按验收顺序运行（纯 W 工具直接 `node`，需要 Host 代码的测试才显式设置依赖前缀与 host-preload）：
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-01-设置迁移.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-01-设置页配置.mjs`
-   - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-01-预设完整性.mjs`
+   - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-01-预设完整性.mjs`（H1 正式验收须两个声明版本逐根实际通过缺包负例与真根正例，可加 `--full` 核对原文；负例 SKIP 或退出 0 不代替 PASS。遇该 SKIP 继续其余检查，轮末说明未验收，由用户另行安排补测，不主动提权。）
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-01-宿主工具挂载对齐.mjs`（只读；三类挂载要求、角色分工与 SKIP/INCOMPLETE/FAIL 见[主预设工具挂载硬性合同](#主预设工具挂载硬性合同)）
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-00-全流程回归.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-00-跨平台写拦截.mjs`

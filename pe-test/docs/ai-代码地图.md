@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-30 08:41:40（脚本自动更新时间戳行）
+> 上次同步：2026-12-30 09:33:21（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -172,7 +172,7 @@
 | pe-test/_shared/plan-text.mjs | 27 | 测试侧：plan/checklist 渲染文本共享实现，step-00-全流程回归.mjs 消费拼装逻辑。 |
 | pe-test/_shared/session-finder.mjs | 245 | 按会话ID或目录扫描定位日志并兼容三代命名 |
 | pe-test/_shared/session-fixture.mjs | 117 | step-06-08-v4取证回归专用夹具：session/request-header/tool-call/tool-result 事件构造、session.v4.jsonl.zstd 落盘、zstd 帧与多帧/可跳过帧构造；11 项导出（canonicalResultMessage 私有未导出） |
-| pe-test/_shared/test-cli-report.mjs | 184 | （待补充） |
+| pe-test/_shared/test-cli-report.mjs | 192 | （待补充） |
 | pe-test/_shared/test-output.mjs | 247 | 统一compact、verbose、full输出合同与raw证据哈希 |
 | pe-test/_shared/v4-tool-result.mjs | 22 | 从 v4 事件提取 tool result（纯解析，无文件定位） |
 | pe-test/_shared/workspace-paths.mjs | 688 | 测试侧工作区路径合同：结构锚定维护根、夹具与隔离环境构造、维护参数解析与目标授权视图。 |
@@ -1353,10 +1353,11 @@
 | pe-test/_shared/test-cli-report.mjs | legacyAnomaly | L78-84 | （待补充） |  |
 | pe-test/_shared/test-cli-report.mjs | collectTestAnomalies | L86-114 | （待补充） |  |
 | pe-test/_shared/test-cli-report.mjs | items | L87 | （待补充） |  |
-| pe-test/_shared/test-cli-report.mjs | formatTestSummary | L116-124 | （待补充） |  |
-| pe-test/_shared/test-cli-report.mjs | writeStream | L126-130 | （待补充） |  |
-| pe-test/_shared/test-cli-report.mjs | combinedState | L132-134 | （待补充） |  |
-| pe-test/_shared/test-cli-report.mjs | enterTestCli | L137-184 | 公开分项报告包装；AUTO 可信原始失败兜底退出，保留子进程事实及取证原口径。 |  |
+| pe-test/_shared/test-cli-report.mjs | h1DeferredNotice | L116-120 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | formatTestSummary | L122-131 | 格式化公开摘要；可在报告路径前追加单条 H1 跳过提示，提示不进入异常计数。 |  |
+| pe-test/_shared/test-cli-report.mjs | writeStream | L133-137 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | combinedState | L139-141 | （待补充） |  |
+| pe-test/_shared/test-cli-report.mjs | enterTestCli | L144-192 | 公开分项报告包装；AUTO 可信原始失败兜底退出，H1 未启动提示仅展示，保留子进程事实及取证原口径。 |  |
 | pe-test/_shared/test-output.mjs | digest | L14-16 | 计算UTF-8文本SHA-256摘要 |  |
 | pe-test/_shared/test-output.mjs | normalize | L18-38 | 递归稳定化值并处理循环引用与特殊类型，以无原型对象保留 __proto__ 等自有键。 |  |
 | pe-test/_shared/test-output.mjs | stableStringify | L40-44 | 按键排序序列化断言值 |  |

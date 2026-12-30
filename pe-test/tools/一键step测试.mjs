@@ -529,11 +529,13 @@ function runMain(anomalies) {
   let autoFail = 0
   const reportFile = join(batch, '测试报告-' + stamp + '.md')
   const autoRecords = []
+  let h1Notice
   lines.push('## 一、自动判定项')
   lines.push('| 自动项 | 状态 | 子进程退出码 | 统计 | 诊断/备注 |')
   lines.push('|:--|:--|--:|:--|:--|')
   for (const [file, known, extraArgs] of AUTO) {
     const r = runOne(file, extraArgs ?? [modeArg(output.mode)])
+    h1Notice ??= reportHelpers.h1DeferredNotice(file, r)
     const state = classifyAuto(r)
     if (state === '通过') autoPass += 1
     else if (state === '部分执行') autoPartial += 1
@@ -564,6 +566,7 @@ function runMain(anomalies) {
   lines.push('- 自动判定项结论：通过 ' + autoPass + ' / 部分执行 ' + autoPartial + ' / 未执行 ' + autoSkip + ' / 失败 ' + autoFail + '，共 ' + AUTO.length + ' 项')
   lines.push('- 说明：部分执行/未执行不计失败；INCOMPLETE 单列为部分执行，不计 AUTO PASS；结构化 SKIP/HUMAN 会分别保留在统计与诊断，真实宿主重启与人工交互仍属 HUMAN')
   if (autoFail > 0) lines.push('- 说明：失败项含「已知预存问题」（见自动判定项表格备注列），其余失败需排查')
+  if (h1Notice) lines.push('- ' + h1Notice)
 
   const humanRecords = []
   // 人眼项独立摘要 + 双通道raw；主报告只建立索引，不嵌入r.out。
@@ -618,7 +621,7 @@ function runMain(anomalies) {
   reportHelpers.writeTestReport(reportFile, lines.join('\n') + '\n')
   const humanNotRun = humanRecords.filter(({ state }) => state === 'NOT-RUN').length
   const summary = '自动判定 ' + AUTO.length + ' 项：通过 ' + autoPass + ' / 部分执行 ' + autoPartial + ' / 未执行 ' + autoSkip + ' / 失败 ' + autoFail + '；会话取证未执行 ' + humanNotRun + '/' + HUMAN.length
-  process.stdout.write(reportHelpers.formatTestSummary(summary, anomalies, reportFile))
+  process.stdout.write(reportHelpers.formatTestSummary(summary, anomalies, reportFile, h1Notice))
   process.exitCode = autoExitCode(autoFail)
 }
 

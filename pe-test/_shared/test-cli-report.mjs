@@ -113,12 +113,19 @@ export function collectTestAnomalies(file, result, state, forensic = false) {
   return items
 }
 
-export function formatTestSummary(summary, anomalies, reportFile) {
+export function h1DeferredNotice(file, result) {
+  if (file === 'step-01-预设完整性.mjs' && result.skipLines?.some(item => item?.scope === 'H1-NEGATIVE-SPAWN' && item?.code === 'EPERM')) {
+    return 'H1 缺包负例 SKIP：spawnSync EPERM，子进程未启动。先记为未验收，继续本轮，轮末向用户汇报；不为此申请沙箱外权限。'
+  }
+}
+
+export function formatTestSummary(summary, anomalies, reportFile, notice) {
   const lines = [summary]
   for (const [index, item] of anomalies.entries()) {
     const location = brief(item.location, 140)
     lines.push('[' + (index + 1) + '] ' + brief(item.state, 20) + ' ' + brief(item.file, 100) + (location ? ' · ' + location : '') + '：' + brief(item.reason, 240))
   }
+  if (notice) lines.push(notice)
   lines.push(reportFile ? '完整报告：' + reportFile : '未生成报告。')
   return lines.join('\n') + '\n'
 }
@@ -144,7 +151,7 @@ export function enterTestCli(url, options = {}) {
     writeStream(2, MISSING_PREFIX + '\n测试未启动；未生成报告。\n')
     process.exit(1)
   }
-  let fixture, result, anomalies = [], reportFile, setupError
+  let fixture, result, anomalies = [], reportFile, setupError, notice
   let capturedAutoFailure = false
   let summary = '测试未启动。'
   try {
@@ -159,13 +166,14 @@ export function enterTestCli(url, options = {}) {
     const state = combinedState(result, options.forensic)
     capturedAutoFailure = !options.forensic && state === '失败' && hasCapturedAutoFailure(result)
     const file = basename(script)
+    if (!options.forensic) notice = h1DeferredNotice(file, result)
     summary = file + '：' + state + (options.forensic && !result.stats ? '' : '；' + statsSummary(result, options.forensic ? undefined : state))
     anomalies = collectTestAnomalies(file, result, state, options.forensic)
     const dir = newReportDirectory(file.replace(/\.mjs$/u, ''))
     const raw = writeRawEvidence({ directory: dir, baseName: '分项', stdout: result.stdout, stderr: result.stderr, exclusive: true })
     const processMeta = { argv, status: result.status, signal: result.signal, error: result.error?.message ?? null, timedOut: result.timedOut, started: result.started, raw, anomalies }
     writeTestReport(join(dir, '运行详情.json'), JSON.stringify(processMeta, null, 2) + '\n')
-    reportFile = writeTestReport(join(dir, '测试报告.md'), ['# ' + summary, '', (options.forensic ? '- 退出码：' : '- 子进程退出码：') + result.status, '- 异常记录：' + anomalies.length, '- [运行详情与完整异常](运行详情.json)', '- [stdout 原文](分项.stdout.raw.log)', '- [stderr 原文](分项.stderr.raw.log)', ''].join('\n'))
+    reportFile = writeTestReport(join(dir, '测试报告.md'), ['# ' + summary, '', (options.forensic ? '- 退出码：' : '- 子进程退出码：') + result.status, '- 异常记录：' + anomalies.length, ...(notice ? ['- ' + notice] : []), '- [运行详情与完整异常](运行详情.json)', '- [stdout 原文](分项.stdout.raw.log)', '- [stderr 原文](分项.stderr.raw.log)', ''].join('\n'))
     if (display !== 'compact') { writeStream(1, result.stdout); writeStream(2, result.stderr) }
   } catch (error) {
     setupError = error
@@ -179,6 +187,6 @@ export function enterTestCli(url, options = {}) {
       }
     }
   }
-  writeStream(1, formatTestSummary(summary, anomalies, reportFile))
+  writeStream(1, formatTestSummary(summary, anomalies, reportFile, notice))
   process.exit(result?.status && result.status !== 0 ? result.status : setupError || result?.signal || result?.error || result?.status == null || capturedAutoFailure ? 1 : 0)
 }
