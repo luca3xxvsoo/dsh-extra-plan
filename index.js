@@ -434,7 +434,7 @@ export function apply(ctx, config) {
   // save_plan/save_probe 的合同、校验、渲染与单次落盘由 lib 工厂提供；此处仅保留注册与生命周期接线。
   const dispatchNotices = dispatchNoticeBusOf(host)
   const runtimeLifecycle = createRuntimeLifecycle({
-    defineSavePlan, defineSaveProbe, defineEditPlanDraft, isSubagentChild, isPlannerChild, toolSchemasOf,
+    isSubagentChild, isPlannerChild, toolSchemasOf,
     dispatchNotices,
     isBootstrapPhase,
     isAnchoredBootstrapPhase: (agent) => isAnchoredContextGate(agent),
@@ -511,12 +511,9 @@ export function apply(ctx, config) {
   // 闸门工具前置状态读取：每次 execute 现场取该 agent 会话的最新事件快照求三字段状态（route/purpose/clarified），供 purpose 分支在弹卡前做路线校验。
   const gateToolFactories = createGateToolFactories({ gateRuntime, ask: askGateUser, getState: (agent) => deriveFlowState(sessionEvents(agent !== undefined && agent !== null ? agent.session : undefined), gateRuntime) })
   // ── 4 个工具：inherited 注册（自建 subset 在插件根 ctx include 一次 + 每 agent 名字集）──────────────
-  // 宿主 register(tool) 只带 1 参：自建 subset 在插件根 ctx include 一次 + 每个 agent 只 set 名字集，
-  // 名字集由 runtimeLifecycle.toolNamesFor 按相位与角色产出。
-  // 硬约束：include 必须落在这里（apply 顶层、插件根 ctx）。宿主把 include 条目记入调用 scope 自己的
-  // includes，而 visible() 对 own 条目不过 admits 过滤——在 agent.ctx 内 include，该 agent 的 restrict
-  // 对自己就失效（这正是旧 restrict 方案压不住这 4 个工具的原因）。
-  // 四个定义只在 apply 期各注册一次，不随 agent 数量重复注册（helper 返回 false 即定义构造失败）。
+  // 仅在 apply 期依次向自建 subset 注册四个定义；每个 agent 只按相位与角色刷新名字集。
+  // include 落在根 scope；宿主 visible() 对本 scope 的 include 条目不做 admits 过滤，
+  // 因此不能在 agent scope 收编，否则该 agent 的 restrict 不生效。
   const registerInheritedToolDefinitions = (subset) => {
     try {
       subset.register(defineSavePlan())
@@ -532,14 +529,13 @@ export function apply(ctx, config) {
   }
   const toolSubset = createToolSubset()
   const toolSubsetDefinitionsReady = registerInheritedToolDefinitions(toolSubset)
-  // include 必须在这一行完成：apply 函数体内（不在任何 agent 回调内）、经 host port 落到插件根 ctx（服务取用一律经 host port：port.get('tools') 即根 ctx 的 tools）、每个 apply 恰一次。
-  const includedToolSubset = toolSubsetDefinitionsReady
-    ? includeRegistry(host, toolSubset)
-    : { ok: false, reason: 'definitions-failed', value: undefined, error: null }
-  if (toolSubsetDefinitionsReady && !includedToolSubset.ok) {
-    // 诊断分支：如实记录失败原因后继续，不阻断 apply（名字集刷新照常执行，宿主侧工具面缺这 4 个工具）。
-    const detail = includedToolSubset.reason === 'threw' && includedToolSubset.error instanceof Error ? includedToolSubset.error.message : includedToolSubset.reason
-    console.warn('extra-plan: tools.include failed (' + detail + ')')
+  if (toolSubsetDefinitionsReady) {
+    // 四个定义就绪后才经 host port 在根 scope 收编一次，失败不阻断名字集刷新。
+    const includedToolSubset = includeRegistry(host, toolSubset)
+    if (!includedToolSubset.ok) {
+      const detail = includedToolSubset.reason === 'threw' && includedToolSubset.error instanceof Error ? includedToolSubset.error.message : includedToolSubset.reason
+      console.warn('extra-plan: tools.include failed (' + detail + ')')
+    }
   }
   // 1) agent/created：子代理基线（角色 + 固定宿主模式）；规划子代理与主会话注册 save_plan/edit_plan_draft
   //    （主会话侧任意路由态放行：受限规划工件，判定在 mainGateReason 兜底）；主会话与探查子代理
@@ -746,11 +742,7 @@ export function apply(ctx, config) {
       appendDiagnostic(host, agent, 'extra-plan-anchored.jsonl', {
         ts: new Date().toISOString(),
         sessionId: typeof agent?.session?.header?.id === 'string' ? agent.session.header.id : '',
-        event,
-        source: sourceText,
-        filter: filter !== undefined ? filter : null,
-        trigger: triggerText,
-        ...(detail !== undefined && detail !== null ? detail : {}),
+        ...snapshot,
       })
     } catch (error) {
     }
@@ -1338,15 +1330,10 @@ export function apply(ctx, config) {
   // 写失败仅一次性告警，监听器绝不放大故障。
   host.on('agent/error', (payload) => recordAgentError(payload, { ctx: host }))
 
-  // 4) 会话销毁：同步状态回收 + 单会话状态回收。必须保持同步回调——agent/disposed 是
-  //    emit/void，宿主调用监听器后只对返回的 Promise 挂 catch、不等待完成。
-  //    本监听器不读事件、不写账本、不持有任何 usage cursor：用量账本由插件启动时扫描会话日志维护
-  //    （唯一实现为 lib/usage-ledger.js）。
-  //    顺序不可换：① 先释放 sdkTextCache；② 保留 pendingProbeClaims 的剩余数量告警语义，再删除
-  //    该 session 的待认领计数（含 runCodeDenyRecords 的 PTC 拒绝记录桶）；③ 最后按
-  //    sessionId 依次回收 lastSessionAnchors、toolJobsNoticesConsumed、
-  //    subCallCounters 与 malformedRetried（MALFORMED 自愈限次账本）。
-  //    重复 disposed 幂等；其它 session 的同名 rootCallId 与计数均不受影响。
+  // 4) 会话销毁：agent/disposed 是 emit/void，宿主不等待监听器，必须同步回收。
+  //    先以 Agent/Session 对象解除引导与诊断登记；sessionId 是字符串时才继续清理。
+  //    先释放 SDK 文本缓存，再在销毁运行时会话记录前报告待认领计数，最后清 MALFORMED 限次记录。
+  //    重复销毁幂等，不影响其他会话；本监听器不读事件、不写用量账本。
   host.on('agent/disposed', (payload) => {
     const agent = payload.agent
     pendingPresetRestrictionArm.delete(agent)
@@ -1360,10 +1347,8 @@ export function apply(ctx, config) {
       console.warn('extra-plan: agent/disposed text cache cleanup failed: ' + (error instanceof Error ? error.message : String(error)))
     }
     const pending = runtimeLifecycle.pendingProbeCount(sessionId)
-    if (Number.isInteger(pending) && pending > 0) {
-      const warning = probeDisposalWarning(pending)
-      if (warning !== null) console.warn(warning)
-    }
+    const warning = probeDisposalWarning(pending)
+    if (warning !== null) console.warn(warning)
     runtimeLifecycle.disposeSession(sessionId)
     malformedRetried.delete(sessionId)
   })
