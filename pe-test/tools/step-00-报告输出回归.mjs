@@ -2,11 +2,28 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import test from 'node:test'
 import { zstdCompressSync } from 'node:zlib'
 import { getWorkspaceRoot, makeFixtureDir } from '../_shared/workspace-paths.mjs'
 import { result as toolResult } from '../_shared/session-fixture.mjs'
-import { collectTestAnomalies } from '../_shared/test-cli-report.mjs'
+import { collectTestAnomalies, enterTestCli } from '../_shared/test-cli-report.mjs'
+import { createOutput } from '../_shared/test-output.mjs'
+
+enterTestCli(import.meta.url)
+
+const output = createOutput()
+let passed = 0
+let failed = 0
+function check(label, body) {
+  try {
+    body()
+    passed++
+    output.assertion(true, label, true, true)
+  } catch (error) {
+    failed++
+    output.assertion(false, label, true, error instanceof Error ? error.message : String(error))
+    console.error(error instanceof Error ? error.stack : error)
+  }
+}
 
 const ROOT = getWorkspaceRoot()
 const RUNNER = '一键step测试.mjs'
@@ -53,8 +70,12 @@ function makeProject(fixture) {
   const tools = join(root, 'pe-test/tools')
   mkdirSync(tools)
   const runner = readFileSync(join(ROOT, 'pe-test/tools', RUNNER), 'utf8')
-  const rewritten = runner.replace(/const AUTO = \[[\s\S]*?\n\]/u, 'const AUTO = [["' + CASE + '", ""]]')
+  const autoBlock = /const AUTO = \[[\s\S]*?\n\]/ug
+  const rows = [...runner.matchAll(autoBlock)]
+  assert.equal(rows.length, 1)
+  const rewritten = runner.replace(autoBlock, 'const AUTO = [["' + CASE + '", ""]\n]')
   assert.notEqual(rewritten, runner)
+  assert.equal(rewritten.includes('step-00-报告输出回归.mjs'), false)
   writeFileSync(join(tools, RUNNER), rewritten)
   writeFileSync(join(tools, CASE), BODY)
   return { root, runner: join(tools, RUNNER), direct: join(tools, CASE), visits: join(fixture.capture, 'visits.txt') }
@@ -85,7 +106,7 @@ function checkBrief(result, expectedSummary) {
   assert.match(readFileSync(meta.raw.files.find((entry) => entry.channel === 'stderr').path, 'utf8'), /-tail-61/u)
 }
 
-test('两种真实 CLI 都列出 61 个异常且各执行一次', () => {
+check('两种真实 CLI 都列出 61 个异常且各执行一次', () => {
   const fixture = makeFixtureDir({ label: 'cli-contract' })
   try {
     const project = makeProject(fixture)
@@ -96,7 +117,7 @@ test('两种真实 CLI 都列出 61 个异常且各执行一次', () => {
   } finally { fixture.cleanup() }
 })
 
-test('前置缺失零写入；报告失败没有伪路径；残缺目录保持未执行', () => {
+check('前置缺失零写入；报告失败没有伪路径；残缺目录保持未执行', () => {
   const fixture = makeFixtureDir({ label: 'cli-boundary' })
   try {
     const p = makeProject(fixture)
@@ -127,7 +148,7 @@ test('前置缺失零写入；报告失败没有伪路径；残缺目录保持�
   } finally { fixture.cleanup() }
 })
 
-test('会话缺省不查数据，且超过旧预算后的异常仍可见', () => {
+check('会话缺省不查数据，且超过旧预算后的异常仍可见', () => {
   const fixture = makeFixtureDir({ label: 'cli-forensic' })
   try {
     const step = join(ROOT, 'pe-test/tools/step-06-真实会话查看.mjs')
@@ -155,7 +176,7 @@ test('会话缺省不查数据，且超过旧预算后的异常仍可见', () =>
   } finally { fixture.cleanup() }
 })
 
-test('消息正文不是异常；进程超时和真实错误要可见', () => {
+check('消息正文不是异常；进程超时和真实错误要可见', () => {
   const result = { status: 0, stderr: Buffer.from('输入错误：真实定位失败\n'), out: 'FAIL  消息正文\nINCOMPLETE  也是正文\n' }
   const entries = collectTestAnomalies('step-07', result, 'HUMAN', true)
   assert.deepEqual(entries.map((item) => item.reason), ['输入错误：真实定位失败'])
@@ -163,3 +184,6 @@ test('消息正文不是异常；进程超时和真实错误要可见', () => {
   assert.equal(abnormal.length, 1)
   assert.match(abnormal[0].reason, /ETIMEDOUT/u)
 })
+
+output.summary(passed, failed)
+process.exitCode = failed === 0 ? 0 : 1

@@ -130,6 +130,7 @@
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-00-全流程回归.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-00-跨平台写拦截.mjs`
    - `node pe-test/tools/step-00-宿主耦合边界围栏.mjs`（纯 W：不带 DSH_INSTALL_ROOT 与 host-preload）
+   - `node pe-test/tools/step-00-报告输出回归.mjs`（纯 W：不带 DSH_INSTALL_ROOT 与 host-preload）
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-04-路由与写闸门.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-04-context-gate宿主回归.mjs`
    - `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node pe-test/tools/step-05-角色预设宿主回归.mjs`（角色预设机械契约：roster/assertProvider/header.agentPreset/工具面/persona 渲染/旧值回落）
@@ -161,6 +162,8 @@
 | 代码地图 | W 内运行 `node pe-test/tools/代码地图生成.mjs` → 人工描述复核 → `node pe-test/tools/代码地图生成.mjs --check`；纯文档改动不生成正式地图，一键测试也内置 `--check` |
 | 宿主升级 | [ai-宿主耦合台账](ai-宿主耦合台账.md) 的当前 checklist（核对清单）；SKIP 不销账，HUMAN 不伪造通过 |
 | 宿主工具行对齐 | `step-01-宿主工具挂载对齐.mjs`；见[主预设工具挂载硬性合同](#主预设工具挂载硬性合同) |
+| 子代理 MCP 隔离 | `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-05-子代理MCP隔离回归.mjs`（双版独立专项，不计入固定矩阵及 AUTO）；核对 Native/PTC 实际模型请求、限制后的调用查找与主会话、无关树对照，不连接真实 MCP |
+| 报告输出与隔离夹具 | `node pe-test/tools/step-00-报告输出回归.mjs`；复核 compact / full、真实错误、完整 raw 与一键接入 |
 | 宿主耦合边界 | `step-00-宿主耦合边界围栏.mjs`（纯 W 直接 node）；改围栏基线必须同改台账 ⑯ 节 |
 | 实机闸门 | [ai-实机闸门测试流程](ai-实机闸门测试流程.md)；保持单文件顺序，不拆表/改编号 |
 

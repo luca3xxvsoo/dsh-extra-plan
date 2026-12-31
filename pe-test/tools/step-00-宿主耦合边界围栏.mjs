@@ -217,10 +217,10 @@ const BASELINE = {
     whitelist: {
       'index.js': [0, 1],
       'lib/settings.js': [0, 1],
-      'lib/client.js': [10, 1],
+      'lib/client.js': [8, 1],
       'lib/client-carrier.js': [0, 1],
     },
-    total: { ctx: 10, inject: 4 },
+    total: { ctx: 8, inject: 4 },
   },
   R4: {
     // 宿主事件字面量：13 项显式清单（带引号精确 token 计数，tool/ptc-dispatch 不吸收 -start）。
@@ -251,6 +251,7 @@ const BASELINE = {
       'system-prompt/assemble',
       'tools/pre-execute',
       'tools/post-execute',
+      'tools/change',
       'model/selection',
       'internal/update',
       'plugin-manager/operation',
@@ -318,7 +319,7 @@ const BASELINE = {
       'lib/host/model-selection.js': ['readMainModelSelection', 'preflightResolvedModelSelection'],
       'lib/host/plugin-mount.js': ['mountPlugin', 'disposePlugins', 'bindPresentationPolicy'],
       'lib/host/agent-preset.js': ['loadAgentPresetAdapter'],
-      'lib/host/agent-identity.js': ['targetAgentPresetOf'],
+      'lib/host/agent-identity.js': ['targetAgentPresetOf', 'mcpAgentLineageFactsOf'],
       'lib/host/prune-state.js': ['pruneStateOf'],
       'lib/host/scope-registry.js': ['registerScope', 'rawScopeOf', 'rootTokenOf', 'rootOfToken'],
       'lib/host/dispatch-notice-bus.js': ['dispatchNoticeBusOf'],
@@ -343,6 +344,7 @@ const BASELINE = {
       'lib/preset-sync.js': ['lib/host/agent-preset.js:loadAgentPresetAdapter', 'lib/host/plugin-mount.js:disposePlugins', 'lib/host/plugin-mount.js:mountPlugin', 'lib/host/services.js:SERVICES'],
       'lib/gate-state-notice.js': ['lib/host/llm-message.js:userMessageOf'],
       'lib/plan-draft-tool.js': ['lib/host/tool-execution.js:toolExecutionOf'],
+      'lib/subagent-mcp-policy.js': ['lib/host/agent-identity.js:mcpAgentLineageFactsOf', 'lib/host/tools.js:restrictTools', 'lib/host/tools.js:restrictableNamesOf', 'lib/host/tools.js:toolDefinitions'],
     },
   },
   R8: {

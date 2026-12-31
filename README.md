@@ -97,6 +97,7 @@ dsh-extra-plan/
 │   ├── sdk-text-cache.js                                     # tools:sdk缓存复用
 │   ├── settings-contract.js                                  # 设置项单一合同：键、默认值、校验与元数据
 │   ├── settings.js                                           # 设置页宿主端
+│   ├── subagent-mcp-policy.js                                # 子代理 MCP 装配隔离：限制继承工具和按需加载入口，随工具变更刷新，并过滤 MCP 提示
 │   ├── shell-mutation.js                                     # 写操作判定：跨平台命令解码与写形态
 │   ├── usage-ledger-background.js                            # usage 账本：调度管理
 │   ├── usage-ledger-protocol.js                              # usage 账本：主线程与后台归档 Worker 共用的内部传输协议
@@ -135,6 +136,7 @@ dsh-extra-plan/
 │       ├── 一键step测试.mjs
 │       ├── step-00-跨平台写拦截.mjs
 │       ├── step-00-全流程回归.mjs
+│       ├── step-00-报告输出回归.mjs
 │       ├── step-00-宿主耦合边界围栏.mjs
 │       ├── step-01-宿主工具挂载对齐.mjs
 │       ├── step-01-设置迁移.mjs
@@ -145,6 +147,7 @@ dsh-extra-plan/
 │       ├── step-04-路由与写闸门.mjs
 │       ├── step-05-会话解码.mjs
 │       ├── step-05-角色预设宿主回归.mjs
+│       ├── step-05-子代理MCP隔离回归.mjs
 │       ├── step-06-08-v4取证回归.mjs
 │       ├── step-06-线索落盘.mjs
 │       ├── step-06-真实会话查看.mjs

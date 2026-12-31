@@ -7,7 +7,7 @@
 
 | 分类 | 具体脚本（按脚本名分类，不按 step 前缀） | 检查什么、什么时候用 |
 |---|---|---|
-| **AUTO 自动回归** | `step-00-宿主耦合边界围栏.mjs`、`step-00-全流程回归.mjs`、`step-06-08-v4取证回归.mjs`、`step-00-跨平台写拦截.mjs`、`step-01-设置迁移.mjs`、`step-01-预设完整性.mjs`、`step-01-设置页配置.mjs`、`step-04-路由与写闸门.mjs`、`step-04-context-gate宿主回归.mjs`、`step-06-线索落盘.mjs`、`step-05-角色预设宿主回归.mjs`、`step-01-宿主工具挂载对齐.mjs`、`代码地图生成.mjs --check` | 插件逻辑、安装/设置、受控宿主边界与取证夹具回归；每次改完插件后由一键体检自动跑并判定，项数以 runner 的 `AUTO` 数组为准。 |
+| **AUTO 自动回归** | `step-00-宿主耦合边界围栏.mjs`、`step-00-全流程回归.mjs`、`step-00-报告输出回归.mjs`、`step-06-08-v4取证回归.mjs`、`step-00-跨平台写拦截.mjs`、`step-01-设置迁移.mjs`、`step-01-预设完整性.mjs`、`step-01-设置页配置.mjs`、`step-04-路由与写闸门.mjs`、`step-04-context-gate宿主回归.mjs`、`step-06-线索落盘.mjs`、`step-05-角色预设宿主回归.mjs`、`step-01-宿主工具挂载对齐.mjs`、`代码地图生成.mjs --check` | 插件逻辑、安装/设置、受控宿主边界、报告输出与取证夹具回归；每次改完插件后由一键体检自动跑并判定，项数以 runner 的 `AUTO` 数组为准。 |
 | **实机日志取证（HUMAN，需显式会话）** | `step-04-工具清单查看.mjs`、`step-05-会话解码.mjs`、`step-06-真实会话查看.mjs`、`step-07-子代理模型与引导取证.mjs` | 试完真实流程后人工判读会话/日志；须显式会话参数，不从 AUTO 自动判定。 |
 | **只读用量统计（需参数）** | `step-99-用量统计.mjs` | 默认只读统计一份精确账本；可选 `--compare` 只读对拍（须显式 `--host-root` 与精确账本）；不提供归档。需要核对用量时单独运行。 |
 
@@ -67,7 +67,7 @@ PLANNER_PROMPT_SUFFIX='' \
 
 | 步骤 | 跑什么 | 全过 = 说明 |
 |---|---|---|
-| 0 全局逻辑回归 | step-00-全流程回归 / step-00-跨平台写拦截 / step-00-宿主耦合边界围栏 | 插件核心逻辑没被改坏，宿主耦合边界未越界 |
+| 0 全局逻辑回归 | step-00-全流程回归 / step-00-报告输出回归 / step-00-跨平台写拦截 / step-00-宿主耦合边界围栏 | 插件核心逻辑没被改坏，宿主耦合边界未越界，报告输出与异常保真 |
 | 1 安装与配置 | step-01-设置迁移 / 预设完整性 / 宿主工具挂载对齐 / 设置页配置 | 当前规范行补齐/缺省新默认、旧历史 ID 不作来源、格式安全、后端权威行/投影回归、唯一设置表单经 `plugins.bundle.config`（key=`dsh-extra-plan`）渲染于本包详情页「设置」页签，不注册独立设置 tab |
 | 2 anchored 引导开关 | 人工对比（无自动工具） | 开=AI 先看再答；关=直接开干；两遍有区别=开关生效 |
 | 4 路由确认与写闸门 | step-04-路由与写闸门 (+ 工具清单查看) | 路由没确认时 AI 不能改文件；reviewer 不能写 |
@@ -81,7 +81,7 @@ PLANNER_PROMPT_SUFFIX='' \
 
 **限制口径**：`PROBE_LIMITS` 与 `exploreBudget=18` 均以源码合同/作者 YAML 为唯一口径；本文不复制全量限制值，避免与历史批次数字漂移。报告中的源改动、删除文件、backup、reports 与 context fixture 分开统计；AUTO/HUMAN/SKIP 以报告字段为准，历史批次数字不作为当前通过数。
 
-**工具包目录说明**：pe-test/_shared/ 是取证脚本共用的解码/定位模块（workspace-paths / session-finder / test-output / zstd-frames / host-deps / host-preload / v4-tool-result / plan-text / session-fixture.mjs）；其中 workspace-paths 是多数脚本共用的坐标地基，host-deps 与 host-preload 是宿主依赖解析边界，均不可删；session-fixture.mjs 是 step-06-08 专用的会话夹具，事件构造与 zstd 帧/会话落盘只服务该步的取证回归。HUMAN 项报告沿用 `测试报告-<时间>.md` 命名，独立运行不覆盖一键体检主报告。
+**工具包目录说明**：pe-test/_shared/ 是取证脚本共用的解码/定位模块（workspace-paths / session-finder / test-output / zstd-frames / host-deps / host-preload / v4-tool-result / plan-text / session-fixture.mjs）；其中 workspace-paths 是多数脚本共用的坐标地基，host-deps 与 host-preload 是宿主依赖解析边界，均不可删；session-fixture.mjs 为 step-06-08 提供事件构造与 zstd 帧/会话夹具，报告输出回归仅复用结果事件构造器。HUMAN 项报告沿用 `测试报告-<时间>.md` 命名，独立运行不覆盖一键体检主报告。
 
 ## 两个注意事项
 

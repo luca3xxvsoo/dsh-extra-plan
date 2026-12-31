@@ -26,6 +26,8 @@
 - save 的受控写入例外仍是可信 Host 的 `atomicCommit`（含既有 `save_plan`/`save_probe` 资格与保存路径，以及同在 save 家族的 `edit_plan_draft`：草稿写回只改 `draft/` 下的 `.md_mid`、走覆盖语义的 `atomicReplace`，校验通过后转正写正式工件、走 `atomicCommit`），该例外只覆盖写入通道：save schema/合同、预算、会话 cwd、路径/链接校验按既有口径执行，不因该例外放宽；Host 代提交不等同模型直接写盘，也不因 workspace mode 新增 save 权限。
 - 正式验收只读核宿主 mode 事件、Session 状态隔离、既有 deny/`next=0`/原 reason 与 save 例外；mock、普通 Node 落盘和 Host 装配分层记录，不能冒充真实 OS/生产证明。未执行的真实 owner、工具隔离、provider/GUI/生产会话标为 `NOT-RUN` 或 `HUMAN`，不把未执行项计为 PASS；纯读 `--check`/viewer 只证明自身范围。
 
+- 新派且属于按需规划委派树的本地子代理，首步捕获工具前独立限制继承的 MCP 工具、按需加载器和三个资源工具，随工具变更同步收窄。Native 与 PTC 从受限作用域取工具；三个独立 MCP 提示段在装配时按名称过滤。收窄无法确认时不发送该子代理请求。不新增执行层闸门，不改变主会话、无关预设树、既有引导工具限制或固定必挂名单；不重写旧会话历史，不承诺隔离旧自身注册或宿主外直连。
+
 ## 二、run_code 组判定与 planner 预算
 
 - `run_code` 是批量调用边界，只拆根级脚本一次，静态普通成员逐个复用直呼闸门；识别到脚本内调用 `run_code` 即拒绝，不展开其参数源码；任一成员拒绝则整条 run_code 拒绝，成员不执行、不落地。参数先走 JSON.parse 快路径，再走无 eval/Function/vm/YAML 的安全 literal 子集（对象/数组、标识符或引号键、单/双引号、布尔/null、有限数字、尾逗号）；变量、spread、computed、getter/setter/方法、调用/成员/模板/正则、重复键和污染键均保留 argsText 交运行时瀑布兜底。静态方括号工具名允许 MCP 合同中的连字符，并按 masked 文本跳过 `]` 后行/块注释；不放开点访问或真正动态表达式。

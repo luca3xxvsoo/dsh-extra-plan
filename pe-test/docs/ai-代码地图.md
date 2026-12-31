@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-31 12:51:42（脚本自动更新时间戳行）
+> 上次同步：2026-12-31 23:17:14（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -23,6 +23,7 @@
 | job_output 适用角色禁止前台等待；planner 非等待仍过通用额度，内容和作业状态交宿主 | lib/gate-decisions.js | jobOutputGateReason、plannerGateReason |
 | job_kill 不受插件路线限制／main send_message 目标解析与方向限制／list_agents 同锚点防轮询／child send_message 硬拒 | index.js、lib/gate-decisions.js | mainGateReason、messageTargetIdOf、finish、childControlGateReason、pollGuardGateReason、recordPollGuardCall |
 | 原始 child 预审／直呼与 run_code 成员控制拒绝（unknown/断链也覆盖） | index.js、lib/agent-session.js、lib/gate-decisions.js | apply、isSubagentChild、childControlGateReason、runCodeGroupDenyReason |
+| 新派子代理 MCP 工具装配／作用域限制刷新／独立提示过滤 | lib/subagent-mcp-policy.js、lib/host/agent-identity.js | mountSubagentMcpPolicy、mcpAgentLineageFactsOf |
 | 命令文本提取／写操作判定／只读角色 shell 拒绝文案／触发依据（write/拦截） | lib/shell-mutation.js、lib/gate-decisions.js、index.js、lib/run-code-static.js | commandTextOf、pwshCommandOf、bashCommandOf、mutationTextEvidence、pwshMutationEvidence、bashMutationEvidence、pwshMutationMatches、bashMutationMatches、withShellEvidence、shellMutationReason、runCodeTextOf、codeMutationHints |
 | 锚定引导／F-L 首轮极简／bootstrap／HN-HB-HP／F 段 tool:read 手写文案（bootstrapReadHint）／首工具 durable 提交后的 step-end 同步交接下一步工具面（仍按真实快照判 F/L，只刷注册视图、不追加 SDK 或消息）／三路工具面裁剪诊断与即时失败 | index.js、lib/host/port.js、lib/assembly-presentation.js | subscribeAnchoredStepEnd、onCommittedStepEnd、isAnchoredContextGate、isBootstrapPhase、projectAssemblyForPresentation、anchoredDiagStateOf、toolRestrictionDiag、restrictionsSnapshotOf、armToolRestriction、releaseToolRestriction |
 | 空白主会话预设原地切换／切走仅撤本插件自己的三个工具限制／当前预设在首轮快照前恢复（agent-preset/selected 与 agent/status） | index.js | apply、armPresetToolRestrictions、releaseToolRestriction |
@@ -111,7 +112,7 @@
 | lib/gate-decisions.js | 799 | 闸门状态推导（唯一推进源是 extra_plan_gate 事件）与角色分流判定纯函数集；含会话事件入参归一化 eventDtosOf/isSessionEventDtoSequence |
 | lib/gate-state-notice.js | 20 | 闸门状态重置提醒纯函数模块：只消费 contract 事件 DTO，经 lib/gate-decisions.js 的 deriveFlowStateResetChange 取上一窗口末态复位为初始态的实际差量，有实际变化才转成一条 user 消息文本（固定前缀「闸门状态更新：」，只列实际变化字段的最终值并按 route、purpose、clarified 顺序合并，无变化返回空数组）；消息经 lib/host/llm-message.js 的 userMessageOf 构造，source.kind 固定 plugin:dsh-extra-plan；不持有宿主事件标识与 apply 状态。 |
 | lib/gate-words.js | 108 | 闸门关键词共享契约（唯一值源是 YAML 的 config.gateWords）：字段规格 GATE_WORD_FIELDS/GATE_WORDS_GROUP_DEFINITION（6 键整组）+ 整组严格校验 validateGateWords（错误一律以 extra-plan: config.gateWords 开头）+ 运行时词表 createGateRuntime（显式入参严格校验，无默认词表）；纯模块：不含任何出厂词值、不读文件与环境变量，被 index.js（运行时）与 lib/preset-sync.js（装载期回落与启用后补写）共享；本函数只判定单次入参，持久值缺失/非法的回落补齐在 preset-sync |
-| lib/host/agent-identity.js | 76 | 目标会话 AgentPreset 身份读取适配器（本项目读「某目标 Session 属哪个预设」的唯一入口）：驻留目标同步读 agent.session.header.agentPreset，未驻留走 sessionQuery.observeSession 冷读 observation.header.agentPreset 并在 finally 释放租约；只交出预设名或 null，判定归调用方，缺服务/观察抛错/无观察能力一律折叠 null |
+| lib/host/agent-identity.js | 117 | 目标会话 AgentPreset 身份读取适配器（本项目读「某目标 Session 属哪个预设」的唯一入口）：驻留目标同步读 agent.session.header.agentPreset，未驻留走 sessionQuery.observeSession 冷读 observation.header.agentPreset 并在 finally 释放租约；只交出预设名或 null，判定归调用方，缺服务/观察抛错/无观察能力一律折叠 null |
 | lib/host/agent-preset.js | 52 | 官方 AgentPreset adapter 动态加载的唯一出口：createRequire 与 @deepseek-ai/dsh-agent-preset 只在本文件出现，交出的是冻结的 {id, adapter} 描述对象、宿主模块本体不作外露；installAnchor 必须指向 @deepseek-ai/dsh 应用的 package.json，校验与加载失败一律带 cause 抛错，同一锚点只加载一次且失败不缓存。 |
 | lib/host/assembly.js | 159 | 装配适配器：读取 PromptAssembly 形状并回填投影，通过安装锚点取得官方 SDK renderer 和沙箱标准字段；模型可见裁剪留在呈现层。 |
 | lib/host/contract.js | 249 | 插件内部事件与会话 DTO 契约（唯一形状真源）：EVENT/SPEAKER/SESSION_ORIGIN/DESCRIPTOR_MODE 常量、SESSION_HEADER/USAGE/EVENT_FIELDS 键清单与纯校验函数（isSessionHeader/isUsage/isSessionEvent*）；不 import 宿主包、无副作用、不做业务判定，文件内不出现宿主事件标识。 |
@@ -124,7 +125,7 @@
 | lib/host/prune-state.js | 18 | 诊断日志清理状态的唯一登记处：状态放模块级 WeakMap、key 是经 scope-registry 由 token 取到的真 root，随 root 生命周期自动回收；不在 root 或作用域上写任何属性、不用符号键，真 root 永不外泄，host 外只持不透明 token 经 pruneStateOf 取同一份状态实例。 |
 | lib/host/schema.js | 67 | 宿主 schemastery 的唯一出口：宿主 z 本体不导出、不返回，业务层只见 F 构造器与 boxed 链式 API；boxed 只暴露 default／required／volatile／step／min／max／unwrap 七项，前六项各返回新 boxed、unwrap 取回宿主真节点；F 的七个构造器全部返回 boxed，objectOf／dictOf 先把 boxed 还原成宿主节点再交 z；fieldOf 承接 settings 描述符到字段的转换，integer 分支保留 step(1) 与 min(1)。 |
 | lib/host/scope-registry.js | 56 | 作用域对象与真 root 的唯一登记处（lib/host 内部使用，host 外不得 import）：三份登记状态都只放模块级 WeakMap（port 到真作用域、真 root 到不透明 token、token 到真 root），不把状态挂到宿主对象或全局对象、不用符号键；token 是唯一的 root 出口且只是冻结的小壳对象，真 root 绝不作返回值交给 host 外；真 root 判定（作用域自带 root 就用它，否则用作用域自身）。 |
-| lib/host/services.js | 109 | 宿主服务访问适配器：15 个服务键的唯一真源与统一 getter，读取异常折叠为 undefined，能力探测只做形状判定，降级分支与告警文案留在调用方。 |
+| lib/host/services.js | 110 | 宿主服务访问适配器：16 个服务键的唯一真源与统一 getter，读取异常折叠为 undefined，能力探测只做形状判定，降级分支与告警文案留在调用方。 |
 | lib/host/session-events.js | 364 | 宿主会话事件行 → contract DTO 的唯一适配器：HOST_EVENT_KINDS 是全仓唯一宿主事件标识清单，各构造器只读 data.* 归一化、认不出的行落 unknown 并保留原下标；不丢弃/去重/排序，不写盘、不派生进程、不做闸门或预算判定。 |
 | lib/host/tool-execution.js | 181 | ToolExecution 形状适配器：八个宿主字段名与 16 键 DTO 的唯一登记点，toolExecutionOf 把执行对象摊成纯数据（含 hasSubFlag 严格 sub===true、parentRef 原值、isSubCall 判据），任何输入都不抛错，闸门判定与 deny 文案全部留在调用方。 |
 | lib/host/tool-subset.js | 84 | 自建工具子集 registry：鸭子类型对齐宿主 AgentToolRegistry（register／get／getAll／set／has／dispose），被 tools.include 收编的源；getAll 无参返回全量、带 scope 只返回该 scope 被 set 过的名，绝不回调宿主或持有作用域对象。 |
@@ -161,8 +162,9 @@
 | lib/save-tool-factories.js | 719 | 创建保存工具；规范化先于上下文，修改文件按声明的源编码解析锚点并核实，无效源编码不进入锚点读取与渲染；正式输出两路径，后段失败可写当次渲染草稿。保存前由规范层结构化失败事实构建账本级联抑制：规范层已记入点位语法事实的点位不再反查，锚点反查失败按点位 kind 记账；源核实按记录序号、点位或来源 id 与结构化 kind 只跳过同根级联（含重复路径同组更早目标、生成来源词法/自指与锚点已报失败），跳过后续核实后其余独立错误仍照报。 |
 | lib/sdk-text-cache.js | 160 | apply 级 agent-keyed WeakMap SDK 文本缓存：完整 renderer 输入保守指纹、language/renderer 身份比较、并发 Promise 合并、reject/过期 Promise 不回写、dispose 回收；不持有 sessionId 或 PromptAssembly |
 | lib/settings-contract.js | 183 | 服务端设置 descriptor 单一合同：13 项的类型/生成默认引用/校验/UI metadata 与权威-投影双定位器，并导出 `createDefaultSettings`、分组与投影遍历源 |
-| lib/settings.js | 236 | 13 字段 volatile Config 与宿主行投影；settings apply 是诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重、两类调度分离；apply 只经 root effect 注册调度：startupPruneDiagnosticLogsForApply 在 appReady 后 setTimeout(0) 调 lib/log-retention.js 的 pruneDiagnosticLogs，startupArchiveForApply 在 appReady 后 setImmediate 启 lib/usage-ledger-background.js 的 startUsageLedgerBackground（无 appReady 时在 apply 内调度），apply 不等待扫描或清理；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
+| lib/settings.js | 240 | 13 字段 volatile Config 与宿主行投影；settings apply 是诊断日志清理与用量归档的唯一 owner，按 root 与 hostDataRoot 去重、两类调度分离；apply 只经 root effect 注册调度：startupPruneDiagnosticLogsForApply 在 appReady 后 setTimeout(0) 调 lib/log-retention.js 的 pruneDiagnosticLogs，startupArchiveForApply 在 appReady 后 setImmediate 启 lib/usage-ledger-background.js 的 startUsageLedgerBackground（无 appReady 时在 apply 内调度），apply 不等待扫描或清理；设置读写与权威行落盘由宿主 ConfigForms 与 preset-sync 的 mountPresetSync 承担，本入口不自建 HTTP 端点。 |
 | lib/shell-mutation.js | 671 | 跨平台命令文本解码与 pwsh/bash 写形态判定；纯函数、不持有 apply 状态 |
+| lib/subagent-mcp-policy.js | 88 | 新派子代理的 MCP 作用域限制、提示过滤和装配失败保护；不新增执行闸门。 |
 | lib/usage-ledger-background.js | 198 | 后台账本调度 controller：只快照可信 pathContext，按 owner 单飞与 hostDataRoot 串行创建固定 Worker，处理协议、协作取消和 exit 后终态；不复制扫描算法。 |
 | lib/usage-ledger-protocol.js | 38 | 后台与 Worker 共用的私有传输协议：版本、终态、错误字段和能力快照；不访问宿主/文件系统。 |
 | lib/usage-ledger-worker.js | 92 | 真实 Worker 入口：重建 pathContext 并复用同步 startupArchive 完成扫描、解析与发布，传递小型终态结果，响应共享取消位；即使终态发送抛错也关闭端口。 |
@@ -416,6 +418,8 @@
 | lib/host/agent-identity.js | releaseLease | L41-49 | 释放观察租约：优先 [Symbol.dispose]，兼容老形状 dispose 兜底，释放失败不抛错、不改变已读到的身份结论。 |  |
 | lib/host/agent-identity.js | coldPresetOf | L51-64 | 冷路径：observeSession(targetId, { projectionMode: 'none', signal }) 读 observation.header.agentPreset，finally 内释放租约，服务缺失或抛错折叠 null。 |  |
 | lib/host/agent-identity.js | targetAgentPresetOf | L66-76 | 唯一导出：目标 ID 为空非字符串即 null；驻留目标同步返回 string 或 null，未驻留返回 Promise<string 或 null>（调用方必须 await），异常一律折叠 null。 |  |
+| lib/host/agent-identity.js | committedPresetOf | L79-96 | 优先取当前已提交预设，其次按已提交选择事件和会话头补足。 |  |
+| lib/host/agent-identity.js | mcpAgentLineageFactsOf | L98-117 | 沿驻留委派父链读当前预设，区分完整链、缺失与循环，不观察冷会话。 |  |
 | lib/host/agent-preset.js | errorWithCause | L14-18 | 把 message 与 cause 组装成带原因链的 Error。 |  |
 | lib/host/agent-preset.js | assertInstallAnchor | L20-35 | 校验 installAnchor：绝对路径且文件名是 package.json、文件存在、manifest.name 为 @deepseek-ai/dsh；各失败有专属错误文案，读盘或解析失败带 cause，通过则原样返回锚点。 |  |
 | lib/host/agent-preset.js | loadAgentPresetAdapter | L37-52 | 按 installAnchor 加载官方 adapter：同一锚点命中缓存直接返回，加载后取 default 导出并冻成 {id, adapter}；导出为空或任何失败都包成带 installAnchor 的原因链错误，失败不写缓存。 |  |
@@ -517,15 +521,15 @@
 | lib/host/scope-registry.js | rawScopeOf | L33-37 | 按 port 取已登记的真作用域，port 不可用或未登记返回 null。 |  |
 | lib/host/scope-registry.js | rootTokenOf | L39-50 | 由 port 逐级取真 root 并交出冻结的不透明 token：同一 root 复用同一 token，同时登记 token 到 root；作用域或 root 不可用返回 null。 |  |
 | lib/host/scope-registry.js | rootOfToken | L52-56 | 按 token 取回真 root（只供 lib/host 内部使用），token 不可用或未登记返回 null。 |  |
-| lib/host/services.js | serviceGet | L32-38 | 安全读取宿主服务：ctx 缺失、无 get 方法或取值抛错一律返回 undefined，绝不外抛。 |  |
-| lib/host/services.js | serviceGetUncaught | L42-44 | 读取宿主服务但不吞错，仅 ctx 缺失或无 get 方法时返回 undefined，用于需要保留原始抛错的读取点。 |  |
-| lib/host/services.js | serviceGetOrProperty | L48-52 | 从 child 或 agent 句柄取值：有 get 方法就调用，否则读同名属性，不吞错。 |  |
-| lib/host/services.js | probeService | L56-59 | 通用能力探测：present 只判非 undefined 且非 null，value 原样返回，不替调用方合并形状判定。 |  |
-| lib/host/services.js | hasService | L62-65 | 布尔能力探测：服务存在且非 null 即 true，等价 probeService 结果的 present。 |  |
-| lib/host/services.js | configEditorOf | L68-71 | 取 configEditor 句柄，需同时具备 configuration 与 edit 两个函数成员，否则返回 null。 |  |
-| lib/host/services.js | dshHomeProviderOf | L74-77 | 取 dshHomePath 提供者，仅函数形态可用，否则返回 null。 |  |
-| lib/host/services.js | appReadyOf | L81-84 | 取 appReady 句柄，需具备 onReady 函数成员，否则返回 null。 |  |
-| lib/host/services.js | userQuestionsOf | L91-109 | 两级探测：agent 作用域优先、apply 级 ctx 兜底；需具备 ask 函数成员，不可用返回 undefined 供判 NO_PROVIDER。 |  |
+| lib/host/services.js | serviceGet | L33-39 | 安全读取宿主服务：ctx 缺失、无 get 方法或取值抛错一律返回 undefined，绝不外抛。 |  |
+| lib/host/services.js | serviceGetUncaught | L43-45 | 读取宿主服务但不吞错，仅 ctx 缺失或无 get 方法时返回 undefined，用于需要保留原始抛错的读取点。 |  |
+| lib/host/services.js | serviceGetOrProperty | L49-53 | 从 child 或 agent 句柄取值：有 get 方法就调用，否则读同名属性，不吞错。 |  |
+| lib/host/services.js | probeService | L57-60 | 通用能力探测：present 只判非 undefined 且非 null，value 原样返回，不替调用方合并形状判定。 |  |
+| lib/host/services.js | hasService | L63-66 | 布尔能力探测：服务存在且非 null 即 true，等价 probeService 结果的 present。 |  |
+| lib/host/services.js | configEditorOf | L69-72 | 取 configEditor 句柄，需同时具备 configuration 与 edit 两个函数成员，否则返回 null。 |  |
+| lib/host/services.js | dshHomeProviderOf | L75-78 | 取 dshHomePath 提供者，仅函数形态可用，否则返回 null。 |  |
+| lib/host/services.js | appReadyOf | L82-85 | 取 appReady 句柄，需具备 onReady 函数成员，否则返回 null。 |  |
+| lib/host/services.js | userQuestionsOf | L92-110 | 两级探测：agent 作用域优先、apply 级 ctx 兜底；需具备 ask 函数成员，不可用返回 undefined 供判 NO_PROVIDER。 |  |
 | lib/host/session-events.js | isPlainRecord | L28-30 | 本文件内的普通对象判定，不复用契约文件，保持适配器自足。 |  |
 | lib/host/session-events.js | textOf | L32-34 | 字符串归一：非字符串一律取 ''。 |  |
 | lib/host/session-events.js | textOrNull | L36-38 | 可空字符串归一：非字符串一律取 null。 |  |
@@ -1162,17 +1166,17 @@
 | lib/settings-contract.js | getSettingDefinition | L173-175 | 按键查设置 descriptor，未注册的键返回 undefined，不做默认值兜底。 |  |
 | lib/settings-contract.js | validateSettingValue | L177-179 | 用 descriptor 校验器判定设置入参，descriptor 缺失或校验器非函数时返回 false，不抛错。 |  |
 | lib/settings-contract.js | normalizeSettingValue | L181-183 | 有 normalize 就调用它归一，否则原值返回，不做类型转换、校验与默认值兜底。 |  |
-| lib/settings.js | mountClientCarrier | L30-41 | Loader Group 缺失时告警并跳过 carrier；正常共享挂载和引用计数释放交给宿主挂载模块。 |  |
-| lib/settings.js | schemaField | L44-46 | 把设置描述符转成 schemastery 字段，区分布尔、整数与字符串三类并带上默认值与 volatile。 |  |
-| lib/settings.js | diagnosticPruneKey | L53-56 | 将 hostDataRoot 规范化为 root 去重键，Windows 转小写，供同一 root 的 settings owner 共享一次清理调度。 |  |
-| lib/settings.js | startupPruneDiagnosticLogsForApply | L58-140 | settings 唯一诊断裁剪 owner：由宿主令牌取同 root 的状态，按 hostDataRoot 去重。无有效根或 effect 未进入同步回调时告警跳过；定时、清理失败不阻断启动，卸载按状态等待或取消。 |  |
-| lib/settings.js | run | L83-96 | 诊断清理的定时执行闭包：仅当前记录仍处于 scheduled 时开始清理并保存 promise；完成或失败均置 done，失败保留告警。 |  |
-| lib/settings.js | scheduleFailed | L97-101 | 调度失败时置状态 done、删除该 key 的当前记录并告警，不阻断启动，也不保存错误副本。 |  |
-| lib/settings.js | schedule | L102-109 | 安排一次清理任务：记录未变、仍 scheduled 且无挂起定时器时 setTimeout(run, 0)，定时器 unref 不拖住进程，失败转 scheduleFailed。 |  |
-| lib/settings.js | startupArchiveForApply | L142-213 | 独立的启动用量归档入口：按 appReady 时序调度后台账本 Worker，缺少宿主根或 effect、取消与归档异常只告警并不阻断插件启动；不负责诊断日志裁剪。 |  |
-| lib/settings.js | startBackground | L154-180 | 创建账本后台句柄并返回可取消的 dispose，异常只告警不阻断启动。 |  |
-| lib/settings.js | dispose | L158-165 | root effect disposer：请求后台账本任务协作取消并等待 done，卸载不强杀或提前释放活 Worker。 |  |
-| lib/settings.js | apply | L215-236 | 设置插件入口：先注册诊断日志清理唯一 owner，再启动独立用量归档，随后挂载客户端载体、设置接口与预设同步并注入生命周期。 |  |
+| lib/settings.js | mountClientCarrier | L31-42 | Loader Group 缺失时告警并跳过 carrier；正常共享挂载和引用计数释放交给宿主挂载模块。 |  |
+| lib/settings.js | schemaField | L45-47 | 把设置描述符转成 schemastery 字段，区分布尔、整数与字符串三类并带上默认值与 volatile。 |  |
+| lib/settings.js | diagnosticPruneKey | L54-57 | 将 hostDataRoot 规范化为 root 去重键，Windows 转小写，供同一 root 的 settings owner 共享一次清理调度。 |  |
+| lib/settings.js | startupPruneDiagnosticLogsForApply | L59-141 | settings 唯一诊断裁剪 owner：由宿主令牌取同 root 的状态，按 hostDataRoot 去重。无有效根或 effect 未进入同步回调时告警跳过；定时、清理失败不阻断启动，卸载按状态等待或取消。 |  |
+| lib/settings.js | run | L84-97 | 诊断清理的定时执行闭包：仅当前记录仍处于 scheduled 时开始清理并保存 promise；完成或失败均置 done，失败保留告警。 |  |
+| lib/settings.js | scheduleFailed | L98-102 | 调度失败时置状态 done、删除该 key 的当前记录并告警，不阻断启动，也不保存错误副本。 |  |
+| lib/settings.js | schedule | L103-110 | 安排一次清理任务：记录未变、仍 scheduled 且无挂起定时器时 setTimeout(run, 0)，定时器 unref 不拖住进程，失败转 scheduleFailed。 |  |
+| lib/settings.js | startupArchiveForApply | L143-214 | 独立的启动用量归档入口：按 appReady 时序调度后台账本 Worker，缺少宿主根或 effect、取消与归档异常只告警并不阻断插件启动；不负责诊断日志裁剪。 |  |
+| lib/settings.js | startBackground | L155-181 | 创建账本后台句柄并返回可取消的 dispose，异常只告警不阻断启动。 |  |
+| lib/settings.js | dispose | L159-166 | root effect disposer：请求后台账本任务协作取消并等待 done，卸载不强杀或提前释放活 Worker。 |  |
+| lib/settings.js | apply | L216-240 | 设置插件入口：先注册诊断日志清理唯一 owner，再启动独立用量归档，随后挂载新派子代理 MCP 装配策略、客户端载体、设置接口与预设同步并注入生命周期。 |  |
 | lib/shell-mutation.js | commandTextOf | L40-47 | 从执行参数里取命令文本：兼容 JSON 字符串与对象两种形态，缺失或非法返回空串 |  |
 | lib/shell-mutation.js | pwshCommandOf | L49 | PowerShell 侧的命令取文本入口，直接复用通用取文本逻辑，不额外解析也不做参数校验 |  |
 | lib/shell-mutation.js | bashCommandOf | L50 | bash 侧的命令取文本入口，与 PowerShell 侧共用同一取文本实现不另设规则 |  |
@@ -1197,6 +1201,13 @@
 | lib/shell-mutation.js | bashMutationEvidence | L669 | bash 入参的写判定，命中产出拒绝证据对象，仅用于拦截与留证而不落实任何执行动作 |  |
 | lib/shell-mutation.js | pwshMutationMatches | L670 | PowerShell 侧的布尔写判定包装，等价于证据非空判定，不给调用方额外产出拒绝文案 |  |
 | lib/shell-mutation.js | bashMutationMatches | L671 | bash 侧的布尔写判定包装，供只关心是否拦截的调用方使用，不改变底层证据判定语义 |  |
+| lib/subagent-mcp-policy.js | isMcpTool | L8 | 只匹配 MCP 规范命名和三个资源入口。 |  |
+| lib/subagent-mcp-policy.js | isMcpSection | L9 | 识别 MCP 服务器、工具目录及资源提示段。 |  |
+| lib/subagent-mcp-policy.js | refresh | L11-26 | 给目标 Agent 同步刷新持久继承工具限制，新句柄生效后释放旧句柄。 |  |
+| lib/subagent-mcp-policy.js | mountSubagentMcpPolicy | L28-88 | 登记新派目标和刷新/销毁钩子，装配期过滤 MCP 提示并阻止未隔离的目标请求。 |  |
+| lib/subagent-mcp-policy.js | refreshTracked | L33-51 | 同步处理工具变化，以去重和重入复核收敛，不阻断无关调用。 |  |
+| lib/subagent-mcp-policy.js | untrack | L53-58 | 移除目标记录并释放自己的限制句柄。 |  |
+| lib/subagent-mcp-policy.js | remains | L75 | 检查快照或定义数组是否仍含应隔离的 MCP 工具。 |  |
 | lib/usage-ledger-background.js | isObject | L11-13 | 判定 owner/pathContext 是否可作为对象键，函数也视为对象。 |  |
 | lib/usage-ledger-background.js | normalizedRootOf | L15-20 | 规范化 hostDataRoot 为跨 owner 串行键，Windows 转小写；缺失归空根键。 |  |
 | lib/usage-ledger-background.js | pathContextSnapshot | L22-29 | 从可信 pathContext 提取 workspaceRoot/hostDataRoot/hostCapabilities 快照，不传 ctx、函数或宿主对象。 |  |
