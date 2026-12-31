@@ -2,7 +2,7 @@
 
 > **维护分工**：行号区间/增删行由脚本 node pe-test/tools/代码地图生成.mjs 增量同步；**功能描述、备注、以及「意图速查」整节由 AI/人维护**（脚本刷新不会覆盖）。
 > **用法**：先看「意图速查」按意图词找函数名 → 再到「函数索引」按函数名取行号区间 → read 该区间。
-> 上次同步：2026-12-30 20:33:06（脚本自动更新时间戳行）
+> 上次同步：2026-12-31 09:58:01（脚本自动更新时间戳行）
 
 ## 意图速查（人工维护：意图词 → 函数名；行号请到下方「函数索引」按函数名取）
 
@@ -119,13 +119,13 @@
 | lib/host/llm-message.js | 13 | dsh-llm 消息构造的唯一出口：宿主 createUserMessage／createDeveloperMessage 只在本文件引用，host 外不得 import @deepseek-ai/dsh-llm；两个封装原样透传实参、不裁剪不重包，消息对象形状与宿主工厂完全一致。 |
 | lib/host/model-selection.js | 35 | 主会话选择态快照与精确模型配置预检的宿主适配。 |
 | lib/host/paths.js | 174 | 宿主路径事实适配器：profile 事实与 hostCapabilities 的唯一实现；宿主服务读取一律经 ./services.js。 |
-| lib/host/plugin-mount.js | 113 | 插件挂载与宿主 fiber 形状的唯一真源：交出的 handle 一律冻结且只有 dispose，fiber 不进任何签名或返回值；carrier 共享表与引用计数只在模块级、以宿主 loader 服务实例为 key，仅当 plugin 与 loader.builtins.group 是同一构造函数才共享，其余挂载逐次独立释放；disposePlugins 逆序释放、逐错回调后重抛首个错误；bindPresentationPolicy 经 scope-registry 由 port 反查真作用域再用其 fiber 调 settings.configure。 |
+| lib/host/plugin-mount.js | 121 | 插件挂载与宿主 fiber 形状的唯一真源：交出的 handle 一律冻结且只有 dispose，fiber 不进任何签名或返回值；carrier 共享表与引用计数只在模块级、以宿主 loader 服务实例为 key，仅当 plugin 与 loader.builtins.group 是同一构造函数才共享，其余挂载逐次独立释放；disposePlugins 逆序释放、逐错回调后重抛首个错误；bindPresentationPolicy 经 scope-registry 由 port 反查真作用域再用其 fiber 调 settings.configure。 |
 | lib/host/port.js | 110 | 宿主作用域入口：port 是项目自有冻结对象，host 外只持有它，方法集固定十项（get／service／serviceUncaught／serviceOrProperty／on／effect／onDispose／withScoped／promptVariable／rootToken），服务读取一律复用 lib/host/services.js；effect 立即执行 callback 并取其返回值为 disposer，onDispose 注册现成 disposer 且注册时不调用，两者不可互换；withScoped 有 inject 时透传 services、无 inject 时降级为根作用域受限 port 立即执行；另有独立导出 onCommittedStepEnd 复用 port.on，只把已提交 step/end 的对应 Session 同步交给业务回调，不改 port 方法集；port 上不放宿主作用域对象、真 root 或其它宿主句柄字段，root 能力只经 rootToken 交出。 |
 | lib/host/prune-state.js | 18 | 诊断日志清理状态的唯一登记处：状态放模块级 WeakMap、key 是经 scope-registry 由 token 取到的真 root，随 root 生命周期自动回收；不在 root 或作用域上写任何属性、不用符号键，真 root 永不外泄，host 外只持不透明 token 经 pruneStateOf 取同一份状态实例。 |
 | lib/host/schema.js | 67 | 宿主 schemastery 的唯一出口：宿主 z 本体不导出、不返回，业务层只见 F 构造器与 boxed 链式 API；boxed 只暴露 default／required／volatile／step／min／max／unwrap 七项，前六项各返回新 boxed、unwrap 取回宿主真节点；F 的七个构造器全部返回 boxed，objectOf／dictOf 先把 boxed 还原成宿主节点再交 z；fieldOf 承接 settings 描述符到字段的转换，integer 分支保留 step(1) 与 min(1)。 |
 | lib/host/scope-registry.js | 56 | 作用域对象与真 root 的唯一登记处（lib/host 内部使用，host 外不得 import）：三份登记状态都只放模块级 WeakMap（port 到真作用域、真 root 到不透明 token、token 到真 root），不把状态挂到宿主对象或全局对象、不用符号键；token 是唯一的 root 出口且只是冻结的小壳对象，真 root 绝不作返回值交给 host 外；真 root 判定（作用域自带 root 就用它，否则用作用域自身）。 |
 | lib/host/services.js | 109 | 宿主服务访问适配器：15 个服务键的唯一真源与统一 getter，读取异常折叠为 undefined，能力探测只做形状判定，降级分支与告警文案留在调用方。 |
-| lib/host/session-events.js | 359 | 宿主会话事件行 → contract DTO 的唯一适配器：HOST_EVENT_KINDS 是全仓唯一宿主事件标识清单，各构造器只读 data.* 归一化、认不出的行落 unknown 并保留原下标；不丢弃/去重/排序，不写盘、不派生进程、不做闸门或预算判定。 |
+| lib/host/session-events.js | 364 | 宿主会话事件行 → contract DTO 的唯一适配器：HOST_EVENT_KINDS 是全仓唯一宿主事件标识清单，各构造器只读 data.* 归一化、认不出的行落 unknown 并保留原下标；不丢弃/去重/排序，不写盘、不派生进程、不做闸门或预算判定。 |
 | lib/host/tool-execution.js | 181 | ToolExecution 形状适配器：八个宿主字段名与 16 键 DTO 的唯一登记点，toolExecutionOf 把执行对象摊成纯数据（含 hasSubFlag 严格 sub===true、parentRef 原值、isSubCall 判据），任何输入都不抛错，闸门判定与 deny 文案全部留在调用方。 |
 | lib/host/tool-subset.js | 84 | 自建工具子集 registry：鸭子类型对齐宿主 AgentToolRegistry（register／get／getAll／set／has／dispose），被 tools.include 收编的源；getAll 无参返回全量、带 scope 只返回该 scope 被 set 过的名，绝不回调宿主或持有作用域对象。 |
 | lib/host/tools.js | 212 | 工具面（tools 服务方法面）访问适配器：方法名常量表只含 include 与 restrict 两项（方法清单与计数由同一常量推导），其它模块一律经常量取用；取数走宿主内部两条通路——registrations.getAll(scope) 供 toolSchemas／toolDefinitions（restriction 之后的定义列表），names(scope).restrictable 供 restrictableNamesOf（restriction 之前的可收窄名集），两者同为本文件私有常量、不进方法名常量表且不得互换；服务或方法缺失一律折叠为降级值不抛错；include 的注册顺序与失败分类（重名、inclusion cycle）、restrict 的 allow／deny 语义与 disposer 释放时机全部留在调用方；不 import 宿主包、不写盘、不 spawn、不做业务判定。 |
@@ -469,9 +469,11 @@
 | lib/host/plugin-mount.js | disposeRegistered | L35-39 | 释放宿主返回的句柄：空值直接跳过，句柄没有 dispose 方法抛 TypeError，否则返回其释放结果。 |  |
 | lib/host/plugin-mount.js | handleOf | L41-43 | 把释放函数冻成只含 dispose 一项的句柄，fiber 与其它宿主对象不进句柄。 |  |
 | lib/host/plugin-mount.js | carrierOf | L45-51 | 按 loader 实例取或建共享 carrier：首次调用即登记插件并起 refs 计数，命中则复用同一份。 |  |
-| lib/host/plugin-mount.js | mountPlugin | L53-80 | 挂载插件并交出冻结 handle：插件为空或 port 未登记抛 TypeError；plugin 与 loader.builtins.group 同一构造函数时走 carrier 共享并计数、引用归零才释放，其余一次一挂各自释放；dispose 幂等，重复调用不再释放。 |  |
-| lib/host/plugin-mount.js | disposePlugins | L82-102 | 按数组逆序释放句柄：单项失败先 onError(handle, error) 再继续释放其余（报告自身失败不改判），全部结束后重抛首个错误。 |  |
-| lib/host/plugin-mount.js | bindPresentationPolicy | L104-113 | 经 scope-registry 由 port 反查真作用域，用其 fiber 调 settings 服务的 configure；settings 服务不可用、port 未登记或作用域缺 fiber 各抛 TypeError。 |  |
+| lib/host/plugin-mount.js | independentHandleOf | L53-60 | 为本次独立挂载创建冻结句柄；首次释放置本柄为已释放并交给宿主卸载，后续调用返回 undefined。 |  |
+| lib/host/plugin-mount.js | sharedCarrierHandleOf | L62-75 | 为同一 loader 的共享载体增加引用并创建冻结句柄；每柄仅扣一次，非末次不卸载，末次先删共享表项并清空旧句柄，再调用宿主释放。 |  |
+| lib/host/plugin-mount.js | mountPlugin | L77-88 | 挂载插件并交出冻结 handle：插件为空或 port 未登记抛 TypeError；plugin 与 loader.builtins.group 同一构造函数时走 carrier 共享并计数、引用归零才释放，其余一次一挂各自释放；dispose 幂等，重复调用不再释放。 |  |
+| lib/host/plugin-mount.js | disposePlugins | L90-110 | 按数组逆序释放句柄：单项失败先 onError(handle, error) 再继续释放其余（报告自身失败不改判），全部结束后重抛首个错误。 |  |
+| lib/host/plugin-mount.js | bindPresentationPolicy | L112-121 | 经 scope-registry 由 port 反查真作用域，用其 fiber 调 settings 服务的 configure；settings 服务不可用、port 未登记或作用域缺 fiber 各抛 TypeError。 |  |
 | lib/host/port.js | memberOf | L22-30 | 按名取作用域成员：只有函数才绑回该作用域，成员缺失或读取抛错一律 undefined。 |  |
 | lib/host/port.js | createPort | L32-86 | 在宿主作用域上造冻结 port：allowed 为 null 表示不限制，否则按名单收窄服务读取；方法集固定十项，造好即以自身登记作用域。 |  |
 | lib/host/port.js | permitted | L34 | createPort 内的服务名准入谓词：无名单或名单命中才放行。 |  |
@@ -537,23 +539,24 @@
 | lib/host/session-events.js | hostKindOf | L88-91 | 取原始事件的 type 作为宿主事件标识，非对象行返回 ''。 |  |
 | lib/host/session-events.js | userEventOf | L96-108 | user/message 转 USER DTO：speaker 与 label 取 source.kind，text/texts 取 content，nested 标出消息信封形态差异。 |  |
 | lib/host/session-events.js | toolCallEventOf | L110-119 | tool/call 转 TOOL_CALL DTO：name、callRef 取 callId、args 原样保留。 |  |
-| lib/host/session-events.js | toolResultEventOf | L125-161 | tool/result 转 TOOL_RESULT DTO：两种既有形态归一到 results（信封 toolCallId 记单条，content 内 tool-result 块逐块记）；事件级 error 记 refused 且 results 置空。 |  |
-| lib/host/session-events.js | subCallStartEventOf | L163-174 | tool/ptc-dispatch-start 转 SUB_CALL_START DTO：name、subCallRef、root/parentCallRef 与 args。 |  |
-| lib/host/session-events.js | subCallResultEventOf | L176-189 | tool/ptc-dispatch 转 SUB_CALL_RESULT DTO：subCallRef、name、血缘引用、isError 与 succeeded、text。 |  |
-| lib/host/session-events.js | messageSubjectOf | L193-195 | 取消息信封：外层 message 为对象则用它，否则退回外层本身。 |  |
-| lib/host/session-events.js | usageOf | L197-202 | usage 转用量 DTO：按 USAGE_KEYS 四桶取值、非法归 0；非对象返回 null。 |  |
-| lib/host/session-events.js | assistantEventOf | L204-219 | assistant/message 转 ASSISTANT DTO：speaker 恒为 agent，label 取 source.kind，text/texts 取 content，另带 usage 与 model/provider。 |  |
-| lib/host/session-events.js | systemEventOf | L221-233 | system/message 转 SYSTEM DTO：speaker 恒为 system，label 取 source.kind，text/texts 取 content。 |  |
-| lib/host/session-events.js | developerEventOf | L235-249 | developer/message 转 DEVELOPER DTO：speaker 恒为 developer，text/texts 取 content，另带可空 turn 与 step。 |  |
-| lib/host/session-events.js | descriptorEventOf | L251-258 | subagent/descriptor 转 DESCRIPTOR DTO：mode 归一为字符串。 |  |
-| lib/host/session-events.js | turnEndEventOf | L260-269 | turn/end 转 TURN_END DTO：turnEndReason 取 reason.kind，errorText 取 reason.error。 |  |
-| lib/host/session-events.js | unknownEventOf | L271-277 | 认不出的行转 UNKNOWN DTO：只记原始下标与原标识字符串，不猜语义。 |  |
-| lib/host/session-events.js | toSessionEventDto | L281-299 | 单行归一化入口：按 HOST_EVENT_KINDS 查表分派构造器，非对象行与数组形态标识等一律落 unknown，非法下标按 0。 |  |
-| lib/host/session-events.js | toSessionEventDtos | L302-309 | 核心入口：数组进、DTO 序列出，长度与顺序与入参一一对应，不去重、不排序、不丢弃，非数组返回 []。 |  |
-| lib/host/session-events.js | sessionEventDtosOfLease | L312-315 | 租约快照来源：取 lease.events 走同一条归一化路径，非对象入参返回 []。 |  |
-| lib/host/session-events.js | sessionEventDtosOfSnapshot | L318-320 | 同步快照来源：快照（snapshotEvents() 返回值）走同一条归一化路径。 |  |
-| lib/host/session-events.js | filterSessionEventDtos | L323-327 | 按 DTO 类型筛选：kinds 可为单值、数组或 Set，非数组入参返回 []。 |  |
-| lib/host/session-events.js | countSessionEventDtos | L329-338 | 按 DTO 类型计数：全部已知 kind 预置 0，未知 kind 不计。 |  |
+| lib/host/session-events.js | toolResultPairsOf | L125-148 | 提取工具结果配对：拒绝或 content 非数组时返回空列表；信封字符串 ID 优先，否则逐块按原序保留结果，以首个合格块决定顶层 callRef 和 succeeded。 |  |
+| lib/host/session-events.js | toolResultEventOf | L150-166 | tool/result 转 TOOL_RESULT DTO：两种既有形态归一到 results（信封 toolCallId 记单条，content 内 tool-result 块逐块记）；事件级 error 记 refused 且 results 置空。 |  |
+| lib/host/session-events.js | subCallStartEventOf | L168-179 | tool/ptc-dispatch-start 转 SUB_CALL_START DTO：name、subCallRef、root/parentCallRef 与 args。 |  |
+| lib/host/session-events.js | subCallResultEventOf | L181-194 | tool/ptc-dispatch 转 SUB_CALL_RESULT DTO：subCallRef、name、血缘引用、isError 与 succeeded、text。 |  |
+| lib/host/session-events.js | messageSubjectOf | L198-200 | 取消息信封：外层 message 为对象则用它，否则退回外层本身。 |  |
+| lib/host/session-events.js | usageOf | L202-207 | usage 转用量 DTO：按 USAGE_KEYS 四桶取值、非法归 0；非对象返回 null。 |  |
+| lib/host/session-events.js | assistantEventOf | L209-224 | assistant/message 转 ASSISTANT DTO：speaker 恒为 agent，label 取 source.kind，text/texts 取 content，另带 usage 与 model/provider。 |  |
+| lib/host/session-events.js | systemEventOf | L226-238 | system/message 转 SYSTEM DTO：speaker 恒为 system，label 取 source.kind，text/texts 取 content。 |  |
+| lib/host/session-events.js | developerEventOf | L240-254 | developer/message 转 DEVELOPER DTO：speaker 恒为 developer，text/texts 取 content，另带可空 turn 与 step。 |  |
+| lib/host/session-events.js | descriptorEventOf | L256-263 | subagent/descriptor 转 DESCRIPTOR DTO：mode 归一为字符串。 |  |
+| lib/host/session-events.js | turnEndEventOf | L265-274 | turn/end 转 TURN_END DTO：turnEndReason 取 reason.kind，errorText 取 reason.error。 |  |
+| lib/host/session-events.js | unknownEventOf | L276-282 | 认不出的行转 UNKNOWN DTO：只记原始下标与原标识字符串，不猜语义。 |  |
+| lib/host/session-events.js | toSessionEventDto | L286-304 | 单行归一化入口：按 HOST_EVENT_KINDS 查表分派构造器，非对象行与数组形态标识等一律落 unknown，非法下标按 0。 |  |
+| lib/host/session-events.js | toSessionEventDtos | L307-314 | 核心入口：数组进、DTO 序列出，长度与顺序与入参一一对应，不去重、不排序、不丢弃，非数组返回 []。 |  |
+| lib/host/session-events.js | sessionEventDtosOfLease | L317-320 | 租约快照来源：取 lease.events 走同一条归一化路径，非对象入参返回 []。 |  |
+| lib/host/session-events.js | sessionEventDtosOfSnapshot | L323-325 | 同步快照来源：快照（snapshotEvents() 返回值）走同一条归一化路径。 |  |
+| lib/host/session-events.js | filterSessionEventDtos | L328-332 | 按 DTO 类型筛选：kinds 可为单值、数组或 Set，非数组入参返回 []。 |  |
+| lib/host/session-events.js | countSessionEventDtos | L334-343 | 按 DTO 类型计数：全部已知 kind 预置 0，未知 kind 不计。 |  |
 | lib/host/tool-execution.js | isExecObject | L85-87 | 宿主执行对象的普通对象判定：非 null、typeof object 且非数组，数组按非法输入处理。 |  |
 | lib/host/tool-execution.js | stringOf | L89-91 | 字符串提取，非字符串一律返回空串，不做真值折叠。 |  |
 | lib/host/tool-execution.js | argsOf | L94-113 | arguments 两态摊平：字符串态保留原文并尝试 JSON.parse（失败置 parseFailed 不抛），对象态保留原引用，缺失与非字符串非对象分别落 missing 与 other。 |  |
