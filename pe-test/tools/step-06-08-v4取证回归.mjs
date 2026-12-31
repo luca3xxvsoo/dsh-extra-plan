@@ -326,6 +326,7 @@ try {
     { type: 'request/header', data: { header: { config: { provider: 'attempted-provider', model: 'attempted-model' } } } },
     { type: 'assistant/message', data: { message: { source: { kind: 'model', provider: 'openai-codex', model: 'gpt-5.6-sol' }, content: [{ type: 'text', text: 'fixture model output' }] } } },
     { type: 'user/message', data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'child prompt fixture-suffix' }] } } },
+    ...['规划者(new-notice) 提供商:p 模型:m 推理等级:默认', '规划者(old-notice) 提供方:p 模型:m 推理等级:默认', 'not-a-dispatch 提供商:p'].map((text) => ({ type: 'user/message', data: { message: { source: { kind: 'plugin:dsh-extra-plan' }, content: [{ type: 'text', text }] } } })),
   ]
   writeSession(mainDir, SESSION_LOG_NAME, mainEvents)
   writeSession(childDir, SESSION_LOG_NAME, childEvents)
@@ -477,6 +478,7 @@ try {
   const step07Verbose = runScript(STEP07, [...step07SelectionArgs, '--verbose'], { PLANNER_PROMPT_SUFFIX: 'fixture-suffix' })
   const step07Full = runScript(STEP07, [...step07SelectionArgs, '--full'], { PLANNER_PROMPT_SUFFIX: 'fixture-suffix' })
   check('step-07 compact/verbose/full 退出码与核心字段一致', step07.status === 0 && step07Verbose.status === 0 && step07Full.status === 0 && step07Verbose.output.includes('suffix判定=verified-injection') && step07Full.output.includes('suffix判定=verified-injection') && step07Full.output.includes('assistant/message event（完整）='))
+  check('step-07 A45 计入两条新旧通知，排除仅有一个标记的插件消息', step07.output.includes('A45 dispatchNotice index count=2') && step07Full.output.includes('规划者(new-notice) 提供商:') && step07Full.output.includes('规划者(old-notice) 提供方:') && !step07Full.output.includes('not-a-dispatch'))
   check('step-07 compact 不嵌完整事件且显著小于full', !step07.output.includes('assistant/message event（完整）=') && !step07.output.includes('arguments（完整）=') && step07.output.length < step07Full.output.length)
   const step07Raw = writeRawEvidence({ directory: v4EvidenceRoot, baseName: 'step07', stdout: step07.stdout, stderr: step07.stderr })
   checkRawEvidence('step-07 摘要raw', step07Raw, step07.stdout, step07.stderr)

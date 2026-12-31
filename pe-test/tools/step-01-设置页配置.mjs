@@ -1395,7 +1395,7 @@ for (const [label, modelCatalog] of [
   ['接口缺失', undefined],
   ['异步拒绝', async () => { throw new Error('offline') }],
   ['Remote 失败', () => ({ ok: false, error: { code: 'offline', message: 'offline' } })],
-  ['全部提供方失败', () => remoteOk({ groups: [], failures: [{ id: 'p' }] })],
+  ['全部提供商失败', () => remoteOk({ groups: [], failures: [{ id: 'p' }] })],
   ['形状错误', () => remoteOk({ groups: false })],
   ['非官方裸回包', () => catalog(['bare'])],
 ]) {

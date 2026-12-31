@@ -33,7 +33,7 @@
 - 当前路径采用两种 W 口径：维护 W 取可信源树布局（按已知 `pe-test` 目录与仓库根包身份锚定，绝不取 `process.cwd`、插件安装目录或普通文件 `dirname`）；部署/会话 W 取保存方案的运行时 `session.header.cwd`。数据 H 的授权来源、拒绝规则与 H/W 重叠分类见 [ai-机制设计](pe-test/docs/ai-机制设计.md)（双根合同 B1）。Web 设置页由宿主按 bundle 包名 key 分发配置槽；维护/测试默认零 Host 写。详见 [ai-机制设计](pe-test/docs/ai-机制设计.md) 与 [ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md)。
 - AI 不执行生产部署；仓库验收通过后由用户操作部署与实测。工作区外写入被委派边界拒绝时，不逐条尝试，不设置 `sandbox_permissions`，只在汇报中列越界清单。
 
-- 当前设置共 13 项（12 项热读 + 1 项装载期）：跨提供方关闭时按角色读模型和推理等级，空项分别取主会话对应值；在主提供方确认完整组合后才采用，否则整组继承主会话；主会话未指定推理等级时保持省略。跨提供方开启时使用 strict 探针及其现有有效档位规则。`reviewerUsesPlannerModel=true` 时按规划者的两项设置独立解析。13 项与 gateWords 的唯一真源、补齐与回落口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md#五acm-投影p2-2-与配置默认链)。
+- 当前设置共 13 项（12 项热读 + 1 项装载期）。四个标准角色在创建期按角色设置选路，统一沿完整父链定位顶层主会话。关闭跨提供商时，在主会话提供商内逐项补空、核实组合；开启时按优先级并发验证，能确定胜者即选定。需要回退时整组继承顶层当前的提供商、模型和推理档位（含默认）。`reviewerUsesPlannerModel=true` 时验收者按规划者的两项设置独立解析。13 项与 gateWords 的唯一真源、补齐与回落口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md#五acm-投影p2-2-与配置默认链)。
 - 子代理派发通知与主会话闸门状态重置提醒的现行注入边界、去重与取证口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md#四模型路由与真实探针)；实现入口为 [dispatch-notice-bus.js](lib/host/dispatch-notice-bus.js) 与 [gate-state-notice.js](lib/gate-state-notice.js)。
 
 ## 真相源短表

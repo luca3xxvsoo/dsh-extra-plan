@@ -1099,9 +1099,9 @@ check('BR7d 两次调用 id 唯一', budgetReminderMessage(REMIND3).id !== msg.i
 const DN_SESSION = 'child-session-002'
 const DN_MARKER = '(child-session-002)'
 check('DN1 dispatchNoticeMarker 精确文案', dispatchNoticeMarker(DN_SESSION), DN_MARKER)
-const DN_TEXT_DEFAULT = '规划者(child-session-002) 提供方:provider-x 模型:model-y 推理等级:默认'
+const DN_TEXT_DEFAULT = '规划者(child-session-002) 提供商:provider-x 模型:model-y 推理等级:默认'
 check('DN2 dispatchNoticeText role=规划者 effort 空串 → 新格式文案且推理等级显示默认', dispatchNoticeText({ role: '规划者', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: '' }), DN_TEXT_DEFAULT)
-const DN_TEXT_EXPLICIT = '规划者(child-session-002) 提供方:provider-x 模型:model-y 推理等级:high'
+const DN_TEXT_EXPLICIT = '规划者(child-session-002) 提供商:provider-x 模型:model-y 推理等级:high'
 check('DN3 dispatchNoticeText role=规划者 显式 effort → 新格式文案保留指定值', dispatchNoticeText({ role: '规划者', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: 'high' }), DN_TEXT_EXPLICIT)
 const DN_TEXT_FOR_MESSAGE = '子代理派发通知回归文本'
 const dnMessageA = dispatchNoticeMessage(DN_TEXT_FOR_MESSAGE)
@@ -1115,9 +1115,9 @@ check('DN9 decisions.dispatchNoticeMarker 与 planner-budget 严格同一绑定'
 check('DN10 decisions.dispatchNoticeText 与 planner-budget 严格同一绑定', typeof dispatchNoticeText === 'function' && plugin.decisions.dispatchNoticeText === plannerBudget.dispatchNoticeText, true)
 check('DN11 decisions.dispatchNoticeMessage 与 planner-budget 严格同一绑定', typeof dispatchNoticeMessage === 'function' && plugin.decisions.dispatchNoticeMessage === plannerBudget.dispatchNoticeMessage, true)
 // DN12/DN13（新增）：entry.role 缺失或为空串时，角色前缀回落「子代理」；其余字段与显式 role 时同格式。
-const DN_TEXT_FALLBACK = '子代理(child-session-002) 提供方:provider-x 模型:model-y 推理等级:默认'
+const DN_TEXT_FALLBACK = '子代理(child-session-002) 提供商:provider-x 模型:model-y 推理等级:默认'
 check('DN12 dispatchNoticeText entry.role 缺失 → 前缀回落子代理', dispatchNoticeText({ sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: '' }), DN_TEXT_FALLBACK)
-check('DN13 dispatchNoticeText entry.role 空串 → 前缀回落子代理', dispatchNoticeText({ role: '', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: 'high' }), '子代理(child-session-002) 提供方:provider-x 模型:model-y 推理等级:high')
+check('DN13 dispatchNoticeText entry.role 空串 → 前缀回落子代理', dispatchNoticeText({ role: '', sessionId: DN_SESSION, provider: 'provider-x', model: 'model-y', effort: 'high' }), '子代理(child-session-002) 提供商:provider-x 模型:model-y 推理等级:high')
 // DN14/DN15（新增）：dispatchNotices 可由 options 注入进程级共享 Map；未注入时仍各实例独立。
 const { createRuntimeLifecycle: createLifecycleForNoticeBus } = await import('../../lib/runtime-lifecycle.js')
 const dnSharedNotices = new Map()
@@ -4976,7 +4976,7 @@ function deferredPlanner() {
 }
 
 function plannerTick() {
-  return new Promise((resolve) => setTimeout(resolve, 0))
+  return new Promise((resolve) => setImmediate(resolve))
 }
 
 function plannerRequestShape(call) {
@@ -5143,36 +5143,37 @@ function markActualPlanner(harness) {
 }
 
 check('模型选路默认毫秒兼容导出', PLANNER_PROBE_TIMEOUT_MS, 3000)
-async function withFastPlannerDeadline(task) {
+async function withControlledPlannerDeadline(task) {
   const originalSetTimeout = globalThis.setTimeout
   const originalClearTimeout = globalThis.clearTimeout
-  const active = new Set()
+  const active = new Map()
   globalThis.setTimeout = (callback, delay, ...args) => {
-    let handle
-    const actualDelay = delay === PLANNER_PROBE_TIMEOUT_MS ? 1 : delay
-    handle = originalSetTimeout(() => { active.delete(handle); callback(...args) }, actualDelay)
-    active.add(handle)
+    if (delay !== PLANNER_PROBE_TIMEOUT_MS) return originalSetTimeout(callback, delay, ...args)
+    const handle = {}
+    active.set(handle, () => callback(...args))
     return handle
   }
   globalThis.clearTimeout = (handle) => {
-    active.delete(handle)
-    return originalClearTimeout(handle)
+    if (!active.delete(handle)) originalClearTimeout(handle)
   }
   try {
     return await task(active)
   } finally {
     globalThis.setTimeout = originalSetTimeout
     globalThis.clearTimeout = originalClearTimeout
-    for (const handle of active) originalClearTimeout(handle)
-    active.clear()
   }
+}
+
+async function expirePlannerDeadlines(active) {
+  await plannerTick()
+  for (const expire of active.values()) expire()
 }
 
 const plannerSignal = () => new AbortController().signal
 const plannerCandidate = (id, name) => ({ id, name })
 const plannerModelCatalog = [{ id: 'planner-model', name: 'Planner Model' }]
 const PLANNER = [
-  ['PL case 单提供方保存值不变，创建选择及后续请求都用准确 ID，不以 name 匹配', async () => {
+  ['PL case 单提供商保存值不变，创建选择及后续请求都用准确 ID，不以 name 匹配', async () => {
     const timeline = []
     const wanted = 'GPT-6.2-SOL'
     const options = [
@@ -5203,7 +5204,7 @@ const PLANNER = [
     ], 'p-parent')
     return sorted.map((item) => item.id)
   }, ['p-a', 'p-a2', 'p-z', 'p-parent', 'deepseek-official']],
-  ['PL2 child 可先创建/等待，全部 probe finish 后才 selection/actual 且选择非首个成功者（探针并发上限 5）', async () => {
+  ['PL2 子会话先等待高优先级，通过后不等低优先级在途探针', async () => {
     const timeline = ['child-created', 'child-wait']
     const gates = { 'p-z': deferredPlanner(), 'p-a': deferredPlanner(), 'p-parent': deferredPlanner(), 'deepseek-official': deferredPlanner() }
     const behaviors = {}
@@ -5218,23 +5219,25 @@ const PLANNER = [
     await plannerTick()
     const firstGateStarted = timeline.includes('probe-stream:p-z/planner-model')
     const noEarlySelection = !timeline.includes('selection-return') && !timeline.includes('actual-prepare') && !timeline.includes('actual-stream')
-    for (const id of ['p-z', 'p-a', 'p-parent', 'deepseek-official']) {
-      gates[id].resolve()
-      await plannerTick()
-    }
-    const result = await pending
+    gates['p-z'].resolve()
+    await plannerTick()
+    const waitedForPriority = !timeline.includes('selection-return')
+    gates['p-a'].resolve()
+    await plannerTick()
     const selectionIndex = timeline.indexOf('selection-return')
-    const finishIndexes = timeline.filter((item) => item.startsWith('probe-finish:')).map((item) => timeline.indexOf(item))
-    const allFinishedBeforeSelection = finishIndexes.length === 4 && finishIndexes.every((index) => index < selectionIndex)
-    const serialModels = fake.state.listModels.join('|') === 'p-z|p-a|p-parent|deepseek-official'
+    const earlySelection = selectionIndex >= 0 && !timeline.includes('probe-finish:p-parent/planner-model') && !fake.state.streamCalls.some((call) => call.signal.aborted)
+    gates['p-parent'].resolve()
+    gates['deepseek-official'].resolve()
+    const result = await pending
+    const launchOrder = fake.state.listModels.join('|') === 'p-a|p-z|p-parent|deepseek-official'
     const shapes = fake.state.streamCalls.length === 4 && fake.state.streamCalls.every((call) => plannerRequestShape(call) && call.request.reasoningEffort === 'low') && fake.state.prepareCalls.every((prepare) => Object.keys(prepare.config).join('|') === 'provider|model|maxTokens|reasoningEffort' && prepare.config.reasoningEffort === 'low' && fake.state.streamCalls.some((stream) => stream.provider === prepare.provider && stream.model === prepare.model && stream.signal === prepare.signal))
     markActualPlanner(harness)
-    return { result: { provider: result.provider, model: result.model }, firstGateStarted, noEarlySelection, allFinishedBeforeSelection, serialModels, shapes, actualAfterSelection: timeline.indexOf('actual-prepare') > selectionIndex && timeline.indexOf('actual-stream') > selectionIndex }
-  }, { result: { provider: 'p-a', model: 'planner-model' }, firstGateStarted: true, noEarlySelection: true, allFinishedBeforeSelection: true, serialModels: true, shapes: true, actualAfterSelection: true }],
-  ['PL3 list/prepare/stream/error/aborted/no-finish/timeout 单 provider 失败隔离后仍选成功者', async () => withFastPlannerDeadline(async (active) => {
+    return { result: { provider: result.provider, model: result.model }, firstGateStarted, noEarlySelection, waitedForPriority, earlySelection, launchOrder, shapes, actualAfterSelection: timeline.indexOf('actual-prepare') > selectionIndex && timeline.indexOf('actual-stream') > selectionIndex }
+  }, { result: { provider: 'p-a', model: 'planner-model' }, firstGateStarted: true, noEarlySelection: true, waitedForPriority: true, earlySelection: true, launchOrder: true, shapes: true, actualAfterSelection: true }],
+  ['PL3 list/prepare/stream/error/aborted/no-finish/timeout 单 provider 失败隔离后仍选成功者', async () => withControlledPlannerDeadline(async (active) => {
     const timeline = []
     const providers = [
-      plannerCandidate('p-list-reject', 'List Reject'), plannerCandidate('p-list-timeout', 'List Timeout'), plannerCandidate('p-prepare', 'Prepare'), plannerCandidate('p-stream', 'Stream'), plannerCandidate('p-error', 'Error'), plannerCandidate('p-aborted', 'Aborted'), plannerCandidate('p-no-finish', 'No Finish'), plannerCandidate('p-timeout', 'Timeout'), plannerCandidate('p-good', 'Good'),
+      plannerCandidate('p-list-reject', 'List Reject'), plannerCandidate('p-list-timeout', 'List Timeout'), plannerCandidate('p-prepare', 'Prepare'), plannerCandidate('p-stream', 'Stream'), plannerCandidate('p-error', 'Error'), plannerCandidate('p-aborted', 'Aborted'), plannerCandidate('p-no-finish', 'No Finish'), plannerCandidate('p-timeout', 'Timeout'), plannerCandidate('p-good', 'Zulu'),
     ]
     const catalogs = {}
     for (const item of providers) catalogs[item.id] = plannerModelCatalog
@@ -5251,6 +5254,7 @@ const PLANNER = [
     } }, timeline)
     const harness = makePlannerHarness({ llm: fake.llm, timeline, crossProviderPlannerModel: true })
     const pending = invokePlannerMarked(harness, plannerSignal())
+    await expirePlannerDeadlines(active)
     const result = await pending
     const selectionIndex = timeline.indexOf('selection-return')
     const actualBeforeSelection = timeline.some((item, index) => (item === 'actual-prepare' || item === 'actual-stream') && index < selectionIndex)
@@ -5364,57 +5368,50 @@ const PLANNER = [
     try { await invokePlanner(harness, controller.signal) } catch (error) { message = String(error && error.message || error) }
     return { message, listProviders: fake.state.listProviders, prepareCalls: fake.state.prepareCalls.length }
   }, { message: 'caller-aborted', listProviders: 0, prepareCalls: 0 }],
-  // PL11（P1-3-4-5）：8 个候选（> 上限 5）全部挂在 gate 上，逐 tick 采样 in-flight；
-  // in-flight = 已发起 listModels 且尚未 probe-finish 的候选数（本用例所有候选都会走到 finish）。
-  // 断言：任意时刻 ≤ 5（且确实并行到 5，证明不是退化成串行）；发起顺序 = listedProviders 顺序；
-  // 选择结果与串行参考（全部候选成功 + 同一排序函数）完全一致。
-  ['PL11 候选数 >5 时并发池上限 5：任意时刻 in-flight ≤ 5 且选择结果与串行参考一致', async () => {
-    const timeline = []
-    const ids = ['p-01', 'p-02', 'p-03', 'p-04', 'p-05', 'p-06', 'p-07', 'p-08']
-    const gates = {}
-    const behaviors = {}
-    const catalogs = {}
-    const providers = []
-    for (const id of ids) {
-      gates[id] = deferredPlanner()
-      behaviors[id + '/planner-model'] = { gate: gates[id] }
-      catalogs[id] = plannerModelCatalog
-      providers.push(plannerCandidate(id, id.toUpperCase()))
+  ['PL11 优先级并发五家：A 通过即定胜，或 A 失败/超时后立即用已通过的 B', async () => {
+    const cases = []
+    for (const mode of ['wins', 'error', 'timeout']) {
+      cases.push(await withControlledPlannerDeadline(async (timers) => {
+        const timeline = []
+        const ids = ['p-01', 'p-02', 'p-03', 'p-04', 'p-05', 'p-06', 'p-07', 'p-08']
+        const gates = Object.fromEntries(ids.map((id) => [id, deferredPlanner()]))
+        const behaviors = Object.fromEntries(ids.map((id, index) => [id, { gate: gates[id], finish: index === 0 && mode === 'error' ? 'error' : 'stop' }]))
+        const catalogs = Object.fromEntries(ids.map((id) => [id, plannerModelCatalog]))
+        const providers = [...ids].reverse().map((id) => plannerCandidate(id, id))
+        const fake = makePlannerFake({ providers, catalogs, behaviors }, timeline)
+        const harness = makePlannerHarness({ llm: fake.llm, timeline, crossProviderPlannerModel: true })
+        const controller = new AbortController()
+        const pending = invokePlannerMarked(harness, controller.signal)
+        await plannerTick()
+        const initial = fake.state.listModels.join('|')
+        const firstDeadline = timers.values().next().value
+        let waited = true
+        if (mode !== 'wins') {
+          gates['p-02'].resolve()
+          await plannerTick()
+          waited = !timeline.includes('selection-return') && fake.state.listModels.length === 6
+        }
+        if (mode === 'timeout') firstDeadline?.()
+        else gates['p-01'].resolve()
+        await plannerTick()
+        const early = timeline.includes('selection-return') && !timeline.includes('probe-finish:p-03/planner-model')
+        const held = fake.state.streamCalls.filter((call) => !['p-01', 'p-02'].includes(call.provider))
+        const notAborted = held.length > 0 && held.every((call) => !call.signal.aborted)
+        const startedAtDecision = fake.state.listModels.join('|')
+        const selectedAtDecision = harness.selectionState.value
+        if (mode === 'wins') controller.abort(new Error('parent cancels after selection'))
+        gates['p-03'].reject(new Error('late candidate failure'))
+        for (const gate of Object.values(gates)) gate.resolve()
+        const result = await pending
+        await plannerTick()
+        return { mode, initial, waited, early, notAborted, winner: result.provider, startedAtDecision, unchanged: fake.state.listModels.join('|') === startedAtDecision && selectedAtDecision === harness.selectionState.value, cleaned: timers.size === 0 }
+      }))
     }
-    const fake = makePlannerFake({ providers, catalogs, behaviors }, timeline)
-    const harness = makePlannerHarness({ llm: fake.llm, timeline, crossProviderPlannerModel: true })
-    const pending = invokePlannerMarked(harness, plannerSignal())
-    const samples = []
-    const sample = () => {
-      const started = fake.state.listModels.length
-      const finished = timeline.filter((item) => item.startsWith('probe-finish:')).length
-      samples.push(started - finished)
-    }
-    for (let i = 0; i < 6; i += 1) { await plannerTick(); sample() }
-    const heldAtCap = samples[samples.length - 1]
-    for (const id of ids) { gates[id].resolve(); await plannerTick(); sample() }
-    const result = await pending
-    const serialReference = sortPlannerCandidates(ids.map((id) => plannerCandidate(id, id.toUpperCase())), 'p-parent')[0].id
-    return {
-      maxInFlight: Math.max(...samples),
-      overCap: samples.filter((value) => value > 5).length,
-      heldAtCap,
-      listedOrder: fake.state.listModels.join('|'),
-      prepareRoutes: fake.state.prepareCalls.map((call) => call.provider + '/' + call.model).join('|'),
-      streamCalls: fake.state.streamCalls.length,
-      result: { provider: result.provider, model: result.model },
-      serialReference,
-    }
-  }, {
-    maxInFlight: 5,
-    overCap: 0,
-    heldAtCap: 5,
-    listedOrder: 'p-01|p-02|p-03|p-04|p-05|p-06|p-07|p-08',
-    prepareRoutes: 'p-01/planner-model|p-02/planner-model|p-03/planner-model|p-04/planner-model|p-05/planner-model|p-06/planner-model|p-07/planner-model|p-08/planner-model',
-    streamCalls: 8,
-    result: { provider: 'p-01', model: 'planner-model' },
-    serialReference: 'p-01',
-  }],
+    return cases
+  }, ['wins', 'error', 'timeout'].map((mode) => {
+    const initial = 'p-01|p-02|p-03|p-04|p-05'
+    return { mode, initial, waited: true, early: true, notAborted: true, winner: mode === 'wins' ? 'p-01' : 'p-02', startedAtDecision: mode === 'wins' ? initial : initial + '|p-06', unchanged: true, cleaned: true }
+  })],
 ]
 for (const [name, fn, expected] of PLANNER) check(name, await fn(), expected)
 
@@ -5437,6 +5434,7 @@ function makeNonPlannerHarness(options = {}) {
       requestHeader: () => ({ config: mainConfig }),
     },
   }
+  if (options.mainSelection !== undefined) main.model = { current: () => options.mainSelection }
   const planner = {
     session: {
       header: { id: 'planner-id', origin: 'subagent', delegationDepth: 1, parentSession: 'main-id', agentPreset: 'extra-plan-planner' },
@@ -5449,6 +5447,7 @@ function makeNonPlannerHarness(options = {}) {
     : [{ id: options.agentId || 'child-id', role: options.role || 'executor', parentSession: options.parentSession || 'main-id' }]
   const registry = new Map([['main-id', main], ['planner-id', planner]])
   const agents = new Map()
+  const rolePresets = { executor: 'extra-plan-executor', planner: 'extra-plan-planner', reviewer: 'extra-plan-reviewer', probe: 'extra-plan-prober' }
   for (const spec of specs) {
     const role = spec.role || 'executor'
     const schemas = spec.schemas !== undefined
@@ -5457,7 +5456,7 @@ function makeNonPlannerHarness(options = {}) {
     const selectionState = { value: undefined }
     const agent = {
       session: {
-        header: { id: spec.id, origin: 'subagent', delegationDepth: 2, parentSession: spec.parentSession || 'main-id', ...(role === 'probe' ? { agentPreset: 'extra-plan-prober' } : {}) },
+        header: { id: spec.id, origin: 'subagent', delegationDepth: 2, parentSession: spec.parentSession || 'main-id', agentPreset: rolePresets[role] },
         snapshotEvents: () => [],
         append: () => {},
       },
@@ -5491,7 +5490,9 @@ function makeNonPlannerHarness(options = {}) {
   }
   const config = {
     anchoredBootstrap: false,
-    plannerModel: 'planner-model',
+    plannerModel: options.plannerModel ?? 'planner-model',
+    plannerReasoningEffort: options.plannerReasoningEffort ?? '',
+    reviewerUsesPlannerModel: options.reviewerUsesPlannerModel ?? false,
     otherAgentModel: options.otherAgentModel === undefined ? OTHER_MODEL : options.otherAgentModel,
     otherAgentReasoningEffort: options.otherAgentReasoningEffort ?? '',
   }
@@ -5517,19 +5518,15 @@ function directRouteFor(harness, agent) {
 async function invokeNonPlanner(harness, agentOrId, resolved, signal) {
   const agent = typeof agentOrId === 'string' ? harness.agents.get(agentOrId) : (agentOrId || harness.agent)
   const requestSignal = signal === undefined ? new AbortController().signal : signal
-  // 显式 agentOptions 的等价桩：调度期已给定 provider/model 时，创建期选择应整体跳过
-  // （跳目录与真实探针），与宿主「显式路由优先」语义一致。
-  if (resolved !== undefined && resolved !== null && agent.options === undefined && typeof resolved.provider === 'string' && typeof resolved.model === 'string') {
-    agent.options = { provider: resolved.provider, model: resolved.model }
-  }
   await fireAgentCreated(harness, agent, requestSignal)
   const listener = harness.listeners['agent/request']
   if (!Array.isArray(listener) || listener.length === 0) throw new Error('agent/request 非 planner listener 未注册')
   const base = resolved === undefined ? directRouteFor(harness, agent) : resolved
   const selected = agent.selectionState === undefined ? undefined : agent.selectionState.value
+  const { reasoningEffort: _inheritedEffort, ...requestControls } = base
   const routeBase = selected === undefined
     ? base
-    : { ...base, provider: selected.provider, model: selected.model, ...(selected.reasoningEffort !== undefined ? { reasoningEffort: selected.reasoningEffort } : {}) }
+    : { ...requestControls, provider: selected.provider, model: selected.model, ...(selected.reasoningEffort !== undefined ? { reasoningEffort: selected.reasoningEffort } : {}) }
   return listener[0]({ agent, turn: 1, step: 1, signal: requestSignal }, async () => {
     harness.timeline.push('agent/request-next')
     return routeBase
@@ -5600,14 +5597,25 @@ const NON_PLANNER = [
     { label: 'number-switch', route: { provider: 'p-main', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }, listProviders: 0, listModels: 'p-main', prepareCalls: 0, streamCalls: 0 },
     { label: 'null-switch', route: { provider: 'p-main', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }, listProviders: 0, listModels: 'p-main', prepareCalls: 0, streamCalls: 0 },
   ]],
-  ['NP3 显式 agentOptions provider/model 优先且完全跳过目录与真实探针', async () => {
-    const timeline = []
-    const fake = makePlannerFake({ providers: [{ id: 'p-a', name: 'A' }], catalogs: { 'p-a': [{ id: OTHER_MODEL }] } }, timeline)
-    const harness = makeNonPlannerHarness({ role: 'executor', llm: fake.llm, timeline, crossProviderPlannerModel: true })
-    const result = await invokeNonPlanner(harness, undefined, { provider: 'p-explicit', model: 'explicit-model', reasoningEffort: 'high' })
-    markActualNonPlanner(harness)
-    return { route: routeView(result), listProviders: fake.state.listProviders, listModels: fake.state.listModels, prepareCalls: fake.state.prepareCalls.length, streamCalls: fake.state.streamCalls.length, timeline }
-  }, { route: { provider: 'p-explicit', model: 'explicit-model', maxTokens: 512, reasoningEffort: 'high' }, listProviders: 0, listModels: [], prepareCalls: 0, streamCalls: 0, timeline: ['agent/request-next', 'actual-prepare', 'actual-stream'] }],
+  ['NP3 四角色对普通 A、切到 B 但请求头仍为 A、多层继承和外部覆盖都走正常选路', async () => {
+    const results = []
+    for (const [role, reviewerUsesPlannerModel] of [['planner', false], ['probe', false], ['executor', false], ['reviewer', false], ['reviewer', true]]) {
+      const model = role === 'planner' || reviewerUsesPlannerModel ? 'planner-model' : OTHER_MODEL
+      for (const input of ['stable', 'pending', 'nested', 'external']) {
+        const historical = { provider: 'p-main', model: 'main-model', reasoningEffort: 'low', maxTokens: 4096 }
+        const mainSelection = input === 'stable' ? historical : { provider: 'p-current', model: 'new-main-model', reasoningEffort: 'medium' }
+        const direct = { provider: 'p-chosen', model: 'middle-model', reasoningEffort: 'low', maxTokens: 1024 }
+        const providers = [{ id: mainSelection.provider, name: 'Alpha' }, { id: 'p-chosen', name: 'Zulu' }]
+        const fake = makePlannerFake({ providers, catalogs: { [mainSelection.provider]: [{ id: model }], 'p-chosen': [{ id: model }] } }, [])
+        const h = makeNonPlannerHarness({ role, reviewerUsesPlannerModel, llm: fake.llm, crossProviderPlannerModel: true, mainConfig: historical, mainSelection, plannerConfig: direct, parentSession: input === 'nested' ? 'planner-id' : 'main-id', plannerReasoningEffort: 'xhigh', otherAgentReasoningEffort: 'xhigh' })
+        h.agent.options = input === 'external' ? { provider: 'p-external', model: 'external-model' } : input === 'nested' ? direct : mainSelection
+        const result = await invokeNonPlanner(h)
+        const expectedTokens = input !== 'nested' || role === 'probe' ? 4096 : 1024
+        results.push(result.provider === 'p-chosen' && result.model === model && result.reasoningEffort === 'xhigh' && result.maxTokens === expectedTokens && h.agent.selectionState.value?.provider === 'p-chosen' && fake.state.listProviders === 1 && fake.state.prepareCalls[0]?.config.reasoningEffort === 'xhigh')
+      }
+    }
+    return results
+  }, Array(20).fill(true)],
   ['NP4 嵌套于 planner 的普通 child/probe 均以顶层主会话为 fallback，且 probe 不绕过 resolver', async () => {
     const outputs = []
     for (const role of ['executor', 'probe']) {
@@ -5647,7 +5655,7 @@ const NON_PLANNER = [
     { label: 'ambiguous-after-fail', set: 'GPT-6.2-SOL', actual: 'p-main/main-model', probes: ['p-main/GPT-6.2-SOL'], listed: ['p-alt', 'p-main'], streamIdsMatch: true, beforeSecond: true },
     { label: 'single', set: 'GPT-6.2-SOL', actual: 'p-main/gpt-6.2-sol', probes: [], listed: ['p-main'], streamIdsMatch: true, beforeSecond: true },
   ]],
-  ['NP5 cross=true 并发探针（上限 5）全部完成后按既有排序选择成功候选', async () => {
+  ['NP5 cross=true 并发探针（上限 5）按优先级启动并选择通过者', async () => {
     const timeline = []
     const providers = [
       { id: 'p-z', name: 'Zeta' }, { id: 'p-a', name: 'Alpha' }, { id: 'p-main', name: 'Main' }, { id: 'deepseek-official', name: 'DeepSeek Official' },
@@ -5659,11 +5667,10 @@ const NON_PLANNER = [
     const harness = makeNonPlannerHarness({ role: 'workflow-worker', llm: fake.llm, timeline, crossProviderPlannerModel: true })
     const result = await invokeNonPlanner(harness)
     markActualNonPlanner(harness)
-    const actualIndex = timeline.indexOf('actual-prepare')
-    const probeIndexes = timeline.map((item, index) => item.startsWith('probe-') || item.startsWith('listProviders') || item.startsWith('listModels:') ? index : -1).filter((index) => index >= 0)
-    return { route: routeView(result), listProviders: fake.state.listProviders, listModels: fake.state.listModels.join('|'), prepareRoutes: fake.state.prepareCalls.map((call) => call.provider + '/' + call.model), streamCalls: fake.state.streamCalls.length, allProbeBeforeActual: probeIndexes.length > 0 && probeIndexes.every((index) => index < actualIndex) }
-  }, { route: { provider: 'p-a', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }, listProviders: 1, listModels: 'p-z|p-a|p-main|deepseek-official', prepareRoutes: ['p-z/other-model', 'p-a/other-model', 'p-main/other-model', 'deepseek-official/other-model'], streamCalls: 4, allProbeBeforeActual: true }],
-  ['NP6 cross=true 覆盖 list/prepare/stream/error/aborted/no-finish/timeout 与直接继承/缺源拒绝', async () => withFastPlannerDeadline(async (active) => {
+    const winnerBeforeActual = timeline.indexOf('probe-finish:p-a/' + OTHER_MODEL) >= 0 && timeline.indexOf('probe-finish:p-a/' + OTHER_MODEL) < timeline.indexOf('actual-prepare')
+    return { route: routeView(result), listProviders: fake.state.listProviders, listModels: fake.state.listModels.join('|'), prepareRoutes: fake.state.prepareCalls.map((call) => call.provider + '/' + call.model), streamCalls: fake.state.streamCalls.length, winnerBeforeActual }
+  }, { route: { provider: 'p-a', model: OTHER_MODEL, maxTokens: 512, reasoningEffort: 'low' }, listProviders: 1, listModels: 'p-a|p-z|p-main|deepseek-official', prepareRoutes: ['p-a/other-model', 'p-z/other-model', 'p-main/other-model', 'deepseek-official/other-model'], streamCalls: 4, winnerBeforeActual: true }],
+  ['NP6 cross=true 覆盖 list/prepare/stream/error/aborted/no-finish/timeout 与直接继承/缺源拒绝', async () => withControlledPlannerDeadline(async (active) => {
     const timeline = []
     const providers = [
       { id: 'p-list-reject', name: 'List Reject' }, { id: 'p-list-timeout', name: 'List Timeout' }, { id: 'p-prepare', name: 'Prepare' }, { id: 'p-stream', name: 'Stream' }, { id: 'p-error', name: 'Error' }, { id: 'p-aborted', name: 'Aborted' }, { id: 'p-none', name: 'No Finish' }, { id: 'p-timeout', name: 'Timeout' },
@@ -5682,7 +5689,9 @@ const NON_PLANNER = [
     }
     const fake = makePlannerFake({ providers, catalogs, behaviors }, timeline)
     const harness = makeNonPlannerHarness({ role: 'ralph-worker', llm: fake.llm, timeline, crossProviderPlannerModel: true })
-    const result = await invokeNonPlanner(harness)
+    const pending = invokeNonPlanner(harness)
+    await expirePlannerDeadlines(active)
+    const result = await pending
     markActualNonPlanner(harness)
     const actualIndex = timeline.indexOf('actual-prepare')
     const resolverIndexes = timeline.map((item, index) => item.startsWith('list') || item.startsWith('probe-') ? index : -1).filter((index) => index >= 0)
@@ -5697,7 +5706,7 @@ const NON_PLANNER = [
       fallbackSuccess: { route: routeView(result), listProviders: fake.state.listProviders, listModels: fake.state.listModels.join('|'), prepareRoutes: fake.state.prepareCalls.map((call) => call.provider + '/' + call.model), streamRoutes: fake.state.streamCalls.map((call) => call.provider + '/' + call.model), timeoutAttempted: fake.state.listModels.includes('p-list-timeout') && fake.state.streamCalls.some((call) => call.provider === 'p-timeout'), timerClean: active.size === 0, allProbeBeforeActual: resolverIndexes.every((index) => index < actualIndex) },
       strictReject: { message: failureMessage, listProviders: failureFake.state.listProviders, listModels: failureFake.state.listModels.join('|'), prepareRoutes: failureFake.state.prepareCalls.map((call) => call.provider + '/' + call.model), actual: failureTimeline.filter((item) => item === 'actual-prepare' || item === 'actual-stream').length },
     }
-  }), { fallbackSuccess: { route: { provider: 'p-main', model: 'main-model', maxTokens: 512, reasoningEffort: 'low' }, listProviders: 1, listModels: 'p-list-reject|p-list-timeout|p-prepare|p-stream|p-error|p-aborted|p-none|p-timeout', prepareRoutes: ['p-prepare/other-model', 'p-stream/other-model', 'p-error/other-model', 'p-aborted/other-model', 'p-none/other-model', 'p-timeout/other-model'], streamRoutes: ['p-stream/other-model', 'p-error/other-model', 'p-aborted/other-model', 'p-none/other-model', 'p-timeout/other-model'], timeoutAttempted: true, timerClean: true, allProbeBeforeActual: true }, strictReject: { message: NON_PLANNER_BLOCKED_REASON, listProviders: 1, listModels: '', prepareRoutes: [], actual: 0 } }],
+  }), { fallbackSuccess: { route: { provider: 'p-main', model: 'main-model', maxTokens: 512, reasoningEffort: 'low' }, listProviders: 1, listModels: 'p-aborted|p-error|p-list-reject|p-list-timeout|p-none|p-prepare|p-stream|p-timeout', prepareRoutes: ['p-aborted/other-model', 'p-error/other-model', 'p-none/other-model', 'p-prepare/other-model', 'p-stream/other-model', 'p-timeout/other-model'], streamRoutes: ['p-aborted/other-model', 'p-error/other-model', 'p-none/other-model', 'p-stream/other-model', 'p-timeout/other-model'], timeoutAttempted: true, timerClean: true, allProbeBeforeActual: true }, strictReject: { message: NON_PLANNER_BLOCKED_REASON, listProviders: 0, listModels: '', prepareRoutes: [], actual: 0 } }],
   ['NP startup 同一 apply 只在新选路时读磁盘上的新超时', async () => {
     const root = makeWTemp('np-timeout-hot')
     const file = join(root, 'cordis.patch.yml')
@@ -5740,7 +5749,7 @@ const NON_PLANNER = [
       else process.env.DSH_EXTRA_PLAN_CONFIG_PATH = original
     }
   }, { first: 'planner-model', initial: [3000, 3000], reused: [3000, 3000], newTimers: [7000, 7000], next: 'planner-model', prepares: 2 }],
-  ['NP startup 候选按 xhigh 验证，显式力度保留，续聊与恢复不重新选路', async () => {
+  ['NP startup 候选按 xhigh 验证，全败回退至主会话档位，续聊与恢复不重新选路', async () => {
     const fake = makePlannerFake({ providers: [{ id: 'p-target' }], catalogs: { 'p-target': [{ id: 'planner-model' }] }, behaviors: { 'p-target': { rejectEffort: 'xhigh' } } }, [])
     const parentConfig = { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' }
     const harness = makePlannerHarness({ llm: fake.llm, parentConfig, crossProviderPlannerModel: true })
@@ -5761,9 +5770,9 @@ const NON_PLANNER = [
     const newRoute = await invokePlanner(newChild, plannerSignal())
     return { first: routeView(first), continued: routeView(continued), restored: routeView(restored), newRoute: routeView(newRoute), checksAfterStartup, checksAfterContinuation,
       attempts: fake.state.prepareCalls.map(({ config }) => [config.provider, config.model, config.reasoningEffort, config.maxTokens]) }
-  }, { first: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'xhigh' },
-    continued: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'xhigh' },
-    restored: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'xhigh' },
+  }, { first: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' },
+    continued: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' },
+    restored: { provider: 'p-parent', model: 'parent-model', maxTokens: 512, reasoningEffort: 'high' },
     newRoute: { provider: 'p-target', model: 'planner-model', maxTokens: 512, reasoningEffort: 'high' }, checksAfterStartup: 1, checksAfterContinuation: 1,
     attempts: [['p-target', 'planner-model', 'xhigh', 1], ['p-target', 'planner-model', 'high', 1]] }],
   ['NP startup 目标拒绝且缺父路由时不发正式请求，恢复已记录失败也不重试', async () => {
@@ -5824,21 +5833,34 @@ const NON_PLANNER = [
     const out = await invokeNonPlanner(harness)
     return { provider: out.provider, model: out.model, maxTokens: out.maxTokens, selected: harness.agent.model.current() !== undefined }
   }, { provider: 'p-pro', model: 'deepseek-v4-pro', maxTokens: 16384, selected: false }],
-  ['NP13 单 provider 继承顶层档，strict 保持直接父档位来源（完整链）', async () => {
-    const result = []
-    for (const crossProviderPlannerModel of [false, true]) {
-    const harness = makeNonPlannerHarness({
-      role: 'probe',
-      parentSession: 'planner-id',
-      plannerConfig: { provider: 'p-pro', model: 'deepseek-v4-pro', maxTokens: 16384 },
-      mainConfig: { provider: 'p-main', model: 'main-model', maxTokens: 8192, reasoningEffort: 'high' },
-      otherAgentModel: '', crossProviderPlannerModel,
-    })
-    const out = await invokeNonPlanner(harness)
-      result.push(out.reasoningEffort ?? '')
+  ['NP13 两模式和四角色沿十二层完整父链，继承顶层当前组合和默认档', async () => {
+    const results = []
+    for (const role of ['planner', 'executor', 'probe', 'reviewer']) {
+      for (const crossProviderPlannerModel of [false, true]) {
+        for (const mode of ['high', 'default', 'broken', 'self-loop', 'loop', 'missing-parent']) {
+          const fake = makePlannerFake({ providers: [{ id: 'never' }] }, [])
+          const mainSelection = { provider: 'p-current', model: 'pending-model', ...(mode === 'high' ? { reasoningEffort: 'high' } : {}) }
+          const h = makeNonPlannerHarness({ role, reviewerUsesPlannerModel: true, llm: fake.llm, crossProviderPlannerModel, otherAgentModel: '', plannerModel: '', mainSelection })
+          h.agent.session.header.parentSession = 'chain-0'
+          h.agent.options = { provider: 'p-middle', model: 'mid', reasoningEffort: 'xhigh' }
+          for (let i = 0; i < 12; i += 1) {
+            const id = 'chain-' + i
+            const parentSession = i === 11 ? 'main-id' : 'chain-' + (i + 1)
+            h.registry.set(id, { session: { header: { id, parentSession, origin: 'subagent' } }, options: h.agent.options })
+          }
+          if (mode === 'broken') h.registry.delete('chain-4')
+          if (mode === 'self-loop') h.registry.get('chain-1').session.header.parentSession = 'chain-1'
+          if (mode === 'loop') h.registry.get('chain-2').session.header.parentSession = 'chain-1'
+          if (mode === 'missing-parent') delete h.registry.get('chain-2').session.header.parentSession
+          await fireAgentCreated(h, h.agent, plannerSignal())
+          const selection = h.agent.selectionState.value
+          const expected = mode === 'high' || mode === 'default'
+          results.push(fake.state.listProviders === 0 && fake.state.listModels.length === 0 && (expected ? selection?.provider === 'p-current' && selection.model === 'pending-model' && selection.reasoningEffort === (mode === 'high' ? 'high' : undefined) : selection === undefined))
+        }
+      }
     }
-    return result
-  }, ['high', '']],
+    return results
+  }, Array(48).fill(true)],
   ['NP14 逐项补空、组合预检和成对回退：缺模型、拒档、无档位及 pending', async () => {
     const combinations = [
       ['valid', OTHER_MODEL, 'high', 'low', true, false],
@@ -5881,9 +5903,11 @@ const NON_PLANNER = [
       const h = makePlannerHarness({ llm: fake.llm, crossProviderPlannerModel: false, plannerReasoningEffort: 'high' })
       return { fake, h }
     }
-    const timeout = await withFastPlannerDeadline(async (active) => {
+    const timeout = await withControlledPlannerDeadline(async (active) => {
       const { fake, h } = builds({ preflight: 'timeout' })
-      await fireAgentCreated(h, h.agent, plannerSignal())
+      const pending = fireAgentCreated(h, h.agent, plannerSignal())
+      await expirePlannerDeadlines(active)
+      await pending
       return [h.selectionState.value, active.size, fake.state.prepareCalls.length]
     })
     const gate = deferredPlanner()

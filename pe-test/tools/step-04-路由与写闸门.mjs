@@ -235,13 +235,15 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
   const agents = { get: (id) => id === 'parent-route' ? parent : undefined }
   const planner = { session: { header: { id: 'planner-route', origin: 'subagent', delegationDepth: 1, parentSession: 'parent-route', agentPreset: PLANNER_PRESET } } }
   const state = { listProviders: 0, listModels: [], prepare: [], finish: [] }
+  let releaseLower
+  const lower = new Promise((resolve) => { releaseLower = resolve })
   const llm = {
     listProviders: () => { state.listProviders += 1; return Promise.resolve([{ id: 'p1', name: 'zeta' }, { id: 'p1', name: 'duplicate' }, { id: 'p2', name: 'alpha' }]) },
     listModels: (provider) => { state.listModels.push(provider); return Promise.resolve([{ id: 'target' }]) },
     prepareCall: async (config) => {
       state.prepare.push(config.provider)
       return { config, stream: async function* () {
-        if (config.provider === 'p1') await new Promise((resolve) => setTimeout(resolve, 5))
+        if (config.provider === 'p1') await lower
         state.finish.push(config.provider)
         yield { type: 'finish', reason: { kind: 'stop' } }
       } }
@@ -249,7 +251,10 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
   }
   const routing = createModelRouting({ getPlannerModel: () => 'target', getOtherAgentModel: () => 'target', getCrossProviderPlannerModel: () => true, getLlm: () => llm, getAgents: () => agents, getDiagPath: () => makeTmpDir('route-diag.jsonl') })
   const chosen = await routing.resolvePlannerEntry(planner)
-  checkTrue('MR3 provider 重复去重 + 探针完成乱序仍按发起序选择', state.listProviders === 1 && state.listModels.join('|') === 'p1|p2' && chosen.provider === 'p2' && state.prepare.join('|') === 'p1|p2' && state.finish.join('|') === 'p2|p1')
+  const finishedAtSelection = state.finish.join('|')
+  releaseLower()
+  await new Promise((resolve) => setImmediate(resolve))
+  checkTrue('MR3 提供商去重、按优先级启动，胜者不等待低位探针', state.listProviders === 1 && state.listModels.join('|') === 'p2|p1' && chosen.provider === 'p2' && state.prepare.join('|') === 'p2|p1' && finishedAtSelection === 'p2' && state.finish.join('|') === 'p2|p1')
 
   const effortConfigs = []
   const effortStreams = []
@@ -266,7 +271,7 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
   const effortChild = (id) => ({ session: { header: { ...planner.session.header, id } } })
   const plannerFallback = await effortRouting.resolvePlannerEntry(effortChild('effort-fallback'), undefined, 'xhigh').catch(() => undefined)
   const defaultCandidate = await effortRouting.resolveOtherAgentEntry(effortChild('effort-default'), undefined, false)
-  check('MR 目标不支持实际档位则继承主路由并保留当前有效档位', [plannerFallback?.provider ?? null, plannerFallback?.model ?? null, plannerFallback?.reasoningEffort ?? null, defaultCandidate.provider], ['parent-provider', 'parent-model', 'xhigh', 'p-target'])
+  check('MR 目标不支持实际档位则完整继承主路由和主档位', [plannerFallback?.provider ?? null, plannerFallback?.model ?? null, plannerFallback?.reasoningEffort ?? null, defaultCandidate.provider], ['parent-provider', 'parent-model', 'low', 'p-target'])
   check('MR 唯一变体验证实际档位，缺省省略，探针仍限额 1 且不探测主回退', effortConfigs.map(c => [c.provider, c.model, c.maxTokens, c.reasoningEffort ?? null, Object.hasOwn(c, 'reasoningEffort')]), [
     ['p-target', 'target', 1, 'xhigh', true], ['p-target', 'target', 1, null, false],
   ])
@@ -274,7 +279,7 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
 
   const matchCases = [
     { label: '原样虽在优先级最低的官方仍胜过变体', catalogs: { p1: ['match'], p2: ['Match'], 'deepseek-official': ['MATCH'] }, expect: ['deepseek-official', 'MATCH'], probes: ['deepseek-official/MATCH'] },
-    { label: '原样失败后同一真实ID跨提供方不歧义，仍按名称排序', catalogs: { p1: ['match'], p2: ['match'], 'deepseek-official': ['MATCH'] }, fail: ['deepseek-official/MATCH'], expect: ['p2', 'match'], probes: ['deepseek-official/MATCH', 'p1/match', 'p2/match'] },
+    { label: '原样失败后同一真实ID跨提供商不歧义，仍按名称排序', catalogs: { p1: ['match'], p2: ['match'], 'deepseek-official': ['MATCH'] }, fail: ['deepseek-official/MATCH'], expect: ['p2', 'match'], probes: ['deepseek-official/MATCH', 'p2/match', 'p1/match'] },
     { label: '原样失败后不同拼写歧义不试任何变体', catalogs: { p1: ['match'], p2: ['Match'], 'deepseek-official': ['MATCH'] }, fail: ['deepseek-official/MATCH'], expect: ['parent-provider', 'parent-model'], probes: ['deepseek-official/MATCH'] },
     { label: '原样均未列出，唯一变体仍要求完整验证', catalogs: { p1: ['match'], p2: [], 'deepseek-official': [] }, fail: ['p1/match'], expect: ['parent-provider', 'parent-model'], probes: ['p1/match'] },
   ]
@@ -296,7 +301,7 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
       }) })
     let got
     try { const entry = await modelRouting.resolvePlannerEntry(planner); got = [entry.provider, entry.model] } catch (error) { got = error.message }
-    check('MR case ' + spec.label, { got, probes, scans }, { got: spec.expect, probes: spec.probes, scans: ['p1', 'p2', 'deepseek-official'] })
+    check('MR case ' + spec.label, { got, probes, scans }, { got: spec.expect, probes: spec.probes, scans: ['p2', 'p1', 'deepseek-official'] })
   }
 
   const cancelled = new AbortController()
@@ -477,7 +482,8 @@ checkTrue('CG10 冻结输入可去重且不改写原数组', frozenDedupe.messag
       for (const [id, dir] of directories) if (id !== 'p0') dir.resolve([{ id: 'TARGET' }])
       const selected = await pending
       const sameAgent = await r.resolvePlannerEntry(agent)
-      const frozen = selected.model === 'TARGET' && sameAgent === selected && reads === 1 && samples.length === 13 && samples.every(n => n === 4000) && timers.size === 0 && prepared.length === 7 && prepared.every(x => x[2] === 1) && directoryStarted.length === 6
+      await flushRoute()
+      const frozen = selected.model === 'TARGET' && sameAgent === selected && reads === 1 && samples.length === 12 && samples.every(n => n === 4000) && timers.size === 0 && prepared.length === 6 && prepared.every(x => x[2] === 1) && directoryStarted.length === 6
       newAttempt = true
       const next = await r.resolvePlannerEntry({ session: planner.session })
       const newValue = reads === 2 && samples.at(-1) === 7000 && timers.size === 0 && next.model === 'parent-model'
@@ -918,18 +924,23 @@ async function fireAgentCreatedForArm(listeners, agent) {
   console.log('MARKER MR14 startup retry ' + JSON.stringify({ calls, selected, cancelled: firstError === reason, resolved }))
   checkTrue('MR14 04-02 生产启动同实例取消后仅提交第二条路由', firstError === reason && calls === 2 && selected.length === 1 && selected[0].model === 'target' && resolved.maxTokens === 512)
 
-  const explicit = childAgent('mr14-explicit')
+  const explicit = childAgent('mr14-explicit', 'nonstandard-worker')
   explicit.options = { provider: 'explicit-provider', model: 'explicit-model' }
   explicit.model = agent.model
   const beforeExplicit = calls
   const beforeSelection = selected.length
   await dispatch(routeHarness, explicit, 'startup')
-  checkTrue('MR14 显式启动仍不查询或重选', calls === beforeExplicit && selected.length === beforeSelection)
+  checkTrue('MR14 非标准子会话保持启动覆盖兼容', calls === beforeExplicit && selected.length === beforeSelection)
+  const explicitExecutor = childAgent('mr14-explicit-executor', 'extra-plan-executor')
+  explicitExecutor.options = explicit.options
+  explicitExecutor.model = agent.model
+  await dispatch(routeHarness, explicitExecutor, 'startup')
+  checkTrue('MR14 标准执行者不绕过单提供商校验', calls === beforeExplicit + 1 && selected.length === beforeSelection + 1 && selected.at(-1).model === 'target')
   const explicitPlanner = childAgent('mr14-explicit-planner', PLANNER_PRESET)
   explicitPlanner.options = { provider: 'explicit-provider', model: 'explicit-model' }
   explicitPlanner.model = agent.model
   await dispatch(routeHarness, explicitPlanner, 'startup')
-  checkTrue('MR14 单 provider 规划者的显式模型也不被主会话组合覆盖', calls === beforeExplicit && selected.length === beforeSelection)
+  checkTrue('MR14 标准规划者不绕过单提供商校验', calls === beforeExplicit + 2 && selected.length === beforeSelection + 2 && selected.at(-1).model === 'target')
 
   let strictCalls = 0
   const strictHarness = makeHarness({ anchoredBootstrap: false, crossProviderPlannerModel: true, plannerModel: 'target', llm: { listProviders: () => { strictCalls += 1; return [] } } })
@@ -946,7 +957,7 @@ async function fireAgentCreatedForArm(listeners, agent) {
   restored.model = agent.model
   await dispatch(strictHarness, restored, 'resume')
   const restoredFailure = await request(strictHarness, restored).catch(error => error)
-  checkTrue('MR14 稳定严格失败和冷恢复仍阻断请求且不重复查询', firstFailure.message === PLANNER_BLOCKED_REASON && restoredFailure.message === PLANNER_BLOCKED_REASON && strictCalls === 1 && selected.length === beforeSelection)
+  checkTrue('MR14 稳定严格失败和冷恢复仍阻断请求且不重复查询', firstFailure.message === PLANNER_BLOCKED_REASON && restoredFailure.message === PLANNER_BLOCKED_REASON && strictCalls === 1 && selected.length === beforeSelection + 2)
 }
 
 // 0.3.0 宿主 tools 服务面的最小桩。生产取数面只剩三条（见 lib/host/tools.js）：
@@ -3532,7 +3543,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   let nextCalls = 0
   let listed = []
   const parent = {
-    session: { ...makeRouteSession({ id: parentId, cwd: 'C:/work' }, events), requestHeader: () => ({ config: { provider: 'parent-provider', model: 'parent-model' } }) },
+    session: { ...makeRouteSession({ id: parentId, cwd: 'C:/work' }, events), requestHeader: () => ({ config: { provider: 'notice-provider', model: 'notice-model', reasoningEffort: 'high' } }) },
     ctx: { get: (name) => name === 'sessionQuery' ? { observeSession: () => ({ events, [Symbol.dispose]() {} }) } : undefined },
     options: {},
     wake: () => { wakeCalls += 1 },
@@ -3540,7 +3551,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   }
   const agents = { get: (id) => id === parentId ? parent : undefined, list: () => listed }
   const notificationHarness = makeHarness({ anchoredBootstrap: false, agents })
-  const startChild = (id, parentSession = parentId) => ({ ...childAgent(id, 'extra-plan-executor', [], { parentSession }), options: { provider: 'notice-provider', model: 'notice-model', reasoningEffort: 'high' } })
+  const startChild = (id, parentSession = parentId) => ({ ...childAgent(id, 'extra-plan-executor', [], { parentSession }), options: { provider: 'notice-provider', model: 'notice-model', reasoningEffort: 'high' }, model: { select(selection) { this.selection = selection }, current() { return this.selection } } })
   const runStartup = async (child) => { for (const listener of notificationHarness['agent/created']) await listener({ agent: child, source: 'startup' }) }
   const originalMessage = { role: 'user', source: { kind: 'user-message' }, content: [{ type: 'text', text: 'task' }] }
   const step = () => runWaterfall(notificationHarness, 'agent/pre-step', { agent: parent }, () => { nextCalls += 1; return { kind: 'enter', messages: [originalMessage] } })
@@ -3550,7 +3561,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   const first = await step()
   const notice = first.messages[1]
   const lines = notice?.content?.[0]?.text?.split('\n') ?? []
-  const expected = childIds.map((id) => '执行者(' + id + ') 提供方:notice-provider 模型:notice-model 推理等级:high')
+  const expected = childIds.map((id) => '执行者(' + id + ') 提供商:notice-provider 模型:notice-model 推理等级:high')
   checkTrue('DN128 startup登记128项在同一pre-step追加单条完整通知且不靠驻留重建', first.messages.length === 2 && first.messages[0] === originalMessage && notice?.role === 'user' && notice?.source?.kind === 'plugin:dsh-extra-plan' && isDeepStrictEqual(lines, expected) && nextCalls === 1)
   events.push({ type: 'user/message', data: notice })
   const duplicate = startChild(childIds[0])
@@ -3560,7 +3571,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   listed = [duplicate, fallback, fallback, startChild('notice-foreign-list', 'other-notice-parent')]
   const mixed = await step()
   const mixedText = mixed.messages[1]?.content?.[0]?.text
-  checkTrue('DN129 驻留补登记与启动重合和历史marker去重且隔离父会话', mixed.messages.length === 2 && mixedText === ['执行者(notice-registered) 提供方:notice-provider 模型:notice-model 推理等级:high', '执行者(notice-from-list) 提供方:notice-provider 模型:notice-model 推理等级:high'].join('\n') && nextCalls === 2)
+  checkTrue('DN129 驻留补登记与启动重合和历史marker去重且隔离父会话', mixed.messages.length === 2 && mixedText === ['执行者(notice-registered) 提供商:notice-provider 模型:notice-model 推理等级:high', '执行者(notice-from-list) 提供商:notice-provider 模型:notice-model 推理等级:high'].join('\n') && nextCalls === 2)
   events.push({ type: 'user/message', data: mixed.messages[1] })
   const drained = await step()
   checkTrue('DN130 已注入批次不重复且不写事件、不入inbox、不唤醒', drained.messages.length === 1 && nextCalls === 3 && parent.session.snapshotEvents().length === 2 && wakeCalls === 0 && inboxCalls === 0)
@@ -3610,7 +3621,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
   const gs14Result = await gsStep(gs14Main, [gsHuman])
   const dispatchNotice = gs14Result.messages[1]
   const gs14GateNotice = gs14Result.messages[2]
-  checkTrue('GS14 已接纳真人消息的 pre-step 顺序为真人消息、派发通知、复位提醒', gs14Result.messages.length === 3 && gs14Result.messages[0] === gsHuman && dispatchNotice?.source?.kind === 'plugin:dsh-extra-plan' && dispatchNotice?.content?.[0]?.text === '探查者(gs-prober) 提供方:gs-provider 模型:gs-model 推理等级:默认' && gs14GateNotice?.role === 'user' && gs14GateNotice?.source?.kind === 'plugin:dsh-extra-plan' && gs14GateNotice?.content?.[0]?.text === '闸门状态更新：route=none')
+  checkTrue('GS14 已接纳真人消息的 pre-step 顺序为真人消息、派发通知、复位提醒', gs14Result.messages.length === 3 && gs14Result.messages[0] === gsHuman && dispatchNotice?.source?.kind === 'plugin:dsh-extra-plan' && dispatchNotice?.content?.[0]?.text === '探查者(gs-prober) 提供商:gs-provider 模型:gs-model 推理等级:默认' && gs14GateNotice?.role === 'user' && gs14GateNotice?.source?.kind === 'plugin:dsh-extra-plan' && gs14GateNotice?.content?.[0]?.text === '闸门状态更新：route=none')
   checkTrue('GS14 入口两项既有观察加通知共用一次观察，租约各释放一次', gs14Holder.observed === 3 && gs14Holder.disposed === 3)
 
   // GS15：上一窗口为初始态时，即使接纳真人消息也不注入。
@@ -3649,7 +3660,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
     let fault = '', observed = 0, next = 0, hits = 0, effects = 0
     let disposed = []
     const parent = {
-      session: { ...makeRouteSession({ id, cwd: 'C:/work' }, () => events), requestHeader: () => ({ config: { provider: 'parent-provider', model: 'parent-model' } }) },
+      session: { ...makeRouteSession({ id, cwd: 'C:/work' }, () => events), requestHeader: () => ({ config: { provider: 'notice-provider', model: 'notice-model', reasoningEffort: 'high' } }) },
       ctx: { get: name => name === 'sessionQuery' ? { observeSession() {
         const n = ++observed
         if (n === 2 && fault === 'lease') throw new Error('fixture-notice-lease-unavailable')
@@ -3660,7 +3671,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
     }
     const hooks = makeHarness({ anchoredBootstrap: false, agents: { get: childId => childId === id ? parent : undefined, list: () => [] } })
     const childId = id + '-child'
-    const child = { ...childAgent(childId, 'extra-plan-executor', [], { parentSession: id }), options: { provider: 'notice-provider', model: 'notice-model', reasoningEffort: 'high' } }
+    const child = { ...childAgent(childId, 'extra-plan-executor', [], { parentSession: id }), options: { provider: 'notice-provider', model: 'notice-model', reasoningEffort: 'high' }, model: { select(selection) { this.selection = selection }, current() { return this.selection } } }
     const register = async () => { for (const callback of hooks['agent/created']) await callback({ agent: child, source: 'startup' }) }
     await register()
     return { register,
@@ -3672,7 +3683,7 @@ checkTrue('P4-0 通知行为：完成通知解除列表限制，同 message.id �
         const decision = await runWaterfall(hooks, 'agent/pre-step', { agent: parent }, () => { next += 1; return { kind: 'enter', messages: [admitted] } })
         return { decision, observed, next, disposed, hits, effects, unchanged: isDeepStrictEqual(parent.session.snapshotEvents(), before) }
       },
-      expected: '执行者(' + childId + ') 提供方:notice-provider 模型:notice-model 推理等级:high',
+      expected: '执行者(' + childId + ') 提供商:notice-provider 模型:notice-model 推理等级:high',
     }
   }
   const text = result => result.decision.messages.slice(1).map(message => message?.content?.[0]?.text)
@@ -4883,7 +4894,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     try { mrOtherEntry = await mrOtherRouting.resolveOtherAgentEntry(mrChildAgent('mr5-other', 'extra-plan-executor'), undefined, false) } catch (error) { mrOtherError = mrMessageOf(error) }
     checkTrue('MR7 otherAgentModel 空串且 cross 为真：零 llm 调用返回父 fallback 且不抛 NON_PLANNER_BLOCKED_REASON',
       mrOtherError !== NON_PLANNER_BLOCKED_REASON && mrOtherEntry !== null && mrOtherEntry.provider === 'mr5-provider' && mrOtherEntry.model === 'mr5-parent-model' && mrOtherCounts.listProviders === 0 && mrOtherCounts.listModels === 0 && mrOtherCounts.prepareCall === 0)
-    // 验收者开关为真：复用 plannerModel 与跨提供方解析结果（maxTokens 仍取父 fallback）。
+    // 验收者开关为真：复用 plannerModel 与跨提供商解析结果（maxTokens 仍取父 fallback）。
     const mrReviewerRouting = mrRouting({ plannerModel: 'mr5-planner-pro', otherAgentModel: '', cross: true, agents: mrAgents, llm: {
       listProviders: () => Promise.resolve([{ id: 'mr5-pro-provider', name: 'pro' }]),
       listModels: () => Promise.resolve([{ id: 'mr5-planner-pro' }]),
@@ -4961,7 +4972,7 @@ checkTrue('GW19 旧词不推进路线 → subagent deny 且文案只含当前定
     } })
     let inherited
     try { inherited = await mrUnsupported.resolveReviewerEntry(mr10Child('mr10-unsupported', 'mr10-parent-a'), undefined, 'xhigh') } catch {}
-    check('MR 验收者候选不支持 xhigh 时继承主模型并保留当前有效档位', [inherited?.provider ?? null, inherited?.model ?? null, inherited?.reasoningEffort ?? null, inheritedAttempts], ['mr10-provider', 'mr10-model-a', 'xhigh', ['mr10-pro-fail']])
+    check('MR 验收者候选不支持 xhigh 时完整继承主会话模型和档位', [inherited?.provider ?? null, inherited?.model ?? null, inherited?.reasoningEffort ?? null, inheritedAttempts], ['mr10-provider', 'mr10-model-a', 'high', ['mr10-pro-fail']])
     const mrSingleAttempts = []
     const mrSingle = mrRouting({ plannerModel: '', otherAgentModel: 'mr10-other', cross: false, agents: mr10Agents, llm: {
       listModels: () => [{ id: 'mr10-other' }],

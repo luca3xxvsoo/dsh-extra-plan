@@ -1371,7 +1371,7 @@ try {
     if (state.role === 'planner' || state.role === 'prober') {
       state.parentId = state.id + '-parent'
       if (state.parentMode === 'live') {
-        if (ptcRoot.agents.get(state.parentId) === undefined) await ptcRoot.agents.create({ sessionId: state.parentId, meta: { cwd: WORKSPACE }, agentOptions: { provider: state.parentId + '-provider', model: 'ptc-controlled-model' } })
+        if (ptcRoot.agents.get(state.parentId) === undefined) await ptcRoot.agents.create({ sessionId: state.parentId, meta: { cwd: WORKSPACE }, agentOptions: { provider: state.provider, model: 'ptc-controlled-model' } })
         if (ptcRoot.agents.get(state.parentId) === undefined) throw new Error('PTC专项未能创建真实父Agent：' + state.parentId)
       }
     }

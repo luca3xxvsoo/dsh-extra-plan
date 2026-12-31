@@ -137,7 +137,7 @@ import { CORDIS_PRESENTATION_TOOLS, projectAssemblyForPresentation, renderFilter
 import { createSdkTextCache } from './lib/sdk-text-cache.js'
 import { createRuntimeLifecycle } from './lib/runtime-lifecycle.js'
 import { GATE_WORD_FIELDS, createGateRuntime } from './lib/gate-words.js'
-import { PLANNER_PRESET_ID, EXECUTOR_PRESET_ID, REVIEWER_PRESET_ID, PROBER_PRESET_ID } from './lib/role-contract.js'
+import { ROLE_IDS, PLANNER_PRESET_ID, EXECUTOR_PRESET_ID, REVIEWER_PRESET_ID, PROBER_PRESET_ID } from './lib/role-contract.js'
 import { createLiveConfig } from './lib/live-config.js'
 import { developerMessageOf } from './lib/host/llm-message.js'
 import { hasAdmittedHumanMessage } from './lib/host/session-events.js'
@@ -592,8 +592,9 @@ export function apply(ctx, config) {
       const planner = isPlannerChild(agent)
       const reviewerRoute = isReviewerChild(agent) && reviewerUsesPlannerModel(agent)
       const crossProvider = crossProviderPlannerModel(agent)
-      // 父会话当前路由与力度：显式判定与 effort 来源都取它（宿主 resolveChildAgentOptions
-      // 已把父 provider/model/effort 合成进 agent.options）。
+      const presetOfAgent = agent.session?.header?.agentPreset
+      const standardRole = ROLE_IDS.includes(presetOfAgent)
+      // 候选力度仍可取直接父快照。四个标准角色的启动选路不依赖 options 与历史父路由的差异。
       let parentConfig = null
       let currentParentSelection = null
       try {
@@ -605,15 +606,13 @@ export function apply(ctx, config) {
         const header = parent !== undefined && parent.session !== undefined && typeof parent.session.requestHeader === 'function' ? parent.session.requestHeader() : undefined
         const pcfg = header !== undefined && header !== null && header.config !== undefined && header.config !== null ? header.config : null
         if (pcfg !== null) parentConfig = pcfg
-        if (!crossProvider) currentParentSelection = readMainModelSelection(parent)
+        if (!standardRole && !crossProvider) currentParentSelection = readMainModelSelection(parent)
       } catch (error) {
         parentConfig = null
       }
-      // 显式路由优先：与 isExplicitRoute 判据一致（options 与父路由不同即显式），
-      // 显式时不 select、不探目录，保持「显式选择不被覆盖」。
-      // 单 provider 的继承选项来自父选择态，包括比最近请求头更新的 pending 路由。
+      // 仅非标准子会话保持宿主启动覆盖值的兼容行为。
       const explicitBaseline = currentParentSelection ?? parentConfig
-      if ((!planner || !crossProvider) && explicitBaseline !== null) {
+      if (!standardRole && (!planner || !crossProvider) && explicitBaseline !== null) {
         const optProvider = agent.options !== undefined && agent.options !== null && typeof agent.options.provider === 'string' ? agent.options.provider : ''
         const optModel = agent.options !== undefined && agent.options !== null && typeof agent.options.model === 'string' ? agent.options.model : ''
         if (isExplicitRoute(optProvider, optModel, explicitBaseline.provider, explicitBaseline.model)) {
@@ -625,9 +624,6 @@ export function apply(ctx, config) {
         }
       }
       // probe 判定改用角色预设身份：创建期 toolSchemasOf 可能尚未就绪。
-      const presetOfAgent = agent.session !== undefined && agent.session !== null && agent.session.header !== undefined && agent.session.header !== null
-        ? agent.session.header.agentPreset
-        : undefined
       const probe = presetOfAgent === PROBER_PRESET_ID
       // strict 使用原 effectiveEffort；单 provider 在路由内以主会话组合逐项补空。
       const optionEffort = agent.options !== undefined && agent.options !== null && typeof agent.options.reasoningEffort === 'string' ? agent.options.reasoningEffort : ''

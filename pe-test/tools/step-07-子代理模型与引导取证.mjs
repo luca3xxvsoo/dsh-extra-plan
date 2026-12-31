@@ -458,8 +458,8 @@ function plannerMessagesOf(session) {
     const budgetBlocks = blocks.filter((block) => block.fragments.length > 0)
     if (budgetBlocks.length > 0) budgetMessages.push({ line: item.line, kind: source.kind, blocks: budgetBlocks })
     if (pluginSource) {
-      // 派发通知只由插件自有 source 产生：同块含提供方与推理等级两项标记才归入，独立于预算通知且不参与 suffix。
-      const noticeBlocks = blocks.filter((block) => block.text.includes('提供方:') && block.text.includes('推理等级:'))
+      // 派发通知只由插件自有 source 产生：同块含提供商与推理等级两项标记（只读兼容历史标签）才归入，独立于预算通知且不参与 suffix。
+      const noticeBlocks = blocks.filter((block) => /提供[商方]:/u.test(block.text) && block.text.includes('推理等级:'))
       if (noticeBlocks.length > 0) dispatchNotices.push({ line: item.line, kind: source.kind, blocks: noticeBlocks })
       continue
     }

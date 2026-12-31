@@ -202,7 +202,7 @@ async function runMode(mode, defaultSandboxMode) {
     // 正常 DSH 启动也在 Loader 登记官方 Group；否则主预设的三个组不会实例化。
     root.loader.builtins.group = Group
     const rows = [
-      // dsh-base 的真实 Host 服务：主预设的 ask-user / compaction / compact 依赖这些提供方。
+      // dsh-base 的真实 Host 服务：主预设的 ask-user / compaction / compact 依赖这些服务。
       { id: 'user-questions', name: '@deepseek-ai/dsh-user-questions' },
       { id: 'commands', name: '@deepseek-ai/dsh-commands' },
       { id: 'goal', name: '@deepseek-ai/dsh-goal' },
@@ -249,7 +249,7 @@ async function runMode(mode, defaultSandboxMode) {
     output.detail('CORE_SERVICES=' + mode + '=ok')
     const fsResolveOk = root.fs !== undefined && root.fs !== null && typeof root.fs.resolve === "function"
     const fsTarget = fsResolveOk ? await root.fs.resolve(modeWorkspace) : undefined
-    check('组0 ' + mode + ' 宿主 fs 提供方公开 resolve 可用', fsResolveOk && fsTarget !== undefined && fsTarget !== null && typeof fsTarget.targetKey === "string" && typeof root.fs.processPath(fsTarget) === "string")
+    check('组0 ' + mode + ' 宿主文件系统服务公开 resolve 可用', fsResolveOk && fsTarget !== undefined && fsTarget !== null && typeof fsTarget.targetKey === "string" && typeof root.fs.processPath(fsTarget) === "string")
 
     // ptc 的 root registry 只暴露 run_code，registry 逐工具面在 ptc 下无证据力；
     // 真实可见面取 tools:sdk 段落文本（必须并上 ToolStep，否则该段落恒为空串）。
