@@ -8512,5 +8512,42 @@ for (const route of ['main', 'executor', 'none']) {
   check('SD4 归一化不修改输入数组，结果序列与输入元素分离', { length: raw.length, serialized: JSON.stringify(raw), dtosDetached: dtos !== raw && dtos[0] !== raw[0] }, { length: 2, serialized: before, dtosDetached: true })
 }
 
+// ── B07-E：兼容工具结果与闸门、预算口径 ──
+{
+  const firstText = JSON.stringify(routePayload('main'))
+  const content = [
+    null, [], { type: 'text', text: 1 }, { type: 'tool-result', toolCallId: 42 },
+    { type: 'tool-result', toolCallId: 'z-gate', isError: true },
+    { type: 'text', text: firstText },
+    { type: 'tool-result', toolCallId: 'a-read', isError: 1 },
+    { type: 'tool-result', toolCallId: 'a-read', isError: true },
+    { type: 'text', text: JSON.stringify(routePayload('executor')) },
+  ]
+  const eventsOf = (message, error) => [
+    um(), call('extra_plan_gate', 'z-gate', JSON.stringify({ gate: 'route' })), call('read', 'a-read'),
+    { type: 'tool/result', data: { message: { content, ...message }, ...(error === undefined ? {} : { error }) } },
+  ]
+  const observedOf = (events) => ({
+    flow: deriveFlowState(events, gateRuntime),
+    count: toolCallCount(events, FREE_TOOLS),
+    sinceUser: toolCallsSinceUser(events, FREE_TOOLS),
+  })
+  const compatible = eventsOf({ isError: false })
+  const expected = {
+    kind: 'tool-result', index: 3, callRef: 'z-gate', succeeded: false, isError: false, refused: false,
+    results: [{ callRef: 'z-gate', succeeded: false }, { callRef: 'a-read', succeeded: true }, { callRef: 'a-read', succeeded: false }],
+    text: firstText, errorText: '',
+  }
+  check('B07-E1 兼容多块过滤、保序、保留重复并取失败首项摘要', eventDtosOf(compatible).at(-1), expected)
+  check('B07-E2 闸门用首项和首个合法文本，预算仍计后项成功', observedOf(compatible), { flow: FLOW_MAIN, count: 1, sinceUser: 1 })
+  const single = { toolCallId: 'z-gate', isError: true }
+  check('B07-E3 信封字符串 ID 优先于兼容块', eventDtosOf(eventsOf(single)).at(-1), { ...expected, isError: true, results: [{ callRef: 'z-gate', succeeded: false }] })
+  const refused = eventsOf(single, { message: '故障' })
+  check('B07-E4 事件级拒绝清空结果与摘要但保留独立诊断字段', { dto: eventDtosOf(refused).at(-1), ...observedOf(refused) }, {
+    dto: { ...expected, callRef: null, isError: true, refused: true, results: [], errorText: '故障' },
+    flow: FLOW_NONE, count: 0, sinceUser: 0,
+  })
+}
+
 output.summary(pass, fail, { skip })
 process.exitCode = fail === 0 ? 0 : 1

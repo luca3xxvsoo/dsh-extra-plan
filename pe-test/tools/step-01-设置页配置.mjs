@@ -11,6 +11,7 @@ import { createIsolatedEnv, makeFixtureDir } from '../_shared/workspace-paths.mj
 import { registerHostDeps } from '../_shared/host-deps.mjs'
 import { createPathContext } from '../../lib/path-policy.js'
 import { createHostPort } from '../../lib/host/port.js'
+import { mountPlugin } from '../../lib/host/plugin-mount.js'
 import { pruneStateOf } from '../../lib/host/prune-state.js'
 import { fileURLToPath } from 'node:url'
 import { createOutput, recordTestAnomaly } from '../_shared/test-output.mjs'
@@ -2246,6 +2247,70 @@ for (const cancelMount of [false, true]) {
     await run.disposeRoot()
     rmSync(fixture.root, { recursive: true, force: true })
   }
+}
+
+// ── B07-M：共享句柄最后释放与回调内重挂 ──
+{
+  const Group = () => {}
+  const loader = { builtins: { group: Group } }
+  const calls = []
+  const registrations = []
+  const firstConfig = { client: 'first' }
+  let finishOld
+  const oldRelease = new Promise((resolve) => { finishOld = resolve })
+  let a, b, c, reentered
+  const plugin = (definition, config) => {
+    const generation = registrations.push({ definition, config })
+    calls.push('register#' + generation)
+    return { dispose() {
+      calls.push('dispose#' + generation)
+      if (generation !== 1 || reentered !== undefined) return undefined
+      reentered = []
+      reentered.push(a.dispose(), b.dispose())
+      c = mountPlugin(portB, Group)
+      return oldRelease
+    } }
+  }
+  const portA = createHostPort({ loader, plugin })
+  const portB = createHostPort({ loader, plugin })
+  a = mountPlugin(portA, Group, firstConfig)
+  b = mountPlugin(portB, Group, { client: 'second' })
+  check('B07-M1 两冻结句柄共享一次首次配置登记', registrations.length === 1 && registrations[0]?.definition === Group && registrations[0]?.config === firstConfig
+    && a !== b && [a, b].every((h) => Object.isFrozen(h) && isDeepStrictEqual(Reflect.ownKeys(h), ['dispose'])))
+  const first = a.dispose()
+  const firstAgain = a.dispose()
+  check('B07-M2 非末次及重复释放返回 undefined 并不卸载', first === undefined && firstAgain === undefined && isDeepStrictEqual(calls, ['register#1']))
+  let closing, beforeSettled
+  try {
+    closing = b.dispose()
+    const lastAgain = b.dispose()
+    beforeSettled = calls.slice()
+    check('B07-M3 末次返回 Promise 且旧代只卸载一次，重复和重入旧柄无效', closing instanceof Promise && lastAgain === undefined
+      && isDeepStrictEqual(reentered, [undefined, undefined]) && calls.filter((entry) => entry === 'dispose#1').length === 1)
+  } finally {
+    finishOld()
+  }
+  await closing
+  const obsolete = [a.dispose(), b.dispose()]
+  const beforeCurrentRelease = calls.slice()
+  const currentClosing = c?.dispose()
+  await currentClosing
+  const expectedOrder = ['register#1', 'dispose#1', 'register#2']
+  check('B07-M4 旧代未结算已重挂新代，旧柄无效且两代各卸一次', isDeepStrictEqual(beforeSettled, expectedOrder)
+    && isDeepStrictEqual(obsolete, [undefined, undefined]) && isDeepStrictEqual(beforeCurrentRelease, expectedOrder)
+    && c !== a && c !== b && currentClosing instanceof Promise && isDeepStrictEqual(calls, [...expectedOrder, 'dispose#2']),
+  [...expectedOrder, 'dispose#2'], calls)
+  const Ordinary = () => {}
+  const independentStart = calls.length
+  const left = mountPlugin(portA, Ordinary)
+  const right = mountPlugin(portB, Ordinary)
+  const leftClose = left.dispose()
+  const rightClose = right.dispose()
+  const independentRepeats = [left.dispose(), right.dispose()]
+  await Promise.all([leftClose, rightClose])
+  check('B07-M5 非 Group 两次独立登记、重复释放无效且分别卸载一次', left !== right && leftClose instanceof Promise && rightClose instanceof Promise
+    && isDeepStrictEqual(independentRepeats, [undefined, undefined])
+    && isDeepStrictEqual(calls.slice(independentStart), ['register#3', 'register#4', 'dispose#3', 'dispose#4']))
 }
 
 // ── G5-HOSTPROXY：hostProxy 缺 configEditor 时 get-only 与 child 降级回调 ──
