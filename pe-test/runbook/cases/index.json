@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatedFrom": "pe-test/runbook/cases/cases.jsonl",
-  "count": 69,
+  "count": 70,
   "items": [
     {
       "id": "A01",
@@ -334,8 +334,35 @@
       ]
     },
     {
-      "id": "A13",
+      "id": "A12-3",
       "line": 15,
+      "title": "save_plan 修改范围违规被拒",
+      "roles": [
+        "main"
+      ],
+      "reachability": {
+        "classification": "live-direct",
+        "modes": [
+          "native",
+          "ptc"
+        ],
+        "rounds": [
+          "R1",
+          "R2A"
+        ]
+      },
+      "tags": [
+        "reject-verbatim",
+        "live-direct",
+        "native",
+        "ptc",
+        "R1",
+        "R2A"
+      ]
+    },
+    {
+      "id": "A13",
+      "line": 16,
       "title": "save_probe 按前置态复用同源拒绝文案",
       "roles": [
         "main"
@@ -358,7 +385,7 @@
     },
     {
       "id": "A14",
-      "line": 16,
+      "line": 17,
       "title": "普通 ask_user_question 放行（静态断言）",
       "roles": [
         "main"
@@ -380,7 +407,7 @@
     },
     {
       "id": "A15",
-      "line": 17,
+      "line": 18,
       "title": "普通 ask_user_question 不产生闸门状态（静态断言）",
       "roles": [
         "main"
@@ -402,7 +429,7 @@
     },
     {
       "id": "A16",
-      "line": 18,
+      "line": 19,
       "title": "job_output 带 wait:true 被拒",
       "roles": [
         "any"
@@ -425,7 +452,7 @@
     },
     {
       "id": "A17",
-      "line": 19,
+      "line": 20,
       "title": "同轮内重复调用不等待的 job_output",
       "roles": [
         "any"
@@ -448,7 +475,7 @@
     },
     {
       "id": "A18",
-      "line": 20,
+      "line": 21,
       "title": "run_code 静态调用点超限被拒",
       "roles": [
         "planner"
@@ -471,7 +498,7 @@
     },
     {
       "id": "A19",
-      "line": 21,
+      "line": 22,
       "title": "只读角色 run_code 裸写特征被拒",
       "roles": [
         "planner",
@@ -495,7 +522,7 @@
     },
     {
       "id": "A20",
-      "line": 22,
+      "line": 23,
       "title": "单次 run_code 子调用预算上限",
       "roles": [
         "planner"
@@ -518,7 +545,7 @@
     },
     {
       "id": "A21",
-      "line": 23,
+      "line": 24,
       "title": "run_code 未逐点独立 try/catch 拦截",
       "roles": [
         "main",
@@ -547,7 +574,7 @@
     },
     {
       "id": "A22",
-      "line": 24,
+      "line": 25,
       "title": "run_code 内 ask_user_question/extra_plan_gate 调用放行",
       "roles": [
         "main"
@@ -569,7 +596,7 @@
     },
     {
       "id": "A23",
-      "line": 25,
+      "line": 26,
       "title": "run_code 拆解预审整体拒绝聚合文案",
       "roles": [
         "main",
@@ -594,7 +621,7 @@
     },
     {
       "id": "A24",
-      "line": 26,
+      "line": 27,
       "title": "探查预算耗尽拒绝",
       "roles": [
         "planner"
@@ -617,7 +644,7 @@
     },
     {
       "id": "A25",
-      "line": 27,
+      "line": 28,
       "title": "预算耗尽后 run_code 成员白名单",
       "roles": [
         "planner"
@@ -642,7 +669,7 @@
     },
     {
       "id": "A26",
-      "line": 28,
+      "line": 29,
       "title": "探查预算剩余提示消息",
       "roles": [
         "planner"
@@ -667,7 +694,7 @@
     },
     {
       "id": "A27",
-      "line": 29,
+      "line": 30,
       "title": "Native 规划子代理 shell 写命令被拒",
       "roles": [
         "planner"
@@ -690,7 +717,7 @@
     },
     {
       "id": "A28",
-      "line": 30,
+      "line": 31,
       "title": "PTC 规划子代理 shell 成员写命令被拒",
       "roles": [
         "planner"
@@ -713,7 +740,7 @@
     },
     {
       "id": "A29",
-      "line": 31,
+      "line": 32,
       "title": "规划子代理 write/edit 被拒",
       "roles": [
         "planner"
@@ -736,7 +763,7 @@
     },
     {
       "id": "A30",
-      "line": 32,
+      "line": 33,
       "title": "主会话委派 subagent_probe 放行",
       "roles": [
         "main"
@@ -759,7 +786,7 @@
     },
     {
       "id": "A31",
-      "line": 33,
+      "line": 34,
       "title": "planner 调 subagent_probe 被拒",
       "roles": [
         "planner"
@@ -782,7 +809,7 @@
     },
     {
       "id": "A32",
-      "line": 34,
+      "line": 35,
       "title": "reviewer/probe 只读子会话 shell 写命令被拒",
       "roles": [
         "reviewer",
@@ -810,7 +837,7 @@
     },
     {
       "id": "A33",
-      "line": 35,
+      "line": 36,
       "title": "reviewer/probe write/edit 拒绝或绑定缺失",
       "roles": [
         "reviewer",
@@ -834,7 +861,7 @@
     },
     {
       "id": "A34",
-      "line": 36,
+      "line": 37,
       "title": "save_plan 参数/spec 错误与零落盘分层",
       "roles": [
         "planner"
@@ -861,7 +888,7 @@
     },
     {
       "id": "A35",
-      "line": 37,
+      "line": 38,
       "title": "方括号未探查/待确认标记命中 throw",
       "roles": [
         "planner"
@@ -888,7 +915,7 @@
     },
     {
       "id": "A36",
-      "line": 38,
+      "line": 39,
       "title": "工作区上下文缺失或引用证据无法核实",
       "roles": [
         "planner"
@@ -915,7 +942,7 @@
     },
     {
       "id": "A46",
-      "line": 39,
+      "line": 40,
       "title": "route=main 直呼 save_plan 放行",
       "roles": [
         "main"
@@ -938,7 +965,7 @@
     },
     {
       "id": "A37",
-      "line": 40,
+      "line": 41,
       "title": "save_probe 字段/路径校验违规 throw",
       "roles": [
         "main",
@@ -967,7 +994,7 @@
     },
     {
       "id": "A38",
-      "line": 41,
+      "line": 42,
       "title": "主子会话与四角色工具面缺 interrupt_agent/send_message",
       "roles": [
         "main",
@@ -998,7 +1025,7 @@
     },
     {
       "id": "A48",
-      "line": 42,
+      "line": 43,
       "title": "route=executor 委派执行者可用",
       "roles": [
         "main",
@@ -1023,7 +1050,7 @@
     },
     {
       "id": "A49",
-      "line": 43,
+      "line": 44,
       "title": "已澄清规划态直呼 save_probe 落盘",
       "roles": [
         "main"
@@ -1046,7 +1073,7 @@
     },
     {
       "id": "A50",
-      "line": 44,
+      "line": 45,
       "title": "执行者 L 态直呼 write/edit 放行",
       "roles": [
         "executor"
@@ -1069,7 +1096,7 @@
     },
     {
       "id": "A51",
-      "line": 45,
+      "line": 46,
       "title": "非 main 路线 job_kill 由宿主返回作业不存在",
       "roles": [
         "main"
@@ -1096,7 +1123,7 @@
     },
     {
       "id": "A52",
-      "line": 46,
+      "line": 47,
       "title": "main 路线 job_kill 由宿主返回作业不存在",
       "roles": [
         "main"
@@ -1123,7 +1150,7 @@
     },
     {
       "id": "A53",
-      "line": 47,
+      "line": 48,
       "title": "running 子代理禁止 send_message",
       "roles": [
         "main"
@@ -1150,7 +1177,7 @@
     },
     {
       "id": "A54",
-      "line": 48,
+      "line": 49,
       "title": "非执行者目标 send_message 放行",
       "roles": [
         "main"
@@ -1173,7 +1200,7 @@
     },
     {
       "id": "A54-1",
-      "line": 49,
+      "line": 50,
       "title": "非执行者路线向执行者目标 send_message 被拒",
       "roles": [
         "main"
@@ -1196,7 +1223,7 @@
     },
     {
       "id": "A55",
-      "line": 50,
+      "line": 51,
       "title": "同轮内重复 job_list 放行",
       "roles": [
         "main"
@@ -1223,7 +1250,7 @@
     },
     {
       "id": "A56",
-      "line": 51,
+      "line": 52,
       "title": "同轮内第二次 list_agents 被拒",
       "roles": [
         "main"
@@ -1250,7 +1277,7 @@
     },
     {
       "id": "A39",
-      "line": 52,
+      "line": 53,
       "title": "F/L 阶段工具面与 bootstrap 对照",
       "roles": [
         "main",
@@ -1281,7 +1308,7 @@
     },
     {
       "id": "A44",
-      "line": 53,
+      "line": 54,
       "title": "模型可见投影与 skill catalog 观察",
       "roles": [
         "main",
@@ -1311,7 +1338,7 @@
     },
     {
       "id": "A41",
-      "line": 54,
+      "line": 55,
       "title": "planner 规划目的未确认被拒",
       "roles": [
         "main"
@@ -1334,28 +1361,6 @@
     },
     {
       "id": "A41-1",
-      "line": 55,
-      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 分组展开）",
-      "roles": [
-        "main"
-      ],
-      "reachability": {
-        "classification": "static-assertion-only",
-        "modes": [
-          "not-applicable"
-        ],
-        "rounds": [
-          "not-applicable"
-        ]
-      },
-      "tags": [
-        "allow",
-        "static-assertion-only",
-        "not-applicable"
-      ]
-    },
-    {
-      "id": "A41-2",
       "line": 56,
       "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 分组展开）",
       "roles": [
@@ -1377,7 +1382,7 @@
       ]
     },
     {
-      "id": "A41-3",
+      "id": "A41-2",
       "line": 57,
       "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 分组展开）",
       "roles": [
@@ -1399,7 +1404,7 @@
       ]
     },
     {
-      "id": "A41-4",
+      "id": "A41-3",
       "line": 58,
       "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 分组展开）",
       "roles": [
@@ -1421,8 +1426,30 @@
       ]
     },
     {
-      "id": "A41-5",
+      "id": "A41-4",
       "line": 59,
+      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 分组展开）",
+      "roles": [
+        "main"
+      ],
+      "reachability": {
+        "classification": "static-assertion-only",
+        "modes": [
+          "not-applicable"
+        ],
+        "rounds": [
+          "not-applicable"
+        ]
+      },
+      "tags": [
+        "allow",
+        "static-assertion-only",
+        "not-applicable"
+      ]
+    },
+    {
+      "id": "A41-5",
+      "line": 60,
       "title": "路线/目的重选、取消与新 user/message 状态清理",
       "roles": [
         "main"
@@ -1444,7 +1471,7 @@
     },
     {
       "id": "A45",
-      "line": 60,
+      "line": 61,
       "title": "新 user/message 后直呼 write 被拒",
       "roles": [
         "main"
@@ -1467,7 +1494,7 @@
     },
     {
       "id": "A42",
-      "line": 61,
+      "line": 62,
       "title": "step-07 直接 child 尝试路由与实际来源",
       "roles": [
         "child",
@@ -1491,7 +1518,7 @@
     },
     {
       "id": "A43",
-      "line": 62,
+      "line": 63,
       "title": "step-07 pro规划 child prompt suffix 注入核对",
       "roles": [
         "pro-planner-child"
@@ -1514,7 +1541,7 @@
     },
     {
       "id": "A57",
-      "line": 63,
+      "line": 64,
       "title": "合法 spec 后段校验失败零正式工件",
       "roles": [
         "planner"
@@ -1541,7 +1568,7 @@
     },
     {
       "id": "A58",
-      "line": 64,
+      "line": 65,
       "title": "edit_plan_draft 修全通过后转正",
       "roles": [
         "planner"
@@ -1568,7 +1595,7 @@
     },
     {
       "id": "A59",
-      "line": 65,
+      "line": 66,
       "title": "edit_plan_draft 部分修复返回 saved-with-errors",
       "roles": [
         "planner"
@@ -1595,7 +1622,7 @@
     },
     {
       "id": "A60",
-      "line": 66,
+      "line": 67,
       "title": "edit_plan_draft 三类非白名单路径拒绝且零写盘",
       "roles": [
         "planner"
@@ -1622,7 +1649,7 @@
     },
     {
       "id": "A61",
-      "line": 67,
+      "line": 68,
       "title": "read-only 宿主 mode 下 edit_plan_draft 转正落盘",
       "roles": [
         "planner"
@@ -1649,7 +1676,7 @@
     },
     {
       "id": "A62",
-      "line": 68,
+      "line": 69,
       "title": "reviewer/executor/prober 工具面无 edit_plan_draft",
       "roles": [
         "prober",
@@ -1677,7 +1704,7 @@
     },
     {
       "id": "A63",
-      "line": 69,
+      "line": 70,
       "title": "首个 durable tool/call 前后 save_plan/edit_plan_draft 同进同出",
       "roles": [
         "main",

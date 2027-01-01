@@ -80,7 +80,7 @@ const EXPECTED_COUNTS = {
   sectionHeadings: 62,
   headingsIncludingDocumentTitle: 63,
   caseSourceRows: 66,
-  cases: 69,
+  cases: 70,
   uRows: 15,
   cSourceRows: 10,
   cEntries: 14,
@@ -543,7 +543,7 @@ function runCheck() {
     }
     const arrExpect = {
       sections: 62,
-      cases: 69,
+      cases: 70,
       uRows: 15,
       cRows: 10,
       cEntries: 14,
@@ -560,7 +560,7 @@ function runCheck() {
     const on = map.originalNumbering || {};
     const onExpect = {
       caseRows: 66,
-      expandedCaseIds: 69,
+      expandedCaseIds: 70,
       uRows: 15,
       cRows: 10,
       cEntries: 14,
@@ -762,8 +762,8 @@ function runCheck() {
       else if (mapSeen.has(id)) err('ids', mapRel, `migration-map.cases id 重复: ${id}`);
       else mapSeen.add(id);
     }
-    if (jsonlLines !== 69) err('counts', CASES_REL, `JSONL 行数应为 69，实际 ${jsonlLines}`);
-    if (cases.length !== 69) err('counts', CASES_REL, `case 记录数应为 69，实际 ${cases.length}`);
+    if (jsonlLines !== 70) err('counts', CASES_REL, `JSONL 行数应为 70，实际 ${jsonlLines}`);
+    if (cases.length !== 70) err('counts', CASES_REL, `case 记录数应为 70，实际 ${cases.length}`);
     for (const id of caseIdSet) if (!mapIdSet.has(id)) err('ids', mapRel, `cases.jsonl 的 id ${id} 不在 migration-map.cases 中`);
     for (const id of mapIdSet) if (!caseIdSet.has(id)) err('ids', CASES_REL, `migration-map.cases 的 id ${id} 未出现在 cases.jsonl`);
   }
@@ -772,9 +772,9 @@ function runCheck() {
   let idxItems = [];
   if (casesIndex) {
     idxItems = Array.isArray(casesIndex.items) ? casesIndex.items : [];
-    if (casesIndex.count !== 69) err('counts', CASES_INDEX_REL, `count 应为 69，实际 ${JSON.stringify(casesIndex.count)}`);
+    if (casesIndex.count !== 70) err('counts', CASES_INDEX_REL, `count 应为 70，实际 ${JSON.stringify(casesIndex.count)}`);
     if (!Array.isArray(casesIndex.items)) err('schema', CASES_INDEX_REL, 'items 应为数组');
-    if (idxItems.length !== 69) err('counts', CASES_INDEX_REL, `items 长度应为 69，实际 ${idxItems.length}`);
+    if (idxItems.length !== 70) err('counts', CASES_INDEX_REL, `items 长度应为 70，实际 ${idxItems.length}`);
     const lineSeen = new Set();
     const idSeen = new Set();
     idxItems.forEach((it, i) => {
@@ -805,7 +805,7 @@ function runCheck() {
         if (!deepEqual(it.tags, rec.tags)) err('ids', CASES_INDEX_REL, `items[${i}].tags 与 JSONL 第 ${expectedLine} 行不一致（${it.id}）`);
       }
     });
-    for (let n = 1; n <= 69; n += 1) if (!lineSeen.has(n)) err('ids', CASES_INDEX_REL, `缺少 line=${n} 的索引项`);
+    for (let n = 1; n <= 70; n += 1) if (!lineSeen.has(n)) err('ids', CASES_INDEX_REL, `缺少 line=${n} 的索引项`);
     for (const id of caseIdSet) if (!idSeen.has(id)) err('ids', CASES_INDEX_REL, `索引缺少 case: ${id}`);
   }
 
@@ -1024,7 +1024,7 @@ function runCheck() {
     }
   }
   {
-    // appendices 的 templateIds / templateTargets 汇聚出 35 个模板/纯 spec id
+    // appendices 的 templateIds / templateTargets 汇聚出 39 个模板/纯 spec id
     const appendIds = [];
     const appendTargets = new Map();
     for (const a of map.appendices || []) {
@@ -1041,7 +1041,7 @@ function runCheck() {
       for (const id of ids) if (!tt[id]) err('ids', mapRel, `附录 ${a.number} 的 templateIds 含 ${id} 但 templateTargets 无对应目标`);
       for (const id of Object.keys(tt)) if (!ids.includes(id)) err('ids', mapRel, `附录 ${a.number} 的 templateTargets 含 ${id} 但 templateIds 未列出`);
     }
-    if (appendIds.length !== 35) err('counts', mapRel, `appendices.templateIds 合计应为 35，实际 ${appendIds.length}`);
+    if (appendIds.length !== 39) err('counts', mapRel, `appendices.templateIds 合计应为 39，实际 ${appendIds.length}`);
     if (new Set(appendIds).size !== appendIds.length) err('ids', mapRel, 'appendices.templateIds 存在重复 id');
     for (const [id, t] of appendTargets) {
       const hashAt = String(t).indexOf('#');
@@ -1058,11 +1058,11 @@ function runCheck() {
     for (const r of PURE_SPEC_RELS) {
       if (!pureSpecIdByRel.has(r)) err('ids', mapRel, `pure spec 文件未登记 templateTargets: ${r}`);
     }
-    if (templateRecordList.length !== 33) err('counts', rel('templates'), `模板 records 总数应为 33，实际 ${templateRecordList.length}`);
+    if (templateRecordList.length !== 37) err('counts', rel('templates'), `模板 records 总数应为 37，实际 ${templateRecordList.length}`);
     if (collectionFileCount !== 5) err('counts', rel('templates'), `模板集合文件应为 5 个，实际 ${collectionFileCount}`);
     if (templateEntries.filter((t) => t.data).length !== 7) err('counts', rel('templates'), `模板文件应为 7 个，实际 ${templateEntries.filter((t) => t.data).length}`);
     const allTemplateIds = new Set([...recordIds, ...pureSpecIds]);
-    if (allTemplateIds.size !== 35) err('counts', mapRel, `模板/纯 spec id 合计应为 35，实际 ${allTemplateIds.size}`);
+    if (allTemplateIds.size !== 39) err('counts', mapRel, `模板/纯 spec id 合计应为 39，实际 ${allTemplateIds.size}`);
     for (const id of appendIds) if (!allTemplateIds.has(id)) err('ids', mapRel, `appendices.templateIds 含未知模板/纯 spec id: ${id}`);
     for (const id of allTemplateIds) if (!appendIds.includes(id)) err('ids', mapRel, `模板/纯 spec id ${id} 未登记在 appendices.templateIds`);
     stats.templateIdCount = allTemplateIds.size;

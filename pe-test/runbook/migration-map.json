@@ -5,7 +5,7 @@
     "sectionHeadings": 62,
     "headingsIncludingDocumentTitle": 63,
     "caseSourceRows": 66,
-    "cases": 69,
+    "cases": 70,
     "uRows": 15,
     "cSourceRows": 10,
     "cEntries": 14,
@@ -24,7 +24,7 @@
     "cases": {
       "data": {
         "path": "pe-test/runbook/cases/cases.jsonl",
-        "shape": "69 行 JSONL；每行一条 JSON 记录。实际行号由 T2 生成并登记于 cases/index.json；记录级定位写为 <cases.jsonl 路径>#<caseId>。"
+        "shape": "70 行 JSONL；每行一条 JSON 记录。实际行号由 T2 生成并登记于 cases/index.json；记录级定位写为 <cases.jsonl 路径>#<caseId>。"
       },
       "index": {
         "path": "pe-test/runbook/cases/index.json",
@@ -224,6 +224,7 @@
       "A12",
       "A12-1",
       "A12-2",
+      "A12-3",
       "A13",
       "A14",
       "A15",
@@ -1176,6 +1177,14 @@
       "sourceRole": "主会话",
       "sourceReachability": "实机直测",
       "target": "pe-test/runbook/cases/cases.jsonl#A12-2"
+    },
+    {
+      "id": "A12-3",
+      "sourceRowId": "A12-3",
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A12-3",
+      "note": "范围合同新增，不在旧 A 表"
     },
     {
       "id": "A13",
@@ -2219,7 +2228,11 @@
         "appendix-02-backup-omitted",
         "appendix-02-backup-empty",
         "appendix-02-backup-sanitized-empty",
-        "appendix-02-backup-too-long"
+        "appendix-02-backup-too-long",
+        "appendix-02-range-missing",
+        "appendix-02-range-single-end",
+        "appendix-02-range-span",
+        "appendix-02-range-overlap"
       ],
       "target": "pe-test/runbook/templates/save-plan.modify.json",
       "targets": [
@@ -2230,7 +2243,11 @@
         "appendix-02-backup-omitted": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-backup-omitted",
         "appendix-02-backup-empty": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-backup-empty",
         "appendix-02-backup-sanitized-empty": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-backup-sanitized-empty",
-        "appendix-02-backup-too-long": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-backup-too-long"
+        "appendix-02-backup-too-long": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-backup-too-long",
+        "appendix-02-range-missing": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-range-missing",
+        "appendix-02-range-single-end": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-range-single-end",
+        "appendix-02-range-span": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-range-span",
+        "appendix-02-range-overlap": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-range-overlap"
       }
     },
     {

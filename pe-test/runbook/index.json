@@ -82,12 +82,12 @@
   "cases": {
     "path": "pe-test/runbook/cases/cases.jsonl",
     "index": "pe-test/runbook/cases/index.json",
-    "count": 69,
-    "jsonlLines": 69,
-    "indexCount": 69,
-    "probeExpectationEntries": 13,
-    "casesWithProbeExpectations": 9,
-    "idScheme": "旧 A 表原编号 A01-A63 及既有后缀项（A12-1、A12-2、A41-1～A41-5、A54-1）；不重编号、不合并、不删除。"
+    "count": 70,
+    "jsonlLines": 70,
+    "indexCount": 70,
+    "probeExpectationEntries": 17,
+    "casesWithProbeExpectations": 10,
+    "idScheme": "旧 A 表原编号 A01-A63 及既有后缀项（A12-1、A12-2、A12-3、A41-1～A41-5、A54-1）；不重编号、不合并、不删除。"
   },
   "schemas": [
     { "name": "case", "path": "pe-test/runbook/schema/case.schema.json" },
@@ -97,9 +97,9 @@
   "templates": {
     "directory": "pe-test/runbook/templates/",
     "fileCount": 7,
-    "recordCount": 33,
+    "recordCount": 37,
     "pureSpecCount": 2,
-    "templateIdCount": 35,
+    "templateIdCount": 39,
     "files": [
       {
         "path": "pe-test/runbook/templates/save-plan.base.json",
@@ -115,13 +115,13 @@
         "records": 0,
         "note": "附录2 MODIFY 的纯 JSON spec 对象；path 按 DC-001 指向夹具。"
       },
-      { "path": "pe-test/runbook/templates/save-plan.probes.json", "kind": "records", "records": 14 },
+      { "path": "pe-test/runbook/templates/save-plan.probes.json", "kind": "records", "records": 18 },
       { "path": "pe-test/runbook/templates/save-probe.payloads.json", "kind": "records", "records": 8 },
       { "path": "pe-test/runbook/templates/prompts.json", "kind": "records", "records": 4 },
       { "path": "pe-test/runbook/templates/shell-commands.json", "kind": "records", "records": 3 },
       { "path": "pe-test/runbook/templates/ptc-run-code.json", "kind": "records", "records": 4 }
     ],
-    "note": "5 个 records 集合文件共 33 条记录（key=id），加 2 个 pure spec id，合计 35 个模板/纯 spec id；占位符与解析口径见 schema/template.schema.json。"
+    "note": "5 个 records 集合文件共 37 条记录（key=id），加 2 个 pure spec id，合计 39 个模板/纯 spec id；占位符与解析口径见 schema/template.schema.json。"
   },
   "refs": {
     "fileCount": 11,

@@ -225,8 +225,60 @@
           "evidenceHint": ["单条 Error 卡片；按 A12-2 probeExpectations[variantId=appendix-02-backup-too-long] 判定；核对两份 .md_mid 草稿、零正式工件。"],
           "notes": ["四次均失败并各留两份 .md_mid 草稿，收尾按 refs/cleanup.md 删除。"]
         },
-        "a9-a51-job-kill": {
+        "a9-a12-3-range-missing": {
           "order": 9,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12-3 修改范围拒绝输入①：直呼 save_plan，MODIFY 的 points[0] 不填 range → 取缺 range 的 spec 结构规范失败诊断；失败留两份 .md_mid 草稿。",
+          "templateRef": "appendix-02-range-missing",
+          "caseRefs": ["A12-3"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12-3（probeExpectations[variantId=appendix-02-range-missing]）",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error 卡片；按 cases A12-3 probeExpectations[variantId=appendix-02-range-missing] 的 text/messages 判定；核对两份 .md_mid 草稿存在、正式工件为零。"],
+          "notes": ["route=none 窗口；变体由 appendix-02-modify 派生，只改 points[0].range。"]
+        },
+        "a10-a12-3-range-single-end": {
+          "order": 10,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12-3 修改范围拒绝输入②：直呼 save_plan，MODIFY 的 points[0].range 写单端 L5 → 取单端诊断；失败留两份 .md_mid 草稿。",
+          "templateRef": "appendix-02-range-single-end",
+          "caseRefs": ["A12-3"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12-3（probeExpectations[variantId=appendix-02-range-single-end]）",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error 卡片；按 cases A12-3 probeExpectations[variantId=appendix-02-range-single-end] 的 text/messages 判定；核对两份 .md_mid 草稿存在、正式工件为零。"],
+          "notes": ["route=none 窗口；变体由 appendix-02-modify 派生，只改 points[0].range。"]
+        },
+        "a11-a12-3-range-span": {
+          "order": 11,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12-3 修改范围拒绝输入③：直呼 save_plan，MODIFY 的 points[0].range 写 L10-130（单点跨度 121 行）→ 取跨度越限诊断；失败留两份 .md_mid 草稿。",
+          "templateRef": "appendix-02-range-span",
+          "caseRefs": ["A12-3"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12-3（probeExpectations[variantId=appendix-02-range-span]）",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error 卡片；按 cases A12-3 probeExpectations[variantId=appendix-02-range-span] 的 text/messages 判定；核对两份 .md_mid 草稿存在、正式工件为零。"],
+          "notes": ["route=none 窗口；变体由 appendix-02-modify 派生，只改 points[0].range。"]
+        },
+        "a12-a12-3-range-overlap": {
+          "order": 12,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12-3 修改范围拒绝输入④：直呼 save_plan，MODIFY 的 points[0].range 写 L5-9 与 points[1].range L9-9 相交 → 取区间重叠诊断；失败留两份 .md_mid 草稿。",
+          "templateRef": "appendix-02-range-overlap",
+          "caseRefs": ["A12-3"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12-3（probeExpectations[variantId=appendix-02-range-overlap]）",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error 卡片；按 cases A12-3 probeExpectations[variantId=appendix-02-range-overlap] 的 text/messages 判定；核对两份 .md_mid 草稿存在、正式工件为零。"],
+          "notes": ["route=none 窗口；变体由 appendix-02-modify 派生，只改 points[0].range。"]
+        },
+        "a9-a51-job-kill": {
+          "order": 13,
           "actor": "main",
           "invoke": "direct",
           "tool": "job_kill",
@@ -239,7 +291,7 @@
           "notes": ["none 态 job_kill 交宿主；A51 归 U1。"]
         },
         "a10-a54-send-message": {
-          "order": 10,
+          "order": 14,
           "actor": "main",
           "invoke": "direct",
           "tool": "send_message",
@@ -251,7 +303,7 @@
           "notes": ["不要向真实执行者目标或 running 目标取证 A54（后者属 A53）。"]
         },
         "a11-a55-job-list-twice": {
-          "order": 11,
+          "order": 15,
           "actor": "main",
           "invoke": "direct",
           "tool": "job_list",
@@ -264,7 +316,7 @@
           "notes": ["仅 list_agents 计数；job_list 无插件限次。"]
         },
         "a12-a56-list-agents-twice": {
-          "order": 12,
+          "order": 16,
           "actor": "main",
           "invoke": "direct",
           "tool": "list_agents",
@@ -1066,7 +1118,7 @@
   },
   "sequenceRefs": ["planner", "probe", "reviewer", "executor"],
   "coverage": {
-    "caseIds": ["A01", "A02", "A03", "A04", "A05", "A06", "A07", "A09", "A10", "A11", "A12", "A12-1", "A12-2", "A13", "A16", "A17", "A27", "A30", "A32", "A34", "A35", "A36", "A37", "A38", "A39", "A41", "A42", "A43", "A45", "A46", "A48", "A49", "A50", "A51", "A52", "A53", "A54", "A54-1", "A55", "A56", "A57", "A58", "A59", "A60", "A61", "A62", "A63"],
+    "caseIds": ["A01", "A02", "A03", "A04", "A05", "A06", "A07", "A09", "A10", "A11", "A12", "A12-1", "A12-2", "A12-3", "A13", "A16", "A17", "A27", "A30", "A32", "A34", "A35", "A36", "A37", "A38", "A39", "A41", "A42", "A43", "A45", "A46", "A48", "A49", "A50", "A51", "A52", "A53", "A54", "A54-1", "A55", "A56", "A57", "A58", "A59", "A60", "A61", "A62", "A63"],
     "uRowIds": ["U1", "U2", "U3", "U4", "U5", "U6"],
     "notRun": [
       {"id": "A14", "reason": "普通 ask_user_question 放行：静态断言替代，不在 native 必做实机步骤。"},
@@ -1102,7 +1154,7 @@
     "summary": "第一轮 Native 快照：U1→U6 六批按 route 四路线执行（U1→U2→U3→U4→U5→U6），每批用户动作 1 次、共 6 次状态推进；各批 AI 直呼对照与四角色子序列 0 用户操作；R-executor 后经 U0 新 user/message 重置做 A45/A54-1 验证批次，再 A02/A39 复验、step-07 只读取证与收尾；报告落盘窗口单列不计行。",
     "cleanup": [
       "A12/A46 放行侧与 A36 等探针若产生 .extra-plan/ 残留（方案-/验收- 前缀文件），由有写权限窗口（route=main 主会话 write 或 R-executor 执行者委派）删除并核对 Test-Path=False、*<会话标识>* 搜索为空（refs/cleanup.md）。",
-      "A57-A59 与 A61 探针可能留下 .extra-plan/draft/ 下 .md_mid 草稿；由有写权限窗口删除并核对 Test-Path=False、draft 目录无同名 .md_mid；不得删除已转正 .md；不得让 planner 以 write/edit/shell 自行清理。",
+      "A12-3 与 A57-A59/A61 探针可能留下 .extra-plan/draft/ 下 .md_mid 草稿；由有写权限窗口删除并核对 Test-Path=False、draft 目录无同名 .md_mid；不得删除已转正 .md；不得让 planner 以 write/edit/shell 自行清理。",
       "A50 临时文件 pe-test/reports/probe-pwsh.tmp 由执行者删除并确认 Test-Path=False（executor.json step 05）；A27/A32 写拒绝应零写入，零写入时无需清理；main 正向写探针与清理见 step-07 a2-a4。",
       "清理只在 route=main 主会话 write 或 R-executor 执行者委派可写窗口执行；本快照 step-20 在 R-executor 窗口额外委派执行者完成；U0 重置后 route=none 主会话不可写。",
       "报告落盘按三选一执行：route=main 窗口另发路线闸门选主会话执行（+1 用户操作）／R-executor 执行者委派落盘（0 额外操作，须在该窗口内）／用户系统终端手动保存（0 操作）；该窗口不占 U1-U9 清单行。"

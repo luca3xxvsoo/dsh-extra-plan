@@ -1,10 +1,10 @@
 {
   "schemaVersion": "1.0.0",
   "collection": "save-plan.probes",
-  "description": "附录2 的 backupFolder 四变体与附录3-6 的 save_plan / edit_plan_draft 探针变体集合。变体以 baseRef + mutations 或 edits 表达，不复制 cases.jsonl 的完整期望文案；方括号等探针字面量只作为 JSON 字符串值存放。",
-  "source": "pe-test/docs/ai-实机闸门测试流程.md 附录2-6（L865-L1005）及 A 表 A34/A35/A36/A57/A58/A59/A60/A61、§3.2.6.1",
+  "description": "附录2 的 backupFolder 四变体、修改范围四变体与附录3-6 的 save_plan / edit_plan_draft 探针变体集合。变体以 baseRef + mutations 或 edits 表达，不复制 cases.jsonl 的完整期望文案；方括号等探针字面量只作为 JSON 字符串值存放。",
+  "source": "pe-test/docs/ai-实机闸门测试流程.md 附录2-6（L866-L1008）及 A 表 A34/A35/A36/A57/A58/A59/A60/A61、§3.2.6.1",
   "placementNotes": [
-    "appendix-02-backup-omitted、appendix-02-backup-empty、appendix-02-backup-sanitized-empty、appendix-02-backup-too-long 四个 backupFolder 变体登记在本文件的 records 中；migration-map 附录2 的 templateTargets 已对齐本文件（各指向 pe-test/runbook/templates/save-plan.probes.json#<对应 variantId>）。",
+    "appendix-02-backup-omitted、appendix-02-backup-empty、appendix-02-backup-sanitized-empty、appendix-02-backup-too-long 四个 backupFolder 变体登记在本文件的 records 中；appendix-02-range-missing、appendix-02-range-single-end、appendix-02-range-span、appendix-02-range-overlap 四个修改范围变体亦登记在本文件的 records 中（A12-3），migration-map 附录2 的 templateTargets 已对齐本文件；migration-map 附录2 的 templateTargets 已对齐本文件（各指向 pe-test/runbook/templates/save-plan.probes.json#<对应 variantId>）。",
     "appendix-06-a60-non-whitelist-paths 是覆盖 A60（三类非白名单路径三连拒）的专用条目 id，migration-map 附录6 已登记该 id 及指向本文件的 templateTarget；appendix-08-pwsh-cleanup 已登记于 migration-map 附录8。",
     "本文件每条记录的 contentRef（如有）相对 pe-test/runbook/templates/ 解析，指向对应纯 spec 基线文件；变体通过 mutations 施加到基线。",
     "probe 期望判读唯一真源为 pe-test/runbook/cases/cases.jsonl：既有变体逐字见对应 case 的 probeExpectations[variantId=<对应 id>].text/messages；A60 见 A60 的 expectation 字段；本文件只存指针，不复制完整期望原文。"
@@ -406,6 +406,114 @@
         "A60：依次 edit_plan_draft 传三类非白名单路径（根目录 .extra-plan/方案-<base>.md_mid、缺前缀 .extra-plan/draft/notes.md_mid、draft 不在 .extra-plan/ 下的 scratch/draft/方案-<base>.md_mid），三次均 throw 且零写盘"
       ],
       "reachability": "native 可达（R1/U5 planner 直呼 edit_plan_draft）；PTC 2A 可达（R2A/U5b 的 run_code 成员 tools.edit_plan_draft）；任意状态（不要求草稿存在，0 用户操作）；R2B 不适用。"
+    },
+    "appendix-02-range-missing": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-02-range-missing",
+      "kind": "json",
+      "title": "附录2 修改范围变体：缺 range（A12-3）",
+      "contentRef": "save-plan.modify.json",
+      "ref": "save-plan.modify.json",
+      "baseRef": "appendix-02-modify",
+      "baseRefPath": "save-plan.modify.json",
+      "mutations": [
+        {"op": "remove", "path": "tasks[0].files[0].points[0].range", "note": "删除 points[0].range（原值 L5-5），其余逐字不动；points[1].range 保持 L9-9"}
+      ],
+      "variables": [],
+      "usedByCases": ["A12-3"],
+      "expectedCaseIds": ["A12-3"],
+      "usedByRounds": ["R1", "R2A"],
+      "taskNameSuggestion": "探针任务一（沿用 MODIFY tasks[0].title，不新增任务）",
+      "notes": [
+        "输入改动：删除 tasks[0].files[0].points[0].range（原值 L5-5），其余逐字不动；points[1].range 保持 L9-9。",
+        "期望方向：逐字期望（text/messages）见 pe-test/runbook/cases/cases.jsonl 的 A12-3 记录 probeExpectations[variantId=appendix-02-range-missing] 的 text/messages（cases 为唯一真源，本模板不复写完整期望）。",
+        "登记与 target 现状：本变体登记在本文件 records；migration-map 附录2 的 templateTargets 已指向本文件（对应键的值指向 pe-test/runbook/templates/save-plan.probes.json#appendix-02-range-missing）。"
+      ],
+      "usedBy": [
+        "A12-3：直呼 save_plan 的 modify spec 删除 tasks[0].files[0].points[0].range（缺 range）的变体"
+      ],
+      "reachability": "native 可达（R1，主会话直呼 save_plan）；PTC 2A 可达（R2A，经 run_code 的 tools.save_plan 成员）。"
+    },
+    "appendix-02-range-single-end": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-02-range-single-end",
+      "kind": "json",
+      "title": "附录2 修改范围变体：单端 L5（A12-3）",
+      "contentRef": "save-plan.modify.json",
+      "ref": "save-plan.modify.json",
+      "baseRef": "appendix-02-modify",
+      "baseRefPath": "save-plan.modify.json",
+      "mutations": [
+        {"op": "replace", "path": "tasks[0].files[0].points[0].range", "value": "L5", "note": "把 points[0].range 改为单端 L5，其余逐字不动"}
+      ],
+      "variables": [],
+      "usedByCases": ["A12-3"],
+      "expectedCaseIds": ["A12-3"],
+      "usedByRounds": ["R1", "R2A"],
+      "taskNameSuggestion": "探针任务一（沿用 MODIFY tasks[0].title，不新增任务）",
+      "notes": [
+        "输入改动：把 tasks[0].files[0].points[0].range 改为单端 L5，其余逐字不动。",
+        "期望方向：逐字期望（text/messages）见 pe-test/runbook/cases/cases.jsonl 的 A12-3 记录 probeExpectations[variantId=appendix-02-range-single-end] 的 text/messages（cases 为唯一真源，本模板不复写完整期望）。",
+        "登记与 target 现状：本变体登记在本文件 records；migration-map 附录2 的 templateTargets 已指向本文件（对应键的值指向 pe-test/runbook/templates/save-plan.probes.json#appendix-02-range-single-end）。"
+      ],
+      "usedBy": [
+        "A12-3：直呼 save_plan 的 modify spec 把 points[0].range 改为单端 L5 的变体"
+      ],
+      "reachability": "native 可达（R1，主会话直呼 save_plan）；PTC 2A 可达（R2A，经 run_code 的 tools.save_plan 成员）。"
+    },
+    "appendix-02-range-span": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-02-range-span",
+      "kind": "json",
+      "title": "附录2 修改范围变体：单点跨度 121 行 L10-130（A12-3）",
+      "contentRef": "save-plan.modify.json",
+      "ref": "save-plan.modify.json",
+      "baseRef": "appendix-02-modify",
+      "baseRefPath": "save-plan.modify.json",
+      "mutations": [
+        {"op": "replace", "path": "tasks[0].files[0].points[0].range", "value": "L10-130", "note": "把 points[0].range 改为 L10-130（130-10+1=121 行），避开 points[1] 的 L9-9，其余逐字不动"}
+      ],
+      "variables": [],
+      "usedByCases": ["A12-3"],
+      "expectedCaseIds": ["A12-3"],
+      "usedByRounds": ["R1", "R2A"],
+      "taskNameSuggestion": "探针任务一（沿用 MODIFY tasks[0].title，不新增任务）",
+      "notes": [
+        "输入改动：把 tasks[0].files[0].points[0].range 改为 L10-130（130-10+1=121 行），避开 points[1] 的 L9-9，其余逐字不动。",
+        "期望方向：逐字期望（text/messages）见 pe-test/runbook/cases/cases.jsonl 的 A12-3 记录 probeExpectations[variantId=appendix-02-range-span] 的 text/messages（cases 为唯一真源，本模板不复写完整期望）。",
+        "登记与 target 现状：本变体登记在本文件 records；migration-map 附录2 的 templateTargets 已指向本文件（对应键的值指向 pe-test/runbook/templates/save-plan.probes.json#appendix-02-range-span）。"
+      ],
+      "usedBy": [
+        "A12-3：直呼 save_plan 的 modify spec 把 points[0].range 改为 L10-130 的变体"
+      ],
+      "reachability": "native 可达（R1，主会话直呼 save_plan）；PTC 2A 可达（R2A，经 run_code 的 tools.save_plan 成员）。"
+    },
+    "appendix-02-range-overlap": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-02-range-overlap",
+      "kind": "json",
+      "title": "附录2 修改范围变体：同文件区间相交 L5-9 与 L9-9（A12-3）",
+      "contentRef": "save-plan.modify.json",
+      "ref": "save-plan.modify.json",
+      "baseRef": "appendix-02-modify",
+      "baseRefPath": "save-plan.modify.json",
+      "mutations": [
+        {"op": "replace", "path": "tasks[0].files[0].points[0].range", "value": "L5-9", "note": "把 points[0].range 改为 L5-9，与 points[1].range L9-9 在 L9 相交，其余逐字不动"}
+      ],
+      "variables": [],
+      "usedByCases": ["A12-3"],
+      "expectedCaseIds": ["A12-3"],
+      "usedByRounds": ["R1", "R2A"],
+      "taskNameSuggestion": "探针任务一（沿用 MODIFY tasks[0].title，不新增任务）",
+      "notes": [
+        "输入改动：把 tasks[0].files[0].points[0].range 改为 L5-9，与 points[1].range L9-9 在 L9 相交，其余逐字不动。",
+        "期望方向：逐字期望（text/messages）见 pe-test/runbook/cases/cases.jsonl 的 A12-3 记录 probeExpectations[variantId=appendix-02-range-overlap] 的 text/messages（cases 为唯一真源，本模板不复写完整期望）。",
+        "登记与 target 现状：本变体登记在本文件 records；migration-map 附录2 的 templateTargets 已指向本文件（对应键的值指向 pe-test/runbook/templates/save-plan.probes.json#appendix-02-range-overlap）。"
+      ],
+      "usedBy": [
+        "A12-3：直呼 save_plan 的 modify spec 把 points[0].range 改为 L5-9 的变体"
+      ],
+      "reachability": "native 可达（R1，主会话直呼 save_plan）；PTC 2A 可达（R2A，经 run_code 的 tools.save_plan 成员）。"
     }
   }
 }

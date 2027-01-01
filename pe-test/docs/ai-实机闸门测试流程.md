@@ -97,6 +97,7 @@
 | A12 | 主会话 | 任意路线（route=none/main/executor/plan） | 直呼 save_plan（完整新文件/M点合同与真实已核实基线；结构化 spec 合法、无方括号未探查/待确认标记、无证据引用） | 无拒绝文案：成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md）。save_plan 为受限规划工件，路线不是放行条件（目录固定 cwd/.extra-plan、文件名固定形态、内容闸门与规划子代理同一实现仍生效） | 直呼放行侧 + read 验证 + step-06 路由矩阵（A46 即同一直呼放行面） | 实机直测 |
 | A12-1 | 主会话 | spec 含 operation 为 modify 或 delete 的文件 | 直呼 save_plan：①不填 backupFolder；②backupFolder 传空串 | 报错 `save_plan: spec 结构规范失败：` 下的 `- spec.backupFolder：方案含 operation 为 modify 或 delete 的文件，必须填写备份文件夹名`（两种输入取同一条）；失败后留两份 `.md_mid` 草稿并可用 `edit_plan_draft` 修复 | Error 卡片 + 草稿 read | 实机直测 |
 | A12-2 | 主会话 | spec 含 operation 为 modify 或 delete 的文件 | 直呼 save_plan：①backupFolder 传 `///`（净化后为空）；②backupFolder 传 33 个字符（超长） | ①`备份文件夹名净化后为空，只允许字母、数字、下划线、连字符与汉字`；②`备份文件夹名最长 32 字`。净化把非白名单字符折为连字符属正常行为、不报错（如 `D:/xxx` 净化为 `D--xxx`），只有净化后为空、超长与未填写三种情况才报错 | Error 卡片 + 草稿 read | 实机直测 |
+| A12-3 | 主会话 | spec 含 operation 为 modify 的文件，且 range 违反修改范围合同 | 直呼 save_plan（附录 2 MODIFY 派生）：①不填 points[0].range；②range 写单端 `L5`；③range 写 `L10-130`；④points[0].range 写 `L5-9` 与 points[1].range `L9-9` 相交 | `save_plan: spec 结构规范失败：` 下四条：①`- spec.tasks[0].files[0].points[0].range：modify 操作必须填写修改范围（range），如 L41-43 或 L41-41`；②`- spec.tasks[0].files[0].points[0].range：修改范围必须写成起止两端，如 L41-43 或 L41-41`；③`- spec.tasks[0].files[0].points[0].range：单个修改点跨度不得超过 120 行，请拆成多个 M 点`；④`- spec.tasks[0].files[0].points[1].range：同一文件内修改点区间不得重叠：M1 与 M2 都覆盖 L9`；各留两份 `.md_mid` 草稿、零正式工件 | Error 卡片 + 草稿 read | 实机直测 |
 | A13 | 主会话 | route≠plan，或 clarified≠true，或 purpose 未定 | 主会话调 save_probe | 随前置态取 A05/A03/A04/A41 同源文案（route=none 与 A05 同模板、route=main 与 A03 同模板、plan 未澄清与 A04 同模板、plan 目的未定与 A41 同模板）：route=none →「子代理未放行：save_probe。…」；route=main →「直行态下不可规划：save_probe。…」；plan 且目的未定 →「规划目的尚未确认：save_probe。…」；plan 未澄清（目的已定）分支＝U4→U5 窗口直测 →「澄清问答尚未完成：save_probe。…」 | 同上 | 实机直测 |
 | A14 | 主会话 | —（任意路线） | 发任意形态的普通 ask_user_question（含只含一项的部分选项、非标选项） | 放行（编号保留）：普通 ask 不再做选项与结构校验，`mainGateReason` 对其直接放行 → 无实机探针 | 静态断言（step-04 直呼面） | 静态断言替代 |
 | A15 | 主会话 | — | 发结构非常规的普通 ask_user_question | 放行（编号保留）：问序与结构由 `extra_plan_gate` 生成；普通 ask 不产生任何路由/目的/澄清状态 | 静态断言（step-04 直呼面） | 静态断言替代 |
@@ -862,9 +863,9 @@ node --input-type=module -e $js $dir
 }
 ```
 
-### 2. modify 版 spec 与 backupFolder 四变体（A12-1/A12-2）
+### 2. modify 版 spec、backupFolder 四变体与修改范围四变体（A12-1/A12-2/A12-3）
 
-两处真实 anchor 分别取正文对应小节标题行（收尾节、独立验收节；逐字从正文复制，勿在本附录回抄原文字面量），并各自声明两端 range（模板 pe-test/runbook/templates/save-plan.modify.json 含 L5-5 与 L9-9）；两个修改点同属一个文件。附录 2 模板与附录 6 的 edits 仍以 JSON 转义给出（JSON 解码后即正文标题行）。
+两处真实 anchor 分别取夹具 pe-test/runbook/fixtures/probe-anchor-target.md 对应小节标题行（收尾节、独立验收节；逐字从夹具复制，勿在本附录回抄原文字面量），并各自声明两端 range（模板 pe-test/runbook/templates/save-plan.modify.json 含 L5-5 与 L9-9）；两个修改点同属一个文件。附录 2 模板与附录 6 的 edits 仍以 JSON 转义给出（JSON 解码后即夹具标题行）；A12-3 的四个修改范围变体由该模板只改 points[0].range（或删除该字段）派生。
 
 ```json
 {
@@ -880,13 +881,14 @@ node --input-type=module -e $js $dir
       "formalAcceptance": ["check-a"],
       "files": [
         {
-          "path": "pe-test/docs/ai-实机闸门测试流程.md",
+          "path": "pe-test/runbook/fixtures/probe-anchor-target.md",
           "operation": "modify",
           "encoding": "utf-8",
           "points": [
             {
               "action": "保留收尾标题并在其后追加探针说明一",
               "anchor": "\u0023\u0023 \u516b\u3001\u6536\u5c3e",
+              "range": "L5-5",
               "acceptance": {
                 "location": "实机流程收尾节包含探针说明一",
                 "expectations": ["收尾节出现探针说明一"]
@@ -894,7 +896,8 @@ node --input-type=module -e $js $dir
             },
             {
               "action": "保留独立验收标题并在其后追加探针说明二",
-              "anchor": "\u0023\u0023 \u4e03\u70b9\u4e5d context-gate \u72ec\u7acb\u9a8c\u6536",
+              "anchor": "\u0023\u0023\u0023 \u4e03\u70b9\u4e5d context-gate \u72ec\u7acb\u9a8c\u6536",
+              "range": "L9-9",
               "acceptance": {
                 "location": "实机流程独立验收节包含探针说明二",
                 "expectations": ["独立验收节出现探针说明二"]
@@ -912,7 +915,7 @@ node --input-type=module -e $js $dir
       "reviewGroup": "R1",
       "evidenceMode": "只读复核",
       "workdir": ".",
-      "checks": ["read pe-test/docs/ai-实机闸门测试流程.md"],
+      "checks": ["read pe-test/runbook/fixtures/probe-anchor-target.md"],
       "evidence": ["收尾节与独立验收节标题均存在"]
     }
   ]
@@ -923,6 +926,11 @@ node --input-type=module -e $js $dir
 - 空串：`"backupFolder": ""` → 同上一条。
 - 净化后为空：`"backupFolder": "///"` → `- spec.backupFolder：备份文件夹名净化后为空，只允许字母、数字、下划线、连字符与汉字`。
 - 33 字：`"backupFolder": "012345678901234567890123456789012"` → `- spec.backupFolder：备份文件夹名最长 32 字`。
+- 以上四条均为 `save_plan: spec 结构规范失败：` 下的诊断，失败后各留两份 `.md_mid` 草稿，按第八部分清理。
+- 缺 range：删除 `tasks[0].files[0].points[0].range`（原值 `L5-5`），其余逐字不动 → `- spec.tasks[0].files[0].points[0].range：modify 操作必须填写修改范围（range），如 L41-43 或 L41-41`。
+- 单端：`tasks[0].files[0].points[0].range` 写 `L5` → `- spec.tasks[0].files[0].points[0].range：修改范围必须写成起止两端，如 L41-43 或 L41-41`。
+- 跨度 121 行：`tasks[0].files[0].points[0].range` 写 `L10-130`（130-10+1=121）→ `- spec.tasks[0].files[0].points[0].range：单个修改点跨度不得超过 120 行，请拆成多个 M 点`。
+- 同文件相交：`tasks[0].files[0].points[0].range` 写 `L5-9`（points[1] 保持 `L9-9`）→ `- spec.tasks[0].files[0].points[1].range：同一文件内修改点区间不得重叠：M1 与 M2 都覆盖 L9`。
 - 以上四条均为 `save_plan: spec 结构规范失败：` 下的诊断，失败后各留两份 `.md_mid` 草稿，按第八部分清理。
 
 ### 3. A34 结构无效与任务超限
@@ -978,7 +986,7 @@ await tools.save_plan({ spec })
 
 ### 6. A57 坏 anchor 与 A58/A61/A59 草稿修复
 
-- A57：取第 2 节 `MODIFY`，只把两处 `anchor` 换成正文中不存在的串（JSON 转义给出，解码后即不存在的锚点）：`\u63a2\u9488\u951a\u70b9\u4e0d\u5b58\u5728\u4e00` 与 `\u63a2\u9488\u951a\u70b9\u4e0d\u5b58\u5728\u4e8c`；不要在本文件写出解码后的字面量，其余逐字不动。期望 `save_plan: 锚点反查失败：` 下两条 `- 锚点未找到：pe-test/docs/ai-实机闸门测试流程.md#M1（spec 字段：spec.tasks[0].files[0].points[0]）`／`- 锚点未找到：pe-test/docs/ai-实机闸门测试流程.md#M2（spec 字段：spec.tasks[0].files[0].points[1]）`，错误末尾附 `可用 edit_plan_draft 修改草稿，校验通过即转正。` 与两条草稿路径 `.extra-plan/draft/方案-<base>.md_mid`、`.extra-plan/draft/验收-<base>.md_mid`；零正式工件。
+- A57：取第 2 节 `MODIFY`，只把两处 `anchor` 换成正文中不存在的串（JSON 转义给出，解码后即不存在的锚点）：`\u63a2\u9488\u951a\u70b9\u4e0d\u5b58\u5728\u4e00` 与 `\u63a2\u9488\u951a\u70b9\u4e0d\u5b58\u5728\u4e8c`；不要在本文件写出解码后的字面量，其余逐字不动。期望 `save_plan: 锚点反查失败：` 下两条 `- 锚点未找到：pe-test/runbook/fixtures/probe-anchor-target.md#M1（修改范围首行 L5 行无该原文）（spec 字段：spec.tasks[0].files[0].points[0]）`／`- 锚点未找到：pe-test/runbook/fixtures/probe-anchor-target.md#M2（修改范围首行 L9 行无该原文）（spec 字段：spec.tasks[0].files[0].points[1]）`，错误末尾附 `可用 edit_plan_draft 修改草稿，校验通过即转正。` 与两条草稿路径 `.extra-plan/draft/方案-<base>.md_mid`、`.extra-plan/draft/验收-<base>.md_mid`；零正式工件。
 - A58 / A61（同一次调用）：`path` 取 A57 报错「草稿：」后的第一条路径逐字复制，`edits` 修掉两处坏 anchor：
 
 ```json
@@ -986,7 +994,7 @@ await tools.save_plan({ spec })
   "path": "<A57 报错「草稿：」后的第一条路径>",
   "edits": [
     { "jsonPath": "tasks[0].files[0].points[0].anchor", "value": "\u0023\u0023 \u516b\u3001\u6536\u5c3e" },
-    { "jsonPath": "tasks[0].files[0].points[1].anchor", "value": "\u0023\u0023 \u4e03\u70b9\u4e5d context-gate \u72ec\u7acb\u9a8c\u6536" }
+    { "jsonPath": "tasks[0].files[0].points[1].anchor", "value": "\u0023\u0023\u0023 \u4e03\u70b9\u4e5d context-gate \u72ec\u7acb\u9a8c\u6536" }
   ]
 }
 ```

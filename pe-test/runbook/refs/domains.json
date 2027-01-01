@@ -13,7 +13,7 @@
       "id": "D2",
       "domain": "D2",
       "scope": "写/cordis/shell/planTool/委派 ＋ save_plan 受限工件放行（任意路线）· save_probe 主会话路线（条件不变）",
-      "aIds": "A07-A13、A12-1、A12-2、A49",
+      "aIds": "A07-A13、A12-1、A12-2、A12-3、A49",
       "uMapping": "U1/U2/U3/U4/U5/U6；第二轮 U1b-U6b",
       "selectable": true,
       "selectionNote": "可勾选；增量跑按域映射到 U 序号"
@@ -58,7 +58,7 @@
       "id": "D7",
       "domain": "D7",
       "scope": "落盘",
-      "aIds": "A34-A37、A46、A12-1、A12-2",
+      "aIds": "A34-A37、A46、A12-1、A12-2、A12-3",
       "uMapping": "U5（planner 序列）/ U2（probe 序列）；第二轮 U5b/U2b",
       "selectable": true,
       "selectionNote": "可勾选；增量跑按域映射到 U 序号"

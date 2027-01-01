@@ -113,7 +113,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "description": "旧附录该变体期望段原文（含条件/尾句/落盘口径）；仅允许 DC-001 登记的路径与真实标题校正"
+            "description": "旧附录该变体期望段原文（含条件/尾句/落盘口径）；仅允许 DC-001 登记的路径与真实标题校正，以及因实现合同演进而同步的逐字期望（如 save_plan 修改范围合同）"
           },
           "messages": {
             "type": "array",
@@ -131,7 +131,7 @@
     "caseId": {
       "type": "string",
       "pattern": "^A(?:0[1-9]|[1-5][0-9]|6[0-3])(?:-[0-9]+)?$",
-      "description": "旧 A 表原编号（A01-A63 及既有后缀项）；不补造不存在的编号。"
+      "description": "旧 A 表原编号（A01-A63 及既有后缀项）；不补造不存在的编号；迁移后因实现合同演进新增的子项（如 A12-3）须在对应 case 的 notes 说明并在 runbook/index.json 的 idScheme 登记。"
     },
     "domainId": {
       "type": "string",

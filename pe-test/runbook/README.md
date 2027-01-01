@@ -28,13 +28,13 @@
 |---|---|
 | [index.json](index.json) | 总索引：schemas / rounds / sequences / userOps / cases / templates / refs / fixtures / validator / 边界 |
 | `README.md` | 本入口：选区、读取顺序、现场快照与清理导航 |
-| [cases/cases.jsonl](cases/cases.jsonl) | 69 条 A 表完整记录；`expectation` 与 `probeExpectations` 的逐字原文唯一真源（13 条变体 / 9 条 case） |
-| [cases/index.json](cases/index.json) | 轻量索引：69 项 id→line/标题/roles/可达性/tags；不含逐字期望正文 |
+| [cases/cases.jsonl](cases/cases.jsonl) | 70 条 A 表完整记录；`expectation` 与 `probeExpectations` 的逐字原文唯一真源（17 条变体 / 10 条 case） |
+| [cases/index.json](cases/index.json) | 轻量索引：70 项 id→line/标题/roles/可达性/tags；不含逐字期望正文 |
 | `schema/*.json` | 3 个记录 schema（case / round / template）与 `x-semanticConstraints` |
 | `rounds/*.json` | 4 个固定配置轮次：steps/actions 编排、覆盖声明、收尾 |
 | [rounds/user-ops.json](rounds/user-ops.json) | 17 行用户操作清单：U1-U9、U1b-U6b（15 变量行）＋ U0 ＋ REPORT-WINDOW；计数口径见 `accounting` |
 | `rounds/sequences/*.json` | [planner](rounds/sequences/planner.json)、[probe](rounds/sequences/probe.json)、[reviewer](rounds/sequences/reviewer.json)、[executor](rounds/sequences/executor.json) 四个共用子序列 |
-| `templates/*.json` | 7 文件：33 条 records ＋ 2 个 pure spec（附录1 BASE、附录2 MODIFY）；只存负载与指针 |
+| `templates/*.json` | 7 文件：37 条 records ＋ 2 个 pure spec（附录1 BASE、附录2 MODIFY）；只存负载与指针 |
 | `refs/*` | 11 文件：规则、取证、结果/陷阱/域、协议、收尾；不存期望原文 |
 | [fixtures/probe-anchor-target.md](fixtures/probe-anchor-target.md) | DC-001 的 modify 探针目标夹具（两个真实标题各恰一次） |
 | [../tools/实机流程清单校验.mjs](../tools/实机流程清单校验.mjs) | 只读校验器（见 §5）；不写盘、不联网、不读真实 profile/会话 |
