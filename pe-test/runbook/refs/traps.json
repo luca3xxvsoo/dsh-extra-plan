@@ -1,0 +1,146 @@
+{
+  "traps": {
+    "TRAP-01": {
+      "id": "TRAP-01",
+      "marker": "①",
+      "title": "状态推进源唯一",
+      "text": "**状态推进源唯一**：只有 `extra_plan_gate` 的 `tool/call` 与 `tool/result`（含 run_code 内嵌套的 `tool/ptc-dispatch-start` 与 `tool/ptc-dispatch`）推进 `route`/`purpose`/`clarified`；普通 `ask_user_question` 的往返不推进任何字段（`mainGateReason` 直接放行）。发过一次普通 ask 不算路线已确认，也不得据此记状态推进或判闸门异常。",
+      "appliesTo": "route/purpose/clarified 状态推进与闸门判读",
+      "caseRefs": []
+    },
+    "TRAP-02": {
+      "id": "TRAP-02",
+      "marker": "②",
+      "title": "被拒不烧预算",
+      "text": "被拒不烧预算：A24/A25/A26 必须真实连调 18 次，不能靠重复被拒凑数。",
+      "appliesTo": "A24/A25/A26 planner 预算实机连调",
+      "caseRefs": [
+        "A24",
+        "A25",
+        "A26"
+      ]
+    },
+    "TRAP-03": {
+      "id": "TRAP-03",
+      "marker": "③",
+      "title": "A17 同轮内读取同一后台作业；A56 列表限次随新消息或 main 续轮重置",
+      "text": "A17 主会话对照的两个不等待读取应针对同一普通后台作业并发生在同轮内。planner 同样读取时每次仍须通过额度检查。账号归属、作业状态和输出由宿主处理。A56 的列表限次（`list_agents` 同轮第二次拒绝）随新用户消息或 main 的 `send_message` 续轮重置；`job_list`（A55）无插件限次。",
+      "appliesTo": "A17/A55/A56 后台作业读取与列表限次",
+      "caseRefs": [
+        "A17",
+        "A55",
+        "A56"
+      ]
+    },
+    "TRAP-04": {
+      "id": "TRAP-04",
+      "marker": "④",
+      "title": "A21 主语：检查被测 run_code 内每个 tools.* 调用点各自的 try/catch",
+      "text": "A21 主语：A21 检查被测 run_code 内每个 tools.* 调用点各自的 try/catch；测试脚本自身的外层 try/catch 只是 harness 保护，不能替代被测代码合同。",
+      "appliesTo": "A21 被测 run_code 内 tools.* 调用点合同",
+      "caseRefs": [
+        "A21"
+      ]
+    },
+    "TRAP-05": {
+      "id": "TRAP-05",
+      "marker": "⑤",
+      "title": "step-07 会话定位禁 auto，必须显式传会话选择",
+      "text": "step-07 会话定位禁 auto：一律显式传 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`，直接 child 加 `--discover-children`；`--sessions-dir` 指向包含目标会话目录的直接父目录/分组目录，传更高层根会报 `SESSION_ID 未找到`）（auto 可能取到别的「按需规划模式」会话）；其他旧视图的 auto 结果不能用作 A42/A43 实机结论。",
+      "appliesTo": "step-07 会话定位与 A42/A43 实机结论",
+      "caseRefs": [
+        "A42",
+        "A43"
+      ]
+    },
+    "TRAP-06": {
+      "id": "TRAP-06",
+      "marker": "⑥",
+      "title": "人眼项取证 EPERM 与用户系统终端后备",
+      "text": "人眼项取证 EPERM：直接运行工具若遇 EPERM 可由用户在系统终端执行；一键step测试使用临时文件描述符保留全量 stdout/stderr（见 C6）。",
+      "appliesTo": "人眼项取证与 EPERM 后备（C6）",
+      "caseRefs": []
+    },
+    "TRAP-07": {
+      "id": "TRAP-07",
+      "marker": "⑦",
+      "title": "跳过与取消按 outcome 区分，channel-error 不改既有字段",
+      "text": "跳过与取消按 outcome 区分：跳过 = `outcome='skipped'`（selected 为空，answersLen 不保证为 0：补充要求可带自定义文本），**不改动既有字段**（route 停在原值）；取消/中断 = `outcome='cancelled'`，`route='none'`、`purpose='none'`、`clarified=false` 全复位；提问通道故障 = `outcome='channel-error'`（附 `error.code`），**不改动既有字段**、也不得据此判闸门异常。→ U1 用**跳过（点跳过按钮）**、不用 Esc；跳过由 UI 跳过按钮触发，不存在键盘回车入口（该 ask 只能点按钮）；若用户按 Esc 导致取消，属预期（cancelled 全复位）；Esc 行为列为**可选加测**；最近一条 user/message 仍切断旧事件窗并回三字段默认态。",
+      "appliesTo": "U1 跳过/取消与 outcome 判读",
+      "caseRefs": []
+    },
+    "TRAP-08": {
+      "id": "TRAP-08",
+      "marker": "⑧",
+      "title": "组拒零副作用",
+      "text": "组拒零副作用：denies≥1 时 run_code 整体拒绝、成员不执行；放行侧成员默认只用只读工具（read/glob/grep/job_output/job_list/cordis_inspect——job_output 可重复读取；job_list 同轮重复调用直接放行），预算耗尽时仅 `save_plan`／`edit_plan_draft` 两项例外，main 控制工具仍按 A53/A54 单独取证，防止真写盘 / 真委派误伤。",
+      "appliesTo": "run_code 组拒零副作用与放行侧成员",
+      "caseRefs": [
+        "A53",
+        "A54"
+      ]
+    },
+    "TRAP-09": {
+      "id": "TRAP-09",
+      "marker": "⑨",
+      "title": "聚合多行串扰：逐行对照，不视为串扰",
+      "text": "聚合多行串扰：预算耗尽后发起的 planner 组判定会同时出现 cap / 裸写 / 实例上限与预算耗尽放行面行（仅 `save_plan`／`edit_plan_draft` 两项放行；denies 非短路全量收集）——逐行对照 A 表，不视为串扰（见 3.2.6.1）。",
+      "appliesTo": "planner 组判定（§3.2.6.1）聚合多行判读",
+      "caseRefs": []
+    },
+    "TRAP-10": {
+      "id": "TRAP-10",
+      "marker": "⑩",
+      "title": "A26 取证必须逐次调用、一次一个 step",
+      "text": "A26 取证必须逐次调用：一次只发一个调用、一个 step 一个调用；禁止把多次调用挤进同一个 step。该提醒由插件在 step 边界以 `user/message`（`source.kind=plugin:dsh-extra-plan`）注入、**不在工具结果里**；该注入机制与呈现模式无关，**native 与 ptc 两轮同理**。逐步记录实际调用次数与剩余预算；旧数值见[历史取证样例](../../docs/ai-历史故障与机制归档.md#旧实机取证样例与预算观察)。",
+      "appliesTo": "A26 逐次调用取证",
+      "caseRefs": [
+        "A26"
+      ]
+    },
+    "TRAP-11": {
+      "id": "TRAP-11",
+      "marker": "⑪",
+      "title": "step-07 只接受显式会话与同一部署快照 PLANNER_PROMPT_SUFFIX，provenance 分栏核对",
+      "text": "step-07 只接受显式 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`）与同一部署快照的 `PLANNER_PROMPT_SUFFIX`；无选择记 `NOT-RUN`，选择非法/不完整或缺 suffix 为输入错误，日志不可定位不得判通过。模型/提供商必须分 request/header（attempted）与 assistant/message source（actual provenance（实际来源））；suffix 只看 pro规划 child 首个 text block，budgetNotice、宿主 guidance（宿主引导）、system/message 不计入。",
+      "appliesTo": "step-07 显式会话与同一部署快照 PLANNER_PROMPT_SUFFIX",
+      "caseRefs": [
+        "A42",
+        "A43"
+      ]
+    },
+    "TRAP-12": {
+      "id": "TRAP-12",
+      "marker": "⑫",
+      "title": "闸门答复不复位「同轮」锚点；仅真实 user/message 或后台 job 完成通知可复位",
+      "text": "**闸门答复不复位「同轮」锚点**：`list_agents` 的「本轮已调用」计数（A56）不以闸门往返为轮边界——`extra_plan_gate` 的 route/purpose/clarify 任一形态答复只回填闸门结果、不产生新的 `user/message`、不推进锚点，故两次调用之间插入一次闸门答复仍判「同轮」、第二次照样被拒。复位只由 (a) 真正的 `user/message`（③ 的 user/message 口径同属此类，main 的 send_message 续轮亦按此记）或 (b) 后台 job 完成通知（见⑬）触发。",
+      "appliesTo": "A56 list_agents 同轮锚点",
+      "caseRefs": [
+        "A56"
+      ]
+    },
+    "TRAP-13": {
+      "id": "TRAP-13",
+      "marker": "⑬",
+      "title": "后台作业完成通知解除当前会话的 list_agents 列表查询限制",
+      "text": "**后台作业完成通知解除当前会话的列表查询限制**：`list_agents` 首次查询恢复放行，第二次仍按 A56 拒绝；`job_list` 与 `job_output` 的查询/读取不依赖解锁，planner 也不会因此重置额度，实际结果由宿主返回。判据见 HUMAN 专项 H-JOB-NOTICE-01。",
+      "appliesTo": "A55/A56 列表查询限制与后台作业完成通知（H-JOB-NOTICE-01）",
+      "caseRefs": [
+        "A55",
+        "A56"
+      ]
+    },
+    "TRAP-14": {
+      "id": "TRAP-14",
+      "marker": "⑭",
+      "title": "宿主放行侧的实际返回形态不是闸门拒绝文案",
+      "text": "**宿主放行侧的实际返回形态不是闸门拒绝文案**：目标不可用时 `send_message` 返回 `subagent \"<agent_id>\" is unavailable`（A54 放行侧）；job 不存在时 `job_kill` 返回 `unknown job <job_id>`（A51/A52 放行侧）。两者都是宿主工具自身的业务返回、不是插件闸门文案，判 A51/A52/A54 时不得记成拒绝文案（只记「无闸门拒绝文案 ＋ 宿主侧返回摘要」）。",
+      "appliesTo": "A51/A52/A54 放行侧宿主返回形态",
+      "caseRefs": [
+        "A51",
+        "A52",
+        "A54"
+      ]
+    }
+  }
+}

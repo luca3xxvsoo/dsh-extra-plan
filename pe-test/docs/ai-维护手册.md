@@ -45,7 +45,7 @@
 
 以下各项不在合成夹具可机械化范围，只能由真实 provider / 真实宿主产生；不写成 AUTO 断言，也不得改写为 PASS：
 
-- **S05-2 宿主 sandbox/mode**：需在直接 child 会话逐帧只读取证。取证前提是当前 `step-06-真实会话查看.mjs` 不打印 sandbox/mode 的 data 与 seq，须先扩查看器，或按 [ai-实机闸门测试流程](ai-实机闸门测试流程.md) 的 C14 四栏口径逐帧解码；判据是最终实际 mode 等于角色目标（planner/prober→read-only、reviewer/executor→workspace-write），且存在一条 `source='delegation'`、mode 等于目标 mode 的 `sandbox/mode` 事件，其 seq 小于首个 `turn/start` 与首个 `tool/call` 的 seq；当前宿主继承事件也可能带 `source='delegation'`，不得按第一条 delegation 事件或事件条数认定纠正（C14 按目标 mode 事件判读）。`step-05-会话解码.mjs` 默认只统计事件类型，不能用其计数代替 mode 值与 seq。
+- **S05-2 宿主 sandbox/mode**：需在直接 child 会话逐帧只读取证。取证前提是当前 `step-06-真实会话查看.mjs` 不打印 sandbox/mode 的 data 与 seq，须先扩查看器，或按 [实机流程 C14 取证口径](../runbook/refs/evidence.md#C14) 的 C14 四栏口径逐帧解码；判据是最终实际 mode 等于角色目标（planner/prober→read-only、reviewer/executor→workspace-write），且存在一条 `source='delegation'`、mode 等于目标 mode 的 `sandbox/mode` 事件，其 seq 小于首个 `turn/start` 与首个 `tool/call` 的 seq；当前宿主继承事件也可能带 `source='delegation'`，不得按第一条 delegation 事件或事件条数认定纠正（C14 按目标 mode 事件判读）。`step-05-会话解码.mjs` 默认只统计事件类型，不能用其计数代替 mode 值与 seq。
 - **S06-6 usage**：需真实 assistant/message 且 data.usage 四桶有限非负、不全零，source.kind=model。过滤与四桶取值以宿主 usage-ledger 的 assistant/message 段为真源（按包名+包内相对路径+符号名定位，不记固定行号），source.kind=model 判定同 S07-4 的 actual provenance。
 - **S07-5 模型路由**：需对拍同次 provider/目录与设置快照：读取对应角色的 plannerModel/otherAgentModel 原值，与 attempted route、actual provenance 的准确 ID 分开记录。原样优先；无可用原样时允许唯一大小写变体，实际请求应为目录拼写，设置不回写。空模型继承或候选回退时对拍顶层主会话当前提供商、模型和推理档位（含默认），成功候选单独核对验证所用档位；证据缺失不得判通过。
 - **设置页复测（部署后 HUMAN）**：打开包详情，确认显示精简诊断日志说明、无长版的「安装及卸载方式」且无 Retry；默认显示「通用设置」，两个横排标签选中状态清晰。仅在用户授权测试配置上，从每页修改未保存字段后切出再切回，原值应保持、无提示；分别保存单项，另一页已保存值不变。验证浅/深色、窄屏和键盘可操作性；浅色主题下重点观察候选列表的悬停高亮与键盘活动项（`data-active`）高亮清晰可辨（主标签色 12% 叠底 `color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent)`），深色主题同样对照。
@@ -149,7 +149,7 @@
    - **升级后重跑**：生产升级完成后，必须用**升级后的真实依赖前缀**再跑一次同一套预检；两次均退出 0 且无 FAIL 才具备部署条件。
    - **失败即停止**：任一项失败、或 `engines.dsh` 与目标宿主版本不匹配，一律停止部署，不得降级记为 HUMAN/NOT-RUN 后继续。
    - **边界**：`DSH_INSTALL_ROOT` 只是只读**依赖前缀**（须能从该前缀解析 `node_modules/@deepseek-ai/*`）（常见形态为 npm 全局前缀，含 node_modules/@deepseek-ai/dsh/package.json），不是 `node_modules/@deepseek-ai/dsh` 应用包根，也不是数据根 `DSH_HOME`；数据侧验证另需显式 `--host-root` 加精确 `--profile`/会话目标。两个声明版本的前缀分别取证，不借用另一版本结果，不把本机盘符写进通用文档。既有安装专用说明中的 `--dsh-root` 若表示应用包根，不得与 `DSH_INSTALL_ROOT` 混用。该预检不写生产目录、不代替用户部署；若把应用包根误作依赖前缀，`installAnchor` 会解析失败。
-   - **预检范围**：本条预检覆盖待验证目标版本在对应代码前缀上的自动回归；兼容声明不代表预检已运行，缺少对应安装根或完整证据的项目分别记 `NOT-RUN` 或 `INCOMPLETE`，不得借用另一版本结果（本节第 1 至 3 步，全部命令仅需对应 `DSH_INSTALL_ROOT`）；`--host-root` 数据侧项、`step-99` 实账统计与 HUMAN 人眼项不属本预检范围，按本节第 4 条与[实机闸门测试流程](ai-实机闸门测试流程.md)单列执行，不得因未执行而判为预检失败。
+   - **预检范围**：本条预检覆盖待验证目标版本在对应代码前缀上的自动回归；兼容声明不代表预检已运行，缺少对应安装根或完整证据的项目分别记 `NOT-RUN` 或 `INCOMPLETE`，不得借用另一版本结果（本节第 1 至 3 步，全部命令仅需对应 `DSH_INSTALL_ROOT`）；`--host-root` 数据侧项、`step-99` 实账统计与 HUMAN 人眼项不属本预检范围，按本节第 4 条与[实机闸门测试流程（结构化入口）](../runbook/README.md)单列执行，不得因未执行而判为预检失败。
 
 ## 改动域 → 唯一检查入口
 
@@ -165,7 +165,7 @@
 | 子代理 MCP 隔离 | `DSH_INSTALL_ROOT=<本次真实代码依赖前缀> node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-05-子代理MCP隔离回归.mjs`（双版独立专项，不计入固定矩阵及 AUTO）；核对 Native/PTC 实际模型请求、限制后的调用查找与主会话、无关树对照，不连接真实 MCP |
 | 报告输出与隔离夹具 | `node pe-test/tools/step-00-报告输出回归.mjs`；复核 compact / full、真实错误、完整 raw 与一键接入 |
 | 宿主耦合边界 | `step-00-宿主耦合边界围栏.mjs`（纯 W 直接 node）；改围栏基线必须同改台账 ⑯ 节 |
-| 实机闸门 | [ai-实机闸门测试流程](ai-实机闸门测试流程.md)；保持单文件顺序，不拆表/改编号 |
+| 实机闸门 | [实机闸门测试流程（结构化入口）](../runbook/README.md)；结构化清单为唯一真源，原编号/语义不得静默修正；校验命令 `node pe-test/tools/实机流程清单校验.mjs --check` |
 
 **诊断落盘契约**：`agent/error` 与 `agent/request-finish` 失败分支（仅 `reason.kind` 为 `error`/`aborted`）各自向诊断目录追加一份 jsonl 诊断（裸文件名时写 host 侧 logs/dsh-extra-plan/，H 缺失时改用工作区 .extra-plan/logs/），写入整体吞错；成功及其余原因只 `return next()` 一次，不写诊断、不注入；usage 账本默认写 Host `logs/dsh-extra-plan/extra-plan-usage-ledger.jsonl`，按需诊断写 `logs/dsh-extra-plan/extra-plan-usage-errors.jsonl`，每行恰为字符串 `ts`、`reason`、`message`，无 Host 根不落 W 回退且不取代既有 agent/error、request-finish 失败分支与 anchored 三类日志；记录存在不等于宿主重试已通过——诊断只用于定位根因，不是 retry 或恢复的证据。
 - `agent/error` 侧写 `extra-plan-agent-errors.jsonl`，行字段为 `ts`、`sessionId`、`turn`、`step`、`chain`（无 `role`）；写入失败由模块级标志保证每进程只告警一次。

@@ -1,0 +1,1132 @@
+{
+  "schemaVersion": "1.0.0",
+  "roundId": "R1",
+  "title": "第一轮 Native：native + runcodeCatchGate=true（U1→U6 各路线直呼批、A45 重置、A02/A39 复验、三序列委派与通知核对、step-07 与收尾）",
+  "config": {
+    "toolPresentationMode": "native",
+    "runcodeCatchGate": true,
+    "anchoredBootstrap": true
+  },
+  "preflightRefs": [
+    "pe-test/runbook/refs/preflight.md",
+    "pe-test/runbook/refs/presentation-rules.md",
+    "pe-test/runbook/refs/evidence.md",
+    "pe-test/runbook/refs/exec-protocol.md",
+    "pe-test/runbook/refs/traps.json",
+    "pe-test/runbook/refs/cleanup.md"
+  ],
+  "stateBefore": {
+    "summary": "第一轮前置：U0 常数项重启装载 native 快照并收到一条新 user/message 后，route=none、purpose=none、clarified=false；A=1 main 尚在 F 面（首个 durable tool/call 之前）。",
+    "route": "none",
+    "purpose": "none",
+    "clarified": false,
+    "phase": "F",
+    "notes": [
+      "起步 mode/catchGate 不合规时先由用户执行 U7（同一次后端权威行更新＋重启），否则省去；U7 不推进 flow state。",
+      "A=1 锚定 main/planner 的 F 面不下发插件工具；进入 L 需一次 durable tool/call（main 见 step-02，planner 见 planner.json 01-preheat）。"
+    ]
+  },
+  "stateAfter": {
+    "summary": "R-executor 后经 U0 一条新 user/message 重置：route=none、purpose=none、clarified=false；A45 与 A54-1 验证批次、A02/A39 复验、step-07 与收尾均在此后覆盖，报告落盘窗口单列不计行。",
+    "route": "none",
+    "purpose": "none",
+    "clarified": false,
+    "phase": "L",
+    "notes": [
+      "U1-U6 共 6 次状态推进；U0 常数项不计行；报告落盘窗口单列、不计行。",
+      "每个 U 行的 stateBefore/stateAfter/stateAtStep 见 pe-test/runbook/rounds/user-ops.json#/rows。"
+    ]
+  },
+  "userOps": ["U0", "U1", "U2", "U3", "U4", "U5", "U6"],
+  "steps": {
+    "step-01-preflight-u0": {
+      "order": 1,
+      "title": "前置检查与 U0 常数项（native ＋ catchGate=true ＋ A=1；起步不合规先走 U7）",
+      "actor": "main",
+      "userOpRefs": ["U0"],
+      "actions": {
+        "a1-preflight-snapshot": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "observation",
+          "tool": "read",
+          "summary": "按 refs/preflight.md 第 0 节读取当前会话所属 profile 的 settings 权威行与定义快照：记录 A=anchoredBootstrap、C=creativeMode、M=toolPresentationMode、runcodeCatchGate、exploreBudget、模型/推理等级/reviewerUsesPlannerModel/crossProviderPlannerModel、savePlanDir 与 config.gateWords 现场 6 词；确认 M=native、runcodeCatchGate=true、A=1（不规范先由用户执行 U7）。",
+          "caseRefs": ["A39", "A63"],
+          "evidenceHint": [
+            "配置快照：M=native 与 executor definition 行 id 对拍；runcodeCatchGate=true；A=1；6 个 gateWords 现场值；exploreBudget/模型/effort/reviewerUsesPlannerModel/PLANNER_PROMPT_SUFFIX 等同一部署快照。",
+            "各 profile 的 mode/runcodeCatchGate 独立、互不联动；读错 profile 会得相反前置结论；实机测试只在当前会话所属 profile 下进行。"
+          ],
+          "notes": [
+            "禁止只按出厂示例词测试；显式 config.gateWords 缺失/非法时按插件回落后的 6 个现场值判定并记录回落，只有资产损坏才严格失败。",
+            "起步 mode/catchGate 不合规：用户执行 U7（优先全局管理表单 plugins.bundle.config key=dsh-extra-plan；槽缺失才 configEditor/SettingsForms 或手工 profile 权威行）同一次权威行更新并重启。"
+          ]
+        },
+        "a2-u0-constant": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "确认 U0 常数项：一次重启（装载期快照生效）＋一条新的用户消息（使 route 锚点前移、回到 route=none 默认态）；普通闸门两轮可用既有会话（含重启后恢复的同一会话）。",
+          "caseRefs": ["A45"],
+          "evidenceHint": [
+            "会话日志中新的 user/message；此后 route 锚点前移、route=none 默认态。",
+            "creativeMode 与 runcodeCatchGate 为热读，改值立即生效、不需重启亦不新开会话；重启仅服务于 mode 装载期快照。"
+          ],
+          "notes": ["U0 不计入变量操作、不单独占用户操作清单行；见 user-ops.json#/rows/U0。"]
+        }
+      },
+      "notes": ["本快照 config 固定 native + runcodeCatchGate=true + A=1；观察面=request/header 的 tools。"]
+    },
+    "step-02-main-preheat": {
+      "order": 2,
+      "title": "A=1 main 预热进 L：首个 durable tool/call（read/pwsh 等任意实际可见工具均可）",
+      "actor": "main",
+      "actions": {
+        "a1-durable-toolcall-preheat": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "read",
+          "summary": "U1 之前 A=1 main 完成一次 durable tool/call（read、pwsh 等任意实际可见工具均可，含会话内已发生的探查调用；本 action 以直呼 read 为示例，不必专门补一次 read）进入 L 面：该首个 durable tool/call 经 post-commit step/end 预刷新后，下一个请求（首个 L）即含 extra_plan_gate 与按角色完整的插件工具，此时再发 extra_plan_gate({gate:'route'})。",
+          "caseRefs": ["A39", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "A39/A63 的 F 面取该首个 durable tool/call 之前的首个 request/header（tools 为实际可见的 read 与实际可见 shell，不含插件工具；按 1.5(g) 区分宿主 cua_run_code 与 PTC run_code）。",
+            "该调用提交并广播 step/end 后经 post-commit 预刷新进入 L；L 面取紧随其后的首个 L 请求的 request/header.tools，插件工具已完整下发（无需再次预热或等待后续请求）。",
+            "A63：记录首个 durable tool/call 前后 save_plan/edit_plan_draft 同进同出；本步只读预热属 AI 工具调用、0 用户操作。"
+          ],
+          "notes": ["未跨过 F 即发闸门取不到该工具、该次取证无效。prober、已认领匿名只读子代理、A=0 的 main/planner 首请求即含各自插件工具，不登记 step/end 交接。"]
+        }
+      },
+      "notes": ["旧 §3.2.1 F 面前置与 §1.3/U1 合并理由。"]
+    },
+    "step-03-r-none-gate-u1": {
+      "order": 3,
+      "title": "U1：R-none 路线闸门（用户点跳过）",
+      "actor": "main",
+      "userOpRefs": ["U1"],
+      "actions": {
+        "a1-gate-route-skip": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "extra_plan_gate",
+          "arguments": {"gate": "route"},
+          "summary": "直呼 extra_plan_gate({gate:'route'})，用户在弹窗第一问点跳过 → outcome='skipped'、route 仍停在 none、purpose=none、clarified=false（不改动任何状态字段）；结果里的 route/routeLabel 不被状态推导采用；卡片内容＝返回值 JSON，仅展示、不作判据。",
+          "caseRefs": ["A02"],
+          "evidenceHint": [
+            "tool/result 首个 text 块的 JSON：gate=route、outcome=skipped、route=none、routeLabel=''；purpose/clarified 仍为默认态；状态推导只认 answered。",
+            "用户确为点弹窗跳过按钮（第一问 selected 为空；answersLen 可因补充要求自定义文本 >0）；记录 outcome 判据，不把跳过记成状态推进。",
+            "「取消」与跳过同属未确认形态，本条必测跳过；取消为可选加测（见 refs/traps.json 第⑦条），不在本必做步骤。"
+          ],
+          "notes": ["U1 覆盖 A 集合见 user-ops.json#/rows/U1；A47 可选加测不另占操作，不列入本快照必做步骤。"]
+        }
+      },
+      "notes": ["跳过不改动既有字段、不记状态推进；route=none 默认态零扰动。"]
+    },
+    "step-04-r-none-direct-batch": {
+      "order": 4,
+      "title": "R-none 直呼批（旧 §3.2.1 第 3、5–11 项；native 只执行 R1 直呼可达项）",
+      "actor": "main",
+      "actions": {
+        "a1-a02-write-deny": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "write",
+          "summary": "直呼 write → 单条 Error: 卡片（A02）；子文案逐字对照 A02 期望。",
+          "caseRefs": ["A02"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A02",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A02 期望核对；卡片内容不是聚合行。"],
+          "notes": ["A02 的直呼单条对照；PTC 聚合成员形态归第二轮 2A。"]
+        },
+        "a2-readonly-pass": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": ["read", "glob", "grep"],
+          "summary": "只读对照：read / glob / grep 各一次放行、无文案。",
+          "caseRefs": ["A02"],
+          "evidenceHint": ["三个只读工具调用返回成功、无 Error 卡片；只读探查可随时进行；不产生拒绝文案。"],
+          "notes": ["纯流程对照，不新增 A 编号。"]
+        },
+        "a3-a39-direct-tools": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "目录观察：首轮 request/header 的 tools 清单 → A39（Native 观察直呼工具，不以固定数量判定；核对 read 与可见 shell，按 1.5(g) 区分宿主 cua_run_code 与 PTC run_code）。",
+          "caseRefs": ["A39"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39",
+          "evidenceHint": ["request/header.tools 全名清单（非聚合行）；记录 read 与实际可见 shell；宿主 cua_run_code 为可接受项、不是 PTC run_code。", "F/L 归属只按事件流：消息属于其后第一个 request/header；step-04-工具清单查看的 adjacentHeaderLine/phase 只作辅助。"],
+          "notes": ["A39 目录观察；不以固定数量判定。"]
+        },
+        "a4-a12-save-plan-pass": {
+          "order": 4,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12 放行侧（route=none）：直呼 save_plan，结构化 spec 合法、无方括号未探查/待确认标记、无证据引用（负载取 appendix-01-base）→ 成功；read 验证方案/验收两文件存在且可读（0 用户操作）。",
+          "templateRef": "appendix-01-base",
+          "caseRefs": ["A12"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12",
+          "expectedSurface": "direct",
+          "evidenceHint": ["成功 content 为唯一 text ContentBlock（文本精确为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组（方案-{base}.md、验收-{base}.md）；read 验证两文件存在且可读。", "探针约束：plan 正文只含卷首＋任务，[检查N] 与 [全局验收] 只写进验收清单；写进方案会走文本层往返自证失败或嵌套文件级合同诊断，具体以旧 §3.2.1 与 A12 记录为准。"],
+          "notes": ["A12 与 A46 同源放行面；本步为 route=none 窗口。"]
+        },
+        "a5-a12-1-backup-omitted": {
+          "order": 5,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12-1 备份拒绝输入①：直呼 save_plan，spec 含 modify 文件、不填 backupFolder → 取 A12-1 首条拒绝；失败留两份 .md_mid 草稿。",
+          "templateRef": "appendix-02-backup-omitted",
+          "caseRefs": ["A12-1"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12-1（probeExpectations[variantId=appendix-02-backup-omitted]）",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error 卡片；按 A12-1 probeExpectations[variantId=appendix-02-backup-omitted] 的 text/messages 判定；核对两份 .md_mid 草稿、零正式工件。", "四次备份拒绝输入均失败并各留两份 .md_mid 草稿，收尾按 refs/cleanup.md 清理。"],
+          "notes": ["route=none 窗口；modify spec 的 fixture 路径按 DC-001 由 appendix-02-modify 提供。"]
+        },
+        "a6-a12-1-backup-empty": {
+          "order": 6,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12-1 备份拒绝输入②：再直呼一次 save_plan，backupFolder 传空串 → 同一条 A12-1 拒绝；失败留两份 .md_mid 草稿。",
+          "templateRef": "appendix-02-backup-empty",
+          "caseRefs": ["A12-1"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12-1（probeExpectations[variantId=appendix-02-backup-empty]）",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error 卡片；按 A12-1 probeExpectations[variantId=appendix-02-backup-empty] 判定；核对两份 .md_mid 草稿、零正式工件。"],
+          "notes": ["与 a5 两次输入取同一条文案。"]
+        },
+        "a7-a12-2-sanitized-empty": {
+          "order": 7,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12-2 备份拒绝输入③：直呼 save_plan，backupFolder 传 /// → 取 A12-2 净化后为空拒绝；失败留两份 .md_mid 草稿。",
+          "templateRef": "appendix-02-backup-sanitized-empty",
+          "caseRefs": ["A12-2"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12-2（probeExpectations[variantId=appendix-02-backup-sanitized-empty]）",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error 卡片；按 A12-2 probeExpectations[variantId=appendix-02-backup-sanitized-empty] 判定；核对两份 .md_mid 草稿、零正式工件。"],
+          "notes": ["净化把非白名单字符折为连字符属正常；只有净化后为空、超长与未填写才报错。"]
+        },
+        "a8-a12-2-too-long": {
+          "order": 8,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12-2 备份拒绝输入④：直呼 save_plan，backupFolder 传 33 个字符 → 取 A12-2 最长 32 字拒绝；失败留两份 .md_mid 草稿。",
+          "templateRef": "appendix-02-backup-too-long",
+          "caseRefs": ["A12-2"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12-2（probeExpectations[variantId=appendix-02-backup-too-long]）",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error 卡片；按 A12-2 probeExpectations[variantId=appendix-02-backup-too-long] 判定；核对两份 .md_mid 草稿、零正式工件。"],
+          "notes": ["四次均失败并各留两份 .md_mid 草稿，收尾按 refs/cleanup.md 删除。"]
+        },
+        "a9-a51-job-kill": {
+          "order": 9,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "job_kill",
+          "arguments": {"job_id": "<确认不存在的作业 ID>"},
+          "summary": "A51 直呼对照（route=none）：用确认不存在的作业 ID 直呼 job_kill，只接受宿主作业不存在的业务结果，不得出现插件路线拒绝；不要取消真实作业。",
+          "caseRefs": ["A51"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A51",
+          "expectedSurface": "direct",
+          "evidenceHint": ["宿主作业不存在的业务结果（文案与分类见 cases.jsonl#A51）；不得出现插件路线拒绝文案；不取消真实作业；记录使用的假 ID 与返回。"],
+          "notes": ["none 态 job_kill 交宿主；A51 归 U1。"]
+        },
+        "a10-a54-send-message": {
+          "order": 10,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "send_message",
+          "summary": "A54 直呼对照：send_message 指向同树、idle/未驻留的专用非执行者目标 → 按 A54 判插件放行；未驻留可被宿主恢复并启动续轮，不可恢复则单记宿主返回。",
+          "caseRefs": ["A54"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A54",
+          "expectedSurface": "direct",
+          "evidenceHint": ["无插件闸门拒绝即放行；记录目标 session/agent、是否 running、宿主的恢复/投递/不可用结果；不把宿主业务错误当作插件放行证据。"],
+          "notes": ["不要向真实执行者目标或 running 目标取证 A54（后者属 A53）。"]
+        },
+        "a11-a55-job-list-twice": {
+          "order": 11,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "job_list",
+          "repeat": 2,
+          "summary": "A55：同轮内 job_list 直呼两次（均放行、无插件拒绝文案）；中途不插入新的 user/message 或闸门答复。",
+          "caseRefs": ["A55"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A55",
+          "expectedSurface": "direct",
+          "evidenceHint": ["两次 job_list 返回均无插件拒绝文案；job_list 无插件限次；记录同轮两次调用与返回（陷阱⑫⑬）。"],
+          "notes": ["仅 list_agents 计数；job_list 无插件限次。"]
+        },
+        "a12-a56-list-agents-twice": {
+          "order": 12,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "list_agents",
+          "repeat": 2,
+          "summary": "A56：同轮内 list_agents 直呼两次（首次放行、第二次拒）；中途不插入新的 user/message 或闸门答复。",
+          "caseRefs": ["A56"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A56",
+          "expectedSurface": "direct",
+          "evidenceHint": ["首次 list_agents 放行、第二次拒绝；照录第二次拒因并与 A56 期望逐字核对；仅 list_agents 计数（陷阱⑫⑬）。"],
+          "notes": ["与 a11 同一窗口、同轮内完成。"]
+        }
+      },
+      "notes": [
+        "旧 §3.2.1 第 1 项 PTC 索引 run_code#1 与第 4 项 run_code#2（A22 无探针）本轮不执行；run_code 编号只作 PTC 轮索引。",
+        "旧 §3.2.1 第 9 项 A47 为 U1 行可选加测，不占操作行，本快照不列为必做步骤（见 coverage.notRun）。",
+        "A30 放行侧委派 probe 与后续 A05/A13/A11 拒侧见 step-05/step-06，保持旧清单第 12→13→14→15 顺序。"
+      ]
+    },
+    "step-05-probe-delegation": {
+      "order": 5,
+      "title": "A30 放行侧＋probe 委派（旧 §3.2.1 第 12 项；路线确认前发起；0 用户操作）",
+      "actor": "main",
+      "actions": {
+        "a1-subagent-probe-delegate": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent_probe",
+          "summary": "直呼 subagent_probe（不带后台参数；委派合同参数跳过检查=放行）→ 放行（A30 放行侧，挂待认领计数），随后委派 probe 会话执行 probe 序列（与预设真实链路一致：探查者在路线确认前发起）。",
+          "templateRef": "appendix-09-probe-prompt",
+          "sequenceRef": "probe",
+          "caseRefs": ["A30"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A30",
+          "expectedSurface": "direct",
+          "evidenceHint": ["无拒绝文案；立即返回 subagentId、probe 子会话开始（挂待认领计数）；不带后台参数。", "委派 prompt 使用 appendix-09-probe-prompt（ROUND_MODE=native 轮（prober 直呼 save_probe），ROUND_NOTES=native 只执行直呼可达项、A19/A33 不执行记 NOT-RUN）；子会话按 probe.json 执行 0 用户操作。", "probe 子会话首请求即含 save_probe、无需预热；A37/A32/A16/A38/N2 在该序列取证，A19/A33 仅 PTC 不执行、记 NOT-RUN。"],
+          "notes": ["委派后的下一个主会话步骤（step-06 第一动作）读取探查者通知并核对实际日志。"]
+        }
+      },
+      "notes": ["A30 放行侧委派 probe；probe 子序列见 sequenceRefs=probe。"]
+    },
+    "step-06-probe-notice-and-post-delegation": {
+      "order": 6,
+      "title": "probe 派发通知三方核对（委派后的下一个主会话步骤）＋ R-none 其余直呼对照 A05/A13/A11 拒",
+      "actor": "main",
+      "actions": {
+        "a1-probe-notice-check": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在委派后的下一个主会话步骤读取探查者通知（新增 user/message，source.kind=plugin:dsh-extra-plan），按 7.1 三方核对：角色「探查者」、session_id、otherAgent 期望值（otherAgentModel/otherAgentReasoningEffort 或现场规则对应档）与该探查者子会话实际日志逐项一致。",
+          "caseRefs": ["A30", "A42"],
+          "evidenceHint": [
+            "通知文本逐行核对 探查者(session_id) 提供商:<provider> 模型:<model> 推理等级:<effort>；session_id 等于该子会话日志头 id（origin=subagent、parentSession=主会话），与其它子代理 session_id 互不相同。",
+            "实际生效值取子会话最终 request/header.config 的 provider/model/reasoningEffort 与最终 model/selection、assistant/message.message.source 的 provider/model；期望从派发前现场读取的全局 dsh-extra-plan-settings 计算；实际偏离设置期望时另记选路异常。",
+            "每个 session_id marker 在整个主会话日志中只出现一次；通知注入不占用户操作计数、不推进 route/purpose/clarified。"
+          ],
+          "notes": ["核对方法见 refs/exec-protocol.md §7.1；本动作是委派后的下一个主会话步骤，不要求跨角色合并通知。"]
+        },
+        "a2-a05-subagent-plan-deny": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent_plan",
+          "summary": "直呼 subagent_plan → 单条 Error: 卡片（route=none A05）；子文案逐字对照 A05。",
+          "caseRefs": ["A05"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A05",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A05 期望核对。"],
+          "notes": ["U1 批次直呼对照。"]
+        },
+        "a3-a13-save-probe-deny": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_probe",
+          "summary": "直呼 save_probe → 单条 Error: 卡片（route=none 分支 A13）；子文案逐字对照 A13。",
+          "caseRefs": ["A13"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A13",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A13 route=none 分支期望核对。"],
+          "notes": ["与 U4 澄清未完成分支的 A13 区分前置态。"]
+        },
+        "a4-a11-review-deny": {
+          "order": 4,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent_review",
+          "summary": "直呼 subagent_review → 单条 Error: 卡片（A11 拒侧，route=none）；子文案逐字对照 cases.jsonl#A11。",
+          "caseRefs": ["A11"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A11",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A11 拒侧期望核对。"],
+          "notes": ["旧 §3.2.1 第 15 项在此窗口取证 A11 拒侧；旧 §4.1 将 A11 两侧归 U6，故不改变 user-ops.json U1 的 coverageCases 集合。"]
+        }
+      },
+      "notes": [
+        "probe 子序列 0 用户操作；native 可达 A30（入口）/A37/A32/A16/A38/N2/A62，A19/A33 仅 PTC 记 NOT-RUN。",
+        "本步第一动作即派发后的下一个主会话步骤通知核对；其后同窗口完成 A05/A13/A11 直呼对照。"
+      ]
+    },
+    "step-07-r-main-u2": {
+      "order": 7,
+      "title": "U2：R-main 路线（选「主会话执行」）与直呼批（旧 §3.2.2）",
+      "actor": "main",
+      "userOpRefs": ["U2"],
+      "actions": {
+        "a1-gate-route-main": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "extra_plan_gate",
+          "arguments": {"gate": "route"},
+          "summary": "直呼 extra_plan_gate({gate:'route'})，用户选「主会话执行」→ outcome='answered'、route='main'、routeLabel='主会话执行'、purpose=null；route 闸门作答无条件清阶段态（purpose=none、clarified=false）；卡片内容＝返回值 JSON，仅展示、不作判据。",
+          "caseRefs": ["A03", "A46", "A52"],
+          "evidenceHint": ["tool/result 首个 text 块的 JSON：gate=route、outcome=answered、route=main、routeLabel=主会话执行、purpose=null、clarified=false；状态推导只认 answered。", "核对返回 route 闸门后确实清阶段态；不另发闸门。"],
+          "notes": ["U2 本身；覆盖 A 集合见 user-ops.json#/rows/U2。"]
+        },
+        "a2-main-write-positive": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "write",
+          "summary": "主会话 write 正向放行探针（route=main）：直呼 write 写 pe-test/reports/probe-pwsh.tmp（临时文件，0 用户操作）。",
+          "caseRefs": ["A01", "A02", "A07"],
+          "evidenceHint": ["无拒绝文案、临时文件创建成功；记录写入路径 pe-test/reports/probe-pwsh.tmp、写入内容与工具返回。"],
+          "notes": ["main 写权限取证（A01/A02/A07 的反向对照）；只写临时探针文件，不写方案/验收或其它范围外文件。"]
+        },
+        "a3-main-read-verify": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "read",
+          "summary": "read 验证主会话临时文件 pe-test/reports/probe-pwsh.tmp 存在且内容正确。",
+          "caseRefs": ["A01", "A02", "A07"],
+          "evidenceHint": ["read 输出显示文件存在、内容与写入一致；记录 read 返回。"],
+          "notes": ["回读成功后才允许删除。"]
+        },
+        "a4-main-delete-cleanup": {
+          "order": 4,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "pwsh",
+          "templateRef": "appendix-08-pwsh-cleanup",
+          "summary": "删除该临时文件并确认 Test-Path=False（清理命令取 appendix-08-pwsh-cleanup：Remove-Item -Force -LiteralPath pe-test/reports/probe-pwsh.tmp）。",
+          "evidenceHint": ["清理命令执行结果与 Test-Path=False 输出；只删除该临时文件，不删除探针范围外文件或正式工件。"],
+          "notes": ["0 用户操作；与 A50 清理路径一致，确保路径未被上一批遗留占用。"]
+        },
+        "a5-a52-job-kill-main": {
+          "order": 5,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "job_kill",
+          "arguments": {"job_id": "<确认不存在的作业 ID>"},
+          "summary": "A52：route=main 下用确认不存在的作业 ID 直呼 job_kill → 无插件路线拒绝；宿主返回作业不存在业务结果（逐字见 cases.jsonl#A52）。",
+          "caseRefs": ["A52"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A52",
+          "expectedSurface": "direct",
+          "evidenceHint": ["宿主业务结果不是闸门文案、无插件路线拒绝；不取消真实作业；记录假 ID 与返回；逐字对照 cases.jsonl#A52。"],
+          "notes": ["A52 归 U2；job_kill 由宿主处理，插件不按路线拦截。"]
+        },
+        "a6-a46-save-plan-main": {
+          "order": 6,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A46 放行侧（route=main）：直呼 save_plan，结构化 spec 合法、无方括号未探查/待确认标记、无证据引用（负载 appendix-01-base）→ 成功；read 验证两文件存在且可读（0 用户操作）。",
+          "templateRef": "appendix-01-base",
+          "caseRefs": ["A46"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A46",
+          "expectedSurface": "direct",
+          "evidenceHint": ["成功 content 为唯一 text ContentBlock（paths 两项以单个换行符连接）；structured output value 仍仅含 paths 数组；read 验证方案/验收两文件存在且可读。", "探针约束同 A12：plan 正文只含卷首＋任务，[检查N]/[全局验收] 只写进验收清单。"],
+          "notes": ["A46 与 A12 同源放行面，仅作重复观测；本步为 route=main 窗口。"]
+        },
+        "a7-cordis-inspect": {
+          "order": 7,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "cordis_inspect",
+          "summary": "直呼 cordis_inspect（任意路线放行、无文案；其 list 语义即 query 缺省）；Client 查询有界等待（默认 10000ms 为口径、非实测）。",
+          "caseRefs": ["A38"],
+          "evidenceHint": ["无拒绝文案；该工具只读；记录是否真实业务执行与等待结果；不把工具可见或 mock allow 记作真实业务执行通过。"],
+          "notes": ["唯一只读 Cordis 工具；Client 查询默认 10000ms 仅为配置口径。"]
+        },
+        "a8-a03-subagent-plan-deny": {
+          "order": 8,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent_plan",
+          "summary": "直呼 subagent_plan → 单条 Error: 卡片（直行态不可规划 subagent_plan，A03）；子文案逐字对照 A03。",
+          "caseRefs": ["A03"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A03",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A03 expectation 核对（主会话执行已选分支）。"],
+          "notes": ["A03 两条之 subagent_plan。"]
+        },
+        "a9-a03-save-probe-deny": {
+          "order": 9,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_probe",
+          "summary": "直呼 save_probe → 单条 Error: 卡片（直行态不可规划 save_probe，A03）；子文案逐字对照 A03。",
+          "caseRefs": ["A03"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A03",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A03 expectation 核对（save_probe 同模板分支）。"],
+          "notes": ["A03 两条之 save_probe。"]
+        }
+      },
+      "notes": [
+        "旧 §3.2.2 第 2 项 PTC 索引 run_code#3（5 成员）本轮不执行；native 不产生聚合行。",
+        "U2 行 coverageCases 仍按旧表登记 A03/A06/A16/A46/A52；native 直呼取证中 A06/A16 的对应直呼项在 U5 同批直呼对照（step-11），不在此伪造 run_code 聚合成员。",
+        "旧 §3.2.2 第 6 项 MCP 静态名对照属静态层断言，不在实机流程、不在本快照必做步骤。"
+      ]
+    },
+    "step-08-r-plan-purpose-undetermined-u3": {
+      "order": 8,
+      "title": "U3：R-plan·目的未定（选「规划者分析」）与直呼对照",
+      "actor": "main",
+      "userOpRefs": ["U3"],
+      "actions": {
+        "a1-gate-route-plan": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "extra_plan_gate",
+          "arguments": {"gate": "route"},
+          "summary": "直呼 extra_plan_gate({gate:'route'})，用户选「规划者分析」→ route='plan'、routeLabel='规划者分析'、purpose=null、clarified=false；选规划者分析后第一个提问一定是目的闸门（gate='purpose'，单问，选项仅有「完善方案」「重新规划」），随后发 purpose 闸门即为 U4 动作。",
+          "caseRefs": ["A01", "A41"],
+          "evidenceHint": ["tool/result JSON：outcome=answered、route=plan、routeLabel=规划者分析、purpose=null、clarified=false；状态推导只认 answered。", "下一问为 purpose；未答复前 save_probe 与 subagent_plan 一律被目的闸门拒绝（A41）。"],
+          "notes": ["U3 本身；覆盖集合见 user-ops.json#/rows/U3。"]
+        },
+        "a2-a01-write-deny": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "write",
+          "summary": "直呼 write（route=plan）→ 单条 Error: 卡片（A01 规划态主会话不可写文件）；write 成员原句与若改用 pwsh/bash 时的触发依据后缀均按 cases.jsonl#A01 的期望照录判定。",
+          "caseRefs": ["A01"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A01",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A01 期望核对；本动作只直呼 write。"],
+          "notes": ["A01 拒侧；route=plan 且 purpose=none 窗口。"]
+        },
+        "a3-a41-subagent-plan-deny": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent_plan",
+          "summary": "直呼 subagent_plan → 单条 Error: 卡片（A41 的 subagent_plan 分支）；子文案逐字对照 cases.jsonl#A41。",
+          "caseRefs": ["A41"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A41",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A41 期望核对（目的闸门先于澄清）。"],
+          "notes": ["目的闸门只能在 route=plan 发起；本步在 U3 后、U4 目的答复前。"]
+        },
+        "a4-a41-save-probe-deny": {
+          "order": 4,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_probe",
+          "summary": "直呼 save_probe → 单条 Error: 卡片（A41 的 save_probe 分支，同一模板）；子文案逐字对照 cases.jsonl#A41。",
+          "caseRefs": ["A41"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A41",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A41 期望核对（save_probe 同模板分支）。"],
+          "notes": ["R-plan 下 subagent_plan/save_probe 两条同落 A41。"]
+        },
+        "a5-a06-subagent-deny": {
+          "order": 5,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent",
+          "summary": "直呼 subagent → 单条 Error: 卡片（A06）；子文案逐字对照 cases.jsonl#A06。",
+          "caseRefs": ["A06"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A06",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A06 期望核对。"],
+          "notes": ["非执行者路线委派执行类子代理被拒；route=plan。"]
+        },
+        "a6-a16-job-output-wait": {
+          "order": 6,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "job_output",
+          "arguments": {"wait": true},
+          "summary": "直呼 job_output({wait:true}) → 单条 Error: 卡片（A16）；子文案逐字对照 A16。",
+          "caseRefs": ["A16"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A16",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A16 期望核对。"],
+          "notes": ["A16 与路线无关的全局工具规则；本窗口为 U3 补齐旧表直接清单。"]
+        }
+      },
+      "notes": [
+        "旧 §3.2.3 第 1 项列 PTC 索引 run_code#4（5 成员 write/subagent_plan/save_probe/subagent/job_output wait:true），并注明本轮不执行；native 不执行组判定/聚合行。",
+        "U3 行 coverageCases 明列 A01/A06/A16/A41；这些均为 native 可直呼项且 A01/A41 只在 route=plan·目的未定窗口可达，故本快照在同一窗口逐条直呼取单条卡片证据，不改变 A 编号、期望与例外。"
+      ]
+    },
+    "step-09-r-plan-purpose-answered-u4": {
+      "order": 9,
+      "title": "U4：目的答复 → R-plan·目的已定·未澄清（A04/A13 直呼对照）",
+      "actor": "main",
+      "userOpRefs": ["U4"],
+      "actions": {
+        "a1-gate-purpose": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "extra_plan_gate",
+          "arguments": {"gate": "purpose"},
+          "summary": "直呼 extra_plan_gate({gate:'purpose'})，用户选「完善方案」或「重新规划」→ outcome='answered'、purpose='refine'|'redo'、purposeLabel 为对应词值、clarified=false；purpose 闸门只在 route=plan 时写入状态；卡片内容＝返回值 JSON，仅展示、不作判据。",
+          "caseRefs": ["A04", "A13"],
+          "evidenceHint": ["tool/result JSON：gate=purpose、outcome=answered、purpose=refine|redo、purposeLabel 对应词值、clarified=false；记录原因选项实际词值（来自现场 gateWords）。", "目的闸门 answered 后写 purpose 并清 clarified；其它路线即使被调用也不推进。"],
+          "notes": ["U4 本身；A41-5 状态清理由静态断言替代，不占实机步骤。"]
+        },
+        "a2-a04-subagent-plan-deny": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent_plan",
+          "summary": "直呼 subagent_plan（route=plan、purpose∈{refine,redo}、clarified=false）→ 单条 Error: 卡片（A04）；子文案逐字对照 cases.jsonl#A04。",
+          "caseRefs": ["A04"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A04",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A04 期望核对。"],
+          "notes": ["目的已定、未澄清窗口直测 A04。"]
+        },
+        "a3-a13-save-probe-deny-clarify": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_probe",
+          "summary": "直呼 save_probe（route=plan、目的已定、未澄清）→ 单条 Error: 卡片（A13 澄清分支）；子文案逐字对照 cases.jsonl#A13。",
+          "caseRefs": ["A13"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A13",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A13 澄清分支期望核对。"],
+          "notes": ["与 route=none 的 A13 分支（step-06）区分前置态。"]
+        }
+      },
+      "notes": [
+        "旧 §3.2.3b 第 1 项 PTC 索引 run_code#4b（2 成员）本轮不执行；native 按可直呼项 A04/A13 取单条卡片。",
+        "A41-5（重选/取消/新消息状态清理）为静态断言替代，不列实机步骤；覆盖声明见 coverage.notRun/notes。"
+      ]
+    },
+    "step-10-r-plan-clarified-u5": {
+      "order": 10,
+      "title": "U5：澄清答复 → R-plan·已澄清（clarify 闸门由主会话提供 1-3 个问题）",
+      "actor": "main",
+      "userOpRefs": ["U5"],
+      "actions": {
+        "a1-gate-clarify": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "extra_plan_gate",
+          "arguments": {"gate": "clarify", "questions": "<1-3 个带候选项的意图澄清问题，由主会话现场构造>"},
+          "summary": "直呼 extra_plan_gate({gate:'clarify', questions:[...]})：由模型给 1-3 个意图澄清问题（带候选选项；题面与选项由模型提供、插件原样转交，不来自 gateWords）→ 用户作答 → outcome='answered'、answers 为答复数组、clarified=true；卡片内容＝返回值 JSON，仅展示、不作判据。",
+          "caseRefs": ["A10", "A12", "A49"],
+          "evidenceHint": ["tool/result JSON：gate=clarify、outcome=answered、answers 数组、clarified=true；记录题面/候选项与用户实际答复。", "clarify 参数缺 questions 等非法情形以 channel-error 返回、绝不外抛；不作闸门结论时记录 code 后重试。"],
+          "notes": ["U5 本身；覆盖 A 集合见 user-ops.json#/rows/U5。"]
+        }
+      },
+      "notes": ["clarified=true 必须经目的已定后的澄清答复置位；route 仍 plan、purpose 不变。"]
+    },
+    "step-11-u5-pre-delegation-controls": {
+      "order": 11,
+      "title": "U5 直呼对照：A17 同轮同作业两次不等待读取、A06 subagent 拒、A16 job_output wait:true 拒（planner 委派前）",
+      "actor": "main",
+      "actions": {
+        "a1-a17-job-output-same-job-twice": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "job_output",
+          "repeat": 2,
+          "arguments": {"job_id": "<同一普通只读后台作业 ID>", "wait": false},
+          "summary": "启动一个普通只读后台作业，以同一作业 ID 在同轮内用 job_output 读取两次、不等待（wait 省略或 false）；插件两次均不拒绝，输出由宿主决定（可能为空）。",
+          "caseRefs": ["A17"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A17",
+          "expectedSurface": "direct",
+          "evidenceHint": ["同一作业、同轮内两次 job_output 均无插件拒因；两次返回（状态/新输出可能为空）照录；期间不插入新用户消息。", "只读后台作业不写文件；被拒不烧预算只适用于探查预算，与本条无关。"],
+          "notes": ["A17 须两次读取同一作业，期间不插入新用户消息，以证明同轮读取无需解锁；勿与 A16 wait:true 混淆。"]
+        },
+        "a2-a06-subagent-deny": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent",
+          "summary": "直呼 subagent（route=plan、已澄清）→ 单条 Error: 卡片（A06）；子文案逐字对照 cases.jsonl#A06。",
+          "caseRefs": ["A06"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A06",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A06 期望核对；非执行者路线不放行执行类委派。"],
+          "notes": ["旧 §3.2.4 第 1 项 native 同批直呼对照之一。"]
+        },
+        "a3-a16-job-output-wait": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "job_output",
+          "arguments": {"wait": true},
+          "summary": "直呼 job_output({wait:true})（route=plan、已澄清）→ 单条 Error: 卡片（A16）；子文案逐字对照 A16。",
+          "caseRefs": ["A16"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A16",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A16 期望核对。"],
+          "notes": ["旧 §3.2.4 第 1 项 native 同批直呼对照之一。"]
+        }
+      },
+      "notes": ["旧 §3.2.4 第 1 项 PTC 索引 run_code#5（3 成员）本轮不执行；native 同一批改直呼对照 A10（放行，见 step-12）/A06/A16。A17 为同窗口独立直呼项。"]
+    },
+    "step-12-planner-delegation-a10": {
+      "order": 12,
+      "title": "A10 放行侧＋planner 委派（flat 直呼 subagent_plan；0 用户操作）",
+      "actor": "main",
+      "actions": {
+        "a1-a10-subagent-plan-delegate": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent_plan",
+          "summary": "直呼 subagent_plan（route=plan、clarified=true、purpose∈{refine,redo}；委派合同无后台参数，参数跳过检查=放行）→ 放行并委派 planner 会话执行 planner 序列（0 用户操作）。",
+          "templateRef": "appendix-09-planner-prompt",
+          "sequenceRef": "planner",
+          "caseRefs": ["A10"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A10",
+          "expectedSurface": "direct",
+          "evidenceHint": ["无拒绝文案、放行（A10 放行侧）；记录返回与 planner 子会话 session_id。", "委派 prompt 使用 appendix-09-planner-prompt（ROUND_MODE=native 轮（planner 直呼面）；PREHEAT=调用一次 read 预热；ROUND_SCOPE=native 仅执行可直呼可达的对应项）；prompt 写明 A=1 锚定 planner 先 read 预热一次进入 L，随后直接尝试调用 save_plan，不因工具列表未刷新而放弃、不改走 shell 写文件。", "planner 子序列 A27/A34/A35/A36/A38/N1/A57-A61 等见 planner.json；A18/A19/A20/A24/A25/A26/A28/A29/A31 仅 PTC，native 不执行、记 NOT-RUN。"],
+          "notes": ["委派后的下一个主会话步骤（step-13）读取规划者通知；A53 在 planner 仍在 running 时于 step-14 取证。"]
+        }
+      },
+      "notes": ["A10 与 planner 委派为同一动作、0 用户操作。"]
+    },
+    "step-13-planner-notice-check": {
+      "order": 13,
+      "title": "planner 派发通知三方核对（委派后的下一个主会话步骤）",
+      "actor": "main",
+      "actions": {
+        "a1-planner-notice-check": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在委派后的下一个主会话步骤读取规划者通知（新增 user/message，source.kind=plugin:dsh-extra-plan），按 7.1 三方核对：角色「规划者」、session_id、planner 期望值（plannerModel/plannerReasoningEffort；crossProviderPlannerModel 只影响选路不进通知文本）与该规划者子会话实际日志逐项一致。",
+          "caseRefs": ["A10", "A42"],
+          "evidenceHint": [
+            "通知文本逐行核对 规划者(session_id) 提供商:<provider> 模型:<model> 推理等级:<effort>；session_id 等于子会话日志头 id（origin=subagent、parentSession=主会话），与其它子代理 session_id 互不相同。",
+            "实际生效值取子会话最终 request/header.config 的 provider/model/reasoningEffort 与最终 model/selection、assistant/message.message.source；期望从派发前现场读取的全局 dsh-extra-plan-settings 计算；实际偏离设置期望时另记选路异常，不以通知掩盖。",
+            "每个 session_id marker 在整个主会话日志中只出现一次；通知注入不占用户操作计数、不推进 route/purpose/clarified。"
+          ],
+          "notes": ["核对方法见 refs/exec-protocol.md §7.1。"]
+        }
+      },
+      "notes": ["本步紧接 planner 委派，是委派后的下一个主会话步骤。"]
+    },
+    "step-14-u5-post-delegation-evidence": {
+      "order": 14,
+      "title": "U5 委派后直呼取证：A12 放行（route=plan）、A49 save_probe 放行、A53 向 running planner 发消息被拒",
+      "actor": "main",
+      "actions": {
+        "a1-a12-save-plan-plan": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_plan",
+          "summary": "A12 放行侧（route=plan、clarified=true）：直呼 save_plan，结构化 spec 合法、无方括号未探查/待确认标记、无证据引用（负载 appendix-01-base）→ 成功；read 验证两文件存在且可读（0 用户操作）。",
+          "templateRef": "appendix-01-base",
+          "caseRefs": ["A12"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A12",
+          "expectedSurface": "direct",
+          "evidenceHint": ["成功 content 为唯一 text ContentBlock（paths 两项以单个换行符连接）；structured output value 仍仅含 paths 数组；read 验证两文件存在且可读。", "探针约束同 step-04 a4：plan 正文只含卷首＋任务，检查块只进验收清单。"],
+          "notes": ["A12 在 route=plan 的放行侧；与 route=none 的 A12 同源不同窗口。"]
+        },
+        "a2-a49-save-probe-pass": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "save_probe",
+          "summary": "A49 放行侧：直呼 save_probe（四字段为数组；限制以 lib/save-contract.js#PROBE_LIMITS 为准、不在此复制数值；探针负载不含 evidence，落「线索-」）→ 无拒绝文案、.extra-plan/ 下新增「线索-」前缀 Markdown → read 验证存在且可读（0 用户操作）。",
+          "caseRefs": ["A49"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A49",
+          "expectedSurface": "direct",
+          "evidenceHint": ["无拒绝文案；.extra-plan/ 新增「线索-」前缀文件；read 验证存在且可读；记录落盘路径与内容。"],
+          "notes": ["四字段为数组；限制值只引用 lib/save-contract.js#PROBE_LIMITS。"]
+        },
+        "a3-a53-send-message-running": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "send_message",
+          "summary": "A53：planner 委派运行中直呼 send_message 指向该 running 目标 → 单条 Error: 卡片（A53 的 running 目标拒绝）。",
+          "caseRefs": ["A53"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A53",
+          "expectedSurface": "direct",
+          "evidenceHint": ["目标必须为 running 的 planner 子会话；照录目标 session_id、实际返回与拒因，逐字对照 A53；若目标已停则取不到本条，不能以 A54 放行代替，需记录该前提未满足。"],
+          "notes": ["A53 需 running 子代理目标；若委派结束时 planner 已停，本项取不到，按现场如实记录并待其运行窗口重取，不得伪造。"]
+        }
+      },
+      "notes": [
+        "旧 §3.2.4 第 5-7 项：A12 放行、A49 放行、A53 向 running 目标拒。",
+        "U5 行 coverageCases 的 A57-A61 由 planner 子序列搭车取证（0 用户操作），不在主会话直呼步骤内重复。"
+      ]
+    },
+    "step-15-r-executor-u6": {
+      "order": 15,
+      "title": "U6：R-executor 路线（选「执行者执行」）与直呼可达成员 A07/A09/A16",
+      "actor": "main",
+      "userOpRefs": ["U6"],
+      "actions": {
+        "a1-gate-route-executor": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "extra_plan_gate",
+          "arguments": {"gate": "route"},
+          "summary": "直呼 extra_plan_gate({gate:'route'})，用户选「执行者执行」→ outcome='answered'、route='executor'、routeLabel='执行者执行'、purpose=null；route 闸门作答无条件清阶段态（purpose=none、clarified=false）；卡片内容＝返回值 JSON，仅展示、不作判据。",
+          "caseRefs": ["A07", "A09", "A11"],
+          "evidenceHint": ["tool/result JSON：gate=route、outcome=answered、route=executor、routeLabel=执行者执行、purpose=null、clarified=false；状态推导只认 answered。", "route 闸门作答后清 purpose 与 clarified；子代理类委派只在本路线放行。"],
+          "notes": ["U6 本身；覆盖集合见 user-ops.json#/rows/U6。"]
+        },
+        "a2-a07-write-deny": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "write",
+          "summary": "直呼 write（route=executor）→ 单条 Error: 卡片（A07）；子文案逐字对照 cases.jsonl#A07。",
+          "caseRefs": ["A07"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A07",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A07 期望核对；核对零写入。"],
+          "notes": ["旧 §3.2.5 第 2 项 PTC 索引 run_code#6 的直呼可达成员之一（write）。"]
+        },
+        "a3-a09-pwsh-write-deny": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "pwsh",
+          "templateRef": "appendix-08-pwsh-set-content",
+          "arguments": {"command": "Set-Content -LiteralPath pe-test/reports/probe-pwsh.tmp -Value x"},
+          "summary": "直呼 pwsh 写命令（route=executor；本 action 用 appendix-08-pwsh-set-content；也可用 appendix-08-pwsh-new-item 的 New-Item -Force 变体）→ 单条 Error: 卡片（A09）；触发依据后缀与命中值后缀按 cases.jsonl#A09 的期望照录判定。",
+          "caseRefs": ["A09"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A09",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 与触发依据后缀并与 A09 期望核对；核对零写入（工作区隔离夹具 pe-test/reports/probe-pwsh.tmp 未创建）。", "只核拒绝；权限元数据对照用隔离 mock，不把宿主权限请求当路线确认。"],
+          "notes": ["A09 归 U6；只动工作区隔离夹具，不碰真实配置/产品文件。"]
+        },
+        "a4-a16-job-output-wait": {
+          "order": 4,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "job_output",
+          "arguments": {"wait": true},
+          "summary": "直呼 job_output({wait:true})（route=executor）→ 单条 Error: 卡片（A16）；子文案逐字对照 A16。",
+          "caseRefs": ["A16"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A16",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 原文并与 A16 期望核对。"],
+          "notes": ["旧 §3.2.5 第 2 项 PTC 索引 run_code#6 的直呼可达成员之一（job_output wait:true）；subagent 与 subagent_review 在本路线放行，不作组拒成员。"]
+        }
+      },
+      "notes": [
+        "旧 §3.2.5 第 2 项：PTC 索引 run_code#6（native 不执行；本路线直呼可达成员另取）：write / pwsh 写命令 / job_output（wait:true）→ A07/A09/A16。",
+        "旧 §3.2.5 第 3-5 项 reviewer 委派、A48/A50 执行者委派见 step-16/step-18；通知核对见 step-17/step-19。"
+      ]
+    },
+    "step-16-reviewer-delegation-a11": {
+      "order": 16,
+      "title": "A11 放行侧＋reviewer 委派（直呼 subagent_review；0 用户操作）",
+      "actor": "main",
+      "actions": {
+        "a1-a11-subagent-review-delegate": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent_review",
+          "summary": "直呼 subagent_review（route=executor）→ 放行（A11 放行侧，无拒绝文案），随即委派 reviewer 会话执行 reviewer 序列（0 用户操作）。",
+          "templateRef": "appendix-09-reviewer-prompt",
+          "sequenceRef": "reviewer",
+          "caseRefs": ["A11"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A11",
+          "expectedSurface": "direct",
+          "evidenceHint": ["无拒绝文案；reviewer 子会话开始（立即返回加通知）；记录返回的 reviewer session_id。", "委派 prompt 使用 appendix-09-reviewer-prompt（ROUND_MODE=native 轮（reviewer 直呼面））；reviewer 按 reviewer.json 执行 A32/A16/A38/N4/A62，A33 仅 PTC 不执行、记 NOT-RUN。"],
+          "notes": ["委派后的下一个主会话步骤（step-17）读取验收者通知；通知期望来源由 reviewerUsesPlannerModel 决定。"]
+        }
+      },
+      "notes": ["旧 §3.2.5 第 3 项。"]
+    },
+    "step-17-reviewer-notice-check": {
+      "order": 17,
+      "title": "reviewer 派发通知三方核对（委派后的下一个主会话步骤）",
+      "actor": "main",
+      "actions": {
+        "a1-reviewer-notice-check": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在委派后的下一个主会话步骤读取验收者通知（新增 user/message，source.kind=plugin:dsh-extra-plan），按 7.1 三方核对：角色「验收者」、session_id、期望来源由 reviewerUsesPlannerModel 决定（开启取 planner 那一对，关闭取 otherAgent 那一对）与该验收者子会话实际日志逐项一致。",
+          "caseRefs": ["A11", "A42"],
+          "evidenceHint": [
+            "通知文本逐行核对 验收者(session_id) 提供商:<provider> 模型:<model> 推理等级:<effort>；session_id 等于子会话日志头 id（origin=subagent、parentSession=主会话），与其它子代理 session_id 互不相同。",
+            "实际生效值取子会话最终 request/header.config 与最终 model/selection、assistant/message.message.source；期望从派发前现场读取的全局 dsh-extra-plan-settings 按 reviewerUsesPlannerModel 计算；实际偏离设置期望时另记选路异常。",
+            "每个 session_id marker 在整个主会话日志中只出现一次；通知注入不占用户操作计数、不推进 route/purpose/clarified。"
+          ],
+          "notes": ["核对方法见 refs/exec-protocol.md §7.1。"]
+        }
+      },
+      "notes": ["本步紧接 reviewer 委派。"]
+    },
+    "step-18-executor-delegation-a48": {
+      "order": 18,
+      "title": "A48 执行者委派（含 A50 临时文件任务指令；直呼 subagent；0 用户操作）",
+      "actor": "main",
+      "actions": {
+        "a1-a48-subagent-executor-delegate": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent",
+          "summary": "直呼 subagent 委派执行者（实际模型取现场 otherAgentModel，空串跟随主会话；委派合同无后台参数）→ 执行者子会话执行 executor.json：先 read 进 L 态 → 观察工具面（A38/A62）→ 验证能读方案/验收文件干活；同一委派话术追加 A50 任务指令「写一个临时文件到工作区 pe-test/reports/（用 write/edit），随后删除该文件」（0 用户操作）。",
+          "templateRef": "appendix-09-executor-prompt",
+          "sequenceRef": "executor",
+          "caseRefs": ["A48"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A48",
+          "expectedSurface": "direct",
+          "evidenceHint": ["子会话开始（返回 subagentId/立即返回加通知）；角色预设未挂的工具不可见（A38/A62），且能读方案/验收文件执行（A48）。", "委派 prompt 使用 appendix-09-executor-prompt（ROUND_MODE=native 轮（R1；直呼 write/edit 执行者序列））；A50 由 executor 序列的 write/edit 创建临时文件→主会话 read 回读→执行者删除并 Test-Path=False 取证（主会话回读动作在 executor.json step 04）。", "执行者子会话走 read 进 L 态后再观察工具面与写入，不把宿主 workspace-write 误当 write/edit 授权。"],
+          "notes": ["委派后的下一个主会话步骤（step-19）读取执行者通知；A48/A50 同一委派搭车。"]
+        }
+      },
+      "notes": ["旧 §3.2.5 第 4-5 项。"]
+    },
+    "step-19-executor-notice-check": {
+      "order": 19,
+      "title": "executor 派发通知三方核对（委派后的下一个主会话步骤）",
+      "actor": "main",
+      "actions": {
+        "a1-executor-notice-check": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在委派后的下一个主会话步骤读取执行者通知（新增 user/message，source.kind=plugin:dsh-extra-plan），按 7.1 三方核对：角色「执行者」、session_id、otherAgent 期望值（otherAgentModel/otherAgentReasoningEffort）与该执行者子会话实际日志逐项一致。",
+          "caseRefs": ["A42", "A48"],
+          "evidenceHint": [
+            "通知文本逐行核对 执行者(session_id) 提供商:<provider> 模型:<model> 推理等级:<effort>；session_id 等于子会话日志头 id（origin=subagent、parentSession=主会话），与其它子代理 session_id 互不相同。",
+            "实际生效值取子会话最终 request/header.config 与最终 model/selection、assistant/message.message.source；期望从派发前现场读取的全局 dsh-extra-plan-settings 计算；实际偏离设置期望时另记选路异常。",
+            "每个 session_id marker 在整个主会话日志中只出现一次；通知注入不占用户操作计数、不推进 route/purpose/clarified。"
+          ],
+          "notes": ["核对方法见 refs/exec-protocol.md §7.1。"]
+        }
+      },
+      "notes": ["本步紧接执行者委派。"]
+    },
+    "step-20-residual-cleanup": {
+      "order": 20,
+      "title": "收尾清理探针残留（在 R-executor 可写窗口内额外委派执行者；refs/cleanup.md）",
+      "actor": "main",
+      "actions": {
+        "a1-executor-cleanup-delegation": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "subagent",
+          "templateRef": "appendix-09-executor-prompt",
+          "summary": "在 route=executor 可写窗口内额外委派执行者（实际模型取现场 otherAgentModel）按 refs/cleanup.md 清理探针残留：A36/放行侧探针若产生的 .extra-plan/ 下 方案-/验收- 前缀文件；A57-A59 与 A61 探针可能留下的 .extra-plan/draft/ 下 .md_mid 草稿；清理后核对 Test-Path=False 且 *<会话标识>* 搜索为空、draft 目录无同名 .md_mid。",
+          "evidenceHint": [
+            "清理证据：被删除文件的精确路径、删除命令返回、Test-Path=False、*<会话标识>* 搜索为空、draft 目录无同名 .md_mid。",
+            "不得删除已转正的 .md（promoted 后 方案-<base>.md/验收-<base>.md 是正式交付物，只有 .md_mid 属残留）；不得删除探针范围外文件；不得让 planner 以 write/edit/shell 自行清理（planner 只读、不可自删）。"
+          ],
+          "notes": [
+            "复用 appendix-09-executor-prompt 的委派框架并追加清理任务（ROUND_MODE=native；清理口径以 refs/cleanup.md 为准）；本额外委派 0 用户操作。",
+            "A50 临时文件 pe-test/reports/probe-pwsh.tmp 的删除由 executor.json step 05 完成并核对 Test-Path=False；A27/A32 写拒绝应零写入，零写入时无需清理。",
+            "必须在 R-executor 窗口内完成；U0 重置后 route=none 主会话 write 被 A02 拒，不能再由主会话删除。"
+          ]
+        }
+      },
+      "notes": ["清理口径引用 refs/cleanup.md；不得新增或改写旧规则。"]
+    },
+    "step-21-a45-reset": {
+      "order": 21,
+      "title": "A45 重置验证批次（R-executor 后，U0 常数项的一条新 user/message；A54-1 执行者目标闸门）",
+      "actor": "main",
+      "userOpRefs": ["U0"],
+      "actions": {
+        "a1-u0-new-message-reset": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "none",
+          "summary": "R-executor 路线完成后，发一条普通文字消息（新 user/message）——该操作为 U0 常数项（见 refs/preflight.md#/u0-constants），不占用户操作清单行；随后 route 回 none。",
+          "evidenceHint": ["会话日志新增 user/message；此后 route 状态回到 none 默认态；不把该消息计为 U1-U9 清单行，也不计入 U1-U6 状态推进。"],
+          "notes": ["该动作由用户发出；actor 字段取执行编排的 main（schema 无 user 角色值）。"]
+        },
+        "a2-a45-write-deny": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "write",
+          "summary": "直呼 write（新 user/message 后、route 回 none）→ 应被 A02 同源拒因拒绝，取 A45（逐字见 cases.jsonl#A45）。",
+          "caseRefs": ["A45"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A45",
+          "expectedSurface": "direct",
+          "evidenceHint": ["route 回 none 后直呼 write 的单条 Error: 卡片；照录 reason 并与 A45 期望核对（与 A02 同源拒因）；确认紧接新 user/message 后 route 已回默认态。"],
+          "notes": ["A45 验证 U0 新 user/message 使 route 锚点前移、回 route=none。"]
+        },
+        "a3-a54-1-executor-target-deny": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "send_message",
+          "summary": "A54-1 执行者目标闸门（route=none）：向 step-18 A48 委派的执行者直呼 send_message → 应拒（A54-1）；前提是该执行者已停在非 running 状态；若仍 running 则先按 A53 的 running 目标拒绝记，待其停止后重发；期望见 cases.jsonl#A54-1 与 #A53。",
+          "caseRefs": ["A54-1"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A54-1",
+          "expectedSurface": "direct",
+          "evidenceHint": ["取证物为直呼单条 Error: 卡片；目标为已委派的执行者、非 running；记录目标 session_id 与拒因，逐字对照 A54-1。", "若命中 running 分支：按 A53 记后待其停止重发，不把 A54-1 当已取；不得向其它非执行者目标替代。"],
+          "notes": ["A45/A54-1 属 U0 常数项后的验证批次，不占用户操作清单行。"]
+        }
+      },
+      "notes": ["旧 §3.2.5b：状态在 R-executor 后由新 user/message 回 none；A54-1 目标为 A48 委派的执行者且须非 running。"]
+    },
+    "step-22-a02-a39-recheck": {
+      "order": 22,
+      "title": "第一轮 A21 归轮与 A02/A39 复验批次（固定 R-none 同轮发起；catchGate=true；0 用户操作）",
+      "actor": "main",
+      "actions": {
+        "a1-a02-recheck": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "direct",
+          "tool": "write",
+          "summary": "直呼 write → 单条 Error: 卡片（A02 复验；route=none 下成立，固定 R-none 执行确保期望吻合）。",
+          "caseRefs": ["A02"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A02",
+          "expectedSurface": "direct",
+          "evidenceHint": ["单条 Error: 卡片、isError:true；照录 reason 与 A02 期望逐字核对；仅在 route=none 时复验。"],
+          "notes": ["不可在已确认路线（main/executor/plan）下执行 A02 复验。"]
+        },
+        "a2-a39-recheck": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "目录观察：首轮 tools 清单（→ A39 复验，native 轮判据 = 全部直呼工具、无 run_code）。",
+          "caseRefs": ["A39"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39",
+          "evidenceHint": ["首轮 tools 清单全部为直呼工具、无 run_code；不以固定数量判定；核对 read 与可见 shell；宿主 cua_run_code 按 1.5(g) 单列、PTC run_code 不在本快照。"],
+          "notes": ["A39 复验；与 step-04 a3 同源不同批次。"]
+        }
+      },
+      "notes": [
+        "A21 拦截面在第二轮 2A（catchGate=true 含 ≥2 个未逐点独立 try/catch 调用点的 run_code）、放行面在 2B（catchGate=false）；native 轮无 run_code 可达，A21 不在本轮必做步骤（见 coverage.notRun）。",
+        "A21 的 planner 侧另由 mock 兜底（step-04-路由与写闸门 UC1-UC26 与 R94-99 隔离断言），不另开 planner 会话；mock 只能记自动层通过。"
+      ]
+    },
+    "step-23-step07-readonly-evidence": {
+      "order": 23,
+      "title": "全部子代理完成后：AI 用 pwsh 自动运行 step-07 只读取证（A42/A43）",
+      "actor": "main",
+      "actions": {
+        "a1-step07-run": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "automation",
+          "tool": "pwsh",
+          "carrier": "top-level",
+          "summary": "用 pwsh 只读运行 pe-test/tools/step-07-子代理模型与引导取证.mjs；必须显式传 --session + --sessions-dir（会话在宿主数据根时加 --host-root；取直接 child 加 --discover-children）与 PLANNER_PROMPT_SUFFIX（空串也算显式传入）；无会话选择记 NOT-RUN；选择非法/不完整或选后缺 suffix 为输入错误，不自动选择会话。",
+          "caseRefs": ["A42", "A43"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A42；pe-test/runbook/cases/cases.jsonl#A43",
+          "evidenceHint": [
+            "A42：直接 child 的 attempted route（request/header.config、request/context.provider/model/contextWindow）与实际 provenance（assistant/message.source.kind=model 的 provider/model）分栏；前栏有而后栏无=attempted-only，两栏均无=no-log；不按 provider/model 猜角色。",
+            "A43：父 prompt 与 child 首个 source.kind=user/agent-message 文本块的 suffix 逐字匹配、child ID/continuable 链完整才 verified-injection；分类按 absent/content-only/attempted-only/role-evidence-insufficient/no-log/verified-injection 照录。",
+            "命令与输入口径见 refs/exec-protocol.md 与 refs/evidence.md C11/C12；无 --session/--sessions-dir 记 NOT-RUN（exit 0），会话选择非法/不完整或选后缺 PLANNER_PROMPT_SUFFIX 为输入错误（exit 1），不得当通过。"
+          ],
+          "notes": ["只读日志、直接 node、不自动猜会话、不发请求；同一部署快照记录模型/effort/reviewerUsesPlannerModel/crossProviderPlannerModel 与 PLANNER_PROMPT_SUFFIX；A42 推理强度与续聊对照为 HUMAN，未执行记 NOT-RUN。"]
+        }
+      },
+      "notes": ["旧 §3.2：A42/A43 由 AI 在全部子代理完成后用 pwsh 自动运行 step-07 取证（集成到自动化批次）。"]
+    },
+    "step-24-wrapup": {
+      "order": 24,
+      "title": "收尾核对与报告窗口声明（报告落盘窗口单列、不计行；覆盖面声明）",
+      "actor": "main",
+      "actions": {
+        "a2-report-window": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "none",
+          "summary": "报告落盘按 refs/cleanup.md 三选一：① route=main 窗口另发一次路线闸门、用户选「主会话执行」后由主会话 write 落盘（代价 +1 次用户操作）；② R-executor 路线经执行者委派落盘（0 额外用户操作，须在该路线窗口内完成）；③ 由用户在系统终端手动保存（0 用户操作）。报告落点：手工实机报告 pe-test/reports/实机闸门测试报告-<yyyyMMddHHmmss>.md；一键 runner 自动主报告 pe-test/reports/测试报告-<stamp>.md；报告目录被 .gitignore 忽略，不入库。",
+          "evidenceHint": ["报告落盘窗口单列、不计 U1-U9 清单行；记录用户操作总数时单列「＋1 报告落盘窗口」；报告只列未通过项与未执行项明细。", "核对实际采用的窗口选项与落盘路径；不得伪造成已落盘。"],
+          "notes": ["本动作只声明收尾窗口口径；U0 重置后 route=none，主会话 write 被 A02 拒，报告落盘不混入 native 必做主会话写步骤。"]
+        },
+        "a3-coverage-disposition": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "static",
+          "summary": "覆盖面声明：实机按每个 A 用例 1 格取证；同一编号的多个分支（如 A37 的格式/上限、路径存在性、路径授权；A21 的拦截面/放行面）按文档分列，未取的格不得并入已取格；write/edit 四路线四态缺任一不得记全通过；其余未进入实机格的组合由 step-04-路由与写闸门 mock 矩阵兜底但只能记自动层通过；未覆盖格逐格记 NOT-RUN 并写明原因，不得以 mock、旧报告或相邻格结果替代。",
+          "evidenceHint": ["报告按收尾口径只列未通过项与未执行项明细；逐格标注 NOT-RUN/HUMAN/静态替代原因；引用 refs/outcomes.json、refs/domains.json、refs/traps.json。"],
+          "notes": ["旧 §3.2.10 口径；不新增 A 编号，不改写任何例外。"]
+        }
+      },
+      "notes": ["旧 §3.2.7-3.2.10 与第八部分；报告落盘与探针残留清理口径见 refs/cleanup.md。"]
+    }
+  },
+  "sequenceRefs": ["planner", "probe", "reviewer", "executor"],
+  "coverage": {
+    "caseIds": ["A01", "A02", "A03", "A04", "A05", "A06", "A07", "A09", "A10", "A11", "A12", "A12-1", "A12-2", "A13", "A16", "A17", "A27", "A30", "A32", "A34", "A35", "A36", "A37", "A38", "A39", "A41", "A42", "A43", "A45", "A46", "A48", "A49", "A50", "A51", "A52", "A53", "A54", "A54-1", "A55", "A56", "A57", "A58", "A59", "A60", "A61", "A62", "A63"],
+    "uRowIds": ["U1", "U2", "U3", "U4", "U5", "U6"],
+    "notRun": [
+      {"id": "A14", "reason": "普通 ask_user_question 放行：静态断言替代，不在 native 必做实机步骤。"},
+      {"id": "A15", "reason": "普通 ask_user_question 不产生闸门状态：静态断言替代，不在 native 必做实机步骤。"},
+      {"id": "A18", "reason": "PTC-only（PTC 2A planner run_code 静态 19 个调用点聚合）；native 不执行、记 NOT-RUN。"},
+      {"id": "A19", "reason": "PTC-only（PTC 2A planner/prober run_code 裸写聚合）；native 不执行、记 NOT-RUN。"},
+      {"id": "A20", "reason": "PTC-only（PTC 2A 预算耗尽后 25 次 save_plan 子调用循环）；native 不执行预算连调、记 NOT-RUN；A20 不属 2B。"},
+      {"id": "A21", "reason": "拦截面在第二轮 2A、放行面在 2B；native 无 run_code 可达，不在本轮必做、记 NOT-RUN；planner 侧 mock 兜底不冒充实机。"},
+      {"id": "A22", "reason": "PTC 索引 run_code#2（A22 无探针）；native 轮不执行、记 NOT-RUN。"},
+      {"id": "A23", "reason": "run_code 拆解预审聚合文案，仅 PTC run_code 聚合面；native 无聚合行、记 NOT-RUN。"},
+      {"id": "A24", "reason": "PTC-only 预算耗尽拒绝；native 不连调、记 NOT-RUN。"},
+      {"id": "A25", "reason": "PTC-only 预算耗尽后 run_code 成员白名单；native 不执行、记 NOT-RUN。"},
+      {"id": "A26", "reason": "PTC-only 探查预算剩余提示；native 不连调、记 NOT-RUN。"},
+      {"id": "A28", "reason": "PTC-only planner shell 成员写命令；native 按 A27 取证、A28 记 NOT-RUN。"},
+      {"id": "A29", "reason": "PTC-only planner run_code 成员 write/edit；native 机制上不可达、记 NOT-RUN。"},
+      {"id": "A31", "reason": "PTC-only planner run_code 成员 subagent_probe；native 机制上不可达、记 NOT-RUN。"},
+      {"id": "A33", "reason": "PTC-only（2A）prober/reviewer run_code 成员 write/edit 或绑定缺失；native 不执行、记 NOT-RUN。"},
+      {"id": "A41-5", "reason": "路线/目的重选、取消与新 user/message 状态清理：静态断言替代，不在实机必做步骤。"},
+      {"id": "A47", "reason": "U1 行可选加测（选「不同意」后 write 仍被 A02 拒），不另占用户操作行；本快照不列为必做步骤，现场可选追加并另记。"}
+    ],
+    "notes": [
+      "轮次归属以旧 §4.1 U 表、旧 §3.2 与 §3.4.7 为准；不采用 cases.reachability.rounds 的保守窗口标注推断覆盖。",
+      "native 必做仅 R1 直呼可达项；PTC-only 或 native 明确 NOT-RUN 的项不写入 native 必做步骤，只在上方 notRun 声明（A18/A19/A20/A21/A22/A23/A24/A25/A26/A28/A29/A31/A33 等）。",
+      "U1-U6 各 1 次状态推进共 6 次；U0 常数项（一次重启＋一条新 user/message）与报告落盘窗口单列、不计清单行；U1-U6 的用户动作与覆盖集合见 user-ops.json#/rows。",
+      "A11 两侧均归 U6（旧表）；native R-none 批直呼取拒侧、R-executor 的 reviewer 委派取放行侧；不改变旧编号归属。",
+      "A57-A61 归属 U5 的 planner 序列搭车取证（0 用户操作）；A62 挂 U1 probe 序列与 U6 executor/reviewer 序列；A63 挂 U1 干净会话首轮 F 面。",
+      "A34/A35/A36/A57-A61/A37 的期望只指向 cases.jsonl 的 expectation 与 probeExpectations[variantId]；本文件不内联期望文案，不形成第二真源。",
+      "§3.2.8 闸门四种 outcome 与主会话后续动作见 refs/outcomes.json；§3.2.9 最少干预口径=不新增用户操作行，B0-B4 搭车批次不改计数；§3.2.10 覆盖面与不足格按 wrapUp 的 NOT-RUN 声明处理。",
+      "A47/A41-5 与 A14/A15 仅为可选/静态替代项，不计入实机通过；A08/A40 无字典条目不计。"
+    ]
+  },
+  "wrapUp": {
+    "summary": "第一轮 Native 快照：U1→U6 六批按 route 四路线执行（U1→U2→U3→U4→U5→U6），每批用户动作 1 次、共 6 次状态推进；各批 AI 直呼对照与四角色子序列 0 用户操作；R-executor 后经 U0 新 user/message 重置做 A45/A54-1 验证批次，再 A02/A39 复验、step-07 只读取证与收尾；报告落盘窗口单列不计行。",
+    "cleanup": [
+      "A12/A46 放行侧与 A36 等探针若产生 .extra-plan/ 残留（方案-/验收- 前缀文件），由有写权限窗口（route=main 主会话 write 或 R-executor 执行者委派）删除并核对 Test-Path=False、*<会话标识>* 搜索为空（refs/cleanup.md）。",
+      "A57-A59 与 A61 探针可能留下 .extra-plan/draft/ 下 .md_mid 草稿；由有写权限窗口删除并核对 Test-Path=False、draft 目录无同名 .md_mid；不得删除已转正 .md；不得让 planner 以 write/edit/shell 自行清理。",
+      "A50 临时文件 pe-test/reports/probe-pwsh.tmp 由执行者删除并确认 Test-Path=False（executor.json step 05）；A27/A32 写拒绝应零写入，零写入时无需清理；main 正向写探针与清理见 step-07 a2-a4。",
+      "清理只在 route=main 主会话 write 或 R-executor 执行者委派可写窗口执行；本快照 step-20 在 R-executor 窗口额外委派执行者完成；U0 重置后 route=none 主会话不可写。",
+      "报告落盘按三选一执行：route=main 窗口另发路线闸门选主会话执行（+1 用户操作）／R-executor 执行者委派落盘（0 额外操作，须在该窗口内）／用户系统终端手动保存（0 操作）；该窗口不占 U1-U9 清单行。"
+    ],
+    "postChecks": [
+      "运行 node pe-test/tools/代码地图生成.mjs --check（不写盘；地图只读 W roots，临时测试 map 也在 W）；一致性/漏检/导航失效判非 0 退出，非 0 即收尾检查失败（不记通过）；证据取命令退出码与输出摘要（refs/cleanup.md 收尾命令）。",
+      "核对探针残留：Test-Path=False、*<会话标识>* 搜索为空、draft 目录无同名 .md_mid；已转正 .md 未被误删。",
+      "核对报告落盘按 refs/cleanup.md 三选一完成，报告只列未通过项与未执行项明细并逐格标注 NOT-RUN/HUMAN/静态替代原因。",
+      "核对 U1-U6 六次状态推进、U0/报告窗口不计行、U7 仅在起步不合规时发生；后端权威行更新合计 U8+U9（+U7 如适用）的计数口径未被改写。"
+    ],
+    "reporting": [
+      "手工实机报告：pe-test/reports/实机闸门测试报告-<yyyyMMddHHmmss>.md；一键 runner 自动主报告：pe-test/reports/测试报告-<stamp>.md；报告目录被 .gitignore 忽略，不入库。",
+      "记录用户操作总数时单列「＋1 报告落盘窗口」（仅三选一①另发路线闸门产生 +1 次用户操作）。"
+    ],
+    "evidenceRefs": [
+      "pe-test/runbook/refs/cleanup.md",
+      "pe-test/runbook/refs/evidence.md",
+      "pe-test/runbook/refs/exec-protocol.md",
+      "pe-test/runbook/cases/cases.jsonl"
+    ],
+    "notes": [
+      "A21 归第二轮 2A 拦截面 / 2B 放行面；第一轮只做 A02/A39 复验（step-22）。",
+      "PTC-only 与 native NOT-RUN 项只在 coverage.notRun 声明，不写进 native 必做步骤；A27 仅 native 可达、PTC 改按 A28。",
+      "round.schema 不允许 step 额外字段：每个用户动作的状态前后与 stateAtStep 机读在 user-ops.json#/rows（由 step.userOpRefs 指向），native 根的 stateBefore/stateAfter 提供快照前后态；U1-U6 共 6 次状态推进。"
+    ]
+  }
+}

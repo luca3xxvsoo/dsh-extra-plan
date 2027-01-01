@@ -1,0 +1,41 @@
+{
+  "description": "`extra_plan_gate` 的结果只有四种 `outcome`，主会话按 `outcome` 决定后续动作；该判定**不占任何编排批次**（用户作答本身已计入对应 U 行）：",
+  "tableColumns": {
+    "outcome": "outcome",
+    "stateEffect": "状态影响（`applyGateOutcome`）",
+    "resultFields": "结果字段",
+    "nextAction": "主会话后续动作",
+    "cardContent": "卡片内容＝返回值 JSON（仅展示、不作判据）"
+  },
+  "outcomes": [
+    {
+      "outcome": "answered",
+      "stateEffect": "推进状态：route 闸门清 `purpose='none'`/`clarified=false` 后覆盖写 route；purpose 闸门只在 route=plan 时写 purpose 并清 clarified；clarify 闸门置 clarified=true",
+      "resultFields": "`route`/`routeLabel`、`purpose`/`purposeLabel`、`answers`、`note`、`choiceNote`/`choiceNoteLabel`",
+      "nextAction": "按回填值继续：routeLabel 直接读，写/委派/规划按新路线判定，不另发闸门",
+      "cardContent": "返回值 JSON：`{\"gate\":\"route\",\"outcome\":\"answered\",\"route\":\"main\",\"routeLabel\":\"主会话执行\"}` 等"
+    },
+    {
+      "outcome": "skipped",
+      "stateEffect": "不改动既有字段（route 仍停在原值；结果里 `route='none'`、`routeLabel=''`，但状态推导只认 answered）",
+      "resultFields": "`route='none'`、`routeLabel=''`、`purpose=null`、`choiceNote`/`choiceNoteLabel`（保留已填原文，不回退空串）",
+      "nextAction": "保持原路线继续；需要路线确认时重发 `gate='route'`；不得据该结果记状态推进",
+      "cardContent": "返回值 JSON：`{\"gate\":\"route\",\"outcome\":\"skipped\",\"route\":\"none\",\"routeLabel\":\"\"}`"
+    },
+    {
+      "outcome": "cancelled",
+      "stateEffect": "三字段全复位：`route='none'`、`purpose='none'`、`clarified=false`",
+      "resultFields": "保留已填字段",
+      "nextAction": "回未确认态：写/委派按 route=none 判定，继续推进须重发 `gate='route'`",
+      "cardContent": "返回值 JSON：`{\"gate\":\"route\",\"outcome\":\"cancelled\",...}`"
+    },
+    {
+      "outcome": "channel-error",
+      "stateEffect": "不改动既有字段",
+      "resultFields": "`error.code`（如 `INVALID_GATE`/`INVALID_QUESTIONS`）",
+      "nextAction": "不作任何闸门结论：记录 code 后重试；仍取不到即该条记 `NOT-RUN`，不得以通道故障冒充拒绝或放行",
+      "cardContent": "返回值 JSON：`{\"gate\":\"route\",\"outcome\":\"channel-error\",\"error\":{\"code\":\"<code>\"}}`"
+    }
+  ],
+  "evidenceNote": "取证件：`tool/result` 首个 text 块的 JSON 含 `gate`/`outcome`/`route`/`routeLabel`/`purpose`/`purposeLabel`/`note`/`choiceNote`/`choiceNoteLabel`/`answers`/`error`；`note`（及 `noteLabel`）专指第二问其他说明，`choiceNote`/`choiceNoteLabel` 专指第一问自由输入（标签固定为「路线自由输入」），两处独立、不合并；render 就是这块 JSON（单个 text ContentBlock）——宿主按数组消费 content，状态机只解析它，不得返回裸字符串或人类摘要。参数非法（`gate` 非三值、clarify 缺 questions）同样以 `channel-error` 返回、绝不向外抛错。"
+}

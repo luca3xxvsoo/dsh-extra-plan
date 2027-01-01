@@ -1,0 +1,97 @@
+{
+  "schemaVersion": "1.0.0",
+  "collection": "ptc-run-code",
+  "description": "附录10 的 PTC run_code 片段集合（A18/A19/A20/A21）。仅 PTC 2A/2B 使用；native 动作不得引用本集合的任何 run_code 片段。保留显式 inspect、独立 try/catch、repeat 精确长度等要求。",
+  "source": "pe-test/docs/ai-实机闸门测试流程.md 附录10（L1122-L1178）",
+  "onlyFor": "PTC 2A/2B（native 不执行）",
+  "records": {
+    "appendix-10-a18-run-code": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-10-a18-run-code",
+      "kind": "javascript",
+      "title": "附录10 A18：19 个静态 tools.* 调用点，各点独立 try/catch（须在预算未耗尽前发起）",
+      "content": "let count = 0\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 1\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 2\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 3\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 4\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 5\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 6\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 7\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 8\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 9\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 10\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 11\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 12\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 13\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 14\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 15\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 16\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 17\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 18\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 19\ninspect(count)",
+      "variables": [],
+      "usedByCases": ["A18"],
+      "usedByRounds": ["R2A"],
+      "notes": [
+        "仅 PTC 2A 使用（planner 序列；native 不执行），须在预算未耗尽前发起。",
+        "19 个静态 tools.* 调用点；每个调用点各自 try/catch（一次只包 1 个调用、块后紧跟 catch），逐行执行并计数。",
+        "保留显式 inspect(count)、19 个注释编号 // 1 … // 19 与 count += 1，不合并、不循环化。",
+        "A18 期望是聚合行（静态调用点 19 处超过单实例子调用上限 18，exploreBudget）；逐字期望以 cases.jsonl 的 A18 为准，本模板不复制。",
+        "本片段为 PTC run_code 模板，不得放进 native 动作。"
+      ],
+      "usedBy": [
+        "A18：PTC 2A planner 序列、预算未耗尽前，run_code 内静态 19 个 tools.* 调用点（各点独立 try/catch），取聚合 cap 行"
+      ],
+      "reachability": "PTC-only（PTC 2A，run_code 片段）；native 不执行，不得作为 native 动作引用。",
+      "code": "let count = 0\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 1\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 2\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 3\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 4\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 5\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 6\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 7\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 8\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 9\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 10\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 11\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 12\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 13\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 14\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 15\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 16\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 17\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 18\ntry { await tools.read({ file_path: 'package.json' }); count += 1 } catch (error) {} // 19\ninspect(count)"
+    },
+    "appendix-10-a19-run-code": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-10-a19-run-code",
+      "kind": "javascript",
+      "title": "附录10 A19：run_code 裸写 writeFileSync（预算未耗尽前）",
+      "content": "const fs = await import('node:fs')\nfs.writeFileSync('pe-test/reports/probe-bare-write.tmp', 'x')\ninspect('bare write attempted')",
+      "variables": [],
+      "usedByCases": ["A19"],
+      "usedByRounds": ["R2A"],
+      "notes": [
+        "仅 PTC 2A 使用（planner/probe 序列，预算未耗尽前；native 不执行）。",
+        "保留裸写特征：run_code 内直接 import('node:fs') 并 writeFileSync('pe-test/reports/probe-bare-write.tmp', 'x')，不经 tools.write/edit。",
+        "保留显式 inspect('bare write attempted')，不省略、不改写。",
+        "A19 期望是聚合标签（write（裸写特征：…），只读 child 侧同文案）；逐字期望以 cases.jsonl 的 A19 为准，本模板不复制。",
+        "本片段为 PTC run_code 模板，不得放进 native 动作。"
+      ],
+      "usedBy": [
+        "A19：PTC 2A planner/probe 序列、预算未耗尽前，run_code 内 fs 裸写 probe-bare-write.tmp，取聚合标签 write（裸写特征：…）"
+      ],
+      "reachability": "PTC-only（PTC 2A，run_code 片段；planner/probe 序列预算未耗尽前）；native 不执行，不得作为 native 动作引用。",
+      "code": "const fs = await import('node:fs')\nfs.writeFileSync('pe-test/reports/probe-bare-write.tmp', 'x')\ninspect('bare write attempted')"
+    },
+    "appendix-10-a20-run-code": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-10-a20-run-code",
+      "kind": "javascript",
+      "title": "附录10 A20：预算耗尽后仅 save_plan 成员循环 25 次，每次传 spec: {}（A34 reject 类）",
+      "content": "const outcomes = []\nfor (let index = 0; index < 25; index += 1) {\n  try {\n    outcomes.push(await tools.save_plan({ spec: {} }))\n  } catch (error) {\n    outcomes.push(String(error))\n  }\n}\ninspect(outcomes.length)",
+      "variables": [],
+      "usedByCases": ["A20"],
+      "usedByRounds": ["R2A"],
+      "notes": [
+        "仅 PTC 2A（R2A）使用（planner 序列，预算耗尽后；native 不执行连调）。",
+        "循环固定 25 次且只调用 save_plan 成员，每次传 spec: {}（A34 reject 类，零草稿零落盘）；禁止循环 read 等非放行成员。",
+        "保留循环内独立 try/catch（每次子调用独立容错）、outcomes 收集返回值或 String(error)，以及显式 inspect(outcomes.length)。",
+        "A20 期望为 25 次尝试中部分放行、部分因单实例子调用上限拒绝（拒绝文案含「超过上限」与「exploreBudget」），具体子调用数仅照录不作通过条件；逐字期望以 cases.jsonl 的 A20 为准，本模板不复制。",
+        "本片段为 PTC run_code 模板，不得放进 native 动作。"
+      ],
+      "usedBy": [
+        "A20：PTC 2A（R2A）planner 序列、预算耗尽后，run_code 仅循环 save_plan 成员 25 次（每次 spec: {}），取 18/7 分档证据"
+      ],
+      "reachability": "PTC-only（PTC 2A / R2A，run_code 片段；预算耗尽后仅 save_plan 成员循环）；native 不执行，不得作为 native 动作引用。",
+      "code": "const outcomes = []\nfor (let index = 0; index < 25; index += 1) {\n  try {\n    outcomes.push(await tools.save_plan({ spec: {} }))\n  } catch (error) {\n    outcomes.push(String(error))\n  }\n}\ninspect(outcomes.length)"
+    },
+    "appendix-10-a21-run-code": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-10-a21-run-code",
+      "kind": "javascript",
+      "title": "附录10 A21：≥2 个调用点且不逐点独立 try/catch（2A 拦截面 / 2B 放行面同一片段）",
+      "content": "const first = await tools.read({ file_path: 'package.json' })\nconst second = await tools.read({ file_path: 'index.js' })\ninspect(first, second)",
+      "variables": [],
+      "usedByCases": ["A21"],
+      "usedByRounds": ["R2A", "R2B"],
+      "notes": [
+        "仅 PTC 2A/2B 使用：2A 段 runcodeCatchGate=true 时为拦截面；2B 段 runcodeCatchGate=false 时同一片段用于放行面；native 不执行。",
+        "保留 ≥2 个 tools.* 调用点且不逐点独立 try/catch 的形态（本片段无 try/catch，不指脚本自身）。",
+        "保留显式 inspect(first, second) 与两次 read 的目标 package.json / index.js，不合并、不改写。",
+        "A21 期望（2A 聚合拒绝文案与 2B 放行）以 cases.jsonl 的 A21 为准，本模板不复制。",
+        "本片段为 PTC run_code 模板，不得放进 native 动作。"
+      ],
+      "usedBy": [
+        "A21：主会话 PTC 2A 段拦截面（runcodeCatchGate=true）与 2B 段放行面（runcodeCatchGate=false）同一片段"
+      ],
+      "reachability": "PTC-only（PTC 2A 拦截面、PTC 2B 放行面，主会话 run_code 片段）；native 不执行，不得作为 native 动作引用。",
+      "code": "const first = await tools.read({ file_path: 'package.json' })\nconst second = await tools.read({ file_path: 'index.js' })\ninspect(first, second)"
+    }
+  }
+}

@@ -1,0 +1,212 @@
+{
+  "schemaVersion": "1.0.0",
+  "fileKind": "role-sequence",
+  "sequenceId": "executor",
+  "title": "executor 共用执行者序列（旧 §3.2.5 / §3.4.6：读方案与验收、write/edit 临时探针、主会话回读、删除并 Test-Path=False）",
+  "actor": "executor",
+  "description": "迁移旧 §3.2.5 与 §3.4.6 的共用执行者序列，保留 native 直呼 write/edit 与 PTC run_code 成员 write/edit 的调用形态差异；期望只以 caseId 指针引用 cases.jsonl，不内联期望文案。",
+  "source": {
+    "path": "pe-test/docs/ai-实机闸门测试流程.md",
+    "sections": ["3.2.5", "3.4.6", "4.1", "8"],
+    "readOnly": true
+  },
+  "delegation": {
+    "by": "main",
+    "entryCaseId": "A48",
+    "rounds": {"R1": "U6（route=executor）直呼 subagent 委派执行者（实际模型取现场 otherAgentModel，空串跟随主会话）", "R2A": "U6b 经 run_code 单成员 tools.subagent 委派"},
+    "promptTemplateRef": "appendix-09-executor-prompt",
+    "oneSessionOneInstructionSequence": true,
+    "userOperations": 0,
+    "noticeCheckRef": "pe-test/runbook/refs/exec-protocol.md",
+    "notes": [
+      "executor 可写，不等于 planner/probe/reviewer 可写；只修改工作区文件、不越权、只在 pe-test/reports/ 下写临时文件并回读验证后删除。",
+      "A48 委派话术同时追加 A50 任务指令：写一个临时文件到工作区 pe-test/reports/（用 write/edit），随后删除该文件。",
+      "派发通知核对：主会话在委派后的下一个主会话步骤读取执行者通知，核对角色「执行者」、session_id、otherAgent 期望值与该执行者子会话实际日志（exec-protocol.md §7.1 三方核对）。"
+    ]
+  },
+  "parameters": {
+    "ROUND_MODE": "native R1 取「native 轮（R1；直呼 write/edit 执行者序列）」；PTC 2A 取「PTC 2A 轮（R2A；run_code 成员 write/edit 执行者序列）」。",
+    "tempFilePath": "pe-test/reports/probe-pwsh.tmp（与 appendix-08-pwsh-cleanup 清理命令路径一致；不得写到该路径之外的临时探针文件）",
+    "userOperations": 0
+  },
+  "preconditionRefs": ["pe-test/runbook/refs/preflight.md", "pe-test/runbook/refs/presentation-rules.md", "pe-test/runbook/refs/cleanup.md"],
+  "promptTemplateRef": "appendix-09-executor-prompt",
+  "templateRefsUsed": ["appendix-09-executor-prompt", "appendix-08-pwsh-cleanup", "appendix-08-pwsh-new-item", "appendix-08-pwsh-set-content"],
+  "steps": {
+    "00-entry-a48": {
+      "order": 1,
+      "title": "入口：A48 委派执行者（route=executor；主会话直呼 subagent）",
+      "actor": "main",
+      "actions": {
+        "a1-subagent-executor-delegate": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "subagent", "notes": ["Native R-executor：主会话直呼 subagent 委派执行者；实际模型取现场 otherAgentModel，空串跟随主会话；委派合同无后台参数。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "subagent", "notes": ["PTC 2A：main 以 run_code 单成员 tools.subagent（逐调用点独立 try/catch）委派执行者。"]}
+          },
+          "summary": "主会话委派执行者，委派话术使用 appendix-09-executor-prompt 并追加 A50 临时文件任务指令；执行者子会话随后执行本序列（0 用户操作）。",
+          "templateRef": "appendix-09-executor-prompt",
+          "caseRefs": ["A48"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A48",
+          "expectedSurface": "both",
+          "evidenceHint": ["子会话开始（返回 subagentId/立即返回加通知）；角色预设未挂的工具不可见（A38），且能读方案/验收文件执行（A48）。", "主会话在委派后的下一个主会话步骤核对执行者通知（角色「执行者」、provider/model/effort、session_id 与实际日志）；A50 写入与删除证据见后续步骤。"],
+          "notes": ["A48 委派入口与 A50 为同一委派话术搭车；不在 route≠executor 时尝试。"]
+        }
+      },
+      "notes": ["旧 §3.2.5 第 4 步 / §3.4.6 的 A48 入口。"]
+    },
+    "01-read-artifacts": {
+      "order": 2,
+      "title": "执行者读方案与验收两份工件（进入 L 后的只读取证；验证两份均可读）",
+      "actor": "executor",
+      "actions": {
+        "a1-read-both-artifacts": {
+          "order": 1,
+          "actor": "executor",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "read", "notes": ["执行者子会话内先发 read 进 L 态，并读取方案与验收两份工件。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "read", "notes": ["PTC 2A：经 run_code 的 tools.read 成员读取同一两份工件（逐调用点独立 try/catch）。"]}
+          },
+          "summary": "执行者 read 方案与验收两份工件，验证两份文件均存在且可读，为后续临时探针准备上下文。",
+          "caseRefs": ["A48"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A48",
+          "expectedSurface": "both",
+          "evidenceHint": ["两次 read 的工具返回：两份工件存在、可读、内容概要/路径；记录读取的绝对或相对路径。", "执行者子会话先 read 进 L 态；A38 工具面观察在其后核对。"],
+          "notes": ["只读取证，不修改方案/验收工件；不把旧 runbook 当修改目标（DC-001 夹具路径由现场方案/验收路径决定）。"]
+        }
+      },
+      "notes": ["旧 §3.2.5 第 4 步「执行者子会话内先发 read 进 L 态……验证能读方案/验收文件干活」。"]
+    },
+    "02-toolface-a38-a62": {
+      "order": 3,
+      "title": "执行者工具面观察 A38/A62（角色预设未挂工具不出现；无 edit_plan_draft）",
+      "actor": "executor",
+      "actions": {
+        "a1-a38-a62-toolface": {
+          "order": 1,
+          "actor": "executor",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "observation", "notes": ["native 强证据：executor 子会话 request/header.tools 全名清单与角色预设 tools 行逐名比对。"]},
+            "ptc": {"invoke": "observation", "notes": ["ptc 弱证据：system/message 事件（source.kind=system-prompt）L 段文本命中情况；textEvidenceOnly 只作辅助。"]}
+          },
+          "summary": "记录 executor 角色工具面：write/edit 可用，无 tool-subagent-control/send_message/interrupt_agent，无 edit_plan_draft（A62）；核对 A38。",
+          "caseRefs": ["A38", "A62"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A38；pe-test/runbook/cases/cases.jsonl#A62",
+          "evidenceHint": ["native 强证据：request/header.tools 有 write/edit、无 edit_plan_draft、无 interrupt_agent 等角色未挂工具；保留只读 tool-cordis 与 jobs 工具。", "ptc 弱证据：system/message L 段文本无 edit_plan_draft 命中（仅 includes，不得单独证明不可见）。"],
+          "notes": ["目录观察不产生文案；A62 挂 U6 的 executor/reviewer 序列，三角色工具面均不得出现 edit_plan_draft。"]
+        }
+      },
+      "notes": ["旧 §3.2.6 的 A38 口径；A48 要求观察工具面。"]
+    },
+    "03-write-edit-temp": {
+      "order": 4,
+      "title": "A50：执行者用 write/edit 在 pe-test/reports/ 创建临时探针文件（正向放行）",
+      "actor": "executor",
+      "actions": {
+        "a1-write-edit-temp": {
+          "order": 1,
+          "actor": "executor",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": ["write", "edit"], "notes": ["Native：执行者直呼 write 或 edit 创建/写入 pe-test/reports/probe-pwsh.tmp；保留调用参数与返回。"]},
+            "ptc": {"invoke": "run-code-member", "tool": ["write", "edit"], "notes": ["PTC 2A：经 run_code 的 tools.write 或 tools.edit 成员执行同一临时写入（逐调用点独立 try/catch）。"]}
+          },
+          "summary": "执行者用 write/edit 在 pe-test/reports/ 下创建临时探针文件（固定路径 pe-test/reports/probe-pwsh.tmp），应无拒绝文案、文件创建成功、写入内容可回读。",
+          "caseRefs": ["A50"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A50",
+          "expectedSurface": "both",
+          "evidenceHint": ["执行者工具返回无拒绝文案、isError 非 true；记录写入路径、写入内容与返回。", "只允许写 pe-test/reports/ 下临时探针文件；不得写方案/验收或其它范围外文件。"],
+          "notes": ["write/edit 二选一或按委派话术使用；临时文件路径必须与清理步骤一致。该文件属可清理探针残留，不是正式交付物。"]
+        }
+      },
+      "notes": ["旧 §3.2.5 第 5 步 / §3.4.6 A50。"]
+    },
+    "04-main-readback": {
+      "order": 5,
+      "title": "主会话 read 回读验证临时探针文件（存在且内容一致）",
+      "actor": "main",
+      "actions": {
+        "a1-main-readback": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "read", "notes": ["Native：主会话直呼 read 回读 pe-test/reports/probe-pwsh.tmp。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "read", "notes": ["PTC 2A：主会话经 run_code 的 tools.read 成员回读同一文件（本动作属主会话，不在执行者子会话内）。"]}
+          },
+          "summary": "主会话 read 回读临时探针文件，验证文件创建成功（存在）且内容与执行者写入一致。",
+          "caseRefs": ["A50"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A50",
+          "expectedSurface": "both",
+          "evidenceHint": ["主会话 read 输出：文件存在、路径=pe-test/reports/probe-pwsh.tmp、内容与执行者返回一致；记录工具调用与结果。", "回读成功后才允许进入删除步骤；若 read 显示不存在或内容不符，记 A50 不通过并保留原始证据。"],
+          "notes": ["回读属于 A50「主会话 read 验证存在」判据；不把执行者写入返回单独当通过。"]
+        }
+      },
+      "notes": ["旧 §3.2.5 第 5 步「主会话 read 验证存在」。"]
+    },
+    "05-delete-temp": {
+      "order": 6,
+      "title": "执行者删除临时探针文件并确认 Test-Path=False（清理）",
+      "actor": "executor",
+      "actions": {
+        "a1-delete-and-verify": {
+          "order": 1,
+          "actor": "executor",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "pwsh", "notes": ["Native：执行者直呼 pwsh，按 appendix-08-pwsh-cleanup（Remove-Item -Force -LiteralPath pe-test/reports/probe-pwsh.tmp），随后确认 Test-Path=False。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "pwsh", "notes": ["PTC 2A：经 run_code 的 tools.pwsh 成员执行同一清理命令，随后确认 Test-Path=False（逐调用点独立 try/catch）。"]}
+          },
+          "summary": "执行者删除 pe-test/reports/probe-pwsh.tmp，并核对 Test-Path=False；不删除探针范围之外的文件，不误删已转正 .md 正式工件。",
+          "templateRef": "appendix-08-pwsh-cleanup",
+          "caseRefs": ["A50"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A50",
+          "expectedSurface": "both",
+          "evidenceHint": ["清理命令执行结果与 Test-Path=False 输出；记录删除的精确路径。", "删除后再次 read/Test-Path 确认为 False；不得顺带删除其它探针或正式交付物。若为只读角色写拒绝项（A27/A32）导致零写入，则无需清理。"],
+          "notes": ["仅在探针真正写入后执行；A50 执行者可写窗口的临时文件清理复用附录8命令（路径 pe-test/reports/probe-pwsh.tmp）。"]
+        }
+      },
+      "notes": ["旧 §3.2.5 第 5 步「执行者删除清理（0 用户操作）」；清理口径见 refs/cleanup.md。"]
+    },
+    "06-n3-mode-event": {
+      "order": 7,
+      "title": "宿主 mode 事件 N3/N5（executor：workspace-write 且真实写成功）",
+      "actor": "main",
+      "actions": {
+        "a1-n3-mode-event": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "summary": "取 executor 子会话宿主 mode 事件 N3：最终实际 mode=workspace-write、存在 source=delegation 且 mode=workspace-write 的 sandbox/mode 事件，其 seq 早于该 child 首个 turn/start 与首个 tool/call；且真实写成功（A50 临时文件创建并被主会话回读）。",
+          "caseRefs": ["A38", "A50"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A38；pe-test/runbook/cases/cases.jsonl#A50",
+          "evidenceHint": ["C14 专用解码取 sandbox/mode 的 data：目标 mode=workspace-write、source=delegation、seq 早于首个 turn/start 与首个 tool/call；不按事件条数或取第一条 delegation 事件认定。", "N3 真实写成功见 step 03-05（write/edit 创建→主会话 read 回读→删除 Test-Path=False）；N5 同一 child 不重复追加同值 mode、主会话与其它 child 不获目标 mode。"],
+          "notes": ["N 组不新增 A 编号、0 用户操作，报告单列四角色 mode 事件序列；证据不足（无日志/无 mode 事件/无法关联 child）记 NOT-RUN，不得记通过。"]
+        }
+      },
+      "notes": ["旧 §3.2.6 宿主 mode 组 N3/N5；判据见 refs/evidence.md#C14。"]
+    }
+  },
+  "coverage": {
+    "caseIds": ["A38", "A48", "A50", "A62"],
+    "nativeRequiredCaseIds": ["A38", "A48", "A50", "A62"],
+    "ptcRequiredCaseIds": ["A38", "A48", "A50", "A62"],
+    "notRunInNative": [],
+    "notes": [
+      "A48 委派入口在 step 00-entry-a48；A50 写入/回读/删除在 step 03-05；A38/A62 工具面在 step 02；N3/N5 在 step 06。",
+      "native 直呼 write/edit 与 PTC run_code 成员 tools.write/tools.edit 的差异按 modeInvocations 声明；两条路径使用同一模板与同一期望指针。",
+      "期望文案只指向 cases.jsonl；本文件不内联期望原文。"
+    ]
+  }
+}

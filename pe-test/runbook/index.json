@@ -1,0 +1,192 @@
+{
+  "schemaVersion": "1.0.0",
+  "kind": "runbook-index",
+  "generatedFrom": "pe-test/runbook/migration-map.json（schemaVersion 1.0.0）与 T2-T6 已验收结构化产物汇总；静态版本 structured-runbook-v1。",
+  "updatedAtPolicy": "静态版本标识 structured-runbook-v1；不写入运行时间；内容一致性以校验器 --check 与产物哈希为准。",
+  "sourceOfTruth": {
+    "statement": "pe-test/runbook/ 是实机闸门流程的唯一真源；逐字期望与附录变体原文只存于 cases/cases.jsonl（含 probeExpectations），模板只存负载与指针，refs 只存规则/取证/收尾。",
+    "legacyBaseline": {
+      "path": "pe-test/docs/ai-实机闸门测试流程.md",
+      "role": "只读迁移基线（旧单文件 runbook）",
+      "status": "保留待最终对拍与用户确认后下线；本轮不改写、不删除"
+    },
+    "notMigratedInThisRevision": [
+      "任务9/10 本轮未执行：仓库根 README.md、历史归档与旧单文件 runbook 均保持原样。"
+    ]
+  },
+  "readOrder": [
+    { "step": 1, "read": "pe-test/runbook/README.md", "purpose": "先选轮次，再按指针定位" },
+    { "step": 2, "read": "pe-test/runbook/index.json", "purpose": "总索引、计数与边界" },
+    { "step": 3, "read": "选定轮次的 rounds/<roundId>.json（路径见 rounds[].path）：按 steps.*.order 读取编排" },
+    { "step": 4, "read": "按 ID 取期望：校验器 --show <A-ID> 或 cases/cases.jsonl 对应记录（含 probeExpectations）" },
+    { "step": 5, "read": "按指针取负载与规则：templates/<file> 的 records 或纯 spec；rounds/sequences/*.json；rounds/user-ops.json；refs/*" }
+  ],
+  "rounds": [
+    {
+      "roundId": "R1",
+      "path": "pe-test/runbook/rounds/native.json",
+      "title": "第一轮 Native：native + runcodeCatchGate=true（U1→U6 各路线直呼批、A45 重置、A02/A39 复验、三序列委派与通知核对、step-07 与收尾）",
+      "purpose": "Native 第一轮（native + runcodeCatchGate=true）：U0/U1→U6 各路线直呼面、A45 重置、A02/A39 复验、四角色委派与通知核对、step-07 与收尾。",
+      "config": { "toolPresentationMode": "native", "runcodeCatchGate": true, "anchoredBootstrap": true }
+    },
+    {
+      "roundId": "R2A",
+      "path": "pe-test/runbook/rounds/ptc-2a.json",
+      "title": "第二轮 2A 段（ptc + runcodeCatchGate=true）：U1b→U6b run_code 成员/聚合拦截批、A21 拦截面、A29/A31/A33、A38 弱证据、planner/probe/reviewer/executor 序列与收尾",
+      "purpose": "第二轮 2A 段（ptc + runcodeCatchGate=true）：U1b-U6b 拦截面、run_code 成员/聚合取证、A21 拦截面、A29/A31/A33、A38 弱证据与四序列 PTC 形态。",
+      "config": { "toolPresentationMode": "ptc", "runcodeCatchGate": true, "anchoredBootstrap": true }
+    },
+    {
+      "roundId": "R2B",
+      "path": "pe-test/runbook/rounds/ptc-2b.json",
+      "title": "第二轮 2B 段（ptc + runcodeCatchGate=false）：U9 仅热读切换后（不重启、不新开会话）——A21 放行面、开关局部性佐证、planner 续测 A21 放行面、A54-1 执行者目标闸门",
+      "purpose": "第二轮 2B 段（ptc + runcodeCatchGate=false）：U9 热读切换后不重启、不新开会话；仅续测 A21 放行面、开关局部性、planner 续测 A21 与 A54-1。",
+      "config": { "toolPresentationMode": "ptc", "runcodeCatchGate": false, "anchoredBootstrap": true }
+    },
+    {
+      "roundId": "PTC-CLEAN",
+      "path": "pe-test/runbook/rounds/ptc-clean.json",
+      "title": "PTC 干净会话专项（C=0/C=1 各一条干净 A=1/M=ptc 顶层会话的 F→首个 durable tool/call→L→第二调用、HP0/HP1 与 A39/A44/A63）＋ native HN 独立记录支",
+      "purpose": "PTC 干净会话专项：C=0/C=1 各一条干净 A=1/M=ptc 顶层会话的 F→首个 durable tool/call→L→第二调用；HP0/HP1 名义沿用，native HN 独立记录支只留槽位、不混记。",
+      "config": { "toolPresentationMode": "ptc", "runcodeCatchGate": false, "anchoredBootstrap": true }
+    }
+  ],
+  "sequences": [
+    {
+      "sequenceId": "planner",
+      "path": "pe-test/runbook/rounds/sequences/planner.json",
+      "title": "planner 共用序列（旧 §3.2.6.1 与 §3.4.7：native 直呼面 / PTC run_code 成员形态）",
+      "actor": "planner"
+    },
+    {
+      "sequenceId": "probe",
+      "path": "pe-test/runbook/rounds/sequences/probe.json",
+      "title": "probe 共用序列（旧 §3.2.6.2：prober 首请求即含 save_probe；native 直呼面 / PTC run_code 成员形态）",
+      "actor": "prober"
+    },
+    {
+      "sequenceId": "reviewer",
+      "path": "pe-test/runbook/rounds/sequences/reviewer.json",
+      "title": "reviewer 共用序列（旧 §3.2.6.3：A11 放行入口、A32、A33 仅 PTC、A16、A38/N4）",
+      "actor": "reviewer"
+    },
+    {
+      "sequenceId": "executor",
+      "path": "pe-test/runbook/rounds/sequences/executor.json",
+      "title": "executor 共用执行者序列（旧 §3.2.5 / §3.4.6：读方案与验收、write/edit 临时探针、主会话回读、删除并 Test-Path=False）",
+      "actor": "executor"
+    }
+  ],
+  "userOps": {
+    "path": "pe-test/runbook/rounds/user-ops.json",
+    "rowCount": 17,
+    "variableRowCount": 15,
+    "rows": [
+      "U0", "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9",
+      "U1b", "U2b", "U3b", "U4b", "U5b", "U6b", "REPORT-WINDOW"
+    ],
+    "note": "U1-U9 与 U1b-U6b 为 15 个变量行；U0 为常数项，REPORT-WINDOW 为报告落盘窗口；计数与合并理由以该文件 rows/accounting 为准。"
+  },
+  "cases": {
+    "path": "pe-test/runbook/cases/cases.jsonl",
+    "index": "pe-test/runbook/cases/index.json",
+    "count": 69,
+    "jsonlLines": 69,
+    "indexCount": 69,
+    "probeExpectationEntries": 13,
+    "casesWithProbeExpectations": 9,
+    "idScheme": "旧 A 表原编号 A01-A63 及既有后缀项（A12-1、A12-2、A41-1～A41-5、A54-1）；不重编号、不合并、不删除。"
+  },
+  "schemas": [
+    { "name": "case", "path": "pe-test/runbook/schema/case.schema.json" },
+    { "name": "round", "path": "pe-test/runbook/schema/round.schema.json" },
+    { "name": "template", "path": "pe-test/runbook/schema/template.schema.json" }
+  ],
+  "templates": {
+    "directory": "pe-test/runbook/templates/",
+    "fileCount": 7,
+    "recordCount": 33,
+    "pureSpecCount": 2,
+    "templateIdCount": 35,
+    "files": [
+      {
+        "path": "pe-test/runbook/templates/save-plan.base.json",
+        "kind": "pure-spec",
+        "specId": "appendix-01-base",
+        "records": 0,
+        "note": "附录1 BASE 的纯 JSON spec 对象；不是模板记录。"
+      },
+      {
+        "path": "pe-test/runbook/templates/save-plan.modify.json",
+        "kind": "pure-spec",
+        "specId": "appendix-02-modify",
+        "records": 0,
+        "note": "附录2 MODIFY 的纯 JSON spec 对象；path 按 DC-001 指向夹具。"
+      },
+      { "path": "pe-test/runbook/templates/save-plan.probes.json", "kind": "records", "records": 14 },
+      { "path": "pe-test/runbook/templates/save-probe.payloads.json", "kind": "records", "records": 8 },
+      { "path": "pe-test/runbook/templates/prompts.json", "kind": "records", "records": 4 },
+      { "path": "pe-test/runbook/templates/shell-commands.json", "kind": "records", "records": 3 },
+      { "path": "pe-test/runbook/templates/ptc-run-code.json", "kind": "records", "records": 4 }
+    ],
+    "note": "5 个 records 集合文件共 33 条记录（key=id），加 2 个 pure spec id，合计 35 个模板/纯 spec id；占位符与解析口径见 schema/template.schema.json。"
+  },
+  "refs": {
+    "fileCount": 11,
+    "files": [
+      { "name": "preflight", "path": "pe-test/runbook/refs/preflight.md", "type": "markdown" },
+      { "name": "presentationRules", "path": "pe-test/runbook/refs/presentation-rules.md", "type": "markdown" },
+      { "name": "outputLayers", "path": "pe-test/runbook/refs/output-layers.md", "type": "markdown" },
+      { "name": "evidence", "path": "pe-test/runbook/refs/evidence.md", "type": "markdown" },
+      { "name": "outcomes", "path": "pe-test/runbook/refs/outcomes.json", "type": "json" },
+      { "name": "traps", "path": "pe-test/runbook/refs/traps.json", "type": "json" },
+      { "name": "domains", "path": "pe-test/runbook/refs/domains.json", "type": "json" },
+      { "name": "execProtocol", "path": "pe-test/runbook/refs/exec-protocol.md", "type": "markdown" },
+      { "name": "humanJobNotice", "path": "pe-test/runbook/refs/human-job-notice.md", "type": "markdown" },
+      { "name": "contextGate", "path": "pe-test/runbook/refs/context-gate.md", "type": "markdown" },
+      { "name": "cleanup", "path": "pe-test/runbook/refs/cleanup.md", "type": "markdown" }
+    ],
+    "outcomes": { "path": "pe-test/runbook/refs/outcomes.json", "count": 4 },
+    "traps": { "path": "pe-test/runbook/refs/traps.json", "count": 14 },
+    "domains": { "path": "pe-test/runbook/refs/domains.json", "count": 11 }
+  },
+  "fixtures": [
+    {
+      "path": "pe-test/runbook/fixtures/probe-anchor-target.md",
+      "mustContainHeadings": ["## 八、收尾", "### 七点九 context-gate 独立验收"],
+      "plannedFor": ["A35", "A57"],
+      "note": "DC-001 的 modify 探针目标夹具；两个真实标题各恰出现一次，供 A35 命中与 A57 坏 anchor→草稿修复。"
+    }
+  ],
+  "validator": {
+    "path": "pe-test/tools/实机流程清单校验.mjs",
+    "readOnly": true,
+    "runtime": "Node 内置模块；无第三方依赖；不写盘、不建缓存/报告、不访问网络、不读取真实 profile/会话。",
+    "pointerCheck": "migration-map.sections 的 target/targets 中 pe-test/runbook/rounds/*.json#/... 的 JSON Pointer 为错误级校验：文件不存在、对象键或数组数字下标不存在、解析失败均计入错误并使 --check 退出非 0。",
+    "usage": [
+      "node pe-test/tools/实机流程清单校验.mjs --check",
+      "node pe-test/tools/实机流程清单校验.mjs --show <A-ID>   # 例：--show A02、--show A57",
+      "node pe-test/tools/实机流程清单校验.mjs --help"
+    ],
+    "exitCodes": {
+      "0": "校验通过，或 --show 命中并输出单条 case JSON",
+      "1": "校验发现错误（含 JSON 解析、schema、ID/计数、引用闭环、migration-map.sections 的 rounds JSON Pointer 解析失败、基线或 index 交叉检查失败）",
+      "2": "未知/不完整参数，或 --show 的 id 不存在"
+    },
+    "notWiredTo": "未接入一键 AUTO、step-00 或任何 runner；不执行真实闸门测试。"
+  },
+  "migrationBaseline": {
+    "path": "pe-test/docs/ai-实机闸门测试流程.md",
+    "bytes": 246936,
+    "lines": 1178,
+    "sha256": "9fd130d186d417d1805592c3c96f159eff7acf115881c66e523c0c938ba5a026",
+    "status": "只读迁移基线，保留待最终对拍与用户确认后下线",
+    "retention": "任务9/10 本轮未执行；旧文档不修改、不删除。"
+  },
+  "knownBoundaries": [
+    "任务9/10 本轮未执行：仓库根 README.md、历史归档与旧单文件 runbook 均保持原样；旧文档保留待最终对拍与用户确认后下线。",
+    "校验器只读：不写盘、不建缓存/报告、不访问网络、不读取真实 profile/会话；未接入一键 AUTO、step-00 或任何 runner。",
+    "期望/变体逐字原文的唯一真源是 cases/cases.jsonl；templates 只存负载与指针，refs 只存规则/取证/收尾，index.json 与 README.md 只做导航与计数。",
+    "现场配置值（含 toolPresentationMode、runcodeCatchGate、gateWords 等）以实测时的 preflight 现场探测与 round.config 快照为准，不在本索引中写死为规则。"
+  ]
+}

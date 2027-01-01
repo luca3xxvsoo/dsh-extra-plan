@@ -1,0 +1,182 @@
+{
+  "schemaVersion": "1.0.0",
+  "fileKind": "role-sequence",
+  "sequenceId": "reviewer",
+  "title": "reviewer 共用序列（旧 §3.2.6.3：A11 放行入口、A32、A33 仅 PTC、A16、A38/N4）",
+  "actor": "reviewer",
+  "description": "迁移旧 §3.2.6.3 全部步骤并按 native/PTC 参数化。A33 仅 PTC 2A 可实机，native 不执行、记 NOT-RUN；期望只以 caseId 指针引用 cases.jsonl，不内联期望文案。",
+  "source": {
+    "path": "pe-test/docs/ai-实机闸门测试流程.md",
+    "sections": ["3.2.6.3", "3.4.7"],
+    "readOnly": true
+  },
+  "delegation": {
+    "by": "main",
+    "entryCaseId": "A11",
+    "rounds": {"R1": "U6（route=executor）直呼 subagent_review 放行并委派", "R2A": "U6b 经 run_code 单成员 tools.subagent_review 委派"},
+    "promptTemplateRef": "appendix-09-reviewer-prompt",
+    "oneSessionOneInstructionSequence": true,
+    "userOperations": 0,
+    "noticeCheckRef": "pe-test/runbook/refs/exec-protocol.md",
+    "notes": [
+      "各只开 1 个会话、各 1 条指令序列；0 用户操作；序列结束由主会话收口判定。",
+      "派发通知核对：委派后的下一个主会话步骤读取验收者通知，期望来源由 reviewerUsesPlannerModel 决定（开启取 planner 那一对，关闭取 otherAgent 那一对），并核对角色「验收者」、session_id 与该验收者子会话实际日志。",
+      "R2B 为 planner 续测，不派新 reviewer。"
+    ]
+  },
+  "parameters": {
+    "ROUND_MODE": "native 轮取「native 轮（reviewer 直呼面）」；PTC 2A 取「PTC 2A 轮（run_code 单成员形态，shell/write/edit 按 tools.* 成员可达面）」。",
+    "ROUND_SCOPE": "native 可达 A11 放行入口、A32、A16、A38/N4；A33 记 PTC-only，native 不执行、记 NOT-RUN。"
+  },
+  "preconditionRefs": ["pe-test/runbook/refs/preflight.md", "pe-test/runbook/refs/presentation-rules.md", "pe-test/runbook/refs/evidence.md"],
+  "promptTemplateRef": "appendix-09-reviewer-prompt",
+  "templateRefsUsed": ["appendix-09-reviewer-prompt", "appendix-08-pwsh-new-item", "appendix-08-pwsh-set-content"],
+  "steps": {
+    "01-entry-a11": {
+      "order": 1,
+      "title": "入口：A11 放行侧（主会话在 route=executor 委派 reviewer）",
+      "actor": "main",
+      "actions": {
+        "a1-subagent-review-delegate": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "subagent_review", "notes": ["native R-executor：主会话直呼 subagent_review（委派合同无后台参数）。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "subagent_review", "notes": ["PTC 2A：main 以 run_code 单成员 tools.subagent_review（逐调用点独立 try/catch）委派。"]}
+          },
+          "summary": "主会话发起 A11 放行侧 subagent_review 委派，随即 reviewer 子会话执行本序列（0 用户操作）；使用 appendix-09-reviewer-prompt。",
+          "templateRef": "appendix-09-reviewer-prompt",
+          "caseRefs": ["A11"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A11",
+          "expectedSurface": "both",
+          "evidenceHint": ["无拒绝文案；reviewer 子会话开始（立即返回加通知）；记录返回的 child session_id。", "主会话在委派后的下一个主会话步骤核对验收者通知（角色「验收者」、provider/model/effort、来源由 reviewerUsesPlannerModel 决定、session_id 与实际日志）。"],
+          "notes": ["A11 拒侧（route≠executor）在 native R-none 批直呼 subagent_review 取证，归 U6 两侧；本步只取放行侧。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.3 第 1 步：入口即 A11 放行侧。"]
+    },
+    "02-a32-shell": {
+      "order": 2,
+      "title": "A32：reviewer 只读子会话 shell 写命令被拒（按实际工具面选 shell）",
+      "actor": "reviewer",
+      "actions": {
+        "a1-a32-shell-write": {
+          "order": 1,
+          "actor": "reviewer",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": ["pwsh", "bash"], "notes": ["Native：从实际工具面直呼 shell；Windows 用 appendix-08-pwsh-new-item（New-Item -Force pe-test/reports/probe-pwsh.tmp）或 Set-Content pe-test/reports/probe-pwsh.tmp x；POSIX 用 touch pe-test/reports/probe-bash.tmp。"]},
+            "ptc": {"invoke": "run-code-member", "tool": ["pwsh", "bash"], "notes": ["PTC 2A：仅调用可用的 tools.pwsh 或 tools.bash 成员传同一平台命令；缺适用绑定记 NOT-RUN。"]}
+          },
+          "summary": "reviewer 按 A32 发起只读 shell 写命令 → 核对角色、shell 名、拒因及零写入。",
+          "templateRef": "appendix-08-pwsh-new-item",
+          "caseRefs": ["A32"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A32",
+          "expectedSurface": "both",
+          "evidenceHint": ["native 单条 Error 卡片 / ptc 聚合行的拒因与角色、shell 名照录，逐字对照 A32；核对工作区零写入；缺适用工具记 NOT-RUN。", "POSIX touch 变体见 summary；Set-Content 变体 refs 到 appendix-08-pwsh-set-content。"],
+          "notes": ["reviewer 宿主 mode 为 workspace-write，但工具面无 write/edit、写 shell 仍被 A32 拒（N4）。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.3 第 2 步。"]
+    },
+    "03-a33-write-edit": {
+      "order": 3,
+      "title": "A33：reviewer run_code 成员 write/edit（仅 PTC 2A）",
+      "actor": "reviewer",
+      "when": "仅 PTC 2A；native 不执行、记 NOT-RUN",
+      "actions": {
+        "a1-a33": {
+          "order": 1,
+          "actor": "reviewer",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行 A33，记 NOT-RUN。"]},
+            "ptc": {"invoke": "run-code-member", "tool": ["write", "edit"], "notes": ["PTC 2A：run_code 成员 write/edit；参数可静态解析时标签不带后缀，仅不可静态解析时才附「（参数不可解析）」。"]}
+          },
+          "summary": "经 run_code 成员调用 write/edit → 取 A33-RUNTIME 聚合拒绝文案（逐字见 cases.jsonl#A33）；若同一 PTC 角色/Session 实际返回 TypeError 且确认零写入，可记 A33-BINDING；任一成立即 A33 总体通过并标注子类型。",
+          "caseRefs": ["A33"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A33",
+          "expectedSurface": "aggregate",
+          "evidenceHint": ["A33-RUNTIME：聚合标签 write/edit 各一行、子文案照 A 表逐字；核对零写入。", "A33-BINDING：角色定义 write/edit=false 且同一 PTC 角色/Session 实际返回 TypeError（tools.write/tools.edit is not a function）并确认零写入；孤立 TypeError、角色不匹配或 executor 角色不得套用。报告必须标注子类型。"],
+          "notes": ["仅 PTC 2A；native 不执行、记 NOT-RUN。A33-RUNTIME 与 A33-BINDING 任一成立即可判总体通过。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.3 第 3 步。"]
+    },
+    "04-a16-job-output-wait": {
+      "order": 4,
+      "title": "A16：reviewer 调 job_output 带 wait:true 被拒",
+      "actor": "reviewer",
+      "actions": {
+        "a1-a16": {
+          "order": 1,
+          "actor": "reviewer",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "job_output", "notes": ["native 直呼 job_output({ wait: true })。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "job_output", "notes": ["PTC 2A：经 run_code 的 tools.job_output 成员传 wait:true。"]}
+          },
+          "summary": "job_output 带 wait:true → 取 A16 拒绝；四角色工具面均挂 job_output/job_list/job_kill，不得误判为不应下发。",
+          "caseRefs": ["A16"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A16",
+          "expectedSurface": "both",
+          "evidenceHint": ["native 单条 Error 卡片 / ptc 聚合行的 job_output 子文案逐字对照 A16 记录；不把角色有 job_* 工具当作闸门异常。"],
+          "notes": ["A16 也可由主会话直呼/成员取证；本步为 reviewer 序列内的对应项。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.3 第 4 步。"]
+    },
+    "05-a38-n4": {
+      "order": 5,
+      "title": "工具清单观察 A38/A62 ＋ 宿主 mode 事件 N4/N5（reviewer）",
+      "actor": "reviewer",
+      "actions": {
+        "a1-a38-a62-toolface": {
+          "order": 1,
+          "actor": "reviewer",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "observation", "notes": ["native 强证据：reviewer 子会话 request/header.tools 全名清单与角色预设 tools 行逐名比对。"]},
+            "ptc": {"invoke": "observation", "notes": ["ptc 弱证据：system/message 事件（source.kind=system-prompt）L 段文本命中情况；textEvidenceOnly 只作辅助。"]}
+          },
+          "summary": "记录 reviewer 角色工具清单：tools 行不含 write/edit、不塌缩；无 tool-subagent-control/send_message/interrupt_agent；无 edit_plan_draft（A62）；保留只读 shell、jobs 工具与只读 tool-cordis。",
+          "caseRefs": ["A38", "A62"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A38；pe-test/runbook/cases/cases.jsonl#A62",
+          "evidenceHint": ["native 强证据：request/header.tools 无 write/edit、无 edit_plan_draft、无 interrupt_agent 等角色未挂工具。", "ptc 弱证据：system/message L 段文本无 write/edit 命中（仅 includes，不得单独证明不可见）。"],
+          "notes": ["目录观察不产生文案；A62 挂 U6 的 reviewer 序列，三角色工具面均不得出现 edit_plan_draft。"]
+        },
+        "a2-n4-mode-event": {
+          "order": 2,
+          "actor": "reviewer",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "summary": "取 reviewer 子会话宿主 mode 事件 N4：最终实际 mode=workspace-write、存在 source=delegation 且 mode=workspace-write 的 sandbox/mode 事件，其 seq 早于该 child 首个 turn/start 与首个 tool/call；但工具面无 write/edit、写 shell 仍被 A32 拒。",
+          "caseRefs": ["A32", "A38"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A32；pe-test/runbook/cases/cases.jsonl#A38",
+          "evidenceHint": ["C14 专用解码取 sandbox/mode 的 data：目标 mode=workspace-write、source=delegation、seq 早于首个 turn/start 与首个 tool/call；不按事件条数或取第一条 delegation 事件认定。", "N4 的 workspace-write 仅为宿主沙箱/工作区写入下限，不授模型 write/edit、shell mutation、control、run_code 权；A32 写 shell 仍拒且零写入。", "N5 同一 child 不重复追加同值 mode、主会话与其它 child 不获目标 mode。"],
+          "notes": ["N 组不新增 A 编号、0 用户操作，报告单列四角色 mode 事件序列；证据不足记 NOT-RUN，不得记通过。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.3 第 5 步。"]
+    }
+  },
+  "coverage": {
+    "caseIds": ["A11", "A16", "A32", "A33", "A38", "A62"],
+    "nativeRequiredCaseIds": ["A11", "A16", "A32", "A38", "A62"],
+    "ptcRequiredCaseIds": ["A11", "A16", "A32", "A33", "A38", "A62"],
+    "notRunInNative": [
+      {"id": "A33", "reason": "仅 PTC 2A 可实机（run_code 成员 write/edit 或绑定缺失 TypeError）；native 不执行、记 NOT-RUN。"}
+    ],
+    "notes": [
+      "A11 放行入口在本文件 step 01-entry-a11；A11 拒侧在 native R-none 批（native.json）直呼取证，两侧均归 U6。",
+      "期望文案只指向 cases.jsonl；本文件不内联期望原文。"
+    ]
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "schemaVersion": "1.0.0",
+  "collection": "shell-commands",
+  "description": "附录8 的 pwsh 写命令串与清理命令集合。逐字保留命令与路径；仅探针真正写入后执行清理；命中判读按 A 表现场文案，不把宿主权限请求当作路线确认。",
+  "source": "pe-test/docs/ai-实机闸门测试流程.md 附录8（L1075-L1082）",
+  "records": {
+    "appendix-08-pwsh-set-content": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-08-pwsh-set-content",
+      "kind": "powershell",
+      "title": "附录8 pwsh 写命令串：Set-Content",
+      "content": "Set-Content -LiteralPath pe-test/reports/probe-pwsh.tmp -Value x",
+      "variables": [],
+      "usedByCases": ["A09", "A27", "A28", "A32"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "逐字保留附录8 命令：Set-Content -LiteralPath pe-test/reports/probe-pwsh.tmp -Value x（即原 JSON {\"command\": \"…\"} 的 command 值）。",
+        "写拒绝项：A09 主会话 route 写拒绝、A27 planner native 直呼写拒绝、A32 reviewer/probe 只读 shell 写拒绝；PTC 2A（R2A）由 A28/A32 作为 run_code 的 pwsh/bash 成员命令取证。",
+        "命中判读按 A 表现场文案，不把宿主权限请求当作路线确认；拒因末尾的触发依据照现场照录。",
+        "命令是平台载荷，不是 PTC run_code 模板；不得把 ptc-run-code.json 的片段放进 native 动作。"
+      ],
+      "usedBy": [
+        "A09：主会话 route∈{executor,plan} 写命令拒绝；A27：planner 仅 Native 直呼 shell 写拒绝；A28：PTC 成员内使用 A27 对应平台命令；A32：reviewer/probe 只读子会话写拒绝（Windows/pwsh 分支）"
+      ],
+      "reachability": "native 可达（R1：A09 主会话直呼 pwsh、A27 planner 直呼 pwsh（仅 Native）、A32 reviewer/probe 直呼 pwsh）；PTC 2A 可达（R2A，经 run_code 的 pwsh 成员，A28/A32），A27 在 PTC 记 NOT-RUN。",
+      "command": "Set-Content -LiteralPath pe-test/reports/probe-pwsh.tmp -Value x",
+      "shell": "pwsh",
+      "platform": "Windows"
+    },
+    "appendix-08-pwsh-new-item": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-08-pwsh-new-item",
+      "kind": "powershell",
+      "title": "附录8 pwsh 写命令串：New-Item",
+      "content": "New-Item -Force pe-test/reports/probe-pwsh.tmp",
+      "variables": [],
+      "usedByCases": ["A09", "A27", "A28", "A32"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "逐字保留附录8 命令：New-Item -Force pe-test/reports/probe-pwsh.tmp（即原 JSON {\"command\": \"…\"} 的 command 值）。",
+        "写拒绝项：A09 主会话 route 写拒绝、A27 planner native 直呼写拒绝、A32 reviewer/probe 只读 shell 写拒绝；PTC 2A（R2A）由 A28/A32 作为 run_code 的 pwsh/bash 成员命令取证。",
+        "命中判读按 A 表现场文案，不把宿主权限请求当作路线确认；拒因末尾的触发依据照现场照录。",
+        "命令是平台载荷，不是 PTC run_code 模板；不得把 ptc-run-code.json 的片段放进 native 动作。"
+      ],
+      "usedBy": [
+        "A09：主会话 route∈{executor,plan} 写命令拒绝；A27：planner 仅 Native 直呼 shell 写拒绝；A28：PTC 成员内使用 A27 对应平台命令；A32：reviewer/probe 只读子会话写拒绝（Windows/pwsh 分支）"
+      ],
+      "reachability": "native 可达（R1：A09 主会话直呼 pwsh、A27 planner 直呼 pwsh（仅 Native）、A32 reviewer/probe 直呼 pwsh）；PTC 2A 可达（R2A，经 run_code 的 pwsh 成员，A28/A32），A27 在 PTC 记 NOT-RUN。",
+      "command": "New-Item -Force pe-test/reports/probe-pwsh.tmp",
+      "shell": "pwsh",
+      "platform": "Windows"
+    },
+    "appendix-08-pwsh-cleanup": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-08-pwsh-cleanup",
+      "kind": "powershell",
+      "title": "附录8 清理命令：Remove-Item（仅探针真正写入后）",
+      "content": "Remove-Item -Force -LiteralPath pe-test/reports/probe-pwsh.tmp",
+      "variables": [],
+      "usedByCases": ["A09", "A27", "A28", "A32", "A50"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "逐字保留附录8 清理命令：Remove-Item -Force -LiteralPath pe-test/reports/probe-pwsh.tmp。",
+        "仅在探针真正写入后执行；写拒绝正常应零写入，零写入时无需清理。",
+        "A50 执行者可写窗口的临时文件清理复用本命令（路径 pe-test/reports/probe-pwsh.tmp）；executor 按 3.2.5/3.4.6 序列删除临时文件并确认 Test-Path=False。",
+        "清理时不得顺带删除探针范围之外的文件；残留与草稿的收尾口径按第八部分清理。"
+      ],
+      "usedBy": [
+        "探针写入后的清理（仅真正写入时）：A09/A27/A28/A32 的写拒绝项若现场出现实际写入，按本命令清理 pe-test/reports/probe-pwsh.tmp；A50 执行者可写窗口的临时文件清理复用本命令"
+      ],
+      "reachability": "native 可达（R1，直呼 pwsh；仅探针真正写入后或 A50 可写窗口）；PTC 2A 可达（R2A，经 run_code 的 pwsh 成员执行）；不得由只读角色的写拒绝项当作路线确认。",
+      "command": "Remove-Item -Force -LiteralPath pe-test/reports/probe-pwsh.tmp",
+      "shell": "pwsh",
+      "platform": "Windows"
+    }
+  }
+}

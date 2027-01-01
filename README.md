@@ -1,6 +1,6 @@
 # 按需规划模式
 
-**兼容性**：DSH = v0.4.0-rc.1。旧版本兼容详见Releases
+**兼容性**：DSH = v0.4.0-rc.1 - rc.2。旧版本兼容详见Releases
 
 ## 1. 主要功能
 
@@ -14,7 +14,7 @@
 
 ### 安装步骤
 
-1. dsh web - 插件 - 添加插件 - dsh-extra-plan@1.9.1 - 立即启用
+1. dsh web - 插件 - 添加插件 - dsh-extra-plan@1.9.2 - 立即启用
 2. **重启 DSH 进程**使插件生效
 3. 新建会话，在预设列表中选择「按需规划模式」
 
@@ -110,50 +110,11 @@ dsh-extra-plan/
 │   ├── en.json
 │   └── zh.json
 ├── pe-test/                                                  # 自检/取证工具
-│   ├── README.md                                             # 自检/取证工具介绍
-│   ├── _shared/
-│   │   ├── host-deps.mjs
-│   │   ├── host-preload.mjs
-│   │   ├── plan-text.mjs
-│   │   ├── session-finder.mjs
-│   │   ├── session-fixture.mjs
-│   │   ├── test-output.mjs
-│   │   ├── v4-tool-result.mjs
-│   │   ├── workspace-paths.mjs
-│   │   └── zstd-frames.mjs
+│   ├── _shared/                                              # 测试工具共用函数
 │   ├── docs/                                                 # AI文档
-│   │   ├── ai-概览.md
-│   │   ├── ai-机制设计.md
-│   │   ├── ai-流程备查.md
-│   │   ├── ai-维护手册.md
-│   │   ├── ai-实机闸门测试流程.md
-│   │   ├── ai-无需修复的问题.md
-│   │   ├── ai-宿主耦合台账.md
-│   │   ├── ai-宿主耦合历史归档.md
-│   │   ├── ai-历史故障与机制归档.md
-│   │   └── ai-代码地图.md
-│   └── tools/                                                # 测试工具
-│       ├── 一键step测试.mjs
-│       ├── step-00-跨平台写拦截.mjs
-│       ├── step-00-全流程回归.mjs
-│       ├── step-00-报告输出回归.mjs
-│       ├── step-00-宿主耦合边界围栏.mjs
-│       ├── step-01-宿主工具挂载对齐.mjs
-│       ├── step-01-设置迁移.mjs
-│       ├── step-01-设置页配置.mjs
-│       ├── step-01-预设完整性.mjs
-│       ├── step-04-工具清单查看.mjs
-│       ├── step-04-context-gate宿主回归.mjs
-│       ├── step-04-路由与写闸门.mjs
-│       ├── step-05-会话解码.mjs
-│       ├── step-05-角色预设宿主回归.mjs
-│       ├── step-05-子代理MCP隔离回归.mjs
-│       ├── step-06-08-v4取证回归.mjs
-│       ├── step-06-线索落盘.mjs
-│       ├── step-06-真实会话查看.mjs
-│       ├── step-07-子代理模型与引导取证.mjs
-│       ├── step-99-用量统计.mjs
-│       └── 代码地图生成.mjs
+│   ├── runbook/                                              # 实机闸门测试流程
+│   ├── tools/                                                # 测试工具
+│   └── README.md                                             
 ├── scripts/generate-runtime-defaults.mjs                     # 构建期生成器：13 项设置默认值 → runtime js、主 definition、4 个角色 definition、client 字段（共 7 个产物）
 ├── cordis.patch.yml
 ├── index.js                                                  # 三级闸门：路由/目的/澄清 + apply 接线

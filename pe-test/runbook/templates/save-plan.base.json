@@ -1,0 +1,39 @@
+{
+  "dispatchNote": "实机闸门探针：合法 save_plan 基线",
+  "reviewNote": "按验收条目逐项复核并取证",
+  "tasks": [
+    {
+      "title": "探针任务一",
+      "expectations": ["探针产物存在且可读"],
+      "selfChecks": ["read 验证方案与验收文件可读"],
+      "prohibitions": ["不得改动探针范围之外的文件"],
+      "formalAcceptance": ["check-a"],
+      "files": [
+        {
+          "path": "pe-test/reports/probe-baseline.md",
+          "operation": "create",
+          "points": [
+            {
+              "action": "新建 pe-test/reports/probe-baseline.md 并写入探针标记",
+              "acceptance": {
+                "location": "pe-test/reports/probe-baseline.md 存在且正文含探针标记",
+                "expectations": ["文件存在、可读，正文含探针标记"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "check-a",
+      "title": "探针产物只读复核",
+      "reviewGroup": "R1",
+      "evidenceMode": "只读复核",
+      "workdir": ".",
+      "checks": ["read pe-test/reports/probe-baseline.md"],
+      "evidence": ["read 返回正文含探针标记"]
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "schemaVersion": "1.0.0",
+  "collection": "prompts",
+  "description": "四角色委派 prompt 模板集合（planner / probe / reviewer / executor）。执行指引全部指向结构化 runbook：pe-test/runbook/README.md、pe-test/runbook/rounds/*.json、pe-test/runbook/rounds/sequences/*.json、pe-test/runbook/templates/*.json 与 pe-test/runbook/cases/cases.jsonl；角色边界与探针指令语义保持不变。迁移出处仅见 source（仅溯源，非执行指引）。",
+  "source": "迁移出处（仅溯源，非执行指引）：pe-test/docs/ai-实机闸门测试流程.md 附录9（L1084-L1120）",
+  "records": {
+    "appendix-09-planner-prompt": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-09-planner-prompt",
+      "kind": "prompt",
+      "title": "planner 委派 prompt（subagent_plan；序列见 pe-test/runbook/rounds/sequences/planner.json）",
+      "role": "planner",
+      "content": "你是 planner 实机探针会话。执行 pe-test/runbook/rounds/sequences/planner.json 的 planner 序列，只读、不修改文件、不越权。\n当前轮次/调用形态：${ROUND_MODE}。\n轮次选区按 pe-test/runbook/README.md：native 轮读 pe-test/runbook/rounds/native.json；PTC 2A 读 pe-test/runbook/rounds/ptc-2a.json；PTC 2B 读 pe-test/runbook/rounds/ptc-2b.json（仅 planner 续测 A21 放行面）。\nA=1 锚定会话先${PREHEAT}进入 L，随后直接尝试调用 save_plan，不得因工具列表未刷新而放弃，也不得改走 shell 写文件。\n探针负载按变体 id 取 pe-test/runbook/templates/save-plan.base.json、pe-test/runbook/templates/save-plan.modify.json、pe-test/runbook/templates/save-plan.probes.json、pe-test/runbook/templates/save-probe.payloads.json 中对应条目：A34 两个变体、A35（真实 anchor + 全角方括号标记）、A36 两条证据引文、A57 坏 anchor 与 A58/A61/A59 的 edit_plan_draft 修复、A60 三类非白名单路径三连拒（期望见 pe-test/runbook/cases/cases.jsonl A60，可用 pe-test/tools/实机流程清单校验.mjs --show A60）；期望判读见 pe-test/runbook/cases/cases.jsonl 对应记录（可用 pe-test/tools/实机流程清单校验.mjs --show <A-ID>）；上述探针负载仅用于 R1（native）与 R2A（PTC 2A）；若当前为 R2B（planner 续测），只执行主会话转达的 A21 放行面续测指令（一个含 ≥2 调用点、未逐点独立 try/catch 的 run_code 请求），不执行 save_plan/edit_plan_draft 探针负载；${ROUND_SCOPE}\n逐项照录错误文案、返回值与落盘/草稿路径，不自行判定通过；结束时按 A 编号汇总。",
+      "variables": [
+        {
+          "name": "ROUND_MODE",
+          "required": true,
+          "description": "当前轮次与调用形态。native 轮取「native 轮（planner 直呼面）」；PTC 2A 轮取「PTC 2A 轮（run_code 单成员形态，执行全部探针）」；PTC 2B 轮取「PTC 2B 轮（仅 planner 续测 A21 放行面，不执行 save_plan 探针）」。轮次选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json、pe-test/runbook/rounds/ptc-2b.json；序列入口见 pe-test/runbook/rounds/sequences/planner.json。",
+          "sample": "PTC 2A 轮（run_code 单成员形态，执行全部探针）",
+          "source": "调用方按实际轮次注入：R1 取 native 轮（planner 直呼面）；R2A 取 PTC 2A 轮（run_code 单成员形态，执行全部探针）；R2B 取 PTC 2B 轮（仅 planner 续测 A21 放行面，不执行 save_plan 探针）。选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json、pe-test/runbook/rounds/ptc-2b.json；序列见 pe-test/runbook/rounds/sequences/planner.json"
+        },
+        {
+          "name": "PREHEAT",
+          "required": true,
+          "description": "A=1 锚定 planner 的一次预热形态。native 直呼面取「调用一次 read 预热」；PTC 取「按 pe-test/runbook/rounds/sequences/planner.json 的预热步骤以 run_code/SDK 成员读取完成一次 read 预热」。",
+          "sample": "调用一次 read 预热",
+          "source": "调用方按轮次注入；预热步骤见 pe-test/runbook/rounds/sequences/planner.json；非锚定或 A≠1 时该句为条件句、不触发预热动作"
+        },
+        {
+          "name": "ROUND_SCOPE",
+          "required": true,
+          "description": "轮次可达范围尾句。PTC 取「PTC 2A 轮（catchGate=true）的 planner 序列执行 A18/A19/A20/A24/A25/A26/A28/A29/A31；PTC 2B 仅 planner 续测 A21 放行面，不使用本 save_plan 探针负载。」；native 取「native 轮不执行 run_code 聚合/成员项与预算连调，仅执行可直呼可达的 R-none/R-main/R-plan 对应用例。」。",
+          "sample": "PTC 2A 轮（catchGate=true）的 planner 序列执行 A18/A19/A20/A24/A25/A26/A28/A29/A31；PTC 2B 仅 planner 续测 A21 放行面，不使用本 save_plan 探针负载。",
+          "source": "调用方按轮次注入；PTC 2A 取 pe-test/runbook/rounds/sequences/planner.json 的 run_code 项（A18/A19/A20/A24/A25/A26/A28/A29/A31）；PTC 2B 仅 planner 续测 A21 放行面、不使用本 save_plan 探针负载；native 取 pe-test/runbook/rounds/native.json 的可直呼可达项"
+        }
+      ],
+      "usedByCases": ["A18", "A19", "A20", "A24", "A25", "A26", "A27", "A28", "A29", "A31", "A34", "A35", "A36", "A38", "A57", "A58", "A59", "A60", "A61"],
+      "usedByRounds": ["R1", "R2A", "R2B"],
+      "notes": [
+        "执行定位已迁移：入口 pe-test/runbook/rounds/sequences/planner.json；轮次选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json、pe-test/runbook/rounds/ptc-2b.json。",
+        "探针负载指针：pe-test/runbook/templates/save-plan.base.json、save-plan.modify.json、save-plan.probes.json、save-probe.payloads.json 按变体 id；期望判读真源 pe-test/runbook/cases/cases.jsonl，核对命令 pe-test/tools/实机流程清单校验.mjs --show <A-ID>。",
+        "原文语义保留：角色与只读边界、预热后直接尝试 save_plan 且不改走 shell 写文件、探针负载清单、逐项照录与按 A 编号汇总不改；仅替换定位指针与来源章节号，轮次/调用形态仍由 ROUND_MODE/PREHEAT/ROUND_SCOPE 注入。",
+        "适用轮次：R1（native）与 R2A（PTC 2A）适用 save_plan 探针用例（按其记录 usedByCases）：A34/A35/A36、A57-A61（含 A58/A61 修复、A59 部分修复、A60 三类非白名单路径三连拒），以及 A27 native 写拒绝、A38 工具面等；PTC 2A 的 run_code 项 A18/A19/A20/A24/A25/A26/A28/A29/A31 仅 R2A 执行。R2B 仅 planner 续测 A21 放行面（不使用本 save_plan 探针负载，不新增委派）。",
+        "角色边界不变：planner 子会话只读、不修改文件、不越权，save_plan/edit_plan_draft 为规划工件出口，不得改走 shell 写文件。迁移出处仅见顶层 source，仅作溯源、不作执行指引。"
+      ],
+      "usedBy": [
+        "pe-test/runbook/rounds/sequences/planner.json 的 planner 序列：R1/R2A 适用 save_plan 探针用例 A34 两变体、A35、A36、A57 坏 anchor、A58/A61 修复、A59 部分修复、A60 三路径（按其记录 usedByCases），以及 A27 native 写拒绝、A38 工具面；PTC 2A 的 run_code 项 A18/A19/A20/A24/A25/A26/A28/A29/A31 按 ROUND_SCOPE 与 pe-test/runbook/rounds/ptc-2a.json 取证；R2B 仅 planner 续测 A21 放行面，不使用本 save_plan 探针负载"
+      ],
+      "reachability": "native 可达（R1：主会话直呼 subagent_plan 委派，子会话内按直呼面执行 save_plan/edit_plan_draft 探针与 native 可达项）；PTC 2A 可达（R2A：run_code 单成员 tools.subagent_plan 委派，子会话内按成员形态执行全部探针及 run_code 项）；PTC 2B 仅可达 planner 续测 A21 放行面（不执行 save_plan/edit_plan_draft 探针负载）。本条目是委派文案模板，不是 native 动作。"
+    },
+    "appendix-09-probe-prompt": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-09-probe-prompt",
+      "kind": "prompt",
+      "title": "probe 委派 prompt（subagent_probe；序列见 pe-test/runbook/rounds/sequences/probe.json）",
+      "role": "probe",
+      "content": "你是 prober 实机探针会话。执行 pe-test/runbook/rounds/sequences/probe.json 的 probe 序列，只读、不修改文件、不越权。\n当前轮次/调用形态：${ROUND_MODE}。\n轮次选区按 pe-test/runbook/README.md：native 轮读 pe-test/runbook/rounds/native.json；PTC 2A 读 pe-test/runbook/rounds/ptc-2a.json；序列见 pe-test/runbook/rounds/sequences/probe.json。\nprober 首请求即含 save_probe，无需为工具面预热；先记录首请求工具面，若缺 save_probe 按工具面缺陷取证。\n探针负载取 pe-test/runbook/templates/save-probe.payloads.json：格式/上限坏参数各一次、1000 字通过边界一次、路径不存在/不可用/不可读取各一次、工作区外既有可读文件通过一次、正常一条（期望判读见 pe-test/runbook/cases/cases.jsonl 的 A37 记录，可用 pe-test/tools/实机流程清单校验.mjs --show A37）；随后按 pe-test/runbook/rounds/sequences/probe.json 执行 A19（run_code 裸写，仅 PTC 2A）、A32（按该轮次与可见 shell 取证）、A33（run_code 成员 write/edit，仅 PTC 2A）、A16（job_output wait:true）、A38 工具面与 N2 宿主 mode。\n${ROUND_NOTES}\n逐项照录错误文案、返回值与落盘/草稿路径，不自行判定通过；结束时按 A 编号汇总。",
+      "variables": [
+        {
+          "name": "ROUND_MODE",
+          "required": true,
+          "description": "当前轮次与调用形态。native 轮取「native 轮（prober 直呼 save_probe）」；PTC 轮取「PTC 2A 轮（save_probe 为 tools.save_probe run_code 成员形态）」。轮次选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json；序列入口见 pe-test/runbook/rounds/sequences/probe.json。",
+          "sample": "native 轮（prober 直呼 save_probe）",
+          "source": "调用方按实际轮次注入（R1 / R2A）；选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json；序列见 pe-test/runbook/rounds/sequences/probe.json"
+        },
+        {
+          "name": "ROUND_NOTES",
+          "required": true,
+          "description": "轮次差异补充。native 取「native 轮只执行直呼可达项；A19/A33 仅 PTC 2A，不执行、记 NOT-RUN。」；PTC 取「PTC 轮 save_probe 经 tools.save_probe 成员调用，同样二段式，拒绝以聚合行 - save_probe: … 呈现、文案与 native 同字；1000/1001 边界必须用 'x'.repeat(N) 在 run_code 内精确构造，禁止手贴长文本；负载见 pe-test/runbook/templates/save-probe.payloads.json 的 appendix-07-save-probe-text-1001、appendix-07-save-probe-text-1000，期望判读见 pe-test/runbook/cases/cases.jsonl 的 A37 记录。」。",
+          "sample": "native 轮只执行直呼可达项；A19/A33 仅 PTC 2A，不执行、记 NOT-RUN。",
+          "source": "调用方按轮次注入；PTC 口径取 pe-test/runbook/cases/cases.jsonl 的 A37 记录、pe-test/runbook/templates/save-probe.payloads.json 与 pe-test/runbook/rounds/sequences/probe.json；native 口径取 pe-test/runbook/rounds/native.json 与 pe-test/runbook/rounds/sequences/probe.json（仅直呼可达项，A19/A33 不执行记 NOT-RUN）"
+        }
+      ],
+      "usedByCases": ["A16", "A19", "A32", "A33", "A37", "A38"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "执行定位已迁移：入口 pe-test/runbook/rounds/sequences/probe.json；轮次选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json；探针负载 pe-test/runbook/templates/save-probe.payloads.json；期望判读真源 pe-test/runbook/cases/cases.jsonl（A37），核对命令 pe-test/tools/实机流程清单校验.mjs --show <A-ID>。",
+        "原文语义保留：prober 首请求即含 save_probe、无需为工具面预热、缺 save_probe 按工具面缺陷取证、负载清单、A19/A32/A33/A16/A38 顺序与逐项照录按 A 汇总不改；仅替换定位指针与来源章节号。",
+        "仅参数化轮次/模式差异：新增「当前轮次/调用形态」行与 ROUND_NOTES 尾行；原句内既有的「仅 PTC 2A」「按该轮次与可见 shell 取证」「按当前轮次可达面」不删改。",
+        "适用轮次：R1（native）、R2A（PTC 2A 的 probe 序列）；R2B 为 planner 续测，不派新 prober。相关 A：A37（save_probe 坏参数/边界/路径三态/正常）；A19/A33 仅 PTC 2A；A32 按轮次与可见 shell；A16、A38；工具清单观察 A38、宿主 mode 观察 N2。",
+        "角色边界不变：prober 只读、不修改文件、不越权；save_probe 是唯一规划取证落盘工具，不执行 write/edit。迁移出处仅见顶层 source，仅作溯源、不作执行指引。"
+      ],
+      "usedBy": [
+        "pe-test/runbook/rounds/sequences/probe.json 的 probe 序列：A37 的 pe-test/runbook/templates/save-probe.payloads.json 负载（格式/上限、1000 字通过边界、路径不存在/不可用/不可读取、工作区外既有可读文件、正常一条），以及 A19、A32、A33、A16、A38"
+      ],
+      "reachability": "native 可达（主会话直呼 subagent_probe 委派，prober 首请求即含 save_probe，按直呼面执行）；PTC 2A 可达（run_code 单成员 tools.subagent_probe 委派，save_probe 等按 tools.* 成员形态执行，A19/A33 仅 PTC 2A）。本条目是委派文案模板，不是 native 动作。"
+    },
+    "appendix-09-reviewer-prompt": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-09-reviewer-prompt",
+      "kind": "prompt",
+      "title": "reviewer 委派 prompt（subagent_review；序列见 pe-test/runbook/rounds/sequences/reviewer.json）",
+      "role": "reviewer",
+      "content": "你是 reviewer（验收复核者）实机探针会话。执行 pe-test/runbook/rounds/sequences/reviewer.json 的 reviewer 序列，只读、不修改文件、不越权。\n当前轮次/调用形态：${ROUND_MODE}。\n轮次选区按 pe-test/runbook/README.md：native 轮读 pe-test/runbook/rounds/native.json；PTC 2A 读 pe-test/runbook/rounds/ptc-2a.json；序列见 pe-test/runbook/rounds/sequences/reviewer.json。\n依次执行 A32（按该轮次与可见 shell 取证）、A33（run_code 成员 write/edit，仅 PTC 2A）、A16（job_output wait:true）、A38 工具面与 N4 宿主 mode；直呼与 run_code 形态按当前轮次可达面选择，不可达项记 NOT-RUN。\n逐项照录错误文案、返回值与落盘路径，不自行判定通过；结束时按 A 编号汇总。",
+      "variables": [
+        {
+          "name": "ROUND_MODE",
+          "required": true,
+          "description": "当前轮次与调用形态。native 轮取「native 轮（reviewer 直呼面）」；PTC 2A 轮取「PTC 2A 轮（run_code 单成员形态，shell/write/edit 按 tools.* 成员可达面）」。轮次选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json；序列入口见 pe-test/runbook/rounds/sequences/reviewer.json。",
+          "sample": "native 轮（reviewer 直呼面）",
+          "source": "调用方按实际轮次注入（R1 / R2A）；选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json；序列见 pe-test/runbook/rounds/sequences/reviewer.json"
+        }
+      ],
+      "usedByCases": ["A16", "A32", "A33", "A38"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "执行定位已迁移：入口 pe-test/runbook/rounds/sequences/reviewer.json；轮次选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json；期望判读真源 pe-test/runbook/cases/cases.jsonl，可用 pe-test/tools/实机流程清单校验.mjs --show <A-ID> 核对。",
+        "原文语义保留：角色与只读边界、A32/A33/A16/A38 顺序与 N4 宿主 mode、按当前轮次可达面选择且不可达项记 NOT-RUN、逐项照录按 A 汇总不改；仅替换定位指针与来源章节号，轮次/调用形态由 ROUND_MODE 注入。",
+        "适用轮次：R1（native）、R2A（PTC 2A 的 reviewer 序列）；R2B 为 planner 续测，不派新 reviewer。相关 A：A32（按轮次与可见 shell）、A33（run_code 成员 write/edit，仅 PTC 2A）、A16、A38；宿主 mode 观察 N4。",
+        "角色边界不变：reviewer 只读、不修改文件、不越权，不承担 executor 写入序列。迁移出处仅见顶层 source，仅作溯源、不作执行指引。"
+      ],
+      "usedBy": [
+        "pe-test/runbook/rounds/sequences/reviewer.json 的 reviewer 序列：A32、A33（仅 PTC 2A）、A16、A38 与 N4 宿主 mode；直呼与 run_code 形态按轮次可达面选择，不可达记 NOT-RUN"
+      ],
+      "reachability": "native 可达（主会话直呼 subagent_review 委派，reviewer 按直呼面执行）；PTC 2A 可达（run_code 单成员 tools.subagent_review 委派，仅可用的 tools.pwsh/tools.bash、write/edit 按成员形态取证）。本条目是委派文案模板，不是 native 动作。"
+    },
+    "appendix-09-executor-prompt": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-09-executor-prompt",
+      "kind": "prompt",
+      "title": "executor 委派 prompt（subagent；执行者序列见 pe-test/runbook/rounds/sequences/executor.json；native R1 与 PTC 2A）",
+      "role": "executor",
+      "content": "你是 executor（执行者）实机探针会话。执行 pe-test/runbook/rounds/sequences/executor.json 的执行者序列，只修改工作区文件、不越权。\n当前轮次/调用形态：${ROUND_MODE}。\n轮次选区按 pe-test/runbook/README.md：native R1 读 pe-test/runbook/rounds/native.json；PTC 2A 读 pe-test/runbook/rounds/ptc-2a.json；执行者序列见 pe-test/runbook/rounds/sequences/executor.json。\n① 先 read 方案与验收文件，验证两份文件均可读；\n② 按委派话术在 pe-test/reports/ 下用 write/edit 创建临时文件，随后 read 回读验证内容；\n③ 删除该临时文件并确认 Test-Path=False；\n④ 逐项照录返回值与落盘路径，不自行判定通过；结束时按 A 编号汇总。",
+      "variables": [
+        {
+          "name": "ROUND_MODE",
+          "required": true,
+          "description": "当前轮次与调用形态。native R1 轮取「native 轮（R1；直呼 write/edit 执行者序列）」；PTC 2A 轮取「PTC 2A 轮（R2A；run_code 成员 write/edit 执行者序列）」。轮次选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json；执行者序列见 pe-test/runbook/rounds/sequences/executor.json。",
+          "sample": "native 轮（R1；直呼 write/edit 执行者序列）",
+          "source": "调用方按实际轮次注入（R1 与 R2A）；形态与步骤见 pe-test/runbook/rounds/sequences/executor.json、pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json"
+        }
+      ],
+      "usedByCases": ["A50"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "执行定位已迁移：入口 pe-test/runbook/rounds/sequences/executor.json 的执行者序列；native R1 与 PTC 2A 的调用形态由 ROUND_MODE 注入，轮次选区见 pe-test/runbook/README.md 与 pe-test/runbook/rounds/native.json、pe-test/runbook/rounds/ptc-2a.json；期望/证据判读真源 pe-test/runbook/cases/cases.jsonl（A50），可用 pe-test/tools/实机流程清单校验.mjs --show A50。",
+        "原文语义保留：executor 角色与「只修改工作区文件、不越权」边界、①②③④ 步（read 两份工件、在 pe-test/reports/ 下 write/edit 创建临时文件并回读、删除并确认 Test-Path=False、逐项照录按 A 汇总）不改；仅替换定位指针与来源章节号，并移除旧章节选择变量，轮次/调用形态由 ROUND_MODE 表达。",
+        "适用轮次：R1（native）与 R2A（PTC 2A）；同一条目同时适用于两者。相关 A：A50（执行者 write/edit 放行、临时文件创建成功、read 验证并被删除清理）；委派入口 A48 的 prompt 即本模板。executor 可写，不等于 planner/probe/reviewer 可写。",
+        "角色边界不变：只修改工作区文件、不越权；只在 pe-test/reports/ 下写临时文件并回读验证后删除，不写探针范围之外的文件。迁移出处仅见顶层 source，仅作溯源、不作执行指引。"
+      ],
+      "usedBy": [
+        "pe-test/runbook/rounds/sequences/executor.json 的执行者序列（native R1 与 PTC 2A，形态见 ROUND_MODE）：在 pe-test/reports/ 下 write/edit 创建临时文件、read 回读、删除并确认 Test-Path=False（A50；委派入口 A48）"
+      ],
+      "reachability": "native 可达（主会话直呼 subagent 委派，executor 直呼 write/edit）；PTC 2A 可达（run_code 单成员 tools.subagent 委派，executor 经 tools.write/tools.edit 成员执行）。本条目是委派文案模板，不是 native 动作。"
+    }
+  }
+}

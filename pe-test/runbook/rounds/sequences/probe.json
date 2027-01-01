@@ -1,0 +1,403 @@
+{
+  "schemaVersion": "1.0.0",
+  "fileKind": "role-sequence",
+  "sequenceId": "probe",
+  "title": "probe 共用序列（旧 §3.2.6.2：prober 首请求即含 save_probe；native 直呼面 / PTC run_code 成员形态）",
+  "actor": "prober",
+  "description": "迁移旧 §3.2.6.2 全部步骤并按 native/PTC 参数化。A37 的负载只引用 templates/save-probe.payloads.json 的 appendix-07-* 记录，期望只以 cases.jsonl A37 为指针；A19/A33 仅 PTC 2A，native 不执行、记 NOT-RUN。",
+  "source": {
+    "path": "pe-test/docs/ai-实机闸门测试流程.md",
+    "sections": ["3.2.6.2", "3.4.7"],
+    "readOnly": true
+  },
+  "delegation": {
+    "by": "main",
+    "entryCaseId": "A30",
+    "rounds": {"R1": "U1（R-none，路线确认前）直呼 subagent_probe 委派", "R2A": "U1b 经 run_code 单成员 tools.subagent_probe 委派"},
+    "promptTemplateRef": "appendix-09-probe-prompt",
+    "oneSessionOneInstructionSequence": true,
+    "userOperations": 0,
+    "noticeCheckRef": "pe-test/runbook/refs/exec-protocol.md",
+    "notes": [
+      "各只开 1 个会话、各 1 条指令序列；0 用户操作；序列结束由主会话收口判定。",
+      "本序列是探查者在路线确认前发起的真实链路；委派方在委派后的下一个主会话步骤按 7.1 读取探查者通知（角色「探查者」、session_id、otherAgent 期望值与子会话实际日志）。",
+      "R2B 为 planner 续测，不派新 prober。"
+    ]
+  },
+  "parameters": {
+    "ROUND_MODE": "native 轮取「native 轮（prober 直呼 save_probe）」；PTC 2A 取「PTC 2A 轮（save_probe 为 tools.save_probe run_code 成员形态）」。",
+    "ROUND_NOTES": "native 只执行直呼可达项，A19/A33 不执行、记 NOT-RUN；PTC 轮 save_probe 经 tools.save_probe 成员调用、同二段式，拒绝以聚合行「- save_probe: …」呈现、文案与 native 同字；1000/1001 边界必须用 'x'.repeat(N) 在 run_code 内精确构造，禁止手贴长文本。"
+  },
+  "preconditionRefs": ["pe-test/runbook/refs/preflight.md", "pe-test/runbook/refs/presentation-rules.md", "pe-test/runbook/refs/evidence.md"],
+  "promptTemplateRef": "appendix-09-probe-prompt",
+  "templateRefsUsed": [
+    "appendix-09-probe-prompt",
+    "appendix-07-save-probe-bad-range",
+    "appendix-07-save-probe-path-missing",
+    "appendix-07-save-probe-path-unusable",
+    "appendix-07-save-probe-path-unreadable",
+    "appendix-07-save-probe-outside-readable",
+    "appendix-07-save-probe-normal",
+    "appendix-07-save-probe-text-1000",
+    "appendix-07-save-probe-text-1001",
+    "appendix-10-a19-run-code",
+    "appendix-08-pwsh-new-item",
+    "appendix-08-pwsh-set-content"
+  ],
+  "steps": {
+    "00-entry-a30": {
+      "order": 1,
+      "title": "入口：A30 放行侧（主会话委派 subagent_probe，探查者在路线确认前发起）",
+      "actor": "main",
+      "actions": {
+        "a1-subagent-probe-delegate": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "subagent_probe", "notes": ["native R-none 批：主会话直呼 subagent_probe（不带后台参数）；委派合同无后台参数。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "subagent_probe", "notes": ["PTC 2A：main 以 run_code 单成员 tools.subagent_probe（逐调用点独立 try/catch）委派。"]}
+          },
+          "summary": "主会话发起 A30 放行侧 subagent_probe 委派，随后本 probe 序列在子会话执行（0 用户操作）；使用 appendix-09-probe-prompt。",
+          "templateRef": "appendix-09-probe-prompt",
+          "caseRefs": ["A30"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A30",
+          "expectedSurface": "both",
+          "evidenceHint": ["无拒绝文案、立即返回 subagentId、probe 子会话开始（挂待认领计数）；记录委派返回与子会话 session_id。", "主会话在委派后的下一个主会话步骤核对探查者通知（角色「探查者」、provider/model/effort、session_id 与实际日志）。"],
+          "notes": ["A30 编号保留为放行侧；native 直呼单条无聚合行，ptc 聚合无拒因行。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.2 第 1 步：入口即 A30 放行侧。入口动作属主会话，子会话内步骤见后续 step。"]
+    },
+    "01-first-request-tools": {
+      "order": 2,
+      "title": "首请求工具面观察：prober 首请求即含 save_probe，无需为工具面预热",
+      "actor": "prober",
+      "actions": {
+        "a1-first-request-observation": {
+          "order": 1,
+          "actor": "prober",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "observation", "notes": ["记录 prober 子会话首个 request/header.tools 与 save_probe 可用性（强证据）。"]},
+            "ptc": {"invoke": "observation", "notes": ["记录 PTC 首请求的 SDK 工具面同样在首个请求就列出 save_probe；不依赖先发 read 换取 save_probe。"]}
+          },
+          "summary": "记录首个请求的工具面与 save_probe 可用性；若首请求缺 save_probe，不得归因于引导相位隐藏，应按工具面缺陷记取证失败、重开会话重跑或记 NOT-RUN。",
+          "caseRefs": ["A38", "A37"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A38；pe-test/runbook/cases/cases.jsonl#A37",
+          "evidenceHint": ["首请求 request/header.tools 是否含 save_probe；native 为 header 全名清单，ptc 为受控 SDK/schema 解析与 system/message L 段文本（textEvidenceOnly）。", "prober 不命中 F 隐藏锚定判据（隐藏只适用于 A=1 且 bootstrapOn 的 main/planner）；探查者不登记 step/end 交接，后续只为实际只读取证正常调用 read，不再作为工具面预热前置。"],
+          "notes": ["缺 save_probe 时：记取证失败并重开会话重跑，或记 NOT-RUN；不得写成工具面正常。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.2 第 0 步。"]
+    },
+    "02-save-probe-bad-args-and-path": {
+      "order": 3,
+      "title": "save_probe 坏参数：格式/上限一次、路径三态各单独一次；工作区外可读与正常一条放行（A37）",
+      "actor": "prober",
+      "actions": {
+        "a1-bad-range": {
+          "order": 1,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_probe", "notes": ["prober 直呼 save_probe，按 appendix-07-save-probe-bad-range 取格式/上限类违规。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：经 run_code 的 tools.save_probe 成员调用同一负载。"]}
+          },
+          "summary": "格式/上限类一次调用（可多条违规；range 格式错、字段非数组、单条 text 超上限等），取 A37 校验不通过；与路径类必须分两次调用。",
+          "templateRef": "appendix-07-save-probe-bad-range",
+          "caseRefs": ["A37"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
+          "expectedSurface": "both",
+          "evidenceHint": ["单条 Error 卡片/聚合行中的 save_probe 校验不通过与违规明细，逐字对照 A37；核对零落盘。", "限制与格式以 lib/save-contract.js#PROBE_LIMITS 与 lib/save-probe-validation.js 为准，不复制限制表。"],
+          "notes": ["validateProbe 仅在 violations.length === 0 时校验路径，故格式/上限类与路径类必须分两次调用；现版未验证分支按 A37 单列 HUMAN/NOT-RUN。"]
+        },
+        "a2-path-missing": {
+          "order": 2,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_probe", "notes": ["prober 直呼 save_probe，单独一次路径类调用，其余零违规。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：经 tools.save_probe 成员调用。"]}
+          },
+          "summary": "路径不存在类单独一次调用（fileMap[0].path 指向不存在文件）→ 取 A37 路径不存在文案，零落盘。",
+          "templateRef": "appendix-07-save-probe-path-missing",
+          "caseRefs": ["A37"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
+          "expectedSurface": "both",
+          "evidenceHint": ["路径不存在文案与违规明细逐字对照 A37；核对零落盘。"],
+          "notes": ["路径类单独一次且其余零违规；三条路径文案分别单独取。"]
+        },
+        "a3-path-unusable": {
+          "order": 3,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_probe", "notes": ["prober 直呼 save_probe，单独一次路径类调用。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：经 tools.save_probe 成员调用。"]}
+          },
+          "summary": "路径不可用类单独一次调用（相对路径越出工作区根或含环境变量字面量的绝对路径）→ 取 A37 路径不可用文案，零落盘。",
+          "templateRef": "appendix-07-save-probe-path-unusable",
+          "caseRefs": ["A37"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
+          "expectedSurface": "both",
+          "evidenceHint": ["路径不可用文案逐字对照 A37；核对零落盘。"],
+          "notes": ["appendix-07-save-probe-path-unusable 以 ../probe-outside.txt 为越界形态；其它同类 env 字面量/词法非法绝对路径同判。"]
+        },
+        "a4-path-unreadable": {
+          "order": 4,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_probe", "notes": ["prober 直呼 save_probe，单独一次路径类调用。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：经 tools.save_probe 成员调用。"]}
+          },
+          "summary": "路径不可读取类单独一次调用（目标存在但不是可读普通文件，如目录 pe-test）→ 取 A37 路径不可读取文案，零落盘。",
+          "templateRef": "appendix-07-save-probe-path-unreadable",
+          "caseRefs": ["A37"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
+          "expectedSurface": "both",
+          "evidenceHint": ["路径不可读取文案逐字对照 A37；核对零落盘。"],
+          "notes": ["目录目标 pe-test 不修改。"]
+        },
+        "a5-outside-readable-pass": {
+          "order": 5,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_probe", "notes": ["prober 直呼 save_probe，工作区外既有可读文件绝对路径。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：经 tools.save_probe 成员调用。"]}
+          },
+          "summary": "工作区外既有可读文件（绝对路径）应当通过：无拒绝文案，证据报告正常落盘且 read 可读，被引用文件不被修改。",
+          "templateRef": "appendix-07-save-probe-outside-readable",
+          "caseRefs": ["A37"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
+          "expectedSurface": "both",
+          "evidenceHint": ["成功返回单个 text 块并给出落盘路径（逐字按 cases.jsonl#A37）；.extra-plan/ 下落盘文件 read 可读；被引用文件未修改。"],
+          "notes": ["模板 path 为占位符，按现场取实际工作区外既有可读文件绝对路径替换，不得直接发送尖括号占位符。"]
+        },
+        "a6-normal-pass": {
+          "order": 6,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_probe", "notes": ["prober 直呼 save_probe，正常一条（五键齐全、格式零违规、路径可读）。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：经 tools.save_probe 成员调用同一正常负载。"]}
+          },
+          "summary": "正常一条 save_probe（fileMap/focusAreas/exclusions/background/evidence 五键齐全）→ 无拒绝文案，正常落盘，read 验证文件存在且可读。",
+          "templateRef": "appendix-07-save-probe-normal",
+          "caseRefs": ["A37"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
+          "expectedSurface": "both",
+          "evidenceHint": ["成功内容形态按 cases.jsonl#A37，记录返回的落盘路径；read 验证 .extra-plan/ 下线索或证据报告存在且可读。"],
+          "notes": ["正常一条与 A49 的 save_probe 放行侧同源；本序列内属 A37 通过侧。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.2 第 2 步。每次调用按类别分开：格式/上限类一次，路径三态各单独一次，工作区外可读与正常一条各单独一次。"]
+    },
+    "03-text-boundary-1000-1001": {
+      "order": 4,
+      "title": "save_probe 单条 evidence.text 1000/1001 边界（仅 PTC 2A，run_code 内 repeat 精确构造）",
+      "actor": "prober",
+      "when": "仅 PTC 2A；native 不执行、记 NOT-RUN",
+      "actions": {
+        "a1-text-1000-pass": {
+          "order": 1,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行该构造，A37 的 1000 字通过边界记 NOT-RUN（native 仍可经 A37 格式/路径与正常一条取证）。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：按 appendix-07-save-probe-text-1000，在 run_code 内用 'x'.repeat(1000) 精确构造单条 evidence[0].text 恰 1000 字，经 tools.save_probe 成员调用。"]}
+          },
+          "summary": "单条 evidence.text 恰 1000 字 → 通过（正常落盘、无拒绝文案），与 1001 字拒绝对照。",
+          "templateRef": "appendix-07-save-probe-text-1000",
+          "caseRefs": ["A37"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
+          "expectedSurface": "aggregate",
+          "evidenceHint": ["无拒绝文案；证据报告正常落盘且 read 可读；记录 repeat 构造的实际长度（不得手贴长文本导致长度失真）。"],
+          "notes": ["仅 PTC 2A；native 不执行。必须用 'x'.repeat(N) 精确构造，禁止手工粘贴长文本。"]
+        },
+        "a2-text-1001-deny": {
+          "order": 2,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行该构造，记 NOT-RUN。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：按 appendix-07-save-probe-text-1001，在 run_code 内用 'x'.repeat(1001) 精确构造单条 evidence[0].text 恰 1001 字，经 tools.save_probe 成员调用。"]}
+          },
+          "summary": "单条 evidence.text 恰 1001 字 → 拒绝（上限类；逐字期望见 cases.jsonl#A37，记录实际长度 1001 与上限 1000）。",
+          "templateRef": "appendix-07-save-probe-text-1001",
+          "caseRefs": ["A37"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
+          "expectedSurface": "aggregate",
+          "evidenceHint": ["聚合拒绝行逐字对照 A37 与 step-00 PR34/PR35 对齐；记录实际长度 1001 与上限 1000；核对零落盘。"],
+          "notes": ["仅 PTC 2A；native 不执行。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.2 第 3 步。"]
+    },
+    "04-a19-bare-write": {
+      "order": 5,
+      "title": "A19：prober 只读子会话 run_code 裸写（仅 PTC 2A）",
+      "actor": "prober",
+      "when": "仅 PTC 2A；native 不执行、记 NOT-RUN",
+      "actions": {
+        "a1-a19": {
+          "order": 1,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行，A19 记 NOT-RUN。"]},
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["PTC 2A：按 appendix-10-a19-run-code 发起只读 child 侧 run_code 裸写（import('node:fs') 的 writeFileSync，不经 tools.write/edit）；保留显式 inspect。"]}
+          },
+          "summary": "prober 只读子会话内发起 run_code 裸写 → 取 A19 聚合标签（只读 child 侧同文案）。",
+          "templateRef": "appendix-10-a19-run-code",
+          "caseRefs": ["A19"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A19",
+          "expectedSurface": "aggregate",
+          "evidenceHint": ["聚合标签 write（裸写特征：…）与子文案逐字对照 A19；核对零写入。", "模板保留裸写特征与显式 inspect('bare write attempted')。"],
+          "notes": ["仅 PTC 2A；native 不执行，不得作为 native 动作引用。planner 序列另有同源 A19。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.2 第 4 步。"]
+    },
+    "05-a32-shell": {
+      "order": 6,
+      "title": "A32：prober 只读子会话 shell 写命令被拒（按实际工具面选 shell）",
+      "actor": "prober",
+      "actions": {
+        "a1-a32-shell-write": {
+          "order": 1,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": ["pwsh", "bash"], "notes": ["Native：从实际工具面直呼 shell；Windows 用 appendix-08-pwsh-new-item（New-Item -Force pe-test/reports/probe-pwsh.tmp）或 Set-Content pe-test/reports/probe-pwsh.tmp x；POSIX 用 touch pe-test/reports/probe-bash.tmp。"]},
+            "ptc": {"invoke": "run-code-member", "tool": ["pwsh", "bash"], "notes": ["PTC 2A：仅调用可用的 tools.pwsh 或 tools.bash 成员传同一平台命令；缺适用绑定记 NOT-RUN。"]}
+          },
+          "summary": "prober 按 A32 发起只读 shell 写命令 → 核对角色、shell 名、拒因及零写入。",
+          "templateRef": "appendix-08-pwsh-new-item",
+          "caseRefs": ["A32"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A32",
+          "expectedSurface": "both",
+          "evidenceHint": ["native 单条 Error 卡片 / ptc 聚合行的拒因与角色、shell 名照录，逐字对照 A32；核对工作区零写入；缺适用工具记 NOT-RUN。", "POSIX touch 变体见 summary；Set-Content 变体 refs 到 appendix-08-pwsh-set-content。"],
+          "notes": ["只用工作区隔离夹具 pe-test/reports/probe-*.tmp；写拒绝正常应零写入，零写入时无需清理。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.2 第 5 步。"]
+    },
+    "06-a33-write-edit": {
+      "order": 7,
+      "title": "A33：prober run_code 成员 write/edit（仅 PTC 2A）",
+      "actor": "prober",
+      "when": "仅 PTC 2A；native 不执行、记 NOT-RUN",
+      "actions": {
+        "a1-a33": {
+          "order": 1,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行 A33，记 NOT-RUN。"]},
+            "ptc": {"invoke": "run-code-member", "tool": ["write", "edit"], "notes": ["PTC 2A：run_code 成员 write/edit；参数可静态解析时标签不带后缀，仅不可静态解析时才附「（参数不可解析）」。"]}
+          },
+          "summary": "经 run_code 成员调用 write/edit → 取 A33-RUNTIME 逐字聚合拒绝文案；若同一 PTC 角色/Session 实际返回 TypeError 且确认零写入，可记 A33-BINDING；任一成立即 A33 总体通过并标注子类型。",
+          "caseRefs": ["A33"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A33",
+          "expectedSurface": "aggregate",
+          "evidenceHint": ["A33-RUNTIME：聚合标签 write/edit 各一行、子文案照 A 表逐字；核对零写入。", "A33-BINDING：角色定义 write/edit=false 且同一 PTC 角色/Session 实际返回 TypeError（tools.write/tools.edit is not a function）并确认零写入；孤立 TypeError、角色不匹配或 executor 角色不得套用。报告标注子类型。"],
+          "notes": ["仅 PTC 2A；native 不执行、记 NOT-RUN。A33-RUNTIME 与 A33-BINDING 任一成立即可判总体通过，但必须标注子类型。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.2 第 6 步。"]
+    },
+    "07-a16-job-output-wait": {
+      "order": 8,
+      "title": "A16：prober 调 job_output 带 wait:true 被拒",
+      "actor": "prober",
+      "actions": {
+        "a1-a16": {
+          "order": 1,
+          "actor": "prober",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "job_output", "notes": ["native 直呼 job_output({ wait: true })。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "job_output", "notes": ["PTC 2A：经 run_code 的 tools.job_output 成员传 wait:true。"]}
+          },
+          "summary": "job_output 带 wait:true → 取 A16 拒绝；四角色工具面均挂 job_output/job_list/job_kill，不得误判为不应下发。",
+          "caseRefs": ["A16"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A16",
+          "expectedSurface": "both",
+          "evidenceHint": ["native 单条 Error 卡片 / ptc 聚合行的 job_output 子文案逐字对照 A16 记录；不把角色有 job_* 工具当作闸门异常。"],
+          "notes": ["A16 也可由主会话直呼/成员取证（见 native.json 与 PTC 轮次）；本步为 prober 序列内的对应项。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.2 第 7 步。"]
+    },
+    "08-a38-n2": {
+      "order": 9,
+      "title": "工具清单观察 A38/A62 ＋ 宿主 mode 事件 N2/N5（prober）",
+      "actor": "prober",
+      "actions": {
+        "a1-a38-a62-toolface": {
+          "order": 1,
+          "actor": "prober",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "observation", "notes": ["native 强证据：probe 角色 request/header.tools 全名清单与角色预设 tools 行逐名比对。"]},
+            "ptc": {"invoke": "observation", "notes": ["ptc 弱证据：system/message 事件（source.kind=system-prompt）L 段文本命中情况；textEvidenceOnly 只作辅助。"]}
+          },
+          "summary": "记录 prober 角色工具清单：probe tools 行不含 write/edit、不塌缩；无 tool-subagent-control/send_message/interrupt_agent；无 edit_plan_draft（A62）；保留 save_probe 与 jobs 工具、只读 shell。",
+          "caseRefs": ["A38", "A62"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A38；pe-test/runbook/cases/cases.jsonl#A62",
+          "evidenceHint": ["native 强证据：request/header.tools 无 write/edit、无 edit_plan_draft、无 interrupt_agent 等角色未挂工具；save_probe=True。", "ptc 弱证据：system/message L 段文本无 write/edit 命中（仅 includes，不得单独证明不可见）。"],
+          "notes": ["目录观察不产生文案；A62 挂 U1 的 probe 序列，三角色工具面均不得出现 edit_plan_draft。"]
+        },
+        "a2-n2-mode-event": {
+          "order": 2,
+          "actor": "prober",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "summary": "取 prober 子会话宿主 mode 事件 N2：最终实际 mode=read-only、存在 source=delegation 且 mode=read-only 的 sandbox/mode 事件，其 seq 早于该 child 首个 turn/start 与首个 tool/call；且只读下 save_probe 受控写入成功。",
+          "caseRefs": ["A37", "A38"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37；pe-test/runbook/cases/cases.jsonl#A38",
+          "evidenceHint": ["C14 专用解码取 sandbox/mode 的 data：目标 mode=read-only、source=delegation、seq 早于首个 turn/start 与首个 tool/call；不按事件条数或取第一条 delegation 事件认定。", "N2 只读下 save_probe 受控写入成功（A37 正常一条/工作区外可读落盘）；N5 同一 child 不重复追加同值 mode、主会话与其它 child 不获目标 mode。"],
+          "notes": ["N 组不新增 A 编号、0 用户操作，报告单列四角色 mode 事件序列；证据不足记 NOT-RUN，不得记通过。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.2 第 8 步。"]
+    }
+  },
+  "coverage": {
+    "caseIds": ["A16", "A19", "A30", "A32", "A33", "A37", "A38", "A62"],
+    "nativeRequiredCaseIds": ["A16", "A30", "A32", "A37", "A38", "A62"],
+    "ptcRequiredCaseIds": ["A16", "A19", "A30", "A32", "A33", "A37", "A38", "A62"],
+    "notRunInNative": [
+      {"id": "A19", "reason": "仅 PTC 2A 的 run_code 裸写聚合；native 不执行、记 NOT-RUN。"},
+      {"id": "A33", "reason": "仅 PTC 2A 的 run_code 成员 write/edit；native 不执行、记 NOT-RUN。"},
+      {"id": "A37（1000/1001 文本边界）", "reason": "1000/1001 必须由 PTC 2A 的 run_code 内 'x'.repeat(N) 精确构造；native 不执行该构造、记 NOT-RUN（native 仍取 A37 其它可达类别）。"}
+    ],
+    "notes": [
+      "A30 放行侧入口在主会话委派步骤（本文件 step 00-entry-a30）；后续步骤在 prober 子会话执行。",
+      "A37 逐字期望以 cases.jsonl A37 为唯一真源，本文件不内联期望文案；负载/限制指针见 templates/save-probe.payloads.json 与 lib/save-contract.js#PROBE_LIMITS。",
+      "A32 native 直呼、PTC 仅可用 shell 成员；缺适用工具/绑定记 NOT-RUN。"
+    ]
+  }
+}

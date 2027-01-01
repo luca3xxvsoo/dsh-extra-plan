@@ -1,0 +1,409 @@
+{
+  "schemaVersion": "1.0.0",
+  "roundId": "PTC-CLEAN",
+  "title": "PTC 干净会话专项（C=0/C=1 各一条干净 A=1/M=ptc 顶层会话的 F→首个 durable tool/call→L→第二调用、HP0/HP1 与 A39/A44/A63）＋ native HN 独立记录支",
+  "config": {
+    "toolPresentationMode": "ptc",
+    "runcodeCatchGate": false,
+    "anchoredBootstrap": true
+  },
+  "preflightRefs": [
+    "pe-test/runbook/refs/preflight.md",
+    "pe-test/runbook/refs/presentation-rules.md",
+    "pe-test/runbook/refs/output-layers.md",
+    "pe-test/runbook/refs/evidence.md",
+    "pe-test/runbook/refs/exec-protocol.md",
+    "pe-test/runbook/refs/context-gate.md",
+    "pe-test/runbook/refs/cleanup.md"
+  ],
+  "stateBefore": {
+    "summary": "PTC 干净会话专项起点：尚未取得 C=0/C=1 任一支的干净证据。本专项只固定 A=1、M=toolPresentationMode=ptc；C=creativeMode 不在 config 锁成单个 boolean，而在两条独立分支分别取 C=0 与 C=1。每个 C 值必须各开一条全新、顶层、A=1/M=ptc 会话（该会话 durable tool/call 计数为 0）观察 F；本态 route=none、purpose=none、clarified=false、phase=F。",
+    "route": "none",
+    "purpose": "none",
+    "clarified": false,
+    "phase": "F",
+    "notes": [
+      "F 只存在于会话首个 durable tool/call 之前：既有会话已越过该相位，永远不会再回到 F；已有会话只能提供 L 证据，不能证明 F。",
+      "不得跨 C 复用 F 会话，也不得把 C=0 的 F/L 结果填到 C=1 的格；每条会话完成首个顶层 run_code 后在同一会话观察 L 与第二调用。",
+      "creativeMode 与 runcodeCatchGate 属插件侧热读，改值立即生效、不需重启亦不需新开会话；干净专项要求新开会话的唯一原因是 F 只存在于会话首帧（观测要求，不是开关生效要求）。",
+      "本专项的观测前提不依赖 catchGate 机械闸门；config.runcodeCatchGate=false 只是 schema 必填的执行窗口现场值，不是 clean 的 F/L 判据前提，也不是机械 2B 的再执行。"
+    ]
+  },
+  "stateAfter": {
+    "summary": "C=0 与 C=1 两支各自在独立干净会话内完成 F 观察→首个顶层 run_code（首个 durable tool/call）→首个 L 观察→第二调用→第二 L 观察；两条会话 ID 不同、均不跨 C 复用，各自 phase 已由 F 进入 L。HN native 独立记录支只保留登记槽位，不在本 ptc 配置快照下执行；不将 HN/HB、mock 或旧会话并入 A39/A44/A63 的 PTC 干净实机格。",
+    "route": "none",
+    "purpose": "none",
+    "clarified": false,
+    "phase": "L",
+    "notes": [
+      "root phase=L 表示两条已测 PTC 干净会话各自已跨过首个 durable tool/call；不是同一会话跨 C 复用。",
+      "本专项不推进 route/purpose/clarified；新开干净会话是观测前提，creativeMode 切换是热读，均不发明 U 编号、不占 U1-U9 状态行。",
+      "HN native 支在独立 native 配置回归/报告登记；本文件 config 只能固定一个 toolPresentationMode=ptc，故 HN 动作是 not-applicable 的记录槽位，不冒充本快照实机覆盖。"
+    ]
+  },
+  "userOps": [],
+  "steps": {
+    "step-01-preflight-clean": {
+      "order": 1,
+      "title": "干净会话专项前置：记录 M=ptc/A=1/现场 C；F 判据、两项 source 零计数、C=0/C=1 各自新会话与不跨 C/不拿旧会话证 F",
+      "actor": "main",
+      "actions": {
+        "a1-preflight-snapshot": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "按 refs/preflight.md 只读记录当前 profile 权威行/定义快照：A=anchoredBootstrap=1、M=toolPresentationMode=ptc、bootstrapOn=开启、当前现场 C=creativeMode、gateWords 6 个现场词、exploreBudget/模型/effort/模型来源设置、savePlanDir 与宿主版本/契约版本；确认当前处于 ptc 轮内并可分别为 C=0/C=1 新开顶层干净会话。记录本文件 config 的 runcodeCatchGate 值仅作现场快照，不带入 F/L 判据或机械三段口径。",
+          "caseRefs": ["A39", "A44", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "配置快照：M=ptc、A=1、bootstrapOn 开启、现场 C 可区分、6 个 gateWords 现场值；不得只按出厂示例词或历史归档裁决。",
+            "各 profile 的 mode/runcodeCatchGate/creativeMode 独立，读错 profile 会产生相反前提；只针对当前会话所属 profile 与显式选择的新会话。",
+            "本动作只读前置，不产生 A39/A44/A63 通过；后续 C=0/C=1 各自新会话第一帧开始取证。"
+          ],
+          "notes": [
+            "A44 的 C7/catalog 等旧口径只在 C=0/C=1 各支实取；旧 §3.2.10 自动层 mock 不替代本专项实机格。"
+          ]
+        },
+        "a2-clean-rules": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "static",
+          "summary": "登记并执行本专项的不可变规则：①F 只存在于该会话首个 durable tool/call 之前（干净会话=新开会话且该会话 tool/call 计数为0；同会话首帧=第一个 durable tool/call 之前的帧，二者同一判据）；②C=0 与 C=1 各开一条干净 A=1/M=ptc 顶层会话观察 F，每条会话首个顶层 run_code 之后在同一会话观察 L 与第二调用；③F 段 ptc 为 persona 与手写 tool:read 两项（不含 tools:ptc-only 段及原文），L 段回宿主 SDK 原文并保留宿主 tools:ptc-only 段；④F 要求 agent-instructions 与 skill-catalog 两类 source 整条过滤计数均为 0，A=1/L 由宿主自然恢复；⑤新 user/message、send_message 续轮、委派补充指令不重置 F→L，进入 L 后不再回 F；⑥旧会话只作 L 证据，绝不拿旧会话或另一 C 的会话证明 F。",
+          "caseRefs": ["A39", "A44", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "规则指针：pe-test/runbook/refs/presentation-rules.md §1.5(e)(j)(k)、pe-test/runbook/refs/output-layers.md §3.2.10、pe-test/runbook/refs/evidence.md、pe-test/runbook/refs/exec-protocol.md §7.5、pe-test/runbook/refs/context-gate.md 与 cases A39/A44/A63；F/L 归属按事件流与首个 durable tool/call，不按新消息/相邻 header/旧报告。",
+            "A39/A63：F 阶段锚定 main/planner 插件工具隐藏；F 段 system/message 为 persona＋手写 tool:read；首个顶层 run_code 提交并广播 step/end 后，首个 L 请求即恢复 save_plan/edit_plan_draft 下发且同进同出，同一请求不回溯补发；A=1/L 由宿主自然恢复，只比较新增发布，不以清历史达标。",
+            "A44：C=0/C=1 的模型可见投影、唯一只读 Cordis 工具 cordis_inspect 与合成 skill catalog 逐格记录；C=0 隐藏精确一名 dsh-doc 合成投影并保普通项；C=1 按宿主实际存在项保留，不以固定 catalog=3 或固定物理目录数代替；L projected catalog 按 [name,description] 去重。",
+            "边界：只是模型可见投影与消息写入观察，不是运行时安全隔离；不改变 registry binding、toolFilter.deny、tools.restrict、tools/pre-execute、A/F/L 边界或发布 ID/seq 顺序。"
+          ],
+          "notes": [
+            "这是静态规则声明，不产生新实机数据、不新增 A/U 编号；实际 F 证据只在 C=0 与 C=1 两支的新会话首帧分别登记。"
+          ]
+        }
+      },
+      "notes": [
+        "本专项的 caseRefs 只用 A39/A44/A63；A37/A38 的探针/工具面取证归 2A 相应序列，不在本 clean 会话重取（见 coverage.notRun）。"
+      ]
+    },
+    "step-02-c0-clean": {
+      "order": 2,
+      "title": "C=0 支（creativeMode=false）：另开一条干净 A=1/M=ptc 顶层会话 → F 首帧（HP 对应格）→ 首个顶层 run_code → 首个 L → 同会话第二调用 → 第二 L",
+      "actor": "main",
+      "when": "C=0 支：现场 creativeMode=false；必须是一条全新顶层 A=1/M=ptc 会话，首durable tool/call 计数为0；不得复用既有/旧会话或 C=1 的会话",
+      "actions": {
+        "a1-open-c0-session": {
+          "order": 1,
+          "actor": "host",
+          "invoke": "none",
+          "summary": "用户把现场 creativeMode 置为 C=0/false（插件侧热读，权威行更新即生效；若已在 C=0 则只需核对现场值），并在 GUI/宿主新开一条全新的顶层会话；记录新 SESSION_ID 与会话目录。该会话必须同时满足：顶层（非 subagent child）、A=anchoredBootstrap=1、M=toolPresentationMode=ptc、bootstrapOn 开启、开始时该会话 durable tool/call 计数为 0。不得复用任何已存在会话、不得新 user/message 续轮既有会话、不得借用 C=0 已做过的首帧来重证后续调用。",
+          "evidenceHint": [
+            "新会话日志头/元数据：新 session_id、origin/顶层身份、A=1、M=ptc、creativeMode=false、bootstrapOn 开启；首个 durable tool/call 之前 tool/call 计数为 0。",
+            "确认未重启也不必重启：creativeMode 热读；F 观测要求新会话而非开关生效要求；不得复用旧会话或另一 C 的会话。",
+            "记录用户新开会话为新观测前提，但不是 U1-U9 的新增状态操作行；本动作是用户/宿主动作，不是 AI 工具调用。"
+          ],
+          "notes": [
+            "HP0/HP1 的名沿用旧 §1.5(e)/§3.2.10，本文不自行重定义或把名称映射成未经旧文确认的 C 值；本支逐格登记 C=0 的 F 观察，不合并另一 C 格。"
+          ]
+        },
+        "a2-c0-f-observe": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在 C=0 新会话的首个 durable tool/call 之前，读取首帧的 system/message（source.kind=system-prompt）：F 段必须恰为两项——bootstrap persona 与手写 tool:read，不含 tools:ptc-only 段及原文；对照现场 bootstrapPersona 与 bootstrapReadHint（手写 tool:read 含 tools.read/file_path，不含官方骨架），不把完整 L 段当 F 证据。同时记录 F 阶段最终 request.messages/durable user/message 中 agent-instructions/skill-catalog 两类 source 整条过滤计数均为 0；核对 C=0 的模型可见投影：唯一只读 Cordis 工具 cordis_inspect 由 agent 作用域 tools.restrict({deny}) 裁剪、arm 前校验其名在 names(agent).restrictable，取不到则本次不 arm 并留下诊断；隐藏精确一名合成投影 dsh-doc并保普通项；不把展示隐藏误当 runtime 安全隔离。",
+          "caseRefs": ["A39", "A44", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "证据取 C=0 干净会话首个 durable tool/call 之前的首帧 system/message 及最终 request/durable trace；F/L 归属按事件流：消息属于其后第一个 request/header，adjacentHeaderLine/phase 只辅助。",
+            "A39：PTC F 文本恰为 persona＋手写 tool:read 两项，无 tools:ptc-only 段及原文；手写 hint 逐字取现场 bootstrapReadHint（须含 tools.read/file_path，不含官方骨架）。两类 source 计数均须为 0（整条过滤），未知/合法历史不删；A=1/L 后续由宿主自然恢复。",
+            "A44 C=0：核对 C7/catalog=0 与隐藏精确一名 dsh-doc 合成投影、保 agent-experience 等普通项；工具面以 agent 作用域 restrict({deny}) 生效结果为准，装配投影副本不作判据；arm 前 restrictable 校验失败则不 arm 并留诊断，不伪称已裁剪。",
+            "A44 载体：创造 skill 唯一载体为 dsh-doc（物理目录与合成投影按宿主实际载体区分），非同一包多个物理目录；只观察模型可见面，不声明运行时安全隔离或改变 registry binding/toolFilter/restrict/pre-execute。",
+            "记录本支 C=0 对应的 HP 名义格；HP0/HP1 不自行映射/不归并，证据不足的格记 NOT-RUN/INCOMPLETE，不拿旧会话或 C=1 结果补格。"
+          ],
+          "notes": [
+            "F 观察是只读取证，不产生拒绝文案；不得为复用而向此会话先发其它工具调用，否则越过首个 durable tool/call 就失去 F。"
+          ]
+        },
+        "a3-c0-first-toplevel-run-code": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "run-code-member",
+          "tool": "read",
+          "carrier": "run_code",
+          "summary": "在 C=0 同一条干净会话内发出首个顶层 run_code：单成员 tools.read（package.json 或等价只读对象）并逐调用点独立 try/catch；这是该会话第一个 durable tool/call，也是 F→L 边界。提交后经 post-commit step/end 预刷新，下一请求进入首个 L；不另发 user/message、不切会话、不改 C 或 mode。使用独立 try/catch 只是避免其它机械口径干扰，不依赖现场 catchGate 值放行。",
+          "caseRefs": ["A39", "A44", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "PTC 首调用是顶层 run_code，工具成员是 tools.read；不是 native 直呼 read。记录首个 durable tool/call 的事件/工具调用序号、顶层 run_code 与 tools.read 成员调用、try/catch 原文。",
+            "提交并广播 step/end 后才登记进入 L；同一请求不回溯补发，不要求第二次预热；插件工具保存/草稿工具应在首个 L 恢复下发（A63 与 a4 同见）。",
+            "这是同一 C=0 会话的观测边界；不得用 C=1 或旧会话代替；调用完成后该会话不再具有 F。"
+          ],
+          "notes": [
+            "本动作故意做成单成员且有逐点独立 try/catch，使 F→L 取证不被未容错的 A21 批干扰；不把 A21 当本专项的通过项。"
+          ]
+        },
+        "a4-c0-first-l-observe": {
+          "order": 4,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在 C=0 同一条会话的首个顶层 run_code 提交后，读取紧随其后的首个 L 请求的 system/message（source.kind=system-prompt）全文：L 段回宿主 SDK 原文并保留宿主 tools:ptc-only 段（与 F 的手写短段分列）；核对锚定插件工具保存/草稿等在首个 L 请求即均恢复下发、同进同出（A63），A=1/L 由宿主自然恢复、合法历史保留只比新增发布；记录 L projected catalog 去重与 C=0 的显示面（cordis_inspect 由 restrict({deny}) 隐藏、普通项保留）。",
+          "caseRefs": ["A39", "A44", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "L 证据取首个 run_code 提交后的首个 L request/header 与其 system/message 原文；F 段的手写 tool:read 不能冒充 L 宿主 SDK 原文，L 段须保留宿主 tools:ptc-only 段。",
+            "A63：锚定 F 均不应下发 save_plan/edit_plan_draft，首个 L 请求两者均恢复下发、不得一有一无；不因后续请求补齐才判过，不回溯补发。",
+            "A44：L 由宿主自然恢复 baseline/catalog，保留真实发布与合法历史，只比较新增发布并按 [name,description] 去重；不要求清历史，不把 F 的 source=0 强加给 L。",
+            "C=0：cordis_inspect 的可见性以 agent 作用域 tools.restrict({deny}) 生效结果为准；arm 前 restrictable 取不到则不 arm 留诊断；展示裁剪不等同 runtime binding 安全隔离。记录 L 的 catalog 去重/普通项保留。"
+          ],
+          "notes": [
+            "本动作只读取证，不产生新 durable tool/call；若记录到 L 后无法重新观察 F，这是设计预期，不得回头伪造 F。"
+          ]
+        },
+        "a5-c0-second-call": {
+          "order": 5,
+          "actor": "main",
+          "invoke": "run-code-member",
+          "tool": "read",
+          "carrier": "run_code",
+          "summary": "在 C=0 同一条已 L 会话内保持模型、工具面、系统提示、有效输入不变，发第二个顶层 run_code（同样为单成员 tools.read，与首个调用使用同一有效输入/渲染输入语义，逐调用点独立 try/catch），作为 F→首个 durable tool/call→L→第二调用 的第二次调用。不新开会话、不切 C、不插入新 user/message 或委派补充指令、不改变有效输入；随后在同一会话观察第二 L。",
+          "caseRefs": ["A39", "A44"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44",
+          "evidenceHint": [
+            "同一 session_id、同一 C=0、同一 M=ptc、同一 Agent/plugin apply；第二个顶层 run_code 使用保持不变的输入，记录调用序号与代码。",
+            "此调用是复用取证门槛之一（调用计数须完整）；不以新开会话、新 user/message、send_message 续轮或改 C 的方式触发第二 L。",
+            "第二调用不是 F 重置；进入 L 后永不回 F；若现场无法保持有效输入/会话，记 NOT-RUN/INCOMPLETE，不拿 C=1 或旧会话补齐。"
+          ],
+          "notes": [
+            "首次与第二次调用都以单成员 read 进入 run_code，避免写盘/业务副作用；只作为 F/L 渲染与工具面观测载体。"
+          ]
+        },
+        "a6-c0-second-l-observe": {
+          "order": 6,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在 C=0 第二调用完成后，于同一会话读取第二次 L 的 system/message（source.kind=system-prompt）全文与受控 renderer 计数，与首个 L 全文逐字对拍：按旧 §7.5/P2-2，受控 renderer 的完整 L 首次应为 1、第二次仍为 1，两次文本逐字相等；调用计数是通过/失败门槛，耗时只报告、不得设置毫秒阈值。记录 C=0 的 HP 对应格、两次 system/message 最新全文、L projected catalog 去重/普通项与 A39/A44 结论；不把 F 手写段或未完成 L 当复用通过。",
+          "caseRefs": ["A39", "A44"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44",
+          "evidenceHint": [
+            "旧 §7.5 F→L→L：首轮 F 只核对 tool:read 手写文案；进入 L 后保持有效输入连续两次，记录最新 system/message 全文逐字对拍；硬判据为完整 L renderer 首次 1、第二次仍 1 且全文逐字相等。",
+            "调用计数是门槛，耗时仅报告，不得设毫秒阈值；记录两次完整 L 的原始证据/最新全文、消息归属与去重结果。",
+            "C=0 工具面以 restrict({deny}) 生效结果为准；L projected catalog 保留/去重到普通项，不把展示隐藏或 catalog 固定数字当 runtime 安全隔离。",
+            "本支只登记 C=0 的 HP 对应格；HP0/HP1 名义沿用旧文、不自行映射；证据缺失逐格 NOT-RUN/INCOMPLETE，不靠另一 C 补格。"
+          ],
+          "notes": [
+            "旧 §7.5 的 agent-only 缓存只在同一 plugin apply 的同一 agent 对象内命中，不按 sessionId 跨 agent 共享；本支保持同会话同 Agent；不修改产品/缓存实现。"
+          ]
+        }
+      },
+      "notes": [
+        "C=0 支是一条全新 A=1/M=ptc 顶层会话的完整 F→首个顶层 run_code→L→第二调用→第二 L 取证；HP 名义与旧 §1.5(e)/§3.2.10 保持一致，不重定义。",
+        "若 C=0 首帧或工具面证据不完整，记 NOT-RUN/INCOMPLETE；不能拿已 L 的 2A/2B 会话或 C=1 的会话证明 F。"
+      ]
+    },
+    "step-03-c1-clean": {
+      "order": 3,
+      "title": "C=1 支（creativeMode=true）：另开一条干净 A=1/M=ptc 顶层会话 → F 首帧（HP 对应格）→ 首个顶层 run_code → 首个 L → 同会话第二调用 → 第二 L；释放 C=0 的 restrict，不跨 C 复用",
+      "actor": "main",
+      "when": "C=1 支：现场 creativeMode=true；必须另开一条全新的顶层 A=1/M=ptc 会话，首durable tool/call 计数为0；不得复用 C=0 的 F 会话、旧会话或 2A/2B 会话",
+      "actions": {
+        "a1-open-c1-session": {
+          "order": 1,
+          "actor": "host",
+          "invoke": "none",
+          "summary": "用户把现场 creativeMode 置为 C=1/true（插件侧热读，权威行更新即生效；若已在 C=1 只核对），并另行新开一条全新的顶层 A=1/M=ptc 会话（与 C=0 分支的会话、2A/2B 机械会话、任何旧会话都不同）。记录新 SESSION_ID/会话目录，确认顶层、A=1、M=ptc、bootstrapOn 开启、开始时该会话 durable tool/call 计数为 0。不得把 C=0 的 F 会话改成 C=1 后继续用；F 只在该 C=1 新会话首帧取得。",
+          "evidenceHint": [
+            "新会话日志头/元数据：不同于 C=0 的新 session_id、顶层身份、A=1、M=ptc、creativeMode=true、bootstrapOn 开启、tool/call 计数为 0。",
+            "creativeMode 热读、不需重启；新开会话只为 F 首帧观测；旧会话只可 L，不证明 F；不得跨 C 复用。",
+            "本动作是用户/宿主动作，不是 AI 工具调用；新会话是观测前提，不发明 U 行或状态推进。"
+          ],
+          "notes": [
+            "旧 §1.5(e) 要求 PTC 专项为 C=0、C=1 各开一条干净 A=1/M=ptc 顶层会话观察 HP0/HP1 的 F；本文不自行给 HP0/HP1 指派未经旧文定义的映射，按 C 值逐格登记。"
+          ]
+        },
+        "a2-c1-f-observe": {
+          "order": 2,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在 C=1 新会话的首个 durable tool/call 之前读取首帧 system/message（source.kind=system-prompt）：PTC F 段仍应恰为 persona 与手写 tool:read 两项（不含 tools:ptc-only 段及原文），手写 hint 逐字取现场 bootstrapReadHint；F 阶段两类 source agent-instructions/skill-catalog 整条过滤计数均须为 0。C=1 释放 C=0 的 tools.restrict({deny}) 裁剪：非 F-gated 面按宿主实际存在项保留 cordis_inspect/投影；按实际 [name,description] 与普通项记录，不以 catalog=3 或固定物理目录数代替，不把 F 的 source=0 强加给后续 L/非 gated 面。",
+          "caseRefs": ["A39", "A44", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "证据取 C=1 新会话首个 durable tool/call 之前的首帧 system/message 与 request/durable trace；F/L 归属按事件流，不按新 user/message 或相邻 header。",
+            "A39：F 段恰为 persona＋手写 tool:read，无 tools:ptc-only 段/原文；两类 source 计数均 0（整条过滤）；A=1/L 留待宿主自然恢复，不删合法历史。",
+            "A44 C=1：释放 C=0 的 agent 作用域 restrict({deny}) 后，非 F-gated 面按宿主实际存在项保留（含 cordis_inspect 与合成 dsh-doc 投影的实际存在性）；不以 catalog=3 或固定物理目录数判定，保留普通项，投影副本不能替代真实 registry/tool 面。",
+            "F-gated 的 A=1/F 仍按旧 §1.5(j) 检查；C=1 不是跳过 F 锚定隐藏的理由；只观察模型可见投影，不声明运行时安全隔离。",
+            "记录 C=1 的 HP 名义对应格；HP0/HP1 不归并、不自行映射，证据不足格 NOT-RUN，不拿 C=0 或旧会话补格。"
+          ],
+          "notes": [
+            "本支是独立 C=1 干净会话；a1 已确认新 session_id。禁止把 C=0 F 结论搬到本格，也不把 C=1 释放 restrict 误解为改变 F/L 工具隐藏判据。"
+          ]
+        },
+        "a3-c1-first-toplevel-run-code": {
+          "order": 3,
+          "actor": "main",
+          "invoke": "run-code-member",
+          "tool": "read",
+          "carrier": "run_code",
+          "summary": "在 C=1 同一条干净会话内发出首个顶层 run_code：单成员 tools.read（只读对象与 C=0 保持相同取证语义）并逐调用点独立 try/catch；这是该 C=1 会话第一个 durable tool/call，提交后经 post-commit step/end 进入首个 L。不新开会话/不借用 C=0 会话，不在此前插入 user/message 或额外工具调用；该调用同时是 F→L 边界，完成后不再具有 F。",
+          "caseRefs": ["A39", "A44", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "记录 C=1 新 session_id 内的首个 durable tool/call 序号、顶层 run_code、tools.read 成员及独立 try/catch 原文；不得写成 native 直呼 read。",
+            "首个顶层 run_code 提交并广播 step/end 后进入 L；首个 L 请求应恢复 save_plan/edit_plan_draft 两者下发且同进同出（A63），同请求不回溯补发。",
+            "C=1 与 C=0 的 F 证据分别来自各自新会话首帧；本调用后的 L 只属 C=1 会话，不能拿来重证 C=0。"
+          ],
+          "notes": [
+            "首个 run_code 用单成员 read 且独立 try/catch，避免业务探针/未容错批干扰本专项；本动作不是 A21 放行面测试。"
+          ]
+        },
+        "a4-c1-first-l-observe": {
+          "order": 4,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在 C=1 同一条会话的首个顶层 run_code 提交后，读取首个 L 请求的 system/message（source.kind=system-prompt）全文：L 段回宿主 SDK 原文并保留宿主 tools:ptc-only 段；核对保存/草稿工具在首个 L 即均恢复下发且同进同出；A=1/L 由宿主自然恢复、合法历史保留，只比较新增发布；C=1 非 F-gated 面的模型可见投影按宿主实际存在项保留并做 [name,description] 去重，核对普通项与真实工具面，不以固定 catalog 数判，不把展示投影当 runtime 安全隔离。",
+          "caseRefs": ["A39", "A44", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "L 证据取首个 L request/header 与其 system/message 原文；L 宿主文本保留 tools:ptc-only 段，区别于 F 的手写 tool:read；两个 source 在 L 的自然恢复只按新增发布与实际变化记录。",
+            "A63：首个 L 请求即应两项工具均恢复、同进同出；不因后续请求才补齐而判过，不在同一请求内回溯。",
+            "A44 C=1：C=0 的 restrict({deny}) 已释放，非 F-gated 面按宿主实际存在项保留 cordis_inspect 与合成 dsh-doc；普通项不隐藏；L projected catalog 按 [name,description] 去重保留真实变化，不以 catalog=3 或固定物理目录数代替。",
+            "只观察模型可见投影/消息写入；不把释放展示隐藏解释为改变 registry binding、toolFilter.deny、tools.restrict、tools/pre-execute、A/F/L 边界或发布 ID/seq 顺序。"
+          ],
+          "notes": [
+            "若 C=1 会话首个 L 工具面或投影不完整，按 A39/A44/A63 记不通过或 NOT-RUN/INCOMPLETE；不得以 C=0 的结果替代。"
+          ]
+        },
+        "a5-c1-second-call": {
+          "order": 5,
+          "actor": "main",
+          "invoke": "run-code-member",
+          "tool": "read",
+          "carrier": "run_code",
+          "summary": "在 C=1 同一条已 L 会话内保持模型、工具面、系统提示、有效输入与 C=1 不变，发第二个顶层 run_code（与首个调用使用相同有效输入语义的单成员 tools.read，逐调用点独立 try/catch）；不新开/跨 C 会话、不插入 user/message 或补充委派指令、不改 mode/C。此即 C=1 支 F→首个 durable tool/call→L→第二调用 的第二次调用；之后只在该同会话观察第二 L。",
+          "caseRefs": ["A39", "A44"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44",
+          "evidenceHint": [
+            "记录 C=1 新 session_id、同一 Agent/plugin apply、同一有效输入与第二个顶层 run_code 的调用序号/代码；不能拿 C=0 的第二调用充当本支。",
+            "调用保持有效输入不变；不得以新 user/message、send_message 续轮、新会话或切 C 触发 L；L 后不再回 F。",
+            "若无法保持同会话/同有效输入或第二调用未发生，记 NOT-RUN/INCOMPLETE，不据不完整 L 判复用成功。"
+          ],
+          "notes": [
+            "第二个 run_code 仍只读、无业务探针落盘；它是旧 §7.5 F→L→L 复用门槛的 C=1 分支配对观测，不改变产品缓存/实现。"
+          ]
+        },
+        "a6-c1-second-l-observe": {
+          "order": 6,
+          "actor": "main",
+          "invoke": "observation",
+          "summary": "在 C=1 第二调用后于同一会话取第二次 L 的 system/message（source.kind=system-prompt）全文及受控 renderer 计数，与首个 L 全文逐字对拍：完整 L 首次计数为 1、第二次仍为 1，全文逐字相等；调用计数是通过/失败门槛，耗时只报告、不设毫秒阈值。记录 C=1 的 HP 名义对应格、两次 L 原文/最新全文、C=1 投影去重与普通项保留、A39/A44/A63 结论；证据不足记 NOT-RUN/INCOMPLETE，不拿 C=0 补格。",
+          "caseRefs": ["A39", "A44"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44",
+          "evidenceHint": [
+            "旧 §7.5/P2-2：F 只核对手写 tool:read；进入 L 后保持有效输入两次，记录完整 L 最新全文并逐字对拍；硬判据为完整 L 首次 1、第二次仍 1，且两次文本逐字相等。",
+            "调用计数是门槛，耗时仅报告、无毫秒阈值；记录完整 L 原始证据、消息归属、同会话同 Agent 对象、去重前后。",
+            "C=1 非 F-gated 面按宿主实际存在项保留与去重；释放 restrict({deny}) 不作 runtime 安全隔离结论；F-gated 边界、发布 ID/seq 顺序不变。",
+            "本支只登记 C=1 的 HP 对应格；HP0/HP1 名义沿用旧文、不自行映射/不合并；未取格 NOT-RUN，HN native 只在独立支登记。"
+          ],
+          "notes": [
+            "旧 §7.5 的 agent-only 缓存不按 sessionId 跨 agent 共享；本支只保持隔离会话，不实施/修改缓存代码。"
+          ]
+        }
+      },
+      "notes": [
+        "C=1 支是另一条全新 A=1/M=ptc 顶层会话的完整 F→首个顶层 run_code→L→第二调用→第二 L；绝不复用 C=0 F 会话，也不把 C=1 结论填回 C=0。",
+        "C=1 释放 C=0 的工具面裁剪通路（restrict({deny})），但仍保留 F-gated 锚定隐藏、投影按宿主实际项与去重口径；展示观察≠运行时安全隔离。"
+      ]
+    },
+    "step-04-hn-native-independent-record": {
+      "order": 4,
+      "title": "HN（native）独立回归记录支：独立 native 配置/独立会话/独立报告登记；本 ptc-clean 快照不执行 native 取证、不与 PTC 干净会话混记",
+      "actor": "main",
+      "when": "独立 HN native 回归记录支：只在 native 配置快照与独立 native 回归会话/报告中执行并登记；本文件 config 只有 ptc，此支仅保留记录槽位与口径，不在本 ptc 快照内运行 native 取证",
+      "actions": {
+        "a1-hn-native-record-slot": {
+          "order": 1,
+          "actor": "main",
+          "invoke": "static",
+          "caseRefs": ["A39", "A44", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A44；pe-test/runbook/cases/cases.jsonl#A63",
+          "expectedSurface": "not-applicable",
+          "summary": "HN（native）独立记录槽：HN 回归须在单独 native 配置（toolPresentationMode=native）与独立 native 会话/报告中按 native 观察面（request/header.tools）及对应 A39/A44/A63 的 native 分支执行与登记；不得把 HN 与 PTC C=0/C=1 干净会话混合、互证或共用 F 首帧。旧 §3.2.10 的 HP、HN/HB 等逐格 mock 只证明自动层，不冒充实机格；本 ptc-clean 配置下不执行 native 工具调用，不把 HN 当本快照 coverage 实机通过。",
+          "evidenceHint": [
+            "旧 §1.5(e)(j)(k) 与 §7.5：HN（native）回归独立记录；native 观察面为 request/header.tools，PTC 为 system/message 与 run_code 聚合面，两种观察面不同时取得。",
+            "HN 记录必须另带独立 native 配置快照与会话/报告标识；A39/A63 的 native F/L 与 PTC F/L 分开登记，不拿 PTC F 补齐 HN，也不拿 HN 结果补 PTC。",
+            "旧 §3.2.10：step-04 80 格 mock（含 C7/catalog/HP/HN/HB 逐格断言）只能记自动层通过，不能冒充实机格；未取格逐格 NOT-RUN 并写原因。",
+            "本文件 config 不能同时声明 ptc 与 native；故本动作 invoke=static、expectedSurface=not-applicable，仅登记 HN 独立记录口径/槽位，不产生 native 实机覆盖、不改变 PTC C=0/C=1 两支。"
+          ],
+          "notes": [
+            "HN native 独立回归的真实执行需要单独 native 配置快照/独立报告条目；本文件只列槽位，不把该静态记录计为 JSON 中已执行的 native 测试。",
+            "旧文未给出 HP0/HP1/HN/HB 的进一步名称映射/字段定义；本文沿用旧文名义与分列要求，不自行扩展或重定义；未覆盖格按 §3.2.10 记 NOT-RUN。"
+          ]
+        }
+      },
+      "notes": [
+        "HN 是独立记录支，不属于本 ptc-clean 的 C=0/C=1 实机格；本支为 not-applicable 记录槽位，不代表当前快照已执行 native 回归。"
+      ]
+    }
+  },
+  "sequenceRefs": [],
+  "coverage": {
+    "caseIds": ["A39", "A44", "A63"],
+    "uRowIds": [],
+    "notRun": [
+      {"id": "HN native 独立实机记录", "reason": "HN（native）回归按旧 §1.5(e) 独立登记，须在独立 native 配置/会话/报告执行；本 ptc-clean 快照只保留记录槽位，不执行、不把 HN 计入 PTC C=0/C=1 实机覆盖，也不让 HN 与 PTC 互证。"},
+      {"id": "HN/HB（mock 逐格）", "reason": "旧 §3.2.10：step-04 80 格 mock 只记自动层通过，不得冒充实机格；HN/HB 的自动层逐格断言未被本专项转化为实机格，未覆盖格按 NOT-RUN 记原因。"},
+      {"id": "HP0/HP1 未取格/名义映射", "reason": "HP0/HP1 名义沿用旧 §1.5(e)/§3.2.10，不自行重定义或映射 C 值；只逐 C 分支登记实际取得的 F 观察格，未取格或证据不足的格记 NOT-RUN/INCOMPLETE，不拿另一 C 或旧会话补格。"},
+      {"id": "A38", "reason": "PTC 工具面弱证据与三角色工具面观察归 2A 的 probe/reviewer/executor 序列及 A38 弱证据面；本 clean 专项聚焦 A39/A44/A63 的 F/L 与投影，不重取 A38。"},
+      {"id": "A37", "reason": "save_probe 格式/上限/路径及 1000-1001 边界归 2A probe 序列；本 clean 会话首个顶层 run_code 只作 F→L→第二调用只读载体，不执行业务探针，记 NOT-RUN。"},
+      {"id": "PTC 2A 的 PTC-only 与探针组", "reason": "A18/A19/A20/A21/A23/A24-A26/A28/A29/A31/A33/A34-A36/A57-A61 等归 2A 拦截面/预算/草稿探针序列；clean 专项不执行、不把它们算作清洁会话通过。"}
+    ],
+    "notes": [
+      "clean专项实机格只取 PTC ptc 轮内 C=0/C=1 各一条全新顶层 A=1/M=ptc 干净会话的 A39/A44/A63；不占 U 行，不改变 C=0/C=1 干净会话前提或机械三段 catchGate（第一轮 true、2A true、2B false）。",
+      "config 省略 creativeMode：schema 的 creativeMode 是单个 boolean，不能同时表达 C=0 与 C=1；两支由 step-02/step-03 的 when、动作与证据分列。config.runcodeCatchGate=false 只是 schema 必填的专项执行窗口现场快照，不是 clean 的观察前提/判据；若现场在别的时间窗执行，仅按权威行照录实际值，不据此改写机械三段或 clean 的 F/L 规则。",
+      "F 证据只存在于每会话首个 durable tool/call 之前；新 user/message、send_message 续轮、委派补充指令均不重置 F→L；旧会话/2A/2B 会话只能 L，不能证明 F。每条 C 会话首个顶层 run_code 后同会话观察 L 与第二调用，不跨 C 复用。",
+      "A39：F 段 ptc 恰为 persona＋手写 tool:read，不含 tools:ptc-only 段及原文；L 段回宿主 SDK 原文。F 两类 source agent-instructions/skill-catalog 整条过滤计数为 0；A=1/L 由宿主自然恢复，只比较新增发布，不以清历史达标。A63：F 两工具均隐藏、首个 L 均恢复同进同出。",
+      "A44/C=0：cordis_inspect 由 agent 作用域 tools.restrict({deny}) 承担裁剪，arm 前校验 restrictable、取不到则不 arm 留诊断；隐藏精确一名 dsh-doc 合成投影并保普通项；C=1 释放 restrict，非 F-gated 面按宿主实际存在项保留；不以 catalog=3 或固定目录数代替；展示隐藏不是运行时安全隔离。",
+      "HN native 回归、HN/HB 与旧 §3.2.10 mock 逐格独立口径保留；HN 只在独立记录支登记，绝不与 PTC C=0/C=1 干净会话混记。实际未执行/未取格不得记通过。",
+      "C=14 的 mode 证据属 2A 四角色序列；本 clean 的 A39/A44/A63 不冒用 C14 替代 F/L 证据；evidenceHint 仅指向 refs 与 cases，不内联期望原文。"
+    ]
+  },
+  "wrapUp": {
+    "summary": "PTC 干净会话专项：C=0 与 C=1 各自另开一条干净 A=1/M=ptc 顶层会话，各自完成首个 durable tool/call 之前的 F 观察（persona＋手写 tool:read，两类 source 为0，C=0 restrict 裁剪/C=1 释放）→首个顶层 run_code→同会话首个 L→第二调用→第二 L；两条会话不跨 C 复用，F/L 原文、工具面投影、catalog 去重与 renderer 完整 L 1/1、文本逐字相等由各支独立登记，HP0/HP1 沿用旧名义不自行重映射。HN native 独立记录支只保留槽位，未在本 ptc 快照执行、不与 PTC 混记。",
+    "cleanup": [
+      "本专项所有 AI 工具调用只读、首个及第二顶层 run_code 仅单成员 tools.read；预期零新写入、无业务探针落盘、无临时文件残留，不需要清理已转正工件或草稿。",
+      "若现场意外出现本专项造成的探针残留，先只读核对归属与路径，再仅由有写权限的授权窗口按 refs/cleanup.md 处理；不得删除会话日志、产品/旧文档/其它组文件，不得借 route=none 让 main 直接写文件，不得让只读子代理清理。",
+      "HN native 独立记录由独立 native 配置/回归报告管理，其清理/收尾不与本 PTC 两支共用；本专项不运行产品写盘或部署。"
+    ],
+    "postChecks": [
+      "核对新会话：C=0 与 C=1 各一条，session_id 互不相同且不同于 2A/2B 及旧会话；均为顶层、A=anchoredBootstrap=1、M=ptc、bootstrapOn 开启；取证起点各自的 durable tool/call 计数为0。",
+      "核对 F：只在各会话首个 durable tool/call 之前；F 段恰为现场 persona＋手写 tool:read 两项，不含 tools:ptc-only 段及原文；agent-instructions 与 skill-catalog 两类 source 整条过滤计数均0；不拿旧会话、2A/2B 会话或另一 C 的任何 L/F 数据补格。",
+      "核对每条同会话路径：首个顶层 run_code 提交并经 post-commit step/end 进入首个 L，随后保持有效输入第二次顶层调用；两次完整 L 的受控 renderer 计数首次1、第二次仍1，最新 system/message 全文逐字相等；调用计数为门槛、耗时只报告不设毫秒阈值；L 保留宿主原文与 tools:ptc-only 段，合法历史只比新增发布。",
+      "核对 C=0/C=1 投影与 Cordis：C=0 展示面 C7/catalog=0、精确隐藏一名 dsh-doc 合成投影、普通项保留；cordis_inspect 裁剪走 agent 作用域 tools.restrict({deny})，arm 前 restrictable 校验成功/取不到不 arm 留诊断；C=1 释放该 restrict、非 F-gated 面按宿主实际存在项保留；不把展示隐藏当运行时安全隔离，不以固定 catalog 数/物理目录数代替判定。",
+      "核对 A63：锚定 F 的 save_plan/edit_plan_draft 均隐藏，首个 L 均恢复且同进同出，同一请求不回溯补发；核对 A39/A44/A63 的目录/日志证据与 cases 指针，缺失即 NOT-RUN/INCOMPLETE，不以 mock/旧报告/相邻格替代。",
+      "核对 HN native 独立记录支：有独立 native 配置/会话/报告标识且未与 PTC C=0/C=1 混合；旧 §3.2.10 的 HP、HN/HB 等 mock 断言只记自动层通过，未进入实机格的格子逐格 NOT-RUN 并写原因；不把 HN 当本快照已执行覆盖。"
+    ],
+    "reporting": [
+      "PTC 干净会话专项在报告中独立成段：C=0、C=1 的会话ID、F/L证据、HP 名义对应格、A39/A44/A63 逐格结论与未取格分列；HN native 独立记录另栏，不与 PTC C=0/C=1 混记或互证。",
+      "手工实机报告落点沿用 pe-test/reports/实机闸门测试报告-<yyyyMMddHHmmss>.md（可另追加专项段/独立附件，按第八部分登记）；报告目录 .gitignore 忽略，不入库。",
+      "报告只列未通过项与未执行项明细；本专项只读取证不产生机械闸门状态推进，不替代第一轮/2A/2B 的逐字判定；未实测/未取格必须逐格 NOT-RUN/HUMAN/静动态替代原因。"
+    ],
+    "evidenceRefs": [
+      "pe-test/runbook/refs/presentation-rules.md",
+      "pe-test/runbook/refs/output-layers.md",
+      "pe-test/runbook/refs/evidence.md",
+      "pe-test/runbook/refs/exec-protocol.md",
+      "pe-test/runbook/refs/context-gate.md",
+      "pe-test/runbook/refs/cleanup.md",
+      "pe-test/runbook/cases/cases.jsonl"
+    ],
+    "notes": [
+      "C=0 与 C=1 两支各新开一条 A=1/M=ptc 顶层干净会话；F→首个顶层 run_code→L→第二调用各在同会话完成；不跨 C 复用、不使用旧会话证 F；F/L 两面严格分开。",
+      "F 段为 persona＋手写 tool:read（不含 tools:ptc-only 段及原文）；L 段回宿主 SDK 原文并保留宿主 tools:ptc-only；F 两类 source 计数=0，A=1/L 由宿主自然恢复；这些原口径未被改写。",
+      "C=0 裁剪通路为 agent 作用域 tools.restrict({deny})（arm 前 restrictable 校验，取不到不 arm 留诊断）；C=1 释放；不把展示隐藏当 runtime 安全隔离。",
+      "旧 §7.5 F→L→L 硬判据：完整 L renderer 首次1、第二次仍1，全文逐字相等；调用计数为通过/失败门槛，耗时只报告无毫秒阈值；缓存仅 agent-only，不按 sessionId 跨 agent 共享。",
+      "HP0/HP1、HN/HB 名义沿用旧 §1.5(e)/§3.2.10，不自行重定义；HN native 独立记录支在本文件只保留 not-applicable 记录槽位（config 只能一个 toolPresentationMode=ptc），真实 HN 须独立 native 配置/报告执行；HN/HB 等 mock 只自动层通过，未覆盖格 NOT-RUN，不与 PTC 混记。",
+      "config 未锁 creativeMode：schema 只能单个 boolean，不能同时表达 C=0/C=1；C 由 step-02/step-03 的 when 与动作分支现场登记。config.runcodeCatchGate=false 仅是 schema 必填的现场快照，clean 判据不依赖 catchGate，亦不改三段口径。",
+      "证据与期望只取 cases.jsonl A39/A44/A63 及 refs 的指针；本文不内联 F/L 或 catalog 的期望原文，不形成第二真源。"
+    ]
+  }
+}

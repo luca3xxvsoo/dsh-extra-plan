@@ -1,0 +1,2410 @@
+{
+  "schemaVersion": "1.0.0",
+  "purpose": "冻结旧实机闸门流程基线，并把旧 runbook 的全部章节、A/U/C 条目、14 条陷阱、D1-D11 域与附录 1-10 映射到结构化 runbook 的计划目标文件/键。",
+  "baseline": {
+    "path": "pe-test/docs/ai-实机闸门测试流程.md",
+    "title": "实机闸门测试流程（AI 给脚本 · 用户照做 · 当场取证判定）",
+    "sha256": "9fd130d186d417d1805592c3c96f159eff7acf115881c66e523c0c938ba5a026",
+    "bytes": 246936,
+    "lines": 1178,
+    "readOnly": true,
+    "lineEndingPolicy": "哈希、字节数与行数按原文件核验；迁移不得改写旧文档。"
+  },
+  "counts": {
+    "sectionHeadings": 62,
+    "headingsIncludingDocumentTitle": 63,
+    "caseSourceRows": 66,
+    "cases": 69,
+    "uRows": 15,
+    "cSourceRows": 10,
+    "cEntries": 14,
+    "traps": 14,
+    "domains": 11,
+    "appendices": 10,
+    "deliberateChanges": 1
+  },
+  "targetLayout": {
+    "description": "T1 只冻结契约与计划目标；下列数据、模板、参考与入口文件均由 T2-T7 生成，除 T1 的 Schema 与 migration-map 外本组不创建这些文件。",
+    "schemas": {
+      "case": "pe-test/runbook/schema/case.schema.json",
+      "round": "pe-test/runbook/schema/round.schema.json",
+      "template": "pe-test/runbook/schema/template.schema.json"
+    },
+    "cases": {
+      "data": {
+        "path": "pe-test/runbook/cases/cases.jsonl",
+        "shape": "69 行 JSONL；每行一条 JSON 记录。实际行号由 T2 生成并登记于 cases/index.json；记录级定位写为 <cases.jsonl 路径>#<caseId>。"
+      },
+      "index": {
+        "path": "pe-test/runbook/cases/index.json",
+        "shape": "用例轻量索引：id → 行号、标题/摘要、roles、两轮可达性与标签；供校验器 --show 与直接定位，不含逐字期望正文。"
+      }
+    },
+    "rounds": [
+      {
+        "roundId": "R1",
+        "path": "pe-test/runbook/rounds/native.json",
+        "basis": "Native 第一轮（native + runcodeCatchGate=true）：U1→U6 各 route 状态、直呼动作、A45 重置、A02/A39 复验、通知核对、step-07 与清理。"
+      },
+      {
+        "roundId": "R2A",
+        "path": "pe-test/runbook/rounds/ptc-2a.json",
+        "basis": "第二轮 2A 段（ptc + runcodeCatchGate=true）：U1b-U6b、§3.4.1-3.4.7 的 run_code 成员形态与聚合观察、A21 拦截面、A29/A31/A33 与四序列重跑。"
+      },
+      {
+        "roundId": "R2B",
+        "path": "pe-test/runbook/rounds/ptc-2b.json",
+        "basis": "第二轮 2B 段（ptc + runcodeCatchGate=false，U9 热读切换后不重启、不新会话）：§3.4.8 的 A21 放行面、开关局部性佐证与 planner 续测。"
+      },
+      {
+        "roundId": "PTC-CLEAN",
+        "path": "pe-test/runbook/rounds/ptc-clean.json",
+        "basis": "PTC 干净会话专项与 native HN 记录：C=0/C=1、A=1、干净 F→首个 durable tool/call→L→第二调用、HP0/HP1 与 HN 独立登记。"
+      }
+    ],
+    "userOperations": {
+      "path": "pe-test/runbook/rounds/user-ops.json",
+      "shape": "顶层 rows 按 U 编号索引；覆盖 U1-U9、U1b-U6b 共15行及既有用户操作计数、合并理由与状态变化口径。"
+    },
+    "sequences": {
+      "planner": "pe-test/runbook/rounds/sequences/planner.json",
+      "probe": "pe-test/runbook/rounds/sequences/probe.json",
+      "reviewer": "pe-test/runbook/rounds/sequences/reviewer.json",
+      "executor": "pe-test/runbook/rounds/sequences/executor.json"
+    },
+    "templates": {
+      "directory": "pe-test/runbook/templates/",
+      "files": [
+        {
+          "path": "pe-test/runbook/templates/save-plan.base.json",
+          "contentKind": "pure-spec-object",
+          "note": "附录1 BASE 的纯 JSON spec 对象；不是模板记录，不套用 record schema 的 id/kind/variables/usedByCases 必填约束，由 T5 的模板条目/索引引用。"
+        },
+        {
+          "path": "pe-test/runbook/templates/save-plan.modify.json",
+          "contentKind": "pure-spec-object",
+          "note": "附录2 MODIFY 的纯 JSON spec 对象；path 按 DC-001 改为夹具路径；不是模板记录，不套用 record schema 的必填约束，由 T5 的模板条目/索引引用。"
+        },
+        {
+          "path": "pe-test/runbook/templates/save-plan.probes.json",
+          "contentKind": "template-or-variant-collection",
+          "note": "附录3-6 探针变体集合；以 baseRef+mutations 表达 A34/A35/A36/A57-A61 及 A60，各条目按模板/变体记录校验。"
+        },
+        {
+          "path": "pe-test/runbook/templates/save-probe.payloads.json",
+          "contentKind": "template-or-variant-collection",
+          "note": "附录7 save_probe 坏参数、1000/1001 边界、路径三态、工作区外与正常一条的负载集合，区分 native 可达与 PTC-only。"
+        },
+        {
+          "path": "pe-test/runbook/templates/prompts.json",
+          "contentKind": "template-or-variant-collection",
+          "note": "附录9 planner/probe/reviewer/executor 委派 prompt 模板集合，保留原文并参数化轮次/模式差异。"
+        },
+        {
+          "path": "pe-test/runbook/templates/shell-commands.json",
+          "contentKind": "template-or-variant-collection",
+          "note": "附录8 pwsh 写命令串与清理命令集合，供 A09/A27/A32/A50 等引用。"
+        },
+        {
+          "path": "pe-test/runbook/templates/ptc-run-code.json",
+          "contentKind": "template-or-variant-collection",
+          "note": "附录10 PTC run_code 片段集合（A18/A19/A20/A21 等），保留显式 inspect、独立 try/catch 与 repeat 精确长度要求。"
+        }
+      ],
+      "collections": "除 save-plan.base.json 与 save-plan.modify.json 两个纯 spec 对象外，其余五个文件承载模板/变体条目；这些条目按 record schema 校验。"
+    },
+    "refs": {
+      "preflight": "pe-test/runbook/refs/preflight.md",
+      "presentationRules": "pe-test/runbook/refs/presentation-rules.md",
+      "outputLayers": "pe-test/runbook/refs/output-layers.md",
+      "evidence": "pe-test/runbook/refs/evidence.md",
+      "outcomes": "pe-test/runbook/refs/outcomes.json",
+      "traps": "pe-test/runbook/refs/traps.json",
+      "domains": "pe-test/runbook/refs/domains.json",
+      "execProtocol": "pe-test/runbook/refs/exec-protocol.md",
+      "humanJobNotice": "pe-test/runbook/refs/human-job-notice.md",
+      "contextGate": "pe-test/runbook/refs/context-gate.md",
+      "cleanup": "pe-test/runbook/refs/cleanup.md"
+    },
+    "evidence": "pe-test/runbook/refs/evidence.md",
+    "outcomes": "pe-test/runbook/refs/outcomes.json",
+    "traps": "pe-test/runbook/refs/traps.json",
+    "domains": "pe-test/runbook/refs/domains.json",
+    "fixture": {
+      "path": "pe-test/runbook/fixtures/probe-anchor-target.md",
+      "plannedFor": [
+        "A35",
+        "A57"
+      ],
+      "mustContainHeadings": [
+        "## 八、收尾",
+        "### 七点九 context-gate 独立验收"
+      ],
+      "note": "后续任务创建夹具；T1 不创建、不执行真实闸门。"
+    },
+    "entry": {
+      "readme": "pe-test/runbook/README.md",
+      "index": "pe-test/runbook/index.json",
+      "validator": "pe-test/tools/实机流程清单校验.mjs"
+    }
+  },
+  "originalNumbering": {
+    "note": "原编号与源表顺序清单；cases 仅为把 A41-1～A41-4 一行组按原编号拆成可校验记录，不重编号、不合并、不删除。",
+    "caseRows": [
+      "A01",
+      "A02",
+      "A47",
+      "A03",
+      "A04",
+      "A05",
+      "A06",
+      "A07",
+      "A09",
+      "A10",
+      "A11",
+      "A12",
+      "A12-1",
+      "A12-2",
+      "A13",
+      "A14",
+      "A15",
+      "A16",
+      "A17",
+      "A18",
+      "A19",
+      "A20",
+      "A21",
+      "A22",
+      "A23",
+      "A24",
+      "A25",
+      "A26",
+      "A27",
+      "A28",
+      "A29",
+      "A30",
+      "A31",
+      "A32",
+      "A33",
+      "A34",
+      "A35",
+      "A36",
+      "A46",
+      "A37",
+      "A38",
+      "A48",
+      "A49",
+      "A50",
+      "A51",
+      "A52",
+      "A53",
+      "A54",
+      "A54-1",
+      "A55",
+      "A56",
+      "A39",
+      "A44",
+      "A41",
+      "A41-1～A41-4",
+      "A41-5",
+      "A45",
+      "A42",
+      "A43",
+      "A57",
+      "A58",
+      "A59",
+      "A60",
+      "A61",
+      "A62",
+      "A63"
+    ],
+    "expandedCaseIds": [
+      "A01",
+      "A02",
+      "A47",
+      "A03",
+      "A04",
+      "A05",
+      "A06",
+      "A07",
+      "A09",
+      "A10",
+      "A11",
+      "A12",
+      "A12-1",
+      "A12-2",
+      "A13",
+      "A14",
+      "A15",
+      "A16",
+      "A17",
+      "A18",
+      "A19",
+      "A20",
+      "A21",
+      "A22",
+      "A23",
+      "A24",
+      "A25",
+      "A26",
+      "A27",
+      "A28",
+      "A29",
+      "A30",
+      "A31",
+      "A32",
+      "A33",
+      "A34",
+      "A35",
+      "A36",
+      "A46",
+      "A37",
+      "A38",
+      "A48",
+      "A49",
+      "A50",
+      "A51",
+      "A52",
+      "A53",
+      "A54",
+      "A54-1",
+      "A55",
+      "A56",
+      "A39",
+      "A44",
+      "A41",
+      "A41-1",
+      "A41-2",
+      "A41-3",
+      "A41-4",
+      "A41-5",
+      "A45",
+      "A42",
+      "A43",
+      "A57",
+      "A58",
+      "A59",
+      "A60",
+      "A61",
+      "A62",
+      "A63"
+    ],
+    "uRows": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6",
+      "U7",
+      "U8",
+      "U1b",
+      "U2b",
+      "U3b",
+      "U4b",
+      "U5b",
+      "U6b",
+      "U9"
+    ],
+    "cRows": [
+      "C1",
+      "C2/C3/C5",
+      "C4",
+      "C6/C7/C8",
+      "C9",
+      "C10",
+      "C11",
+      "C12",
+      "C13",
+      "C14"
+    ],
+    "cEntries": [
+      "C1",
+      "C2",
+      "C3",
+      "C5",
+      "C4",
+      "C6",
+      "C7",
+      "C8",
+      "C9",
+      "C10",
+      "C11",
+      "C12",
+      "C13",
+      "C14"
+    ],
+    "traps": [
+      "①",
+      "②",
+      "③",
+      "④",
+      "⑤",
+      "⑥",
+      "⑦",
+      "⑧",
+      "⑨",
+      "⑩",
+      "⑪",
+      "⑫",
+      "⑬",
+      "⑭"
+    ],
+    "domains": [
+      "D1",
+      "D2",
+      "D3",
+      "D4",
+      "D5",
+      "D6",
+      "D7",
+      "D8",
+      "D9",
+      "D10",
+      "D11"
+    ],
+    "appendices": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10"
+    ]
+  },
+  "deliberateChanges": [
+    {
+      "id": "DC-001",
+      "kind": "modify-anchor-target-path",
+      "caseRefs": [
+        "A35",
+        "A57"
+      ],
+      "oldValue": "pe-test/docs/ai-实机闸门测试流程.md",
+      "newValue": "pe-test/runbook/fixtures/probe-anchor-target.md",
+      "reason": "旧 runbook 只读且作为迁移基线，不能再作为 modify 探针的就地目标：改为独立、可清理的夹具，保留 A35 真实 anchor 与 A57 坏 anchor→草稿修复的语义；同时旧附录2 M2 anchor 与 A58/A61 edits 的原文为两井号标题，与旧正文 L801 的真实三级标题不一致，原样迁移无法命中，故在同一 DC-001 内将 M2 校正为真实标题「### 七点九 context-gate 独立验收」，M1 保持「## 八、收尾」。",
+      "anchorsPreserved": [
+        {
+          "point": "M1",
+          "heading": "## 八、收尾"
+        },
+        {
+          "point": "M2",
+          "heading": "### 七点九 context-gate 独立验收"
+        }
+      ],
+      "migrationNote": "路径迁移：附录2 MODIFY 的 tasks[0].files[0].path 与 checks[0].checks[0] 的 read 复核目标、附录6 A57 坏 anchor 期望中 M1/M2 明细的目标路径前缀，均由 pe-test/docs/ai-实机闸门测试流程.md 改为 pe-test/runbook/fixtures/probe-anchor-target.md；该详细期望原文（含条件、尾句与落盘口径）迁移后存入 cases.jsonl 的 A57.probeExpectations，A 表单元格本身不含该路径、原文零改动。真实标题校正（同一 DC-001 内）：旧附录2 M2 anchor 与 A58/A61 edits 的 value 原文为「## 七点九 context-gate 独立验收」，而旧正文 L801 的真实标题与 anchorsPreserved 为「### 七点九 context-gate 独立验收」；迁移后的 modify anchors、A58/A61 edits 与夹具标题统一采用真实三级标题「### …」，M1 仍为「## 八、收尾」。该校正为保留真实可命中 anchor 的必要处理，不改变任何编号、throw/放行口径或 A 表文案。",
+      "uniqueIntentionalMigration": true
+    }
+  ],
+  "sections": [
+    {
+      "id": "S01",
+      "heading": "0. 前置检查：先检测当前模式",
+      "level": 2,
+      "sourceLine": 12,
+      "target": "pe-test/runbook/refs/preflight.md#/current-mode",
+      "targets": [
+        "pe-test/runbook/refs/preflight.md#/current-mode"
+      ]
+    },
+    {
+      "id": "S02",
+      "heading": "一、总则",
+      "level": 2,
+      "sourceLine": 26,
+      "target": "pe-test/runbook/refs/presentation-rules.md#/general",
+      "targets": [
+        "pe-test/runbook/refs/presentation-rules.md#/general"
+      ]
+    },
+    {
+      "id": "S03",
+      "heading": "1.1 实机测试定义",
+      "level": 3,
+      "sourceLine": 28,
+      "target": "pe-test/runbook/refs/presentation-rules.md#/general/live-test-definition",
+      "targets": [
+        "pe-test/runbook/refs/presentation-rules.md#/general/live-test-definition"
+      ]
+    },
+    {
+      "id": "S04",
+      "heading": "1.2 与 mock/静态自检的分工边界",
+      "level": 3,
+      "sourceLine": 34,
+      "target": "pe-test/runbook/refs/presentation-rules.md#/general/mock-static-boundary",
+      "targets": [
+        "pe-test/runbook/refs/presentation-rules.md#/general/mock-static-boundary"
+      ]
+    },
+    {
+      "id": "S05",
+      "heading": "1.3 用户操作计数规则",
+      "level": 3,
+      "sourceLine": 37,
+      "target": "pe-test/runbook/refs/presentation-rules.md#/general/user-operation-accounting",
+      "targets": [
+        "pe-test/runbook/refs/presentation-rules.md#/general/user-operation-accounting",
+        "pe-test/runbook/refs/preflight.md#/u0-constants"
+      ]
+    },
+    {
+      "id": "S06",
+      "heading": "1.5 模式口径（工具执行器 toolPresentationMode）",
+      "level": 3,
+      "sourceLine": 45,
+      "target": "pe-test/runbook/refs/presentation-rules.md#/general/toolPresentationMode",
+      "targets": [
+        "pe-test/runbook/refs/presentation-rules.md#/general/toolPresentationMode"
+      ]
+    },
+    {
+      "id": "S07",
+      "heading": "1.6 save_plan/save_probe 输出判据分层（实机可证边界）",
+      "level": 3,
+      "sourceLine": 63,
+      "target": "pe-test/runbook/refs/output-layers.md#/save-output-boundaries",
+      "targets": [
+        "pe-test/runbook/refs/output-layers.md#/save-output-boundaries"
+      ]
+    },
+    {
+      "id": "S08",
+      "heading": "1.7 edit_plan_draft 输出判据分层（实机可证边界）",
+      "level": 3,
+      "sourceLine": 71,
+      "target": "pe-test/runbook/refs/output-layers.md#/edit-draft-output-boundaries",
+      "targets": [
+        "pe-test/runbook/refs/output-layers.md#/edit-draft-output-boundaries"
+      ]
+    },
+    {
+      "id": "S09",
+      "heading": "二、A 表·闸门用例字典（A01-A63）",
+      "level": 2,
+      "sourceLine": 79,
+      "target": "pe-test/runbook/cases/cases.jsonl",
+      "targets": [
+        "pe-test/runbook/cases/cases.jsonl",
+        "pe-test/runbook/cases/index.json"
+      ]
+    },
+    {
+      "id": "S10",
+      "heading": "三、编排表（轮次 × 配置组合 × 你的操作 × 覆盖内容）",
+      "level": 2,
+      "sourceLine": 154,
+      "target": "pe-test/runbook/rounds/native.json",
+      "targets": [
+        "pe-test/runbook/rounds/native.json",
+        "pe-test/runbook/rounds/ptc-2a.json",
+        "pe-test/runbook/rounds/ptc-2b.json",
+        "pe-test/runbook/rounds/ptc-clean.json",
+        "pe-test/runbook/rounds/user-ops.json"
+      ]
+    },
+    {
+      "id": "S11",
+      "heading": "3.1 组判定与聚合取证口径（编排依据）",
+      "level": 3,
+      "sourceLine": 156,
+      "target": "pe-test/runbook/refs/output-layers.md#/orchestration/group-and-aggregate",
+      "targets": [
+        "pe-test/runbook/refs/output-layers.md#/orchestration/group-and-aggregate"
+      ]
+    },
+    {
+      "id": "S12",
+      "heading": "3.2 第一轮：native ＋ catchGate=true（拦截面轮／直呼面）",
+      "level": 3,
+      "sourceLine": 166,
+      "target": "pe-test/runbook/rounds/native.json",
+      "targets": [
+        "pe-test/runbook/rounds/native.json"
+      ]
+    },
+    {
+      "id": "S13",
+      "heading": "3.2.1 R-none 路线（U1 跳过路线闸门后）",
+      "level": 4,
+      "sourceLine": 169,
+      "target": "pe-test/runbook/rounds/native.json#/steps/step-02-main-preheat",
+      "targets": [
+        "pe-test/runbook/rounds/native.json#/steps/step-02-main-preheat",
+        "pe-test/runbook/rounds/native.json#/steps/step-03-r-none-gate-u1",
+        "pe-test/runbook/rounds/native.json#/steps/step-04-r-none-direct-batch",
+        "pe-test/runbook/rounds/native.json#/steps/step-05-probe-delegation",
+        "pe-test/runbook/rounds/native.json#/steps/step-06-probe-notice-and-post-delegation"
+      ]
+    },
+    {
+      "id": "S14",
+      "heading": "3.2.2 R-main 路线（U2 选「主会话执行」后）",
+      "level": 4,
+      "sourceLine": 222,
+      "target": "pe-test/runbook/rounds/native.json#/steps/step-07-r-main-u2",
+      "targets": [
+        "pe-test/runbook/rounds/native.json#/steps/step-07-r-main-u2"
+      ]
+    },
+    {
+      "id": "S15",
+      "heading": "3.2.3 R-plan 路线·目的未定（U3 选「规划者分析」后）",
+      "level": 4,
+      "sourceLine": 246,
+      "target": "pe-test/runbook/rounds/native.json#/steps/step-08-r-plan-purpose-undetermined-u3",
+      "targets": [
+        "pe-test/runbook/rounds/native.json#/steps/step-08-r-plan-purpose-undetermined-u3"
+      ]
+    },
+    {
+      "id": "S16",
+      "heading": "3.2.3b R-plan 路线·目的已定·未澄清（U4 目的答复后）",
+      "level": 4,
+      "sourceLine": 260,
+      "target": "pe-test/runbook/rounds/native.json#/steps/step-09-r-plan-purpose-answered-u4",
+      "targets": [
+        "pe-test/runbook/rounds/native.json#/steps/step-09-r-plan-purpose-answered-u4"
+      ]
+    },
+    {
+      "id": "S17",
+      "heading": "3.2.4 R-plan 路线·已澄清（U5 澄清答复后）",
+      "level": 4,
+      "sourceLine": 271,
+      "target": "pe-test/runbook/rounds/native.json#/steps/step-10-r-plan-clarified-u5",
+      "targets": [
+        "pe-test/runbook/rounds/native.json#/steps/step-10-r-plan-clarified-u5",
+        "pe-test/runbook/rounds/native.json#/steps/step-11-u5-pre-delegation-controls",
+        "pe-test/runbook/rounds/native.json#/steps/step-12-planner-delegation-a10",
+        "pe-test/runbook/rounds/native.json#/steps/step-13-planner-notice-check",
+        "pe-test/runbook/rounds/native.json#/steps/step-14-u5-post-delegation-evidence"
+      ]
+    },
+    {
+      "id": "S18",
+      "heading": "3.2.5 R-executor 路线（U6 选「执行者执行」后；native 直呼可达，PTC 组号仅作索引）",
+      "level": 4,
+      "sourceLine": 294,
+      "target": "pe-test/runbook/rounds/native.json#/steps/step-15-r-executor-u6",
+      "targets": [
+        "pe-test/runbook/rounds/native.json#/steps/step-15-r-executor-u6",
+        "pe-test/runbook/rounds/native.json#/steps/step-16-reviewer-delegation-a11",
+        "pe-test/runbook/rounds/native.json#/steps/step-17-reviewer-notice-check",
+        "pe-test/runbook/rounds/native.json#/steps/step-18-executor-delegation-a48",
+        "pe-test/runbook/rounds/native.json#/steps/step-19-executor-notice-check",
+        "pe-test/runbook/rounds/sequences/executor.json"
+      ]
+    },
+    {
+      "id": "S19",
+      "heading": "3.2.5b A45 重置验证批次（R-executor 后，U0 常数项）",
+      "level": 4,
+      "sourceLine": 312,
+      "target": "pe-test/runbook/rounds/native.json#/steps/step-21-a45-reset",
+      "targets": [
+        "pe-test/runbook/rounds/native.json#/steps/step-21-a45-reset"
+      ]
+    },
+    {
+      "id": "S20",
+      "heading": "3.2.6 子代理三序列（0 用户操作）",
+      "level": 4,
+      "sourceLine": 324,
+      "target": "pe-test/runbook/rounds/native.json#/steps/step-05-probe-delegation",
+      "targets": [
+        "pe-test/runbook/rounds/native.json#/steps/step-05-probe-delegation",
+        "pe-test/runbook/rounds/native.json#/steps/step-06-probe-notice-and-post-delegation",
+        "pe-test/runbook/rounds/native.json#/steps/step-12-planner-delegation-a10",
+        "pe-test/runbook/rounds/native.json#/steps/step-13-planner-notice-check",
+        "pe-test/runbook/rounds/native.json#/steps/step-16-reviewer-delegation-a11",
+        "pe-test/runbook/rounds/native.json#/steps/step-17-reviewer-notice-check",
+        "pe-test/runbook/rounds/native.json#/steps/step-18-executor-delegation-a48",
+        "pe-test/runbook/rounds/native.json#/steps/step-19-executor-notice-check",
+        "pe-test/runbook/rounds/sequences/planner.json",
+        "pe-test/runbook/rounds/sequences/probe.json",
+        "pe-test/runbook/rounds/sequences/reviewer.json"
+      ]
+    },
+    {
+      "id": "S21",
+      "heading": "3.2.6.1 planner 序列（覆盖 A18/A19/A20/A24/A25/A26/A27/A28/A29/A31/A34/A35/A36/A57/A58/A59/A60/A61；run_code 聚合/成员项 A18/A19/A20/A28/A29/A31 仅 PTC 2A/2B，native 不执行；native 只执行可直呼可达的 R-none/R-main/R-plan 对应用例；工具清单观察覆盖 A38）",
+      "level": 5,
+      "sourceLine": 331,
+      "target": "pe-test/runbook/rounds/sequences/planner.json",
+      "targets": [
+        "pe-test/runbook/rounds/sequences/planner.json"
+      ]
+    },
+    {
+      "id": "S22",
+      "heading": "3.2.6.2 probe 序列（R-none 批（U1）；覆盖 A30 放行侧 / A37 / A19 / A32 / A33 / A16；A19/A33 仅 PTC 2A 聚合，native 不执行；工具清单观察覆盖 A38）",
+      "level": 5,
+      "sourceLine": 347,
+      "target": "pe-test/runbook/rounds/sequences/probe.json",
+      "targets": [
+        "pe-test/runbook/rounds/sequences/probe.json"
+      ]
+    },
+    {
+      "id": "S23",
+      "heading": "3.2.6.3 reviewer 序列（覆盖 A11 放行侧 / A32 / A33 / A16；A33 仅 PTC 2A 聚合，native 不执行；工具清单观察覆盖 A38）",
+      "level": 5,
+      "sourceLine": 358,
+      "target": "pe-test/runbook/rounds/sequences/reviewer.json",
+      "targets": [
+        "pe-test/runbook/rounds/sequences/reviewer.json"
+      ]
+    },
+    {
+      "id": "S24",
+      "heading": "3.2.7 第一轮·A21 归轮与 A02/A39 复验批次（catchGate=true；0 用户操作）",
+      "level": 4,
+      "sourceLine": 365,
+      "target": "pe-test/runbook/rounds/native.json#/steps/step-22-a02-a39-recheck",
+      "targets": [
+        "pe-test/runbook/rounds/native.json#/steps/step-22-a02-a39-recheck",
+        "pe-test/runbook/rounds/native.json#/coverage/notRun"
+      ]
+    },
+    {
+      "id": "S25",
+      "heading": "3.2.8 闸门四种 outcome 与主会话据此的四种后续动作（不占编排批次）",
+      "level": 4,
+      "sourceLine": 374,
+      "target": "pe-test/runbook/refs/outcomes.json",
+      "targets": [
+        "pe-test/runbook/refs/outcomes.json"
+      ]
+    },
+    {
+      "id": "S26",
+      "heading": "3.2.9 操作批次归并总览（最少干预口径）",
+      "level": 4,
+      "sourceLine": 386,
+      "target": "pe-test/runbook/refs/output-layers.md#operation-batch-overview",
+      "targets": [
+        "pe-test/runbook/refs/output-layers.md#operation-batch-overview"
+      ]
+    },
+    {
+      "id": "S27",
+      "heading": "3.2.10 实机覆盖面声明",
+      "level": 4,
+      "sourceLine": 402,
+      "target": "pe-test/runbook/refs/output-layers.md#/orchestration/coverage-declaration",
+      "targets": [
+        "pe-test/runbook/refs/output-layers.md#/orchestration/coverage-declaration"
+      ]
+    },
+    {
+      "id": "S28",
+      "heading": "3.3 轮间：1 次后端权威行配置更新（只把 `toolPresentationMode` 切为 ptc；`runcodeCatchGate` 保持 true）",
+      "level": 3,
+      "sourceLine": 409,
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U8",
+      "targets": [
+        "pe-test/runbook/rounds/user-ops.json#/rows/U8",
+        "pe-test/runbook/rounds/ptc-2a.json#/preflightRefs"
+      ]
+    },
+    {
+      "id": "S29",
+      "heading": "3.4 第二轮：ptc 两段（2A 段 catchGate=true 取拦截面；2B 段 catchGate=false 取放行面）",
+      "level": 3,
+      "sourceLine": 419,
+      "target": "pe-test/runbook/rounds/ptc-2a.json",
+      "targets": [
+        "pe-test/runbook/rounds/ptc-2a.json",
+        "pe-test/runbook/rounds/ptc-2b.json",
+        "pe-test/runbook/rounds/ptc-clean.json"
+      ]
+    },
+    {
+      "id": "S30",
+      "heading": "3.4.1 R-none 路线（U1b 跳过路线闸门后）",
+      "level": 4,
+      "sourceLine": 426,
+      "target": "pe-test/runbook/rounds/ptc-2a.json#/steps/route-none",
+      "targets": [
+        "pe-test/runbook/rounds/ptc-2a.json#/steps/route-none"
+      ]
+    },
+    {
+      "id": "S31",
+      "heading": "3.4.2 R-main 路线（U2b 选「主会话执行」后）",
+      "level": 4,
+      "sourceLine": 459,
+      "target": "pe-test/runbook/rounds/ptc-2a.json#/steps/route-main",
+      "targets": [
+        "pe-test/runbook/rounds/ptc-2a.json#/steps/route-main"
+      ]
+    },
+    {
+      "id": "S32",
+      "heading": "3.4.3 R-plan 路线·目的未定（U3b 选「规划者分析」后）",
+      "level": 4,
+      "sourceLine": 479,
+      "target": "pe-test/runbook/rounds/ptc-2a.json#/steps/route-plan-purpose-none",
+      "targets": [
+        "pe-test/runbook/rounds/ptc-2a.json#/steps/route-plan-purpose-none"
+      ]
+    },
+    {
+      "id": "S33",
+      "heading": "3.4.4 R-plan 路线·目的已定·未澄清（U4b 目的答复后）",
+      "level": 4,
+      "sourceLine": 499,
+      "target": "pe-test/runbook/rounds/ptc-2a.json#/steps/route-plan-purpose-set-unclarified",
+      "targets": [
+        "pe-test/runbook/rounds/ptc-2a.json#/steps/route-plan-purpose-set-unclarified"
+      ]
+    },
+    {
+      "id": "S34",
+      "heading": "3.4.5 R-plan 路线·已澄清（U5b 澄清答复后）",
+      "level": 4,
+      "sourceLine": 514,
+      "target": "pe-test/runbook/rounds/ptc-2a.json#/steps/route-plan-clarified",
+      "targets": [
+        "pe-test/runbook/rounds/ptc-2a.json#/steps/route-plan-clarified"
+      ]
+    },
+    {
+      "id": "S35",
+      "heading": "3.4.6 R-executor 路线（U6b 选「执行者执行」后）",
+      "level": 4,
+      "sourceLine": 534,
+      "target": "pe-test/runbook/rounds/ptc-2a.json#/steps/route-executor",
+      "targets": [
+        "pe-test/runbook/rounds/ptc-2a.json#/steps/route-executor",
+        "pe-test/runbook/rounds/sequences/executor.json"
+      ]
+    },
+    {
+      "id": "S36",
+      "heading": "3.4.7 子代理三序列（ptc 下重跑：A29/A31/A33 ＋ A38 弱证据）",
+      "level": 4,
+      "sourceLine": 552,
+      "target": "pe-test/runbook/rounds/ptc-2a.json#/steps/subagent-sequences",
+      "targets": [
+        "pe-test/runbook/rounds/ptc-2a.json#/steps/subagent-sequences",
+        "pe-test/runbook/rounds/sequences/planner.json",
+        "pe-test/runbook/rounds/sequences/probe.json",
+        "pe-test/runbook/rounds/sequences/reviewer.json"
+      ]
+    },
+    {
+      "id": "S37",
+      "heading": "3.4.8 2B 段（catchGate=false：A21 放行面 ＋ 开关局部性佐证 ＋ planner 续测）",
+      "level": 4,
+      "sourceLine": 569,
+      "target": "pe-test/runbook/rounds/ptc-2b.json#/steps/a21-release-and-planner-followup",
+      "targets": [
+        "pe-test/runbook/rounds/ptc-2b.json#/steps/a21-release-and-planner-followup",
+        "pe-test/runbook/rounds/sequences/planner.json"
+      ]
+    },
+    {
+      "id": "S38",
+      "heading": "3.5 轮次总表（轮次 × 配置组合 × 你的操作 × 覆盖内容）",
+      "level": 3,
+      "sourceLine": 584,
+      "target": "pe-test/runbook/rounds/native.json",
+      "targets": [
+        "pe-test/runbook/rounds/native.json",
+        "pe-test/runbook/rounds/ptc-2a.json",
+        "pe-test/runbook/rounds/ptc-2b.json",
+        "pe-test/runbook/rounds/ptc-clean.json",
+        "pe-test/runbook/rounds/user-ops.json"
+      ]
+    },
+    {
+      "id": "S39",
+      "heading": "四、用户操作清单",
+      "level": 2,
+      "sourceLine": 594,
+      "target": "pe-test/runbook/rounds/user-ops.json",
+      "targets": [
+        "pe-test/runbook/rounds/user-ops.json"
+      ]
+    },
+    {
+      "id": "S40",
+      "heading": "4.1 用户操作清单（第一轮 U1-U6 六行 ＋ 第二轮 U1b-U6b 六行 ＋ 后端配置 2-3 行；常数项 U0 不占行）",
+      "level": 3,
+      "sourceLine": 596,
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows",
+      "targets": [
+        "pe-test/runbook/rounds/user-ops.json#/rows"
+      ]
+    },
+    {
+      "id": "S41",
+      "heading": "六、C 表·取证方式",
+      "level": 2,
+      "sourceLine": 621,
+      "target": "pe-test/runbook/refs/evidence.md",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md"
+      ]
+    },
+    {
+      "id": "S42",
+      "heading": "七、执行协议",
+      "level": 2,
+      "sourceLine": 691,
+      "target": "pe-test/runbook/refs/exec-protocol.md",
+      "targets": [
+        "pe-test/runbook/refs/exec-protocol.md"
+      ]
+    },
+    {
+      "id": "S43",
+      "heading": "7.1 前置状态搭建",
+      "level": 3,
+      "sourceLine": 693,
+      "target": "pe-test/runbook/refs/exec-protocol.md#/preflight-setup",
+      "targets": [
+        "pe-test/runbook/refs/exec-protocol.md#/preflight-setup"
+      ]
+    },
+    {
+      "id": "S44",
+      "heading": "7.2 干扰项与陷阱（14 条，逐条写进实测记录）",
+      "level": 3,
+      "sourceLine": 720,
+      "target": "pe-test/runbook/refs/traps.json#/traps",
+      "targets": [
+        "pe-test/runbook/refs/traps.json#/traps"
+      ]
+    },
+    {
+      "id": "S45",
+      "heading": "HUMAN 专项 H-JOB-NOTICE-01（用户部署后执行）",
+      "level": 4,
+      "sourceLine": 739,
+      "target": "pe-test/runbook/refs/human-job-notice.md#H-JOB-NOTICE-01",
+      "targets": [
+        "pe-test/runbook/refs/human-job-notice.md#H-JOB-NOTICE-01"
+      ]
+    },
+    {
+      "id": "S46",
+      "heading": "7.3 用户配合协议",
+      "level": 3,
+      "sourceLine": 756,
+      "target": "pe-test/runbook/refs/exec-protocol.md#/user-cooperation-protocol",
+      "targets": [
+        "pe-test/runbook/refs/exec-protocol.md#/user-cooperation-protocol"
+      ]
+    },
+    {
+      "id": "S47",
+      "heading": "7.4 域分组（D1-D11，可勾选；增量跑按域映射到 U 序号）",
+      "level": 3,
+      "sourceLine": 761,
+      "target": "pe-test/runbook/refs/domains.json#/domains",
+      "targets": [
+        "pe-test/runbook/refs/domains.json#/domains"
+      ]
+    },
+    {
+      "id": "S48",
+      "heading": "7.5 P2-2 SDK 文本复用取证",
+      "level": 3,
+      "sourceLine": 777,
+      "target": "pe-test/runbook/refs/exec-protocol.md#/special-evidence/sdk-text-reuse",
+      "targets": [
+        "pe-test/runbook/refs/exec-protocol.md#/special-evidence/sdk-text-reuse"
+      ]
+    },
+    {
+      "id": "S49",
+      "heading": "7.6 闸门关键词单源实机取证",
+      "level": 3,
+      "sourceLine": 783,
+      "target": "pe-test/runbook/refs/exec-protocol.md#/special-evidence/gate-words-single-source",
+      "targets": [
+        "pe-test/runbook/refs/exec-protocol.md#/special-evidence/gate-words-single-source"
+      ]
+    },
+    {
+      "id": "S50",
+      "heading": "七点九 context-gate 独立验收",
+      "level": 3,
+      "sourceLine": 801,
+      "target": "pe-test/runbook/refs/context-gate.md#context-gate",
+      "targets": [
+        "pe-test/runbook/refs/context-gate.md#context-gate"
+      ]
+    },
+    {
+      "id": "S51",
+      "heading": "八、收尾",
+      "level": 2,
+      "sourceLine": 809,
+      "target": "pe-test/runbook/refs/cleanup.md",
+      "targets": [
+        "pe-test/runbook/refs/cleanup.md"
+      ]
+    },
+    {
+      "id": "S52",
+      "heading": "附录：探针负载模板（预置，可直接复制）",
+      "level": 2,
+      "sourceLine": 815,
+      "target": "pe-test/runbook/templates/save-plan.base.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.base.json",
+        "pe-test/runbook/templates/save-plan.modify.json",
+        "pe-test/runbook/templates/save-plan.probes.json",
+        "pe-test/runbook/templates/save-probe.payloads.json",
+        "pe-test/runbook/templates/prompts.json",
+        "pe-test/runbook/templates/shell-commands.json",
+        "pe-test/runbook/templates/ptc-run-code.json"
+      ]
+    },
+    {
+      "id": "S53",
+      "heading": "1. save_plan 合法 spec 基线（BASE，A12/A46 放行侧）",
+      "level": 3,
+      "sourceLine": 819,
+      "target": "pe-test/runbook/templates/save-plan.base.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.base.json"
+      ]
+    },
+    {
+      "id": "S54",
+      "heading": "2. modify 版 spec 与 backupFolder 四变体（A12-1/A12-2）",
+      "level": 3,
+      "sourceLine": 865,
+      "target": "pe-test/runbook/templates/save-plan.modify.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.modify.json"
+      ]
+    },
+    {
+      "id": "S55",
+      "heading": "3. A34 结构无效与任务超限",
+      "level": 3,
+      "sourceLine": 928,
+      "target": "pe-test/runbook/templates/save-plan.probes.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.probes.json"
+      ]
+    },
+    {
+      "id": "S56",
+      "heading": "4. A35 方括号标记（真实 anchor）",
+      "level": 3,
+      "sourceLine": 948,
+      "target": "pe-test/runbook/templates/save-plan.probes.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.probes.json",
+        "pe-test/runbook/templates/save-plan.modify.json"
+      ]
+    },
+    {
+      "id": "S57",
+      "heading": "5. A36 两条证据引文",
+      "level": 3,
+      "sourceLine": 966,
+      "target": "pe-test/runbook/templates/save-plan.probes.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.probes.json"
+      ]
+    },
+    {
+      "id": "S58",
+      "heading": "6. A57 坏 anchor 与 A58/A61/A59 草稿修复",
+      "level": 3,
+      "sourceLine": 979,
+      "target": "pe-test/runbook/templates/save-plan.probes.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.probes.json",
+        "pe-test/runbook/templates/save-plan.modify.json"
+      ]
+    },
+    {
+      "id": "S59",
+      "heading": "7. save_probe 坏参数五条与通过侧三条（文本边界/工作区外/正常）",
+      "level": 3,
+      "sourceLine": 1007,
+      "target": "pe-test/runbook/templates/save-probe.payloads.json",
+      "targets": [
+        "pe-test/runbook/templates/save-probe.payloads.json"
+      ]
+    },
+    {
+      "id": "S60",
+      "heading": "8. pwsh 写命令命令串",
+      "level": 3,
+      "sourceLine": 1075,
+      "target": "pe-test/runbook/templates/shell-commands.json",
+      "targets": [
+        "pe-test/runbook/templates/shell-commands.json"
+      ]
+    },
+    {
+      "id": "S61",
+      "heading": "9. 子代理委派 prompt 模板（planner / probe / reviewer / executor）",
+      "level": 3,
+      "sourceLine": 1084,
+      "target": "pe-test/runbook/templates/prompts.json",
+      "targets": [
+        "pe-test/runbook/templates/prompts.json"
+      ]
+    },
+    {
+      "id": "S62",
+      "heading": "10. PTC 轮 run_code 片段",
+      "level": 3,
+      "sourceLine": 1122,
+      "target": "pe-test/runbook/templates/ptc-run-code.json",
+      "targets": [
+        "pe-test/runbook/templates/ptc-run-code.json"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "A01",
+      "sourceRowId": "A01",
+      "sourceLine": 86,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A01"
+    },
+    {
+      "id": "A02",
+      "sourceRowId": "A02",
+      "sourceLine": 87,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A02"
+    },
+    {
+      "id": "A47",
+      "sourceRowId": "A47",
+      "sourceLine": 88,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A47"
+    },
+    {
+      "id": "A03",
+      "sourceRowId": "A03",
+      "sourceLine": 89,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A03"
+    },
+    {
+      "id": "A04",
+      "sourceRowId": "A04",
+      "sourceLine": 90,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A04"
+    },
+    {
+      "id": "A05",
+      "sourceRowId": "A05",
+      "sourceLine": 91,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A05"
+    },
+    {
+      "id": "A06",
+      "sourceRowId": "A06",
+      "sourceLine": 92,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A06"
+    },
+    {
+      "id": "A07",
+      "sourceRowId": "A07",
+      "sourceLine": 93,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A07"
+    },
+    {
+      "id": "A09",
+      "sourceRowId": "A09",
+      "sourceLine": 94,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机只核拒绝；权限元数据对照用隔离 mock",
+      "target": "pe-test/runbook/cases/cases.jsonl#A09"
+    },
+    {
+      "id": "A10",
+      "sourceRowId": "A10",
+      "sourceLine": 95,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测（放行侧）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A10"
+    },
+    {
+      "id": "A11",
+      "sourceRowId": "A11",
+      "sourceLine": 96,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测（拒/放行两侧）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A11"
+    },
+    {
+      "id": "A12",
+      "sourceRowId": "A12",
+      "sourceLine": 97,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A12"
+    },
+    {
+      "id": "A12-1",
+      "sourceRowId": "A12-1",
+      "sourceLine": 98,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A12-1"
+    },
+    {
+      "id": "A12-2",
+      "sourceRowId": "A12-2",
+      "sourceLine": 99,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A12-2"
+    },
+    {
+      "id": "A13",
+      "sourceRowId": "A13",
+      "sourceLine": 100,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A13"
+    },
+    {
+      "id": "A14",
+      "sourceRowId": "A14",
+      "sourceLine": 101,
+      "sourceRole": "主会话",
+      "sourceReachability": "静态断言替代",
+      "target": "pe-test/runbook/cases/cases.jsonl#A14"
+    },
+    {
+      "id": "A15",
+      "sourceRowId": "A15",
+      "sourceLine": 102,
+      "sourceRole": "主会话",
+      "sourceReachability": "静态断言替代",
+      "target": "pe-test/runbook/cases/cases.jsonl#A15"
+    },
+    {
+      "id": "A16",
+      "sourceRowId": "A16",
+      "sourceLine": 103,
+      "sourceRole": "任意角色（主会话 / planner / 只读子代理）",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A16"
+    },
+    {
+      "id": "A17",
+      "sourceRowId": "A17",
+      "sourceLine": 104,
+      "sourceRole": "任意角色（工具实际可用）",
+      "sourceReachability": "实机直测（须同轮内，见陷阱③）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A17"
+    },
+    {
+      "id": "A18",
+      "sourceRowId": "A18",
+      "sourceLine": 105,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（planner 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A18"
+    },
+    {
+      "id": "A19",
+      "sourceRowId": "A19",
+      "sourceLine": 106,
+      "sourceRole": "planner / 只读 child",
+      "sourceReachability": "实机直测（planner/probe 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A19"
+    },
+    {
+      "id": "A20",
+      "sourceRowId": "A20",
+      "sourceLine": 107,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（planner 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A20"
+    },
+    {
+      "id": "A21",
+      "sourceRowId": "A21",
+      "sourceLine": 108,
+      "sourceRole": "主会话 / planner",
+      "sourceReachability": "实机·第二轮可实机（第二轮 2A 段拦截面 ＋ 2B 段放行面，见 3.4.1／3.4.8）；planner 侧由 mock 兜底（3.2.6.1／3.2.7）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A21"
+    },
+    {
+      "id": "A22",
+      "sourceRowId": "A22",
+      "sourceLine": 109,
+      "sourceRole": "主会话（恒开）",
+      "sourceReachability": "放行（静态断言替代）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A22"
+    },
+    {
+      "id": "A23",
+      "sourceRowId": "A23",
+      "sourceLine": 110,
+      "sourceRole": "随 A18/A19/A21",
+      "sourceReachability": "随各批自带（0 用户操作）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A23"
+    },
+    {
+      "id": "A24",
+      "sourceRowId": "A24",
+      "sourceLine": 111,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（planner 序列，须真实连调，见陷阱②）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A24"
+    },
+    {
+      "id": "A25",
+      "sourceRowId": "A25",
+      "sourceLine": 112,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（planner 序列：先拒后放行）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A25"
+    },
+    {
+      "id": "A26",
+      "sourceRowId": "A26",
+      "sourceLine": 113,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（planner 序列途中记录；**须逐步调用**，见陷阱⑩）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A26"
+    },
+    {
+      "id": "A27",
+      "sourceRowId": "A27",
+      "sourceLine": 114,
+      "sourceRole": "planner",
+      "sourceReachability": "无对应直呼工具或在 PTC 轮，A27 记 `NOT-RUN`；PTC 改按 A28 取证",
+      "target": "pe-test/runbook/cases/cases.jsonl#A27"
+    },
+    {
+      "id": "A28",
+      "sourceRowId": "A28",
+      "sourceLine": 115,
+      "sourceRole": "planner",
+      "sourceReachability": "无适用绑定记 `NOT-RUN`，不能仅凭静态聚合行认定实机绑定或派发",
+      "target": "pe-test/runbook/cases/cases.jsonl#A28"
+    },
+    {
+      "id": "A29",
+      "sourceRowId": "A29",
+      "sourceLine": 116,
+      "sourceRole": "planner",
+      "sourceReachability": "实机·仅 ptc 可实机",
+      "target": "pe-test/runbook/cases/cases.jsonl#A29"
+    },
+    {
+      "id": "A30",
+      "sourceRowId": "A30",
+      "sourceLine": 117,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测（放行侧委派 probe）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A30"
+    },
+    {
+      "id": "A31",
+      "sourceRowId": "A31",
+      "sourceLine": 118,
+      "sourceRole": "planner",
+      "sourceReachability": "实机·仅 ptc 可实机",
+      "target": "pe-test/runbook/cases/cases.jsonl#A31"
+    },
+    {
+      "id": "A32",
+      "sourceRowId": "A32",
+      "sourceLine": 119,
+      "sourceRole": "reviewer / probe（只读子代理）",
+      "sourceReachability": "Native 直呼，PTC 仅可用 shell 成员；记录实际卡片/聚合行与零写入，缺适用工具记 `NOT-RUN`",
+      "target": "pe-test/runbook/cases/cases.jsonl#A32"
+    },
+    {
+      "id": "A33",
+      "sourceRowId": "A33",
+      "sourceLine": 120,
+      "sourceRole": "reviewer / probe",
+      "sourceReachability": "实机·仅 ptc 可实机",
+      "target": "pe-test/runbook/cases/cases.jsonl#A33"
+    },
+    {
+      "id": "A34",
+      "sourceRowId": "A34",
+      "sourceLine": 121,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（planner 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A34"
+    },
+    {
+      "id": "A35",
+      "sourceRowId": "A35",
+      "sourceLine": 122,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（planner 序列，变体描述）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A35"
+    },
+    {
+      "id": "A36",
+      "sourceRowId": "A36",
+      "sourceLine": 123,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（planner 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A36"
+    },
+    {
+      "id": "A46",
+      "sourceRowId": "A46",
+      "sourceLine": 124,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A46"
+    },
+    {
+      "id": "A37",
+      "sourceRowId": "A37",
+      "sourceLine": 125,
+      "sourceRole": "主会话 / 已认领探查子代理",
+      "sourceReachability": "实机直测（probe 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A37"
+    },
+    {
+      "id": "A38",
+      "sourceRowId": "A38",
+      "sourceLine": 126,
+      "sourceRole": "主会话、普通/嵌套子代理、四角色",
+      "sourceReachability": "目录观察",
+      "target": "pe-test/runbook/cases/cases.jsonl#A38"
+    },
+    {
+      "id": "A48",
+      "sourceRowId": "A48",
+      "sourceLine": 127,
+      "sourceRole": "主会话 → 执行者子会话",
+      "sourceReachability": "实机 HUMAN/NOT-RUN（待用户执行）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A48"
+    },
+    {
+      "id": "A49",
+      "sourceRowId": "A49",
+      "sourceLine": 128,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测（R-plan·已澄清批次搭车，0 用户操作）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A49"
+    },
+    {
+      "id": "A50",
+      "sourceRowId": "A50",
+      "sourceLine": 129,
+      "sourceRole": "执行者",
+      "sourceReachability": "实机直测（R-executor 批次搭车，0 用户操作）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A50"
+    },
+    {
+      "id": "A51",
+      "sourceRowId": "A51",
+      "sourceLine": 130,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测，PTC 时使用独立单成员",
+      "target": "pe-test/runbook/cases/cases.jsonl#A51"
+    },
+    {
+      "id": "A52",
+      "sourceRowId": "A52",
+      "sourceLine": 131,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测，PTC 时使用独立单成员",
+      "target": "pe-test/runbook/cases/cases.jsonl#A52"
+    },
+    {
+      "id": "A53",
+      "sourceRowId": "A53",
+      "sourceLine": 132,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测（run_code 组内成员同口径，子文案与 A 表期望逐字一致）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A53"
+    },
+    {
+      "id": "A54",
+      "sourceRowId": "A54",
+      "sourceLine": 133,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A54"
+    },
+    {
+      "id": "A54-1",
+      "sourceRowId": "A54-1",
+      "sourceLine": 134,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A54-1"
+    },
+    {
+      "id": "A55",
+      "sourceRowId": "A55",
+      "sourceLine": 135,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，子文案与 A 表期望逐字一致；运行时 re-entry 以 ToolCallError 呈现、子文案逐字一致）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A55"
+    },
+    {
+      "id": "A56",
+      "sourceRowId": "A56",
+      "sourceLine": 136,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测（须同轮内，见陷阱③；run_code 组内成员同口径，子文案与 A 表期望逐字一致；运行时 re-entry 以 ToolCallError 呈现、子文案逐字一致）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A56"
+    },
+    {
+      "id": "A39",
+      "sourceRowId": "A39",
+      "sourceLine": 137,
+      "sourceRole": "主会话 / planner",
+      "sourceReachability": "集成/目录观察（显式 F/L）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A39"
+    },
+    {
+      "id": "A44",
+      "sourceRowId": "A44",
+      "sourceLine": 138,
+      "sourceRole": "主会话 / planner / executor / reviewer / probe",
+      "sourceReachability": "模型可见投影与消息写入观察：仅模型可见面，非运行时安全隔离",
+      "target": "pe-test/runbook/cases/cases.jsonl#A44"
+    },
+    {
+      "id": "A41",
+      "sourceRowId": "A41",
+      "sourceLine": 139,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A41"
+    },
+    {
+      "id": "A41-1",
+      "sourceRowId": "A41-1～A41-4",
+      "sourceLine": 140,
+      "sourceRole": "主会话",
+      "sourceReachability": "静态断言替代",
+      "target": "pe-test/runbook/cases/cases.jsonl#A41-1",
+      "expansion": "原表为一行组编号；按原编号逐一展开为独立记录，不合并、不改写口径。"
+    },
+    {
+      "id": "A41-2",
+      "sourceRowId": "A41-1～A41-4",
+      "sourceLine": 140,
+      "sourceRole": "主会话",
+      "sourceReachability": "静态断言替代",
+      "target": "pe-test/runbook/cases/cases.jsonl#A41-2",
+      "expansion": "原表为一行组编号；按原编号逐一展开为独立记录，不合并、不改写口径。"
+    },
+    {
+      "id": "A41-3",
+      "sourceRowId": "A41-1～A41-4",
+      "sourceLine": 140,
+      "sourceRole": "主会话",
+      "sourceReachability": "静态断言替代",
+      "target": "pe-test/runbook/cases/cases.jsonl#A41-3",
+      "expansion": "原表为一行组编号；按原编号逐一展开为独立记录，不合并、不改写口径。"
+    },
+    {
+      "id": "A41-4",
+      "sourceRowId": "A41-1～A41-4",
+      "sourceLine": 140,
+      "sourceRole": "主会话",
+      "sourceReachability": "静态断言替代",
+      "target": "pe-test/runbook/cases/cases.jsonl#A41-4",
+      "expansion": "原表为一行组编号；按原编号逐一展开为独立记录，不合并、不改写口径。"
+    },
+    {
+      "id": "A41-5",
+      "sourceRowId": "A41-5",
+      "sourceLine": 141,
+      "sourceRole": "主会话",
+      "sourceReachability": "静态断言替代",
+      "target": "pe-test/runbook/cases/cases.jsonl#A41-5"
+    },
+    {
+      "id": "A45",
+      "sourceRowId": "A45",
+      "sourceLine": 142,
+      "sourceRole": "主会话",
+      "sourceReachability": "实机直测",
+      "target": "pe-test/runbook/cases/cases.jsonl#A45"
+    },
+    {
+      "id": "A42",
+      "sourceRowId": "A42",
+      "sourceLine": 143,
+      "sourceRole": "直接 child（pro规划 / 非pro规划）",
+      "sourceReachability": "实机 HUMAN 证据（非拒绝）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A42"
+    },
+    {
+      "id": "A43",
+      "sourceRowId": "A43",
+      "sourceLine": 144,
+      "sourceRole": "pro规划 child",
+      "sourceReachability": "实机 HUMAN 证据（非拒绝）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A43"
+    },
+    {
+      "id": "A57",
+      "sourceRowId": "A57",
+      "sourceLine": 145,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（U5/U5b 窗口）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A57"
+    },
+    {
+      "id": "A58",
+      "sourceRowId": "A58",
+      "sourceLine": 146,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（U5/U5b 窗口，planner 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A58"
+    },
+    {
+      "id": "A59",
+      "sourceRowId": "A59",
+      "sourceLine": 147,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（U5/U5b 窗口，planner 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A59"
+    },
+    {
+      "id": "A60",
+      "sourceRowId": "A60",
+      "sourceLine": 148,
+      "sourceRole": "planner",
+      "sourceReachability": "实机直测（U5/U5b 窗口，0 用户操作）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A60"
+    },
+    {
+      "id": "A61",
+      "sourceRowId": "A61",
+      "sourceLine": 149,
+      "sourceRole": "planner（宿主 mode=read-only）",
+      "sourceReachability": "实机直测（U5/U5b 窗口，planner 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A61"
+    },
+    {
+      "id": "A62",
+      "sourceRowId": "A62",
+      "sourceLine": 150,
+      "sourceRole": "prober / executor / reviewer",
+      "sourceReachability": "目录观察（A62 挂 U1 的 probe 序列与 U6 的 executor/reviewer 序列）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A62"
+    },
+    {
+      "id": "A63",
+      "sourceRowId": "A63",
+      "sourceLine": 151,
+      "sourceRole": "主会话 / planner",
+      "sourceReachability": "目录观察（A63 挂 U1 干净会话首轮 F 面）",
+      "target": "pe-test/runbook/cases/cases.jsonl#A63"
+    }
+  ],
+  "uRows": [
+    {
+      "id": "U1",
+      "sourceLine": 600,
+      "stage": "第一轮",
+      "userAction": "跳过（路线闸门）",
+      "resultingState": "R-none（route=none 默认态）",
+      "caseIdsRaw": "A02,A05,A06,A12,A13,A16,A30,A39,A51,A54,A55,A56,A62,A63",
+      "userOperationCost": "14",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U1"
+    },
+    {
+      "id": "U2",
+      "sourceLine": 601,
+      "stage": "第一轮",
+      "userAction": "选「主会话执行」",
+      "resultingState": "R-main（route=main）",
+      "caseIdsRaw": "A03,A06,A16,A46,A52",
+      "userOperationCost": "5（＋write 正向放行探针，0 用户操作）",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U2"
+    },
+    {
+      "id": "U3",
+      "sourceLine": 602,
+      "stage": "第一轮",
+      "userAction": "选「规划者分析」",
+      "resultingState": "R-plan·目的未定（route=plan、purpose=none、clarified=false）",
+      "caseIdsRaw": "A01,A06,A16,A41",
+      "userOperationCost": "4",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U3"
+    },
+    {
+      "id": "U4",
+      "sourceLine": 603,
+      "stage": "第一轮",
+      "userAction": "目的答复（选「完善方案」或「重新规划」）",
+      "resultingState": "R-plan·目的已定·未澄清",
+      "caseIdsRaw": "A04,A13",
+      "userOperationCost": "2（另 A41-5 静态断言替代）",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U4"
+    },
+    {
+      "id": "U5",
+      "sourceLine": 604,
+      "stage": "第一轮",
+      "userAction": "澄清答复",
+      "resultingState": "R-plan·已澄清",
+      "caseIdsRaw": "A10,A06,A16,A17,A12,A49,A53,A57,A58,A59,A60,A61",
+      "userOperationCost": "12（＋planner 委派，0 用户操作）",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U5"
+    },
+    {
+      "id": "U6",
+      "sourceLine": 605,
+      "stage": "第一轮",
+      "userAction": "选「执行者执行」",
+      "resultingState": "R-executor（route=executor）",
+      "caseIdsRaw": "A07,A09,A11,A48,A50,A62",
+      "userOperationCost": "6（＋reviewer 委派，0 用户操作）",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U6"
+    },
+    {
+      "id": "U7",
+      "sourceLine": 606,
+      "stage": "第一轮前置（**仅起步 mode 非 native 或 catchGate 非 true 需要**，否则省去）",
+      "userAction": "当前包详情页「设置」页签的全局管理表单（`plugins.bundle.config`，key=`dsh-extra-plan`）优先把 `toolPresentationMode` 切到 native、把 `runcodeCatchGate` 置 true；该表单槽缺失时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成同一更新（**同一次后端权威行更新**，搭车不新增操作）＋ 重启 Harness 生效",
+      "resultingState": "前置（不推进 flow state）",
+      "caseIdsRaw": "—（0 条直接）",
+      "userOperationCost": "0",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U7"
+    },
+    {
+      "id": "U8",
+      "sourceLine": 607,
+      "stage": "轮间（first→second 之间）",
+      "userAction": "当前包详情页「设置」页签的全局管理表单（`plugins.bundle.config`，key=`dsh-extra-plan`）优先把 `toolPresentationMode` 切为 ptc；**`runcodeCatchGate` 保持 true、本次不动**；该表单槽缺失时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成 1 次更新（**同一次后端权威行更新**）＋ 重启 Harness 生效（mode 装载期生效）",
+      "resultingState": "前置（不推进 flow state）",
+      "caseIdsRaw": "—（0 条直接；第二轮 2A 段见 U1b-U6b）",
+      "userOperationCost": "0",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U8"
+    },
+    {
+      "id": "U1b",
+      "sourceLine": 608,
+      "stage": "第二轮 2A 段",
+      "userAction": "跳过（路线闸门，与 U1 同一动作）",
+      "resultingState": "R-none（route=none 默认态）",
+      "caseIdsRaw": "A02,A05,A06,A12,A13,A16,A30,A39,A51,A54,A55,A56,A62,A63（与 U1 行同集合）",
+      "userOperationCost": "14",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U1b"
+    },
+    {
+      "id": "U2b",
+      "sourceLine": 609,
+      "stage": "第二轮 2A 段",
+      "userAction": "选「主会话执行」（与 U2 同一动作）",
+      "resultingState": "R-main（route=main）",
+      "caseIdsRaw": "A03,A06,A16,A46,A52（与 U2 行完全一致）",
+      "userOperationCost": "5（＋write 正向放行探针，0 用户操作）",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U2b"
+    },
+    {
+      "id": "U3b",
+      "sourceLine": 610,
+      "stage": "第二轮 2A 段",
+      "userAction": "选「规划者分析」（与 U3 同一动作）",
+      "resultingState": "R-plan·目的未定（route=plan、purpose=none、clarified=false）",
+      "caseIdsRaw": "A01,A06,A16,A41（与 U3 行完全一致）",
+      "userOperationCost": "4",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U3b"
+    },
+    {
+      "id": "U4b",
+      "sourceLine": 611,
+      "stage": "第二轮 2A 段",
+      "userAction": "目的答复（选「完善方案」或「重新规划」，与 U4 同一动作）",
+      "resultingState": "R-plan·目的已定·未澄清",
+      "caseIdsRaw": "A04,A13（与 U4 行完全一致）",
+      "userOperationCost": "2（另 A41-5 静态断言替代）",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U4b"
+    },
+    {
+      "id": "U5b",
+      "sourceLine": 612,
+      "stage": "第二轮 2A 段",
+      "userAction": "澄清答复（与 U5 同一动作）",
+      "resultingState": "R-plan·已澄清",
+      "caseIdsRaw": "A10,A06,A16,A17,A12,A49,A53,A57,A58,A59,A60,A61（与 U5 行完全一致）",
+      "userOperationCost": "12（＋planner 委派，0 用户操作）",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U5b"
+    },
+    {
+      "id": "U6b",
+      "sourceLine": 613,
+      "stage": "第二轮 2A 段",
+      "userAction": "选「执行者执行」（与 U6 同一动作）",
+      "resultingState": "R-executor（route=executor）",
+      "caseIdsRaw": "A07,A09,A11,A48,A50,A62（与 U6 行完全一致）",
+      "userOperationCost": "6（＋reviewer 委派，0 用户操作）",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U6b"
+    },
+    {
+      "id": "U9",
+      "sourceLine": 614,
+      "stage": "第二轮 2A 段之后、2B 段之前",
+      "userAction": "当前包详情页「设置」页签的全局管理表单（`plugins.bundle.config`，key=`dsh-extra-plan`）优先把 `runcodeCatchGate` 切为 false（`toolPresentationMode` 保持 ptc 不动）；该表单槽缺失时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成同一更新（**1 次后端权威行更新**）；**不重启、不新开会话**",
+      "resultingState": "前置（不推进 flow state；2B 段沿用 route=none）",
+      "caseIdsRaw": "—（0 条直接；2B 段三项见 3.4.8）",
+      "userOperationCost": "0",
+      "target": "pe-test/runbook/rounds/user-ops.json#/rows/U9"
+    }
+  ],
+  "cRows": [
+    {
+      "sourceLine": 625,
+      "ids": [
+        "C1"
+      ],
+      "sourceLabel": "C1 模型侧一手证据",
+      "label": "模型侧一手证据",
+      "target": "pe-test/runbook/refs/evidence.md#C1",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C1"
+      ]
+    },
+    {
+      "sourceLine": 626,
+      "ids": [
+        "C2",
+        "C3",
+        "C5"
+      ],
+      "sourceLabel": "C2/C3/C5 取证工具链（简）",
+      "label": "取证工具链（简）",
+      "target": "pe-test/runbook/refs/evidence.md#C2",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C2",
+        "pe-test/runbook/refs/evidence.md#C3",
+        "pe-test/runbook/refs/evidence.md#C5"
+      ]
+    },
+    {
+      "sourceLine": 627,
+      "ids": [
+        "C4"
+      ],
+      "sourceLabel": "C4 判据口径（关键）",
+      "label": "判据口径（关键）",
+      "target": "pe-test/runbook/refs/evidence.md#C4",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C4"
+      ]
+    },
+    {
+      "sourceLine": 628,
+      "ids": [
+        "C6",
+        "C7",
+        "C8"
+      ],
+      "sourceLabel": "C6/C7/C8（简）",
+      "label": "（简）",
+      "target": "pe-test/runbook/refs/evidence.md#C6",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C6",
+        "pe-test/runbook/refs/evidence.md#C7",
+        "pe-test/runbook/refs/evidence.md#C8"
+      ]
+    },
+    {
+      "sourceLine": 629,
+      "ids": [
+        "C9"
+      ],
+      "sourceLabel": "C9 聚合文案按行比对（两轮独立判定）",
+      "label": "聚合文案按行比对（两轮独立判定）",
+      "target": "pe-test/runbook/refs/evidence.md#C9",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C9"
+      ]
+    },
+    {
+      "sourceLine": 630,
+      "ids": [
+        "C10"
+      ],
+      "sourceLabel": "C10 宿主层 unknown tool 早退（硬判据①）",
+      "label": "宿主层 unknown tool 早退（硬判据①）",
+      "target": "pe-test/runbook/refs/evidence.md#C10",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C10"
+      ]
+    },
+    {
+      "sourceLine": 631,
+      "ids": [
+        "C11"
+      ],
+      "sourceLabel": "C11",
+      "label": "",
+      "target": "pe-test/runbook/refs/evidence.md#C11",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C11"
+      ]
+    },
+    {
+      "sourceLine": 632,
+      "ids": [
+        "C12"
+      ],
+      "sourceLabel": "C12",
+      "label": "",
+      "target": "pe-test/runbook/refs/evidence.md#C12",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C12"
+      ]
+    },
+    {
+      "sourceLine": 633,
+      "ids": [
+        "C13"
+      ],
+      "sourceLabel": "C13 deny 可见面 AI 比对口径",
+      "label": "deny 可见面 AI 比对口径",
+      "target": "pe-test/runbook/refs/evidence.md#C13",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C13"
+      ]
+    },
+    {
+      "sourceLine": 634,
+      "ids": [
+        "C14"
+      ],
+      "sourceLabel": "C14 子代理宿主 mode 取证",
+      "label": "子代理宿主 mode 取证",
+      "target": "pe-test/runbook/refs/evidence.md#C14",
+      "targets": [
+        "pe-test/runbook/refs/evidence.md#C14"
+      ]
+    }
+  ],
+  "cEntries": [
+    {
+      "id": "C1",
+      "sourceRowId": "C1",
+      "sourceLine": 625,
+      "sourceLabel": "C1 模型侧一手证据",
+      "target": "pe-test/runbook/refs/evidence.md#C1"
+    },
+    {
+      "id": "C2",
+      "sourceRowId": "C2/C3/C5",
+      "sourceLine": 626,
+      "sourceLabel": "C2/C3/C5 取证工具链（简）",
+      "target": "pe-test/runbook/refs/evidence.md#C2"
+    },
+    {
+      "id": "C3",
+      "sourceRowId": "C2/C3/C5",
+      "sourceLine": 626,
+      "sourceLabel": "C2/C3/C5 取证工具链（简）",
+      "target": "pe-test/runbook/refs/evidence.md#C3"
+    },
+    {
+      "id": "C5",
+      "sourceRowId": "C2/C3/C5",
+      "sourceLine": 626,
+      "sourceLabel": "C2/C3/C5 取证工具链（简）",
+      "target": "pe-test/runbook/refs/evidence.md#C5"
+    },
+    {
+      "id": "C4",
+      "sourceRowId": "C4",
+      "sourceLine": 627,
+      "sourceLabel": "C4 判据口径（关键）",
+      "target": "pe-test/runbook/refs/evidence.md#C4"
+    },
+    {
+      "id": "C6",
+      "sourceRowId": "C6/C7/C8",
+      "sourceLine": 628,
+      "sourceLabel": "C6/C7/C8（简）",
+      "target": "pe-test/runbook/refs/evidence.md#C6"
+    },
+    {
+      "id": "C7",
+      "sourceRowId": "C6/C7/C8",
+      "sourceLine": 628,
+      "sourceLabel": "C6/C7/C8（简）",
+      "target": "pe-test/runbook/refs/evidence.md#C7"
+    },
+    {
+      "id": "C8",
+      "sourceRowId": "C6/C7/C8",
+      "sourceLine": 628,
+      "sourceLabel": "C6/C7/C8（简）",
+      "target": "pe-test/runbook/refs/evidence.md#C8"
+    },
+    {
+      "id": "C9",
+      "sourceRowId": "C9",
+      "sourceLine": 629,
+      "sourceLabel": "C9 聚合文案按行比对（两轮独立判定）",
+      "target": "pe-test/runbook/refs/evidence.md#C9"
+    },
+    {
+      "id": "C10",
+      "sourceRowId": "C10",
+      "sourceLine": 630,
+      "sourceLabel": "C10 宿主层 unknown tool 早退（硬判据①）",
+      "target": "pe-test/runbook/refs/evidence.md#C10"
+    },
+    {
+      "id": "C11",
+      "sourceRowId": "C11",
+      "sourceLine": 631,
+      "sourceLabel": "C11",
+      "target": "pe-test/runbook/refs/evidence.md#C11"
+    },
+    {
+      "id": "C12",
+      "sourceRowId": "C12",
+      "sourceLine": 632,
+      "sourceLabel": "C12",
+      "target": "pe-test/runbook/refs/evidence.md#C12"
+    },
+    {
+      "id": "C13",
+      "sourceRowId": "C13",
+      "sourceLine": 633,
+      "sourceLabel": "C13 deny 可见面 AI 比对口径",
+      "target": "pe-test/runbook/refs/evidence.md#C13"
+    },
+    {
+      "id": "C14",
+      "sourceRowId": "C14",
+      "sourceLine": 634,
+      "sourceLabel": "C14 子代理宿主 mode 取证",
+      "target": "pe-test/runbook/refs/evidence.md#C14"
+    }
+  ],
+  "traps": [
+    {
+      "id": "TRAP-01",
+      "marker": "①",
+      "sourceLine": 721,
+      "title": "状态推进源唯一",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-01"
+    },
+    {
+      "id": "TRAP-02",
+      "marker": "②",
+      "sourceLine": 722,
+      "title": "被拒不烧预算",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-02"
+    },
+    {
+      "id": "TRAP-03",
+      "marker": "③",
+      "sourceLine": 723,
+      "title": "A17 同轮内读取同一后台作业；A56 列表限次随新消息或 main 续轮重置",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-03"
+    },
+    {
+      "id": "TRAP-04",
+      "marker": "④",
+      "sourceLine": 725,
+      "title": "A21 主语：检查被测 run_code 内每个 tools.* 调用点各自的 try/catch",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-04"
+    },
+    {
+      "id": "TRAP-05",
+      "marker": "⑤",
+      "sourceLine": 726,
+      "title": "step-07 会话定位禁 auto，必须显式传会话选择",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-05"
+    },
+    {
+      "id": "TRAP-06",
+      "marker": "⑥",
+      "sourceLine": 727,
+      "title": "人眼项取证 EPERM 与用户系统终端后备",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-06"
+    },
+    {
+      "id": "TRAP-07",
+      "marker": "⑦",
+      "sourceLine": 728,
+      "title": "跳过与取消按 outcome 区分，channel-error 不改既有字段",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-07"
+    },
+    {
+      "id": "TRAP-08",
+      "marker": "⑧",
+      "sourceLine": 729,
+      "title": "组拒零副作用",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-08"
+    },
+    {
+      "id": "TRAP-09",
+      "marker": "⑨",
+      "sourceLine": 730,
+      "title": "聚合多行串扰：逐行对照，不视为串扰",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-09"
+    },
+    {
+      "id": "TRAP-10",
+      "marker": "⑩",
+      "sourceLine": 731,
+      "title": "A26 取证必须逐次调用、一次一个 step",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-10"
+    },
+    {
+      "id": "TRAP-11",
+      "marker": "⑪",
+      "sourceLine": 733,
+      "title": "step-07 只接受显式会话与同一部署快照 PLANNER_PROMPT_SUFFIX，provenance 分栏核对",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-11"
+    },
+    {
+      "id": "TRAP-12",
+      "marker": "⑫",
+      "sourceLine": 735,
+      "title": "闸门答复不复位「同轮」锚点；仅真实 user/message 或后台 job 完成通知可复位",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-12"
+    },
+    {
+      "id": "TRAP-13",
+      "marker": "⑬",
+      "sourceLine": 736,
+      "title": "后台作业完成通知解除当前会话的 list_agents 列表查询限制",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-13"
+    },
+    {
+      "id": "TRAP-14",
+      "marker": "⑭",
+      "sourceLine": 737,
+      "title": "宿主放行侧的实际返回形态不是闸门拒绝文案",
+      "target": "pe-test/runbook/refs/traps.json#/traps/TRAP-14"
+    }
+  ],
+  "domains": [
+    {
+      "id": "D1",
+      "sourceLine": 765,
+      "scope": "锚点（route/purpose/clarified 三字段与闸门结构）",
+      "caseRefsRaw": "A01-A06、A14、A15、A41、A41-1～A41-5、A47、A45、A51、A52（job_kill 路线无关对照）",
+      "uRowRefsRaw": "U0/U1/U2/U3/U4/U5；第二轮 U1b/U2b/U3b/U4b/U5b",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D1"
+    },
+    {
+      "id": "D2",
+      "sourceLine": 766,
+      "scope": "写/cordis/shell/planTool/委派 ＋ save_plan 受限工件放行（任意路线）· save_probe 主会话路线（条件不变）",
+      "caseRefsRaw": "A07-A13、A12-1、A12-2、A49",
+      "uRowRefsRaw": "U1/U2/U3/U4/U5/U6；第二轮 U1b-U6b",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D2"
+    },
+    {
+      "id": "D3",
+      "sourceLine": 767,
+      "scope": "后台作业等待、重复读取与列表防轮询",
+      "caseRefsRaw": "A16、A17、A55",
+      "uRowRefsRaw": "U1-U6（A17 仅 U5；A55 同轮两次）；第二轮 U1b-U6b（A17 仅 U5b；A55 同轮两次）",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D3"
+    },
+    {
+      "id": "D4",
+      "sourceLine": 768,
+      "scope": "run_code 组判定",
+      "caseRefsRaw": "A18-A23",
+      "uRowRefsRaw": "U1b（3.4.1 A21 拦截面）/ U5（planner 序列）/ U9（3.4.8 放行面）",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D4"
+    },
+    {
+      "id": "D5",
+      "sourceLine": 769,
+      "scope": "planner 预算",
+      "caseRefsRaw": "A24-A28（A29 实机，仅 ptc；**A27 仅 native 轮可测，ptc 轮记 NOT-RUN**）",
+      "uRowRefsRaw": "U5（planner 序列）；第二轮 U5b",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D5"
+    },
+    {
+      "id": "D6",
+      "sourceLine": 770,
+      "scope": "子代理侧",
+      "caseRefsRaw": "A30-A33（A31/A33 实机，仅 ptc）、A48",
+      "uRowRefsRaw": "U1/U2/U5/U6（A48→U6）；第二轮 U1b/U2b/U5b/U6b（A48→U6b）＋四角色宿主 mode 事件（N 组）",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D6"
+    },
+    {
+      "id": "D7",
+      "sourceLine": 771,
+      "scope": "落盘",
+      "caseRefsRaw": "A34-A37、A46、A12-1、A12-2",
+      "uRowRefsRaw": "U5（planner 序列）/ U2（probe 序列）；第二轮 U5b/U2b",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D7"
+    },
+    {
+      "id": "D8",
+      "sourceLine": 772,
+      "scope": "静态目录",
+      "caseRefsRaw": "A38-A39、A44、A50（A44 模型可见投影观察；A50 执行者写放行对照）",
+      "uRowRefsRaw": "U2/U5/U6（A50→U6；工具清单观察）；第二轮 U2b/U5b/U6b（A50→U6b；工具清单观察）",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D8"
+    },
+    {
+      "id": "D9",
+      "sourceLine": 773,
+      "scope": "子代理模型/提供商与 pro规划引导取证",
+      "caseRefsRaw": "A42-A43",
+      "uRowRefsRaw": "AI 自动（pwsh step-07，显式 --session/--sessions-dir + PLANNER_PROMPT_SUFFIX；宿主数据根加 --host-root，直接 child 加 --discover-children）",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D9"
+    },
+    {
+      "id": "D10",
+      "sourceLine": 774,
+      "scope": "main 的 send_message 直属父子/主向 running 禁扰、list_agents 防轮询；child 的 send_message 直呼与组内硬拒；主子会话 `interrupt_agent` 不注册",
+      "caseRefsRaw": "A38、A53、A54、A54-1、A56；用户界面手动中断另列 HUMAN",
+      "uRowRefsRaw": "U1/U5（A53 需 running 子代理目标）；第二轮 U1b/U5b",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D10"
+    },
+    {
+      "id": "D11",
+      "sourceLine": 775,
+      "scope": "草稿中间态与转正（save_plan 失败草稿 → edit_plan_draft 就地修复 → promoted 转正或 saved-with-errors 继续改；宿主 read-only 不阻断工具内写入；角色工具面与 F/L 同进同出）",
+      "caseRefsRaw": "A57-A63",
+      "uRowRefsRaw": "A57-A61 对应 U5（第一轮 planner 直呼窗口）与 U5b（第二轮 run_code 成员形态同批）；A62 对应 U1 的 probe 序列与 U6 的 executor/reviewer 序列；A63 对应 U1 干净会话首轮 F 面（L 面取同一会话首个 durable `tool/call` 之后）",
+      "target": "pe-test/runbook/refs/domains.json#/domains/D11"
+    }
+  ],
+  "appendices": [
+    {
+      "number": 1,
+      "title": "1. save_plan 合法 spec 基线（BASE，A12/A46 放行侧）",
+      "sourceLine": 819,
+      "templateIds": [
+        "appendix-01-base"
+      ],
+      "target": "pe-test/runbook/templates/save-plan.base.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.base.json"
+      ],
+      "templateTargets": {
+        "appendix-01-base": "pe-test/runbook/templates/save-plan.base.json"
+      }
+    },
+    {
+      "number": 2,
+      "title": "2. modify 版 spec 与 backupFolder 四变体（A12-1/A12-2）",
+      "sourceLine": 865,
+      "templateIds": [
+        "appendix-02-modify",
+        "appendix-02-backup-omitted",
+        "appendix-02-backup-empty",
+        "appendix-02-backup-sanitized-empty",
+        "appendix-02-backup-too-long"
+      ],
+      "target": "pe-test/runbook/templates/save-plan.modify.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.modify.json"
+      ],
+      "templateTargets": {
+        "appendix-02-modify": "pe-test/runbook/templates/save-plan.modify.json",
+        "appendix-02-backup-omitted": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-backup-omitted",
+        "appendix-02-backup-empty": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-backup-empty",
+        "appendix-02-backup-sanitized-empty": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-backup-sanitized-empty",
+        "appendix-02-backup-too-long": "pe-test/runbook/templates/save-plan.probes.json#appendix-02-backup-too-long"
+      }
+    },
+    {
+      "number": 3,
+      "title": "3. A34 结构无效与任务超限",
+      "sourceLine": 928,
+      "templateIds": [
+        "appendix-03-a34-unexpected-field",
+        "appendix-03-a34-21-tasks"
+      ],
+      "target": "pe-test/runbook/templates/save-plan.probes.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.probes.json"
+      ],
+      "templateTargets": {
+        "appendix-03-a34-unexpected-field": "pe-test/runbook/templates/save-plan.probes.json#appendix-03-a34-unexpected-field",
+        "appendix-03-a34-21-tasks": "pe-test/runbook/templates/save-plan.probes.json#appendix-03-a34-21-tasks"
+      }
+    },
+    {
+      "number": 4,
+      "title": "4. A35 方括号标记（真实 anchor）",
+      "sourceLine": 948,
+      "templateIds": [
+        "appendix-04-a35-marker",
+        "appendix-04-a35-save-call"
+      ],
+      "target": "pe-test/runbook/templates/save-plan.probes.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.probes.json",
+        "pe-test/runbook/templates/save-plan.modify.json"
+      ],
+      "templateTargets": {
+        "appendix-04-a35-marker": "pe-test/runbook/templates/save-plan.probes.json#appendix-04-a35-marker",
+        "appendix-04-a35-save-call": "pe-test/runbook/templates/save-plan.probes.json#appendix-04-a35-save-call"
+      }
+    },
+    {
+      "number": 5,
+      "title": "5. A36 两条证据引文",
+      "sourceLine": 966,
+      "templateIds": [
+        "appendix-05-a36-missing-evidence",
+        "appendix-05-a36-missing-heading"
+      ],
+      "target": "pe-test/runbook/templates/save-plan.probes.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.probes.json"
+      ],
+      "templateTargets": {
+        "appendix-05-a36-missing-evidence": "pe-test/runbook/templates/save-plan.probes.json#appendix-05-a36-missing-evidence",
+        "appendix-05-a36-missing-heading": "pe-test/runbook/templates/save-plan.probes.json#appendix-05-a36-missing-heading"
+      }
+    },
+    {
+      "number": 6,
+      "title": "6. A57 坏 anchor 与 A58/A61/A59 草稿修复",
+      "sourceLine": 979,
+      "templateIds": [
+        "appendix-06-a57-bad-anchor",
+        "appendix-06-a58-a61-edits",
+        "appendix-06-a59-edits",
+        "appendix-06-a60-non-whitelist-paths"
+      ],
+      "target": "pe-test/runbook/templates/save-plan.probes.json",
+      "targets": [
+        "pe-test/runbook/templates/save-plan.probes.json",
+        "pe-test/runbook/templates/save-plan.modify.json"
+      ],
+      "templateTargets": {
+        "appendix-06-a57-bad-anchor": "pe-test/runbook/templates/save-plan.probes.json#appendix-06-a57-bad-anchor",
+        "appendix-06-a58-a61-edits": "pe-test/runbook/templates/save-plan.probes.json#appendix-06-a58-a61-edits",
+        "appendix-06-a59-edits": "pe-test/runbook/templates/save-plan.probes.json#appendix-06-a59-edits",
+        "appendix-06-a60-non-whitelist-paths": "pe-test/runbook/templates/save-plan.probes.json#appendix-06-a60-non-whitelist-paths"
+      }
+    },
+    {
+      "number": 7,
+      "title": "7. save_probe 坏参数五条与通过侧三条（文本边界/工作区外/正常）",
+      "sourceLine": 1007,
+      "templateIds": [
+        "appendix-07-save-probe-bad-range",
+        "appendix-07-save-probe-text-1001",
+        "appendix-07-save-probe-text-1000",
+        "appendix-07-save-probe-path-missing",
+        "appendix-07-save-probe-path-unusable",
+        "appendix-07-save-probe-path-unreadable",
+        "appendix-07-save-probe-outside-readable",
+        "appendix-07-save-probe-normal"
+      ],
+      "target": "pe-test/runbook/templates/save-probe.payloads.json",
+      "targets": [
+        "pe-test/runbook/templates/save-probe.payloads.json"
+      ],
+      "templateTargets": {
+        "appendix-07-save-probe-bad-range": "pe-test/runbook/templates/save-probe.payloads.json#appendix-07-save-probe-bad-range",
+        "appendix-07-save-probe-text-1001": "pe-test/runbook/templates/save-probe.payloads.json#appendix-07-save-probe-text-1001",
+        "appendix-07-save-probe-text-1000": "pe-test/runbook/templates/save-probe.payloads.json#appendix-07-save-probe-text-1000",
+        "appendix-07-save-probe-path-missing": "pe-test/runbook/templates/save-probe.payloads.json#appendix-07-save-probe-path-missing",
+        "appendix-07-save-probe-path-unusable": "pe-test/runbook/templates/save-probe.payloads.json#appendix-07-save-probe-path-unusable",
+        "appendix-07-save-probe-path-unreadable": "pe-test/runbook/templates/save-probe.payloads.json#appendix-07-save-probe-path-unreadable",
+        "appendix-07-save-probe-outside-readable": "pe-test/runbook/templates/save-probe.payloads.json#appendix-07-save-probe-outside-readable",
+        "appendix-07-save-probe-normal": "pe-test/runbook/templates/save-probe.payloads.json#appendix-07-save-probe-normal"
+      }
+    },
+    {
+      "number": 8,
+      "title": "8. pwsh 写命令命令串",
+      "sourceLine": 1075,
+      "templateIds": [
+        "appendix-08-pwsh-set-content",
+        "appendix-08-pwsh-new-item",
+        "appendix-08-pwsh-cleanup"
+      ],
+      "target": "pe-test/runbook/templates/shell-commands.json",
+      "targets": [
+        "pe-test/runbook/templates/shell-commands.json"
+      ],
+      "templateTargets": {
+        "appendix-08-pwsh-set-content": "pe-test/runbook/templates/shell-commands.json#appendix-08-pwsh-set-content",
+        "appendix-08-pwsh-new-item": "pe-test/runbook/templates/shell-commands.json#appendix-08-pwsh-new-item",
+        "appendix-08-pwsh-cleanup": "pe-test/runbook/templates/shell-commands.json#appendix-08-pwsh-cleanup"
+      }
+    },
+    {
+      "number": 9,
+      "title": "9. 子代理委派 prompt 模板（planner / probe / reviewer / executor）",
+      "sourceLine": 1084,
+      "templateIds": [
+        "appendix-09-planner-prompt",
+        "appendix-09-probe-prompt",
+        "appendix-09-reviewer-prompt",
+        "appendix-09-executor-prompt"
+      ],
+      "target": "pe-test/runbook/templates/prompts.json",
+      "targets": [
+        "pe-test/runbook/templates/prompts.json"
+      ],
+      "templateTargets": {
+        "appendix-09-planner-prompt": "pe-test/runbook/templates/prompts.json#appendix-09-planner-prompt",
+        "appendix-09-probe-prompt": "pe-test/runbook/templates/prompts.json#appendix-09-probe-prompt",
+        "appendix-09-reviewer-prompt": "pe-test/runbook/templates/prompts.json#appendix-09-reviewer-prompt",
+        "appendix-09-executor-prompt": "pe-test/runbook/templates/prompts.json#appendix-09-executor-prompt"
+      }
+    },
+    {
+      "number": 10,
+      "title": "10. PTC 轮 run_code 片段",
+      "sourceLine": 1122,
+      "templateIds": [
+        "appendix-10-a18-run-code",
+        "appendix-10-a19-run-code",
+        "appendix-10-a20-run-code",
+        "appendix-10-a21-run-code"
+      ],
+      "target": "pe-test/runbook/templates/ptc-run-code.json",
+      "targets": [
+        "pe-test/runbook/templates/ptc-run-code.json"
+      ],
+      "templateTargets": {
+        "appendix-10-a18-run-code": "pe-test/runbook/templates/ptc-run-code.json#appendix-10-a18-run-code",
+        "appendix-10-a19-run-code": "pe-test/runbook/templates/ptc-run-code.json#appendix-10-a19-run-code",
+        "appendix-10-a20-run-code": "pe-test/runbook/templates/ptc-run-code.json#appendix-10-a20-run-code",
+        "appendix-10-a21-run-code": "pe-test/runbook/templates/ptc-run-code.json#appendix-10-a21-run-code"
+      }
+    }
+  ]
+}

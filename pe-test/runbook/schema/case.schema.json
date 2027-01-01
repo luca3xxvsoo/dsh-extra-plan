@@ -1,0 +1,629 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh-extra-plan.local/runbook/schema/case.schema.json",
+  "title": "实机闸门 Runbook Case 记录（schemaVersion 1.0.0）",
+  "description": "校验单个 A 用例记录（不是用例注册表容器）。用例编号来自旧文档 A 表；不得重编号、合并或删除。expectation.kind 覆盖直呼/聚合拒绝逐字、放行、throw、目录观察、状态推进、静态断言，并补充产物观察与宿主证据。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "title",
+    "roles",
+    "precondition",
+    "trigger",
+    "expectation",
+    "evidence",
+    "reachability",
+    "notes"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0"
+    },
+    "id": {
+      "$ref": "#/$defs/caseId"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "roles": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/role"
+      }
+    },
+    "precondition": {
+      "$ref": "#/$defs/preconditionField"
+    },
+    "trigger": {
+      "$ref": "#/$defs/triggerField"
+    },
+    "expectation": {
+      "$ref": "#/$defs/expectation"
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/evidence"
+      }
+    },
+    "reachability": {
+      "$ref": "#/$defs/reachability"
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "domainRefs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/domainId"
+      }
+    },
+    "tags": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "relatedCaseRefs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/caseId"
+      }
+    },
+    "probeExpectations": {
+      "type": "array",
+      "minItems": 1,
+      "description": "来自旧文档附录2-6的探针变体特有逐字期望；与 A 表单元格期望同属本条 case 的唯一真源。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["appendix", "variantId", "text"],
+        "properties": {
+          "appendix": {
+            "type": "string",
+            "minLength": 1,
+            "description": "来源附录编号，如 3、4、5、6"
+          },
+          "variantId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "变体标识，优先使用 templates 记录 id"
+          },
+          "templateIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "description": "与该变体相关的模板记录 id"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "旧附录该变体期望段原文（含条件/尾句/落盘口径）；仅允许 DC-001 登记的路径与真实标题校正"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "期望中需逐字判读的文案/诊断片段，按出现顺序"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "caseId": {
+      "type": "string",
+      "pattern": "^A(?:0[1-9]|[1-5][0-9]|6[0-3])(?:-[0-9]+)?$",
+      "description": "旧 A 表原编号（A01-A63 及既有后缀项）；不补造不存在的编号。"
+    },
+    "domainId": {
+      "type": "string",
+      "pattern": "^D(?:[1-9]|1[01])$"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "main",
+        "planner",
+        "executor",
+        "reviewer",
+        "prober",
+        "pro-planner-child",
+        "child",
+        "readonly-child",
+        "host",
+        "any"
+      ],
+      "description": "规范角色：main=主会话；planner=planner/规划子代理；executor=执行者；reviewer=验收复核者；prober=探查者（probe 子会话）；pro-planner-child=pro规划 child；child=直接/普通/嵌套 child；readonly-child=只读子代理（含已认领匿名只读 child）；host=宿主机制或宿主工具；any=任意角色。"
+    },
+    "flowState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "enum": ["none", "main", "plan", "executor"]
+        },
+        "purpose": {
+          "enum": ["none", "refine", "redo"]
+        },
+        "clarified": {
+          "type": "boolean"
+        }
+      }
+    },
+    "preconditionObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary"],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "enum": ["native", "ptc", "both", "any"]
+        },
+        "catchGate": {
+          "enum": [true, false, "both", "any"]
+        },
+        "phase": {
+          "enum": ["F", "L", "both", "any"]
+        },
+        "flow": {
+          "$ref": "#/$defs/flowState"
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "preconditionField": {
+      "description": "兼容旧表原始文字（字符串）或结构化前置条件；结构化写法至少给出 summary，并可声明模式、catchGate、F/L 与 route/purpose/clarified。",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "$ref": "#/$defs/preconditionObject"
+        }
+      ]
+    },
+    "triggerObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary"],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "invoke": {
+          "enum": ["direct", "run-code-member", "both", "automation", "static", "none"]
+        },
+        "gate": {
+          "enum": ["route", "purpose", "clarify"]
+        },
+        "arguments": {
+          "type": ["object", "array", "string"]
+        },
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["native", "ptc"]
+          }
+        }
+      }
+    },
+    "triggerField": {
+      "description": "触发动作可用旧表原文或结构化 triggerObject；具体的轮次编排动作以 round.schema 的 steps.*.actions 为准。",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "$ref": "#/$defs/triggerObject"
+        }
+      ]
+    },
+    "textVariant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["when", "template"],
+      "properties": {
+        "when": {
+          "type": "string",
+          "minLength": 1
+        },
+        "template": {
+          "type": "string",
+          "minLength": 1
+        },
+        "matchMode": {
+          "enum": ["exact", "key-phrase"]
+        },
+        "surface": {
+          "enum": ["direct", "aggregate", "both"]
+        },
+        "isError": {
+          "type": "boolean"
+        }
+      }
+    },
+    "stateTransition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "effect"],
+      "properties": {
+        "event": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effect": {
+          "type": "string",
+          "minLength": 1
+        },
+        "route": {
+          "enum": ["none", "main", "plan", "executor", "unchanged", "not-applicable"]
+        },
+        "purpose": {
+          "enum": ["none", "refine", "redo", "unchanged", "not-applicable"]
+        },
+        "clarified": {
+          "enum": [true, false, "unchanged", "not-applicable"]
+        }
+      }
+    },
+    "assertion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description"],
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expected": {},
+        "acquisition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "expectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "summary"],
+      "description": "按 kind 判读：reject-verbatim 保留旧表逐字模板/关键句口径与变体；throw 保留工具内抛错及落盘分层；allow 表示插件无拒绝并保留宿主返回与副作用的原口径；directory-observation/static-assertion/artifact-observation/host-evidence 用 assertions；state-transition 用 transitions。不得把关键句擅自升级为整卡全文。",
+      "properties": {
+        "kind": {
+          "enum": [
+            "reject-verbatim",
+            "allow",
+            "throw",
+            "directory-observation",
+            "state-transition",
+            "static-assertion",
+            "artifact-observation",
+            "host-evidence"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "surface": {
+          "enum": ["direct", "aggregate", "both", "static", "host", "not-applicable"]
+        },
+        "verbatim": {
+          "type": "string",
+          "minLength": 1,
+          "description": "旧表逐字模板或关键句；模板占位符保留原义，不改写文案。"
+        },
+        "matchMode": {
+          "enum": ["exact", "key-phrase"],
+          "description": "exact=逐字/模板化逐字；key-phrase=旧表仅给关键句或省略号片段。"
+        },
+        "isError": {
+          "type": "boolean"
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/textVariant"
+          }
+        },
+        "transitions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/stateTransition"
+          }
+        },
+        "observationPlane": {
+          "enum": [
+            "request-header-tools",
+            "system-message",
+            "session-events",
+            "filesystem",
+            "runtime-state",
+            "host-return",
+            "static-code",
+            "manual-evidence",
+            "tool-result",
+            "other"
+          ]
+        },
+        "assertions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/assertion"
+          }
+        },
+        "humanRequired": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "reject-verbatim"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["verbatim", "matchMode", "surface"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "allow"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["surface"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "throw"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["verbatim", "matchMode"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "directory-observation"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["observationPlane", "assertions"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "state-transition"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["transitions"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "static-assertion"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["assertions"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "artifact-observation"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["assertions"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "host-evidence"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["assertions"]
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "description"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "model-visible-card",
+            "session-log",
+            "tool-result",
+            "returned-value",
+            "filesystem-read",
+            "directory-listing",
+            "host-return",
+            "state-observation",
+            "static-code",
+            "test-runner",
+            "manual-observation",
+            "other"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "plane": {
+          "enum": ["native-direct", "ptc-aggregate", "session-events", "filesystem", "runtime-state", "static", "host", "manual"]
+        },
+        "sourceRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commandRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "reachability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["classification"],
+      "properties": {
+        "classification": {
+          "enum": [
+            "live-direct",
+            "live-ptc-only",
+            "live-second-round",
+            "directory-observation",
+            "static-assertion-only",
+            "human-required",
+            "hybrid"
+          ],
+          "description": "实机分档的规范枚举；hybrid 用于同一编号跨实机与静态/人工或未执行分支的情形。不得把 NOT-RUN/HUMAN 分支静默记为已通过。"
+        },
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["native", "ptc", "not-applicable"]
+          }
+        },
+        "rounds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["R1", "R2A", "R2B", "not-applicable"]
+          }
+        },
+        "phases": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["F", "L", "not-applicable"]
+          }
+        },
+        "catchGate": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [true, false, "not-applicable"]
+          }
+        },
+        "humanRequired": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prerequisites": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

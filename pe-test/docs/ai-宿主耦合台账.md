@@ -284,7 +284,7 @@ SD8 与 SD36 为空号并见历史归档、不补造定义；SD9 与 SD10 保留
 |:--|:--|:--|:--|
 | 1 | QuestionChannel/ApprovalChannel 静态声明与真实消息链 | 静态检查 + 部署后真实问答/审批 | 【未核实·HUMAN】 |
 | 5 | 新会话当前设置沿用、两个历史配置 ID 不自动迁移 | 部署后由用户执行 `/preset`；AI 不读取、编辑或清理旧 profile 行 | 【未核实·HUMAN】 |
-| S05-2 | 直接 child 的 sandbox/mode | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)和[实机流程](ai-实机闸门测试流程.md) C14，逐帧比对角色目标与首个 tool/call 前的 mode 事件 | 【未核实·HUMAN】 |
+| S05-2 | 直接 child 的 sandbox/mode | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)和[实机流程](../runbook/refs/evidence.md#C14) C14，逐帧比对角色目标与首个 tool/call 前的 mode 事件 | 【未核实·HUMAN】 |
 | S06-6 | 真实模型用量 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)核对模型消息来源和用量四桶 | 【未核实·HUMAN】 |
 | S07-5 | 模型路由 | 按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)分栏核对同次设置、目录与实际模型来源 | 【未核实·HUMAN】 |
 | H-UI-01 | 设置页复测 | 打开本包详情，确认「设置」页签内只有一份全局管理表单；如本包有「概述」页签，切换后确认表单不可见。按[维护手册取证细则](ai-维护手册.md#真实宿主与-provider-的-human-取证)执行设置页复测 | 【未核实·HUMAN】 |

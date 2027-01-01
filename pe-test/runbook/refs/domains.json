@@ -1,0 +1,103 @@
+{
+  "domains": {
+    "D1": {
+      "id": "D1",
+      "domain": "D1",
+      "scope": "锚点（route/purpose/clarified 三字段与闸门结构）",
+      "aIds": "A01-A06、A14、A15、A41、A41-1～A41-5、A47、A45、A51、A52（job_kill 路线无关对照）",
+      "uMapping": "U0/U1/U2/U3/U4/U5；第二轮 U1b/U2b/U3b/U4b/U5b",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D2": {
+      "id": "D2",
+      "domain": "D2",
+      "scope": "写/cordis/shell/planTool/委派 ＋ save_plan 受限工件放行（任意路线）· save_probe 主会话路线（条件不变）",
+      "aIds": "A07-A13、A12-1、A12-2、A49",
+      "uMapping": "U1/U2/U3/U4/U5/U6；第二轮 U1b-U6b",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D3": {
+      "id": "D3",
+      "domain": "D3",
+      "scope": "后台作业等待、重复读取与列表防轮询",
+      "aIds": "A16、A17、A55",
+      "uMapping": "U1-U6（A17 仅 U5；A55 同轮两次）；第二轮 U1b-U6b（A17 仅 U5b；A55 同轮两次）",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D4": {
+      "id": "D4",
+      "domain": "D4",
+      "scope": "run_code 组判定",
+      "aIds": "A18-A23",
+      "uMapping": "U1b（3.4.1 A21 拦截面）/ U5（planner 序列）/ U9（3.4.8 放行面）",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D5": {
+      "id": "D5",
+      "domain": "D5",
+      "scope": "planner 预算",
+      "aIds": "A24-A28（A29 实机，仅 ptc；**A27 仅 native 轮可测，ptc 轮记 NOT-RUN**）",
+      "uMapping": "U5（planner 序列）；第二轮 U5b",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D6": {
+      "id": "D6",
+      "domain": "D6",
+      "scope": "子代理侧",
+      "aIds": "A30-A33（A31/A33 实机，仅 ptc）、A48",
+      "uMapping": "U1/U2/U5/U6（A48→U6）；第二轮 U1b/U2b/U5b/U6b（A48→U6b）＋四角色宿主 mode 事件（N 组）",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D7": {
+      "id": "D7",
+      "domain": "D7",
+      "scope": "落盘",
+      "aIds": "A34-A37、A46、A12-1、A12-2",
+      "uMapping": "U5（planner 序列）/ U2（probe 序列）；第二轮 U5b/U2b",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D8": {
+      "id": "D8",
+      "domain": "D8",
+      "scope": "静态目录",
+      "aIds": "A38-A39、A44、A50（A44 模型可见投影观察；A50 执行者写放行对照）",
+      "uMapping": "U2/U5/U6（A50→U6；工具清单观察）；第二轮 U2b/U5b/U6b（A50→U6b；工具清单观察）",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D9": {
+      "id": "D9",
+      "domain": "D9",
+      "scope": "子代理模型/提供商与 pro规划引导取证",
+      "aIds": "A42-A43",
+      "uMapping": "AI 自动（pwsh step-07，显式 --session/--sessions-dir + PLANNER_PROMPT_SUFFIX；宿主数据根加 --host-root，直接 child 加 --discover-children）",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D10": {
+      "id": "D10",
+      "domain": "D10",
+      "scope": "main 的 send_message 直属父子/主向 running 禁扰、list_agents 防轮询；child 的 send_message 直呼与组内硬拒；主子会话 `interrupt_agent` 不注册",
+      "aIds": "A38、A53、A54、A54-1、A56；用户界面手动中断另列 HUMAN",
+      "uMapping": "U1/U5（A53 需 running 子代理目标）；第二轮 U1b/U5b",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    },
+    "D11": {
+      "id": "D11",
+      "domain": "D11",
+      "scope": "草稿中间态与转正（save_plan 失败草稿 → edit_plan_draft 就地修复 → promoted 转正或 saved-with-errors 继续改；宿主 read-only 不阻断工具内写入；角色工具面与 F/L 同进同出）",
+      "aIds": "A57-A63",
+      "uMapping": "A57-A61 对应 U5（第一轮 planner 直呼窗口）与 U5b（第二轮 run_code 成员形态同批）；A62 对应 U1 的 probe 序列与 U6 的 executor/reviewer 序列；A63 对应 U1 干净会话首轮 F 面（L 面取同一会话首个 durable `tool/call` 之后）",
+      "selectable": true,
+      "selectionNote": "可勾选；增量跑按域映射到 U 序号"
+    }
+  }
+}

@@ -13,7 +13,7 @@
 | 主会话到验收的交接顺序 | [ai-流程备查](pe-test/docs/ai-流程备查.md) | 流程拿不准时 |
 | 函数定位、行号与机器索引 | [ai-代码地图](pe-test/docs/ai-代码地图.md) | grep 后局部 read |
 | DSH 当前宿主契约 | [ai-宿主耦合台账](pe-test/docs/ai-宿主耦合台账.md) | 升级或宿主异常时 |
-| 唯一实机顺序 runbook | [ai-实机闸门测试流程](pe-test/docs/ai-实机闸门测试流程.md) | 部署后由用户验收 |
+| 实机闸门测试流程 | [实机闸门测试流程（结构化入口）](pe-test/runbook/README.md) | 用户要求进行相关测试时 |
 | AI 审查发现、经用户评估无需修复的疑似问题（按永久不修处理，不重复提报） | [ai-无需修复的问题](pe-test/docs/ai-无需修复的问题.md) | 代码审查前必读 |
 | 旧机制、故障与批次追溯（非默认） | [ai-历史故障与机制归档](pe-test/docs/ai-历史故障与机制归档.md) | 需要历史根因时 |
 | 旧宿主耦合、历史快照与证据勾销（非默认） | [ai-宿主耦合历史归档](pe-test/docs/ai-宿主耦合历史归档.md) | 需要升级历史时 |
@@ -50,7 +50,7 @@
 - 本项目文档规则只适用于 dsh-extra-plan 项目维护；其他项目或非本项目工作可忽略本条，但不能忽略其它安全边界。正式非归档文档只保留当前有效规则、当前状态和当前待验证项；任务批次、增量口径、完成过程、旧新对比如需保留，只进入现有两份历史归档，不在当前正文重复。
 - 每次派遣本项目执行者或验收者时，prompt、方案/验收工件都必须显式携带上述适用范围、历史归档与当前态约束；不得仅假定对方读过 READAI。
 - 工作区普通文件仅按用户真实需求和已批准方案修改；根 `README.md`、官方 dsh/官方预设、生产环境、profile、`$DSH_HOME` 与真实会话仍是禁改面。引导词与 persona 原文仅在用户明确授权且批准方案列明时修改，作者源非引导词同样仅在用户明确授权且批准方案列明时有限修改，单次授权不延续。
-- bundle 详情公开 insert 恰为 `dsh-extra-plan-settings` 一行；该全局 owner 统一拥有 13 项 Config、API、carrier、当前值补齐、同步核对与官方 AgentPreset adapter。只认当前规范 `id=dsh-extra-plan-settings` 且 `name=dsh-extra-plan/settings` 的唯一行，真实旧行不编辑、不删除，也不作为写入目标；两个历史配置 ID 的专门处理与 13 项/gateWords 的补齐与回落口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md#五acm-投影p2-2-与配置默认链)（唯一真源）。package.json 只导出 `./locale/*.json` 与 `./settings/locale/*` 两条 locale 通道。配置仅经 `plugins.bundle.config`（key=`dsh-extra-plan`）渲染于本包详情页「设置」页签（自绘标题）；不注册 `plugins.detail.section`、`plugins.bundle.settings`、`plugins.row.config`、`settings.section` 或 `plugins.item`。根 README/地图职责保持不变，不新增正式文档。
+- bundle 详情公开 insert 恰为 `dsh-extra-plan-settings` 一行；该全局 owner 统一拥有 13 项 Config、API、carrier、当前值补齐、同步核对与官方 AgentPreset adapter。只认当前规范 `id=dsh-extra-plan-settings` 且 `name=dsh-extra-plan/settings` 的唯一行，真实旧行不编辑、不删除，也不作为写入目标；两个历史配置 ID 的专门处理与 13 项/gateWords 的补齐与回落口径见 [ai-机制设计](pe-test/docs/ai-机制设计.md#五acm-投影p2-2-与配置默认链)（唯一真源）。package.json 只导出 `./locale/*.json` 与 `./settings/locale/*` 两条 locale 通道。配置仅经 `plugins.bundle.config`（key=`dsh-extra-plan`）渲染于本包详情页「设置」页签（自绘标题）；不注册 `plugins.detail.section`、`plugins.bundle.settings`、`plugins.row.config`、`settings.section` 或 `plugins.item`。根 README/地图职责保持不变，仅允许经用户批准的 pe-test/runbook/ 结构化清单（程序化 JSON/JSONL 清单），不新增其它正式文档。
 - 维护任务按实际目标文件建立唯一 `.extra-plan/backup-dsh-extra-plan-<任务名>-<YYYYMMDDHHMMSS>/` 备份；同一任务续跑沿用对应目录，不覆盖已有镜像。JS/MJS、JSON、生成代码和领域回归按实际改动域选择，具体任务命令留在方案与验收工件中。
 - `pe-test/reports/` 只接收临时测试产物，不纳入源改动；不调用 `git reset`、`git checkout`、`git clean`。
 - 界面文案只给结论级信息；技术细节仅放硬闸门给 AI 的文案、诊断/日志和本组 AI 文档。

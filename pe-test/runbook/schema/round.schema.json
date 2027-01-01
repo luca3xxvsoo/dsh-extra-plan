@@ -1,0 +1,596 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh-extra-plan.local/runbook/schema/round.schema.json",
+  "title": "实机闸门 Runbook 单轮记录（schemaVersion 1.0.0）",
+  "description": "校验一个固定配置快照下的可执行轮次（或第二轮的一个段）。第二轮 2A/2B 配置不同，分别成文件；不得据此改写旧 A/U/C/D 编号。steps 与 actions 用按键索引的对象保存，键为稳定 ID，order 声明执行次序。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "roundId",
+    "title",
+    "config",
+    "preflightRefs",
+    "stateBefore",
+    "userOps",
+    "steps",
+    "sequenceRefs",
+    "coverage",
+    "wrapUp",
+    "stateAfter"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0"
+    },
+    "roundId": {
+      "$ref": "#/$defs/roundId"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "config": {
+      "$ref": "#/$defs/roundConfig"
+    },
+    "preflightRefs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "stateBefore": {
+      "$ref": "#/$defs/stateSnapshot"
+    },
+    "stateAfter": {
+      "$ref": "#/$defs/stateSnapshot"
+    },
+    "userOps": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/uRowId"
+          },
+          {
+            "$ref": "#/$defs/userOp"
+          }
+        ]
+      },
+      "description": "本快照下涉及的 U 行引用或内联用户动作；引用须可在 pe-test/runbook/rounds/user-ops.json#/rows 找到。"
+    },
+    "steps": {
+      "type": "object",
+      "minProperties": 1,
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9._-]*$": {
+          "$ref": "#/$defs/step"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sequenceRefs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "本快照复用的序列 ID；planner/probe/reviewer/executor 等子序列可在子代理序列步骤的 action.sequenceRef 中引用。"
+    },
+    "coverage": {
+      "$ref": "#/$defs/coverage"
+    },
+    "wrapUp": {
+      "$ref": "#/$defs/wrapUp"
+    }
+  },
+  "$defs": {
+    "roundId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "caseId": {
+      "type": "string",
+      "pattern": "^A(?:0[1-9]|[1-5][0-9]|6[0-3])(?:-[0-9]+)?$"
+    },
+    "uRowId": {
+      "type": "string",
+      "pattern": "^U(?:0|[1-9][0-9]*)(?:b)?$"
+    },
+    "domainId": {
+      "type": "string",
+      "pattern": "^D(?:[1-9]|1[01])$"
+    },
+    "role": {
+      "enum": [
+        "main",
+        "planner",
+        "executor",
+        "reviewer",
+        "prober",
+        "pro-planner-child",
+        "child",
+        "readonly-child",
+        "host",
+        "any"
+      ]
+    },
+    "gateWords": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "routeMain",
+        "routeExecutor",
+        "routePlan",
+        "routeDisagree",
+        "purposeRefine",
+        "purposeRedo"
+      ],
+      "properties": {
+        "routeMain": {
+          "type": "string",
+          "minLength": 1
+        },
+        "routeExecutor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "routePlan": {
+          "type": "string",
+          "minLength": 1
+        },
+        "routeDisagree": {
+          "type": "string",
+          "minLength": 1
+        },
+        "purposeRefine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "purposeRedo": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "description": "现场六个闸门关键词快照；schema 不写死默认值或历史词，迁移时从配置快照照录。"
+    },
+    "roundConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolPresentationMode", "runcodeCatchGate"],
+      "properties": {
+        "toolPresentationMode": {
+          "enum": ["native", "ptc"]
+        },
+        "runcodeCatchGate": {
+          "type": "boolean"
+        },
+        "anchoredBootstrap": {
+          "type": "boolean"
+        },
+        "creativeMode": {
+          "type": "boolean"
+        },
+        "gateWords": {
+          "$ref": "#/$defs/gateWords"
+        },
+        "profile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pluginContract": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hostVersion": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "stateSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary"],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "route": {
+          "enum": ["none", "main", "plan", "executor", "unchanged", "not-applicable"]
+        },
+        "purpose": {
+          "enum": ["none", "refine", "redo", "unchanged", "not-applicable"]
+        },
+        "clarified": {
+          "enum": [true, false, "unchanged", "not-applicable"]
+        },
+        "phase": {
+          "enum": ["F", "L", "unchanged", "not-applicable"]
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "分支路线可用 summary 描述状态集合并省略单值字段；不得把未确认/跳过静默写成推进。"
+    },
+    "userOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "action"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uRowId"
+        },
+        "kind": {
+          "enum": [
+            "select-option",
+            "skip",
+            "cancel",
+            "configure",
+            "restart",
+            "send-message",
+            "automation",
+            "other"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actor": {
+          "enum": ["user", "ai", "host"]
+        },
+        "gate": {
+          "enum": ["route", "purpose", "clarify"]
+        },
+        "selection": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "enum": ["answered", "skipped", "cancelled", "channel-error"]
+        },
+        "stateContribution": {
+          "enum": ["state-progress", "constant", "preflight", "none"]
+        },
+        "configUpdates": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": true
+        },
+        "restartRequired": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["order", "title", "actions"],
+      "properties": {
+        "order": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actor": {
+          "$ref": "#/$defs/role"
+        },
+        "when": {
+          "type": "string",
+          "minLength": 1
+        },
+        "userOpRefs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/uRowId"
+          }
+        },
+        "actions": {
+          "type": "object",
+          "minProperties": 1,
+          "patternProperties": {
+            "^[A-Za-z0-9][A-Za-z0-9._-]*$": {
+              "$ref": "#/$defs/action"
+            }
+          },
+          "additionalProperties": false
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "toolField": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "modeInvocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["invoke"],
+      "properties": {
+        "invoke": {
+          "enum": ["direct", "run-code-member", "observation", "automation", "static", "none"]
+        },
+        "tool": {
+          "$ref": "#/$defs/toolField"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["order", "invoke", "summary"],
+      "properties": {
+        "order": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actor": {
+          "$ref": "#/$defs/role"
+        },
+        "invoke": {
+          "enum": ["direct", "run-code-member", "mode-dependent", "observation", "automation", "static", "none"],
+          "description": "direct=顶层直呼；run-code-member=经 run_code 的 tools.<name> 成员调用，此时 tool 为成员名；mode-dependent=按 native/ptc 用 modeInvocations 分别声明；其余为观察、自动取证、静态检查或无调用。"
+        },
+        "tool": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/toolField"
+            }
+          ],
+          "description": "实际被调工具；run-code-member 时写成员名（容器固定为 run_code，另可用 carrier 标注）。"
+        },
+        "carrier": {
+          "enum": ["top-level", "run_code", "host", "cli", "static", "none"]
+        },
+        "arguments": {
+          "type": ["object", "array", "string"]
+        },
+        "templateRef": {
+          "type": "string",
+          "minLength": 1,
+          "description": "模板/变体 ID；须存在于 pe-test/runbook/templates/ 下相应模板/变体集合文件的记录 id 集合（save-plan.base.json 与 save-plan.modify.json 是纯 spec 对象，不作为模板记录查找）。"
+        },
+        "caseRefs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/caseId"
+          }
+        },
+        "expectedRef": {
+          "type": "string",
+          "minLength": 1,
+          "description": "对应 pe-test/runbook/cases/cases.jsonl 中对应 id 记录的 expectation 的引用；不得指向不存在的编号。"
+        },
+        "expectedSurface": {
+          "enum": ["direct", "aggregate", "both", "static", "host", "not-applicable"]
+        },
+        "evidenceHint": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["native", "ptc"]
+          }
+        },
+        "modeInvocations": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "native": {
+              "$ref": "#/$defs/modeInvocation"
+            },
+            "ptc": {
+              "$ref": "#/$defs/modeInvocation"
+            }
+          }
+        },
+        "repeat": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sequenceRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "invoke": {
+                "enum": ["direct", "run-code-member"]
+              }
+            },
+            "required": ["invoke"]
+          },
+          "then": {
+            "required": ["tool"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "invoke": {
+                "const": "mode-dependent"
+              }
+            },
+            "required": ["invoke"]
+          },
+          "then": {
+            "required": ["modeInvocations"]
+          }
+        }
+      ]
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caseIds"],
+      "properties": {
+        "caseIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/caseId"
+          }
+        },
+        "uRowIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/uRowId"
+          }
+        },
+        "domainIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/domainId"
+          }
+        },
+        "notRun": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "reason"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "覆盖声明；NOT-RUN/HUMAN/静态替代须在 notRun 或 notes 保留原口径，不得把未执行算作通过。"
+    },
+    "wrapUp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "cleanup", "postChecks"],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cleanup": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "postChecks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "reporting": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "evidenceRefs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

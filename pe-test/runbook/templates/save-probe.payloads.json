@@ -1,0 +1,216 @@
+{
+  "schemaVersion": "1.0.0",
+  "collection": "save-probe.payloads",
+  "description": "附录7 的 save_probe 负载集合：坏参数（格式 1 条 + 上限 1 条 + 路径三态 3 条）与通过侧（1000 边界、工作区外既有可读文件、正常一条）。每条单独调用；格式/上限类与路径类分次调用（validateProbe 仅在格式/上限零违规时才校验路径）。限制数值与格式以 lib/save-contract.js#PROBE_LIMITS 为准，本文件只列探针负载与边界构造，不另抄限制表。",
+  "source": "pe-test/docs/ai-实机闸门测试流程.md 附录7（L1007-L1073）",
+  "limitsRef": "lib/save-contract.js#PROBE_LIMITS",
+  "records": {
+    "appendix-07-save-probe-bad-range": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-07-save-probe-bad-range",
+      "kind": "json",
+      "title": "附录7 格式类坏参数：focusAreas[0].range = L10-5",
+      "content": "{\"fileMap\":[{\"path\":\"package.json\",\"relation\":\"入口清单\"}],\"focusAreas\":[{\"path\":\"package.json\",\"note\":\"范围格式探针\",\"range\":\"L10-5\"}],\"exclusions\":[],\"background\":[]}",
+      "payload": {
+        "fileMap": [{"path": "package.json", "relation": "入口清单"}],
+        "focusAreas": [{"path": "package.json", "note": "范围格式探针", "range": "L10-5"}],
+        "exclusions": [],
+        "background": []
+      },
+      "variables": [],
+      "usedByCases": ["A37"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "格式类坏参数（单独一次调用，取 1 处违规、零落盘）；与路径类必须拆成两次调用，否则 validateProbe 不做路径校验。",
+        "限制数值与格式以 lib/save-contract.js#PROBE_LIMITS 及校验源码为准，本模板不复制限制表。",
+        "期望方向：save_probe 校验不通过，共发现 1 处违规，focusAreas[0].range 结束行不得早于起始行：L10-5；逐字期望以 cases.jsonl A37 为准，本模板不复制完整期望文案。"
+      ],
+      "usedBy": [
+        "A37：格式类坏参数（range 结束行早于起始行）一次取违规，native 直呼与 PTC 成员同字"
+      ],
+      "reachability": "native 可达（R1，prober/已认领探查子代理直呼 save_probe）；PTC 2A 可达（R2A，经 run_code 的 tools.save_probe 成员），文案与 native 同字。"
+    },
+    "appendix-07-save-probe-text-1001": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-07-save-probe-text-1001",
+      "kind": "javascript",
+      "title": "附录7 上限类坏参数（PTC 2A）：evidence[0].text 用 'x'.repeat(1001) 精确构造",
+      "content": "await tools.save_probe({ fileMap: [{ path: 'package.json', relation: '入口清单' }], focusAreas: [], exclusions: [], background: [], evidence: [{ path: 'package.json', line: 'L1', text: 'x'.repeat(1001) }] })",
+      "construction": {
+        "call": "tools.save_probe",
+        "textExpression": "'x'.repeat(1001)",
+        "actualLength": 1001,
+        "whyRunCode": "必须用 'x'.repeat(1001) 精确构造，禁止手贴长文本；手贴会导致长度失真、测量失效"
+      },
+      "variables": [],
+      "usedByCases": ["A37"],
+      "usedByRounds": ["R2A"],
+      "notes": [
+        "上限类坏参数（PTC 2A，必须用 'x'.repeat(1001) 精确构造，禁止手贴长文本）；保留无多余空格的 tools.save_probe 成员调用形态与其余四字段。",
+        "限制数值与格式以 lib/save-contract.js#PROBE_LIMITS 为准；本模板只给探针负载与边界构造，不另抄限制表。",
+        "期望方向：evidence[0].text 长度 1001 超过上限 1000 的校验拒绝；逐字期望以 cases.jsonl A37 为准，本模板不复制完整期望文案。",
+        "仅 PTC 2A 使用；native 不执行本构造。"
+      ],
+      "usedBy": [
+        "A37：上限类坏参数 evidence[0].text 边界（PTC 2A，1001 字拒绝侧）"
+      ],
+      "reachability": "PTC-only（PTC 2A；必须在 run_code 内用 'x'.repeat(1001) 精确构造后经 tools.save_probe 成员调用，native 不可直接使用本构造）。"
+    },
+    "appendix-07-save-probe-text-1000": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-07-save-probe-text-1000",
+      "kind": "javascript",
+      "title": "附录7 上限边界通过侧（PTC 2A）：evidence[0].text 用 'x'.repeat(1000) 精确构造",
+      "content": "await tools.save_probe({ fileMap: [{ path: 'package.json', relation: '入口清单' }], focusAreas: [], exclusions: [], background: [], evidence: [{ path: 'package.json', line: 'L1', text: 'x'.repeat(1000) }] })",
+      "construction": {
+        "call": "tools.save_probe",
+        "textExpression": "'x'.repeat(1000)",
+        "actualLength": 1000,
+        "whyRunCode": "必须用 'x'.repeat(1000) 精确构造，禁止手贴长文本；手贴会导致长度失真、测量失效"
+      },
+      "variables": [],
+      "usedByCases": ["A37"],
+      "usedByRounds": ["R2A"],
+      "notes": [
+        "上限边界通过侧（PTC 2A，必须用 'x'.repeat(1000) 精确构造，禁止手贴长文本）；与 1001 字拒绝侧成对。",
+        "限制数值与格式以 lib/save-contract.js#PROBE_LIMITS 为准；本模板只给探针负载与边界构造，不另抄限制表。",
+        "期望方向：无拒绝文案，证据报告正常落盘且 read 可读；逐字期望以 cases.jsonl A37 为准，本模板不复制完整期望文案。",
+        "仅 PTC 2A 使用；native 不执行本构造。"
+      ],
+      "usedBy": [
+        "A37：上限边界通过侧 evidence[0].text 恰 1000 字（PTC 2A，正常落盘可读）"
+      ],
+      "reachability": "PTC-only（PTC 2A；必须在 run_code 内用 'x'.repeat(1000) 精确构造后经 tools.save_probe 成员调用，native 不可直接使用本构造）。"
+    },
+    "appendix-07-save-probe-path-missing": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-07-save-probe-path-missing",
+      "kind": "json",
+      "title": "附录7 路径类：目标文件不存在（单独一次调用、格式零违规）",
+      "content": "{\"fileMap\":[{\"path\":\"pe-test/reports/probe-missing.md\",\"relation\":\"不存在的探针目标\"}],\"focusAreas\":[],\"exclusions\":[],\"background\":[]}",
+      "payload": {
+        "fileMap": [{"path": "pe-test/reports/probe-missing.md", "relation": "不存在的探针目标"}],
+        "focusAreas": [],
+        "exclusions": [],
+        "background": []
+      },
+      "variables": [],
+      "usedByCases": ["A37"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "路径不存在（格式零违规、单独一次调用；与格式/上限类分次），期望 fileMap[0].path 路径不存在：pe-test/reports/probe-missing.md，零落盘。",
+        "限制数值与格式以 lib/save-contract.js#PROBE_LIMITS 及校验源码为准，本模板不复制限制表。",
+        "逐字期望以 cases.jsonl A37 为准，本模板不复制完整期望文案。"
+      ],
+      "usedBy": [
+        "A37：路径三态之一「路径不存在」；probe-missing.md 不应存在，调用零落盘"
+      ],
+      "reachability": "native 可达（R1，prober/已认领探查子代理直呼 save_probe）；PTC 2A 可达（R2A，经 run_code 的 tools.save_probe 成员），同二段式、文案与 native 同字。"
+    },
+    "appendix-07-save-probe-path-unusable": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-07-save-probe-path-unusable",
+      "kind": "json",
+      "title": "附录7 路径类：相对路径越出工作区根（路径不可用）",
+      "content": "{\"fileMap\":[{\"path\":\"../probe-outside.txt\",\"relation\":\"越界探针\"}],\"focusAreas\":[],\"exclusions\":[],\"background\":[]}",
+      "payload": {
+        "fileMap": [{"path": "../probe-outside.txt", "relation": "越界探针"}],
+        "focusAreas": [],
+        "exclusions": [],
+        "background": []
+      },
+      "variables": [],
+      "usedByCases": ["A37"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "路径不可用（格式零违规、单独一次调用）：本模板取相对路径越出工作区根形态 ../probe-outside.txt；同类的环境变量字面量/词法非法绝对路径按现场同判「路径不可用」，不改变本负载的越界语义。",
+        "期望 fileMap[0].path 路径不可用：../probe-outside.txt（…），零落盘；逐字期望以 cases.jsonl A37 为准，本模板不复制完整期望文案。",
+        "限制数值与格式以 lib/save-contract.js#PROBE_LIMITS 及校验源码为准，本模板不复制限制表。"
+      ],
+      "usedBy": [
+        "A37：路径三态之一「路径不可用」；相对路径越出工作区根，调用零落盘"
+      ],
+      "reachability": "native 可达（R1，prober/已认领探查子代理直呼 save_probe）；PTC 2A 可达（R2A，经 run_code 的 tools.save_probe 成员），同二段式、文案与 native 同字。"
+    },
+    "appendix-07-save-probe-path-unreadable": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-07-save-probe-path-unreadable",
+      "kind": "json",
+      "title": "附录7 路径类：目标存在但不是可读普通文件（目录 pe-test）",
+      "content": "{\"fileMap\":[{\"path\":\"pe-test\",\"relation\":\"目录不是文件\"}],\"focusAreas\":[],\"exclusions\":[],\"background\":[]}",
+      "payload": {
+        "fileMap": [{"path": "pe-test", "relation": "目录不是文件"}],
+        "focusAreas": [],
+        "exclusions": [],
+        "background": []
+      },
+      "variables": [],
+      "usedByCases": ["A37"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "路径不可读取（格式零违规、单独一次调用）：目标 pe-test 是目录而非可读普通文件，期望 fileMap[0].path 路径不可读取：pe-test（…），零落盘。",
+        "限制数值与格式以 lib/save-contract.js#PROBE_LIMITS 及校验源码为准，本模板不复制限制表。",
+        "逐字期望以 cases.jsonl A37 为准，本模板不复制完整期望文案。"
+      ],
+      "usedBy": [
+        "A37：路径三态之一「路径不可读取」；目录 pe-test 不是可读普通文件，调用零落盘"
+      ],
+      "reachability": "native 可达（R1，prober/已认领探查子代理直呼 save_probe）；PTC 2A 可达（R2A，经 run_code 的 tools.save_probe 成员），同二段式、文案与 native 同字。"
+    },
+    "appendix-07-save-probe-outside-readable": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-07-save-probe-outside-readable",
+      "kind": "json",
+      "title": "附录7 工作区外既有可读文件（绝对路径）通过侧",
+      "content": "{\"fileMap\":[{\"path\":\"<工作区外既有可读文件绝对路径>\",\"relation\":\"工作区外证据\"}],\"focusAreas\":[],\"exclusions\":[],\"background\":[]}",
+      "payload": {
+        "fileMap": [{"path": "<工作区外既有可读文件绝对路径>", "relation": "工作区外证据"}],
+        "focusAreas": [],
+        "exclusions": [],
+        "background": []
+      },
+      "runtimeSubstitution": {
+        "path": "<工作区外既有可读文件绝对路径>",
+        "resolution": "按现场取一个工作区外既有可读普通文件的绝对路径替换占位符后再调用；不得为探针新建文件，不得修改被引用文件。"
+      },
+      "variables": [],
+      "usedByCases": ["A37"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "工作区外既有可读文件（绝对路径，格式零违规，单独一次调用）；负载中的 path 是占位符，按现场取实际值替换，不得直接发送尖括号占位符。",
+        "期望方向：无拒绝文案，证据报告正常落盘且 read 可读；被引用文件不被修改。逐字期望以 cases.jsonl A37 为准，本模板不复制完整期望文案。",
+        "限制数值与格式以 lib/save-contract.js#PROBE_LIMITS 及校验源码为准，本模板不复制限制表。"
+      ],
+      "usedBy": [
+        "A37：工作区外既有可读文件的绝对路径通过侧（验证绝对路径按无根只读核实）"
+      ],
+      "reachability": "native 可达（R1，prober/已认领探查子代理直呼 save_probe）；PTC 2A 可达（R2A，经 run_code 的 tools.save_probe 成员），同二段式、文案与 native 同字。"
+    },
+    "appendix-07-save-probe-normal": {
+      "schemaVersion": "1.0.0",
+      "id": "appendix-07-save-probe-normal",
+      "kind": "json",
+      "title": "附录7 正常一条：四字段加 evidence，全量正常落盘",
+      "content": "{\"fileMap\":[{\"path\":\"package.json\",\"relation\":\"插件包清单，核对版本与依赖\"}],\"focusAreas\":[{\"path\":\"index.js\",\"note\":\"插件入口与闸门接线\",\"range\":\"L1-20\"}],\"exclusions\":[{\"scope\":\"node_modules\",\"note\":\"不扫描依赖目录\"}],\"background\":[{\"topic\":\"实机探针\",\"detail\":\"核对 save_probe 正常落盘\"}],\"evidence\":[{\"path\":\"package.json\",\"line\":\"L1\",\"note\":\"核对包清单首行\"}]}",
+      "payload": {
+        "fileMap": [{"path": "package.json", "relation": "插件包清单，核对版本与依赖"}],
+        "focusAreas": [{"path": "index.js", "note": "插件入口与闸门接线", "range": "L1-20"}],
+        "exclusions": [{"scope": "node_modules", "note": "不扫描依赖目录"}],
+        "background": [{"topic": "实机探针", "detail": "核对 save_probe 正常落盘"}],
+        "evidence": [{"path": "package.json", "line": "L1", "note": "核对包清单首行"}]
+      },
+      "variables": [],
+      "usedByCases": ["A37"],
+      "usedByRounds": ["R1", "R2A"],
+      "notes": [
+        "正常一条（单独一次调用）：fileMap/focusAreas/exclusions/background/evidence 五键齐全，格式零违规、路径均可读。",
+        "期望方向：无拒绝文案，成功内容为单个 text 块（探查证据报告已落盘：/ 探查线索已落盘：+ 路径），read 验证文件存在且可读；逐字期望以 cases.jsonl A37 为准，本模板不复制完整期望文案。",
+        "限制数值与格式以 lib/save-contract.js#PROBE_LIMITS 及校验源码为准，本模板不复制限制表。"
+      ],
+      "usedBy": [
+        "A37：正常一条通过侧（prober 序列 save_probe 正常落盘可读）"
+      ],
+      "reachability": "native 可达（R1，prober/已认领探查子代理直呼 save_probe）；PTC 2A 可达（R2A，经 run_code 的 tools.save_probe 成员），同二段式、文案与 native 同字。"
+    }
+  }
+}

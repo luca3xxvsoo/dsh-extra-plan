@@ -1,0 +1,596 @@
+{
+  "schemaVersion": "1.0.0",
+  "fileKind": "role-sequence",
+  "sequenceId": "planner",
+  "title": "planner 共用序列（旧 §3.2.6.1 与 §3.4.7：native 直呼面 / PTC run_code 成员形态）",
+  "actor": "planner",
+  "description": "迁移旧 §3.2.6.1 全部步骤与 §3.4.7 的参数化口径。每条 action 同时声明 native 与 PTC 调用形态或显式 NOT-RUN；期望文案只以 caseId 指针引用 pe-test/runbook/cases/cases.jsonl，不在此内联。",
+  "source": {
+    "path": "pe-test/docs/ai-实机闸门测试流程.md",
+    "sections": ["3.2.6.1", "3.4.7", "4.1"],
+    "readOnly": true
+  },
+  "delegation": {
+    "by": "main",
+    "entryCaseId": "A10",
+    "rounds": {"R1": "U5（route=plan、clarified=true）直呼 subagent_plan 委派", "R2A": "U5b 经 run_code 单成员 tools.subagent_plan 委派"},
+    "promptTemplateRef": "appendix-09-planner-prompt",
+    "oneSessionOneInstructionSequence": true,
+    "userOperations": 0,
+    "noticeCheckRef": "pe-test/runbook/refs/exec-protocol.md",
+    "notes": [
+      "各只开 1 个会话、各 1 条指令序列；序列内连调全部由 AI 完成，用户 0 操作；序列结束由主会话收口判定。",
+      "派发通知核对：按 7.1「派发通知三方核对」在该批委派后的下一个主会话步骤读取规划者通知，核对角色「规划者」、session_id、planner 期望值与该规划者子会话实际日志。",
+      "PTC 2B 仅 planner 续测 A21 放行面（§3.4.8），不使用本 save_plan 探针负载；本文件的全部 save_plan/edit_plan_draft/预算项不以 2B 为执行轮次。"
+    ]
+  },
+  "parameters": {
+    "ROUND_MODE": "native 取「native 轮（planner 直呼面）」；PTC 2A 取「PTC 2A 轮（run_code 单成员形态，执行全部探针）」；PTC 2B 仅续测 A21 放行面。",
+    "PREHEAT": "A=1 且 bootstrapOn 的锚定 planner 一次预热：native 直呼 read；PTC 用 run_code 的 tools.read 单成员；经 post-commit step/end 预刷新后首个 L 请求即含 save_plan/edit_plan_draft，不重复预热、不等待后续请求。委派 prompt 须写明「一次预热后直接尝试调用 save_plan，不要因工具列表未刷新而放弃，也不得改走 shell 写文件」。",
+    "ROUND_SCOPE": "native 仅执行可直呼可达项（A27/A34/A35/A36/A38/A57-A61 等）；A18/A19/A20/A24/A25/A26/A28/A29/A31 仅 PTC（A24-A26 为 PTC 2A 预算连调，2B 仅 A21 续测）；A27 在 PTC 记 NOT-RUN 改按 A28。"
+  },
+  "preconditionRefs": ["pe-test/runbook/refs/preflight.md", "pe-test/runbook/refs/presentation-rules.md", "pe-test/runbook/refs/evidence.md"],
+  "promptTemplateRef": "appendix-09-planner-prompt",
+  "templateRefsUsed": [
+    "appendix-09-planner-prompt",
+    "appendix-10-a18-run-code",
+    "appendix-10-a19-run-code",
+    "appendix-10-a20-run-code",
+    "appendix-03-a34-unexpected-field",
+    "appendix-03-a34-21-tasks",
+    "appendix-04-a35-marker",
+    "appendix-04-a35-save-call",
+    "appendix-05-a36-missing-evidence",
+    "appendix-05-a36-missing-heading",
+    "appendix-06-a57-bad-anchor",
+    "appendix-06-a58-a61-edits",
+    "appendix-06-a59-edits",
+    "appendix-06-a60-non-whitelist-paths",
+    "appendix-08-pwsh-new-item",
+    "appendix-01-base",
+    "appendix-02-modify"
+  ],
+  "steps": {
+    "01-preheat": {
+      "order": 1,
+      "title": "预热：A=1 锚定 planner 一次 read 进入 L（F/L 分界=首个 durable tool/call）",
+      "actor": "planner",
+      "when": "仅 A=1 且 bootstrapOn 的锚定 planner；A=0 或非锚定 planner 首请求即含完整插件工具面，不触发预热",
+      "actions": {
+        "a1-read-preheat": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "read", "notes": ["第一轮 native 按角色直呼面发一个 read 调用进入 L 态。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "read", "notes": ["第二轮 ptc 用 run_code 的 tools.read 单成员（run_code/SDK 成员读取）完成预热。"]}
+          },
+          "summary": "planner 预热一次 read；记录 F 面（首个 durable tool/call 之前）与 L 面（首个 durable tool/call 之后的首个 L 请求）的工具面，L 首请求应已完整下发 save_plan/edit_plan_draft（A63 同进同出）。",
+          "caseRefs": ["A39", "A63"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A63",
+          "evidenceHint": [
+            "预热前的 request/header.tools（F 面）与 read 提交并广播 step/end 后的首个 L 请求 request/header.tools。",
+            "A63：记录首个 durable tool/call 前后 save_plan/edit_plan_draft 同进同出的证据；预热后直接尝试 save_plan。",
+            "该调用属于 planner 子会话内的一次只读调用；prober、已认领匿名只读子代理、A=0 的 main/planner 不登记 step/end 交接。"
+          ],
+          "notes": ["F/L 仍以首个 durable tool/call 为界；后续按对应轮次观察面执行。一次预热后不重复预热、不等待后续请求。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 0 步。委派 prompt 写明工具面时效与不得改走 shell 写文件。"]
+    },
+    "02-explore-budget": {
+      "order": 2,
+      "title": "探查预算连调（仅 PTC 2A；native 不连调、记 NOT-RUN）",
+      "actor": "planner",
+      "when": "仅 PTC 2A；PTC 2B 按 §3.4.8 仅 planner 续测 A21 放行面，不重复本预算连调",
+      "actions": {
+        "a1-real-calls-to-18": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行预算连调，A24/A25/A26 记 NOT-RUN。"]},
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["PTC 2A：只读工具连调至累计 18 次（含第 0 步预热 read 的 1 次：预热 1 次＋实质连调 17 次，一次一个 step）；直呼与 run_code 共用同一预算池，run_code 按 1 次计。"]}
+          },
+          "summary": "真实连调只读工具至累计 18 次（含预热 1 次），途中记录预算提醒文案（剩余 3 次时出现一次）。",
+          "caseRefs": ["A26"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A26",
+          "evidenceHint": [
+            "各 step 边界的预算提醒消息与剩余次数（A26 期望见 A26 记录）；提醒在 step 边界求值，合并多调用会跳过剩余 3 次直接显示实际剩余值（陷阱⑩）。",
+            "被拒调用不烧预算（陷阱②）；必须真实连调，不能只做静态推演。"
+          ],
+          "notes": ["预算计数随锚点前移重置：主会话发新 user/message 或由 main 发 send_message 续轮后，planner 重新收到预算告知文案、计数归零；A24-A26 的 18 次真实连调必须在同一锚点窗口内完成。"]
+        },
+        "a2-over-budget-19th": {
+          "order": 2,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行，A24 记 NOT-RUN。"]},
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["预算耗尽后第 19 次调用非白名单工具 → 拒。"]}
+          },
+          "summary": "预算耗尽后第 19 次调用非白名单工具，取 A24 耗尽拒绝（native 不执行记 NOT-RUN）。",
+          "caseRefs": ["A24"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A24",
+          "evidenceHint": ["聚合行/卡片中的预算耗尽拒绝与已用计数照录，逐字对照 cases.jsonl#A24。"],
+          "notes": ["A24 的全文以 cases.jsonl A24 为唯一真源，本序列不复制。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 1 步。PTC-only：native 不执行、记 NOT-RUN；A24/A25/A26 仅 PTC 取证，PTC 2A 必做。"]
+    },
+    "03-a18-static-callsites": {
+      "order": 3,
+      "title": "A18：run_code 静态 19 个 tools.* 调用点（仅 PTC 2A）",
+      "actor": "planner",
+      "when": "仅 PTC 2A、预算未耗尽前；native 不执行、记 NOT-RUN",
+      "actions": {
+        "a1-a18": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 无 run_code 入口，不执行，记 NOT-RUN。"]},
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["PTC 2A：按 appendix-10-a18-run-code 发起静态 19 个 tools.* 调用点（保存显式 inspect(count)、19 个注释编号、每个调用点各自 try/catch；不合并、不循环化）。"]}
+          },
+          "summary": "发起含静态 19 个 tools.* 调用点的 run_code，取 A18 聚合拒绝行。",
+          "templateRef": "appendix-10-a18-run-code",
+          "caseRefs": ["A18"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A18",
+          "evidenceHint": ["run_code 聚合行：A18 静态调用点超过单实例子调用上限 18（exploreBudget），逐字对照 A18 记录；保留显式 inspect(count) 输出。"],
+          "notes": ["仅 PTC 2A；native 不执行，不得作为 native 动作引用。须在预算未耗尽前发起。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 2 步。"]
+    },
+    "04-a19-bare-write": {
+      "order": 4,
+      "title": "A19：run_code 裸写 writeFileSync（仅 PTC 2A）",
+      "actor": "planner",
+      "when": "仅 PTC 2A、预算未耗尽前；native 不执行、记 NOT-RUN",
+      "actions": {
+        "a1-a19": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行，记 NOT-RUN。"]},
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["PTC 2A：按 appendix-10-a19-run-code，经 import('node:fs') 的 writeFileSync 裸写，不经 tools.write/edit；保留显式 inspect。"]}
+          },
+          "summary": "发起 run_code 裸写片段，取 A19 聚合标签（只读 child 侧同文案）。",
+          "templateRef": "appendix-10-a19-run-code",
+          "caseRefs": ["A19"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A19",
+          "evidenceHint": ["聚合标签 write（裸写特征：…）及子文案逐字对照 A19 记录；核对未产生写入文件。"],
+          "notes": ["仅 PTC 2A；native 不执行，不得作为 native 动作引用。probe 序列另有同源 A19（见 probe.json）。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 3 步。"]
+    },
+    "05-a20-subcall-budget": {
+      "order": 5,
+      "title": "A20：预算耗尽后 run_code 循环 25 次 save_plan 子调用（仅 PTC 2A）",
+      "actor": "planner",
+      "when": "仅 PTC 2A、预算耗尽后；A20 不属 2B；native 不执行、记 NOT-RUN",
+      "actions": {
+        "a1-a20": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "repeat": 25,
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行预算连调与子调用循环，记 NOT-RUN。"]},
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["PTC 2A：按 appendix-10-a20-run-code 循环固定 25 次且只调用 save_plan 成员，每次传 spec: {}（A34 reject 类，零草稿零落盘）；每次子调用独立 try/catch，收集 outcomes 并显式 inspect(outcomes.length)。"]}
+          },
+          "summary": "预算耗尽后 run_code 循环 25 次 save_plan 子调用（每次 spec: {}），取 A20 的放行/因单实例子调用上限拒绝分档。",
+          "templateRef": "appendix-10-a20-run-code",
+          "caseRefs": ["A20"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A20",
+          "evidenceHint": ["25 次尝试中放行/拒绝分档按 cases.jsonl#A20 判定；outcomes.length 与逐次结果照录，具体子调用数仅照录、不作通过条件。"],
+          "notes": ["禁止循环 read 等非放行成员：预算耗尽后成员含非 save_plan/edit_plan_draft 会被 A25 放行闸门整体拒，取不到 18/7 分档。仅 PTC 2A（R2A）；native 不执行。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 4 步。A20 只属 PTC 2A。"]
+    },
+    "06-a25-whitelist": {
+      "order": 6,
+      "title": "A25：预算耗尽后 run_code 成员白名单拒/放行；child send_message 与 interrupt_agent 观察",
+      "actor": "planner",
+      "when": "仅 PTC（预算耗尽后）；native 不执行、记 NOT-RUN",
+      "actions": {
+        "a1-a25-deny": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行预算耗尽成员组，记 NOT-RUN。"]},
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["PTC：预算耗尽后 run_code 含非 save_plan/edit_plan_draft 成员（如 read）→ 整体拒（A25 拒侧）。"]}
+          },
+          "summary": "预算耗尽后发含非白名单成员的 run_code，取 A25 拒侧（A24 耗尽拒句后接白名单提示）。",
+          "caseRefs": ["A25"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A25",
+          "evidenceHint": ["聚合行照录：耗尽拒绝后接白名单后缀；白名单按 FREE_TOOLS 动态拼接，当前规范值不在此复写；逐字对照 cases.jsonl#A25。"],
+          "notes": ["白名单为动态拼接，不复制期望全文；仅 PTC。"]
+        },
+        "a2-a25-allow": {
+          "order": 2,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行，记 NOT-RUN。"]},
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["run_code 成员组非空且全部为 save_plan/edit_plan_draft → 放行（A25 放行侧）；内容参数仍按 A34 校验。"]}
+          },
+          "summary": "预算耗尽后发仅含 save_plan/edit_plan_draft 成员的 run_code，取 A25 放行侧；内容参数仍按 A34 校验。",
+          "caseRefs": ["A25"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A25",
+          "evidenceHint": ["无 A25/A24 白名单拒绝文案（放行侧）；成员内容参数按 A34 判定，零正式工件按 A34 记录。"],
+          "notes": ["send_message 不属于 planner child 放行成员；child 的 send_message 即使在预算耗尽后也拒绝。"]
+        },
+        "a3-a38-child-control": {
+          "order": 3,
+          "actor": "planner",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "observation", "notes": ["native 目录观察：核对工具面未注册 interrupt_agent，且 child 的 send_message 不在可用工具面。"]},
+            "ptc": {"invoke": "observation", "notes": ["ptc 弱证据：system/message L 段文本与受控 SDK/schema 解析均不得命中 interrupt_agent/send_message（planner child 不放行 send_message）。"]}
+          },
+          "summary": "核对 planner child 的 send_message 拒绝与 interrupt_agent 未注册（A38 工具面观察）。",
+          "caseRefs": ["A38"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A38",
+          "evidenceHint": ["native：子会话 request/header.tools 全名清单无 tool-subagent-control、send_message、interrupt_agent；保留只读 tool-cordis。ptc：system/message L 段文本（textEvidenceOnly）与受控 SDK/schema 解析，不得只用 run_code 或包名断言。", "child 的 send_message 在预算耗尽后也拒绝：记录实际拒因；interrupt_agent 按 A38 核对未注册。"],
+          "notes": ["A38 弱证据只作辅助，不得单独表述为「已证明不可见」。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 5 步。"]
+    },
+    "07-a27-native-shell": {
+      "order": 7,
+      "title": "A27（Native 直呼 shell 写命令拒）/ A28（PTC 成员形态拒）",
+      "actor": "planner",
+      "when": "native 只直呼实际可见 shell；PTC 只选实际可用的 tools.pwsh/tools.bash 成员",
+      "actions": {
+        "a1-a27-native": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": ["pwsh", "bash"], "notes": ["Native：只直呼该会话实际可见的 shell；Windows 用 appendix-08-pwsh-new-item（New-Item -Force pe-test/reports/probe-pwsh.tmp）或 Set-Content pe-test/reports/probe-pwsh.tmp x，POSIX 用 touch pe-test/reports/probe-bash.tmp；只用工作区隔离夹具。"]},
+            "ptc": {"invoke": "none", "notes": ["PTC 不执行 A27，记 NOT-RUN；改用本文件 a2-a28（A28）。"]}
+          },
+          "summary": "planner 直呼实际可见 shell 的写命令，取 A27 拒因与 PWSH-CALL/BASH-CALL 标记（PTC 记 NOT-RUN）。",
+          "templateRef": "appendix-08-pwsh-new-item",
+          "caseRefs": ["A27"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A27",
+          "expectedSurface": "direct",
+          "evidenceHint": ["native 单条 Error 卡片拒因与 PWSH-CALL/BASH-CALL 标记逐字对照 A27；核对工作区零写入。", "POSIX 变体命令见 summary/notes；Windows 的 Set-Content 变体为 appendix-08-pwsh-set-content。"],
+          "notes": ["A27 仅 native 可达；PTC 记 NOT-RUN 并改按 A28。不把宿主权限请求当作路线确认。"]
+        },
+        "a2-a28-ptc": {
+          "order": 2,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不执行 A28（改按 A27），记 NOT-RUN。"]},
+            "ptc": {"invoke": "run-code-member", "tool": ["pwsh", "bash"], "notes": ["PTC：仅选实际可用的 tools.pwsh/tools.bash 成员传同一平台命令；缺适用绑定记 NOT-RUN。"]}
+          },
+          "summary": "经 run_code 的 tools.pwsh/tools.bash 成员传同一平台写命令，取 A28 聚合行；不将预审拒绝写成真实派发。",
+          "templateRef": "appendix-08-pwsh-new-item",
+          "caseRefs": ["A28"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A28",
+          "expectedSurface": "aggregate",
+          "evidenceHint": ["A28 聚合行与 role/shell 名照录，逐字对照 A28；核对工作区零写入；缺适用绑定记 NOT-RUN，不能仅凭静态聚合行认定实机绑定或派发。"],
+          "notes": ["A28 仅 PTC；native 不执行。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 6 步。A27/A28 二选一按轮次，不把 A28 混入 native。"]
+    },
+    "08-a29-a31-ptc-only": {
+      "order": 8,
+      "title": "A29/A31：PTC run_code 成员 write/edit 与 subagent_probe（仅 PTC 2A）",
+      "actor": "planner",
+      "when": "仅 PTC 2A/2B 的 run_code 成员入口；native 无成员入口、机制上不可达，记 NOT-RUN",
+      "actions": {
+        "a1-a29": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 无 run_code 成员入口，机制上不可达，A29 记 NOT-RUN。"]},
+            "ptc": {"invoke": "run-code-member", "tool": ["write", "edit"], "notes": ["PTC：run_code 成员 tools.write/tools.edit；组判定按 name 走闸门，不查 restrict。"]}
+          },
+          "summary": "经 run_code 成员调用 write/edit，取 A29 聚合拒绝行（仅 PTC）。",
+          "caseRefs": ["A29"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A29",
+          "expectedSurface": "aggregate",
+          "evidenceHint": ["聚合行子文案逐字对照 cases.jsonl#A29；核对零写入。"],
+          "notes": ["仅 PTC 2A/2B 可达；native 不执行、记 NOT-RUN。期望文案见 cases.jsonl。"]
+        },
+        "a2-a31": {
+          "order": 2,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "carrier": "run_code",
+          "modes": ["ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "none", "notes": ["native 不可达，A31 记 NOT-RUN。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "subagent_probe", "notes": ["PTC：run_code 成员 tools.subagent_probe。"]}
+          },
+          "summary": "经 run_code 成员调用 subagent_probe，取 A31 聚合拒绝行（仅 PTC）。",
+          "caseRefs": ["A31"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A31",
+          "expectedSurface": "aggregate",
+          "evidenceHint": ["聚合行子文案逐字对照 A31 记录；核对未派发探查者。"],
+          "notes": ["仅 PTC；native 不执行、记 NOT-RUN。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 7 步。"]
+    },
+    "09-save-plan-probes": {
+      "order": 9,
+      "title": "save_plan 探针链：A34 四形态、A35、A36、A57→A58/A61/A59、A60",
+      "actor": "planner",
+      "when": "native 与 PTC 2A 均可达；按各 action 的 modeInvocations 形态执行",
+      "actions": {
+        "a1-a34-spec-missing-or-nonobject": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_plan", "notes": ["直呼 save_plan，spec 缺失或传非对象。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_plan", "notes": ["run_code 的 tools.save_plan 成员，spec 缺失或传非对象。"]}
+          },
+          "summary": "A34 形态①：save_plan 的 spec 缺失/非对象 → 单条 Error/聚合行，零草稿零正式工件。",
+          "caseRefs": ["A34"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A34",
+          "expectedSurface": "both",
+          "evidenceHint": ["A34 形态①文案逐字对照 cases.jsonl A34 expectation；确认零草稿零正式工件。", "无独立模板记录：T5 冻结的 appendix-03-a34-* 仅覆盖结构无效与任务超限两形态；本形态入参照旧 §3.2.6.1 第 8 步现场构造，不复制期望原文。"],
+          "notes": ["不内联期望文案；以 cases.jsonl A34 与 probeExpectations 为唯一真源。"]
+        },
+        "a2-a34-empty-object": {
+          "order": 2,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_plan", "notes": ["直呼 save_plan，传 spec: {}（reject 类）。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_plan", "notes": ["run_code 的 tools.save_plan 成员，传 spec: {}（reject 类）。"]}
+          },
+          "summary": "A34 形态②：save_plan 传空对象 spec: {} → 归一化前置检查拒绝，零草稿零正式工件。",
+          "caseRefs": ["A34"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A34",
+          "expectedSurface": "both",
+          "evidenceHint": ["A34 reject 类文案逐字对照 cases.jsonl A34 expectation；确认零草稿零正式工件。", "无独立模板记录：T5 冻结的 appendix-03-a34-* 仅覆盖结构无效与任务超限两形态；本形态入参按旧 §3.2.6.1 第 8 步现场构造。"],
+          "notes": ["spec: {} 为 A34 reject 类；不复制期望原文。"]
+        },
+        "a3-a34-unexpected-field": {
+          "order": 3,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_plan", "notes": ["按 appendix-03-a34-unexpected-field 变体组装 spec 后直呼 save_plan。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_plan", "notes": ["按 appendix-03-a34-unexpected-field 变体经 run_code 的 tools.save_plan 调用。"]}
+          },
+          "summary": "A34 形态③：结构规范失败（未声明字段），按带草稿的失败出口落两份 .md_mid、零正式工件。",
+          "templateRef": "appendix-03-a34-unexpected-field",
+          "caseRefs": ["A34"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A34（probeExpectations[variantId=appendix-03-a34-unexpected-field]）",
+          "expectedSurface": "both",
+          "evidenceHint": ["A34 probeExpectations[variantId=appendix-03-a34-unexpected-field] 的 text/messages；核对 .extra-plan/draft 下两份 .md_mid 与零正式工件。"],
+          "notes": ["模板只给负载与变体，期望文案以 cases.jsonl 对应 variantId 为唯一真源。"]
+        },
+        "a4-a34-21-tasks": {
+          "order": 4,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_plan", "notes": ["native 可达但不执行本 JS 片段：按 appendix-03-a34-21-tasks 的同一结构展开 21 个任务对象后直呼 save_plan。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_plan", "notes": ["PTC 2A：run_code 内执行 appendix-03-a34-21-tasks 片段（tools.save_plan 成员；保留显式 inspect）。"]}
+          },
+          "summary": "A34 形态④：任务数量超限（21 个任务）→ 结构规范失败，落两份 .md_mid、零正式工件。",
+          "templateRef": "appendix-03-a34-21-tasks",
+          "caseRefs": ["A34"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A34（probeExpectations[variantId=appendix-03-a34-21-tasks]）",
+          "expectedSurface": "both",
+          "evidenceHint": ["A34 probeExpectations[variantId=appendix-03-a34-21-tasks] 的 text/messages；核对两份草稿与零正式工件。", "native 不把该 JS 片段当动作执行；PTC 才执行片段。"],
+          "notes": ["不把 appendix-03-a34-21-tasks 的 JS 片段写成 native 动作；native 只取同一结构。"]
+        },
+        "a5-a35-bracket-marker": {
+          "order": 5,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_plan", "notes": ["按 appendix-04-a35-marker 的两个变体任选其一组装 spec（只改 tasks[0].expectations，保留真实 anchor 与 backupFolder），直呼 save_plan。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_plan", "notes": ["PTC 2A：run_code 内执行 appendix-04-a35-save-call（structuredClone(MODIFY) 后调用 tools.save_plan 成员）。"]}
+          },
+          "summary": "A35：方案含全角方括号未探查/待确认标记 → save_plan 命中标记闸门 throw，先落两份草稿、零正式工件；两变体任选其一。",
+          "templateRef": "appendix-04-a35-save-call",
+          "caseRefs": ["A35"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A35（probeExpectations[variantId=appendix-04-a35-save-call]）",
+          "expectedSurface": "both",
+          "evidenceHint": ["A35 probeExpectations[variantId=appendix-04-a35-save-call] 的 text/messages；核对两份草稿、零正式工件。", "标记形态必须真写全角方括号「【…】」且内含未探查/待确认之一；裸词/半角不命中（该情形改走其它诊断，不是本行 throw）。"],
+          "notes": ["标记文本见 appendix-04-a35-marker（templateRefsUsed 已登记），PTC 调用片段见 appendix-04-a35-save-call；native 不执行 JS，按同一 mutation 直呼。"]
+        },
+        "a6-a36-missing-evidence": {
+          "order": 6,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_plan", "notes": ["按 appendix-05-a36-missing-evidence 组装结构合法方案后直呼 save_plan（引用不存在的证据文件路径）。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_plan", "notes": ["经 run_code 的 tools.save_plan 调用同一变体。"]}
+          },
+          "summary": "A36 第一条：引用不存在的证据文件路径 → 落盘前 throw，先落两份草稿、零正式工件。",
+          "templateRef": "appendix-05-a36-missing-evidence",
+          "caseRefs": ["A36"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A36（probeExpectations[variantId=appendix-05-a36-missing-evidence]）",
+          "expectedSurface": "both",
+          "evidenceHint": ["A36 probeExpectations[variantId=appendix-05-a36-missing-evidence] 的 text/messages；核对证据核实先于落盘、两份 .md_mid、零正式工件。", "引用行须保持同一行且路径为裸路径；方案结构合法（BASE）。"],
+          "notes": ["证据校验先于渲染与落盘；ref 的 JSON 形态与反引号装饰按现场照录。"]
+        },
+        "a7-a36-missing-heading": {
+          "order": 7,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_plan", "notes": ["按 appendix-05-a36-missing-heading 组装结构合法方案后直呼 save_plan（引用缺所需标题的现有文件）。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_plan", "notes": ["经 run_code 的 tools.save_plan 调用同一变体。"]}
+          },
+          "summary": "A36 第二条：引用缺所需标题的现有证据文件 → 落盘前 throw，先落两份草稿、零正式工件。",
+          "templateRef": "appendix-05-a36-missing-heading",
+          "caseRefs": ["A36"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A36（probeExpectations[variantId=appendix-05-a36-missing-heading]）",
+          "expectedSurface": "both",
+          "evidenceHint": ["A36 probeExpectations[variantId=appendix-05-a36-missing-heading] 的 text/messages；核对两份 .md_mid、零正式工件。"],
+          "notes": ["两形态均结构合法；否则 spec 结构诊断会与证据文案并列。"]
+        },
+        "a8-a57-bad-anchor": {
+          "order": 8,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "save_plan", "notes": ["按 appendix-06-a57-bad-anchor（MODIFY 仅换两处坏 anchor）组装后直呼 save_plan。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "save_plan", "notes": ["PTC 2A：经 run_code 的 tools.save_plan 成员调用同一变体。"]}
+          },
+          "summary": "A57：合法 spec 后段锚点反查失败 → 先落两份坏锚点草稿、零正式工件；记下报错给出的草稿路径供 A58/A61/A59 使用。",
+          "templateRef": "appendix-06-a57-bad-anchor",
+          "caseRefs": ["A57"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A57（probeExpectations[variantId=appendix-06-a57-bad-anchor]）",
+          "expectedSurface": "both",
+          "evidenceHint": ["A57 probeExpectations[variantId=appendix-06-a57-bad-anchor] 的 text/messages（含夹具路径 M1/M2 明细、尾句、两条草稿路径）；核对零正式工件。", "目标路径按 DC-001 为 pe-test/runbook/fixtures/probe-anchor-target.md；不修改夹具或旧 runbook。"],
+          "notes": ["只产生坏锚点草稿供后续修复；A57 自身不修复。"]
+        },
+        "a9-a58-a61-fix-all-promote": {
+          "order": 9,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "edit_plan_draft", "notes": ["直呼 edit_plan_draft：path 取 A57 报错「草稿：」后第一条路径逐字复制，edits 修掉两处坏 anchor（见 appendix-06-a58-a61-edits）。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "edit_plan_draft", "notes": ["PTC 2A：经 run_code 的 tools.edit_plan_draft 成员调用同一参数。"]}
+          },
+          "summary": "A58/A61 同一次调用：用 edit_plan_draft 两处坏 anchor 全部修复 → status='promoted'，正式工件落盘且草稿不残留；A61 在宿主 sandbox/mode=read-only 下仍须 promoted。",
+          "templateRef": "appendix-06-a58-a61-edits",
+          "caseRefs": ["A58", "A61"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A58（probeExpectations[variantId=appendix-06-a58-a61-edits]）；pe-test/runbook/cases/cases.jsonl#A61（同一 variantId）",
+          "expectedSurface": "both",
+          "evidenceHint": ["A58/A61 对应 probeExpectations[variantId=appendix-06-a58-a61-edits] 的 text/messages；核对 promoted、正式工件落盘、草稿不残留。", "A61 核对宿主 mode 事件 N1（read-only 目标 mode）与 A58 同一次调用结果；N1 判据见 refs/evidence.md#C14 与 refs/presentation-rules.md。"],
+          "notes": ["A58/A61 只使用 A57 本次生成的草稿；不得把旧 runbook 当修改目标。只读宿主 sandbox/mode 不授 write/edit，save 例外走可信 Host 受控写入。"]
+        },
+        "a10-a59-partial-fix": {
+          "order": 10,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "edit_plan_draft", "notes": ["直呼 edit_plan_draft，只用 appendix-06-a59-edits 的第一条编辑（修第一处 anchor，保留第二处坏 anchor）。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "edit_plan_draft", "notes": ["PTC 2A：经 run_code 的 tools.edit_plan_draft 调用同一参数。"]}
+          },
+          "summary": "A59：部分修复 → status='saved-with-errors'，写回草稿但未转正，保留剩余锚点明细与既有正常后缀，savePlanDir 根零正式工件。",
+          "templateRef": "appendix-06-a59-edits",
+          "caseRefs": ["A59"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A59（probeExpectations[variantId=appendix-06-a59-edits]）",
+          "expectedSurface": "both",
+          "evidenceHint": ["A59 probeExpectations[variantId=appendix-06-a59-edits] 的 text/messages；核对 saved-with-errors、剩余坏锚点诊断、零正式工件。"],
+          "notes": ["A57 草稿仍存在时只用第一条编辑；若 A58/A61 已转正，先重跑一次 A57 生成新草稿再执行本项。"]
+        },
+        "a11-a60-non-whitelist-paths": {
+          "order": 11,
+          "actor": "planner",
+          "invoke": "mode-dependent",
+          "modes": ["native", "ptc"],
+          "repeat": 3,
+          "modeInvocations": {
+            "native": {"invoke": "direct", "tool": "edit_plan_draft", "notes": ["依次直呼 edit_plan_draft 三次，仅传 path：① .extra-plan/方案-<base>.md_mid；② .extra-plan/draft/notes.md_mid；③ scratch/draft/方案-<base>.md_mid；不依赖草稿存在。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "edit_plan_draft", "notes": ["PTC 2A：经 run_code 的 tools.edit_plan_draft 成员依次调用同一三类 path。"]}
+          },
+          "summary": "A60：edit_plan_draft 传三类非白名单路径 → 三次均 throw 路径白名单拒绝且三次零写盘（目标文件与父目录均不产生新文件）。",
+          "templateRef": "appendix-06-a60-non-whitelist-paths",
+          "caseRefs": ["A60"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A60",
+          "expectedSurface": "both",
+          "evidenceHint": ["A60 expectation 逐字对照；核对三次拒绝均含归一化绝对路径收到值，且三次零写盘（文件与父目录均不产生）。", "重复次数 3 对应三类 path，逐次单独调用。"],
+          "notes": ["任意状态可达（不要求草稿存在），0 用户操作。不复制期望文案。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 8 步。模板只给负载变体；逐字期望只来自 cases.jsonl（含 probeExpectations[variantId]）。"]
+    },
+    "10-a38-n1": {
+      "order": 10,
+      "title": "工具清单观察 A38 ＋ 宿主 mode 事件 N1/N5（planner）",
+      "actor": "planner",
+      "actions": {
+        "a1-a38-toolface": {
+          "order": 1,
+          "actor": "planner",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "modeInvocations": {
+            "native": {"invoke": "observation", "notes": ["native 强证据：子会话 request/header.tools 全名清单与角色预设 tools 行逐名比对。"]},
+            "ptc": {"invoke": "observation", "notes": ["ptc 弱证据：system/message 事件（source.kind=system-prompt）L 段文本与受控 SDK/schema 解析；textEvidenceOnly 只作辅助。"]}
+          },
+          "summary": "记录 planner 子会话工具清单：save_plan=True / save_probe=False，角色 tools 行无 tool-subagent-control、send_message、interrupt_agent，保留只读 tool-cordis 与只读 shell；核对 A38。",
+          "caseRefs": ["A38"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A38",
+          "evidenceHint": ["native 强证据：request/header.tools 全名清单；ptc 弱证据：system/message L 段文本命中情况（仅 includes，不得单独证明不可见）。", "四角色预设不挂 ask-user/todo/subagent 系列工具；planner 的 fs 只读，save_plan 可见、save_probe 不可见；web 面仅 web_search、无 web_fetch。"],
+          "notes": ["目录观察不产生文案；判读流程：step-04-工具清单查看 → AI 比对角色 tools 行 → 给出通过（强/弱）+ 一行证据。"]
+        },
+        "a2-n1-mode-event": {
+          "order": 2,
+          "actor": "planner",
+          "invoke": "observation",
+          "modes": ["native", "ptc"],
+          "summary": "取 planner 子会话宿主 mode 事件 N1：最终实际 mode=read-only、存在 source=delegation 且 mode=read-only 的 sandbox/mode 事件，其 seq 早于该 child 首个 turn/start 与首个 tool/call；且只读下 save_plan 受控双写成功。",
+          "caseRefs": ["A38", "A58"],
+          "expectedRef": "pe-test/runbook/cases/cases.jsonl#A38；pe-test/runbook/cases/cases.jsonl#A58",
+          "evidenceHint": ["C14 专用解码取 sandbox/mode 的 data：目标 mode=read-only、source=delegation、seq 早于首个 turn/start 与首个 tool/call；不按事件条数或取第一条 delegation 事件认定。", "N1 只读下 save_plan 受控双写成功=promoted（A58/A61）；N5 同一 child 不重复追加同值 mode、主会话与其它 child 不获目标 mode。"],
+          "notes": ["N 组不新增 A 编号、0 用户操作，报告单列四角色 mode 事件序列。证据不足（无日志/无 mode 事件/无法关联 child）记 NOT-RUN，不得记通过。"]
+        }
+      },
+      "notes": ["旧 §3.2.6.1 第 9 步。"]
+    }
+  },
+  "coverage": {
+    "caseIds": ["A18", "A19", "A20", "A24", "A25", "A26", "A27", "A28", "A29", "A31", "A34", "A35", "A36", "A38", "A39", "A57", "A58", "A59", "A60", "A61", "A63"],
+    "nativeRequiredCaseIds": ["A27", "A34", "A35", "A36", "A38", "A39", "A57", "A58", "A59", "A60", "A61", "A63"],
+    "ptcRequiredCaseIds": ["A18", "A19", "A20", "A24", "A25", "A26", "A28", "A29", "A31", "A34", "A35", "A36", "A38", "A39", "A57", "A58", "A59", "A60", "A61", "A63"],
+    "notRunInNative": [
+      {"id": "A18", "reason": "PTC 2A run_code 静态调用点聚合；native 不执行、记 NOT-RUN。"},
+      {"id": "A19", "reason": "PTC 2A run_code 裸写聚合；native 不执行、记 NOT-RUN。"},
+      {"id": "A20", "reason": "PTC 2A 预算耗尽后子调用循环；native 不执行预算连调、记 NOT-RUN；A20 不属 2B。"},
+      {"id": "A24", "reason": "PTC 预算耗尽拒绝；native 不连调、记 NOT-RUN。"},
+      {"id": "A25", "reason": "PTC 预算耗尽后白名单；native 不执行、记 NOT-RUN。"},
+      {"id": "A26", "reason": "PTC 预算提醒；native 不连调、记 NOT-RUN。"},
+      {"id": "A28", "reason": "PTC 成员形态；native 改按 A27，A28 记 NOT-RUN。"},
+      {"id": "A29", "reason": "PTC run_code 成员 write/edit；native 机制上不可达、记 NOT-RUN。"},
+      {"id": "A31", "reason": "PTC run_code 成员 subagent_probe；native 机制上不可达、记 NOT-RUN。"}
+    ],
+    "notes": [
+      "A27 仅 native 可达，PTC 改按 A28；A24/A25/A26 仅 PTC（2A 必做；2B 按 §3.4.8 仅 planner 续测 A21 放行面）。",
+      "A38 在 native 为强证据、ptc 为弱证据；N1/N5 为宿主 mode 观察组，非 A 编号。",
+      "A34/A35/A36/A57-A61 的逐字期望与 probeExpectations[variantId] 指针只指向 cases.jsonl，本文件不内联期望文案。"
+    ]
+  }
+}
