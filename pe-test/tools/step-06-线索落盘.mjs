@@ -1300,7 +1300,8 @@ invalidPairCheck('G3-I 生成自源拒绝', { plan: opGeneratePair.plan.replace(
 invalidPairCheck('G3-I 删除动作缺整文件/理由/引用清理拒绝', { plan: opDeletePair.plan.replace('整文件删除，理由是测试替换；清理全部引用和调用', '删除文件'), checklist: opDeletePair.checklist })
 invalidPairCheck('G3-I 新建伪填修改位置拒绝', { plan: opNewPair.plan.replace('- 修改：新建 fixtures/op-new.txt', '- 修改位置：L1\n- 修改：新建 fixtures/op-new.txt'), checklist: opNewPair.checklist }, '新建操作不得伪填修改位置或原文锚点')
 // 同文件多点正例：两个独立点都绑定同一文件，验收点集合精确对应。
-// 两点同文件：两行各带唯一锚点（range 内或全文件按命中行定位，同一行可重复）。
+// 两点同文件：分别按各自修改范围的首行核对锚点。
+const g3ModificationRows = (plan) => plan.split('\n').filter((line) => line.startsWith('- 修改位置：'))
 g3EnsureSource('fixtures/multi-point.txt', ['fixture fixtures/multi-point.txt first', 'fixture fixtures/multi-point.txt second'].join(String.fromCharCode(10)) + String.fromCharCode(10))
 const multiBytes = readFileSync(join(work, 'fixtures/multi-point.txt'))
 const multiText = multiBytes.toString('utf8')
@@ -1328,6 +1329,16 @@ let multiError = null
 try { await opDef.execute({ spec: multiPair.spec, taskName: 'multi-point' }, execFake(work)) } catch (caught) { multiError = String(caught.message) }
 check('G3-I 同文件多点真实工厂通过', multiError, null)
 check('G3-I 同文件多点真实工厂atomic恰增加1', opAtomic.length, multiAtomicBefore + 1)
+check('G3-I 同文件多点的完整位置行按 M1/M2 顺序渲染', g3ModificationRows(multiPair.plan), ['- 修改位置：L1-1', '- 修改位置：L2-2'])
+const multiMissingRangeSpec = structuredClone(multiPair.spec)
+delete multiMissingRangeSpec.tasks[0].files[0].points[1].range
+const multiMissingRangeDiagnostic = 'spec.tasks[0].files[0].points[1].range：modify 操作必须填写修改范围（range），如 L41-43 或 L41-41'
+check('G3-I 同文件多点仅报第二点缺范围', normalizeG3Spec(multiMissingRangeSpec).diagnostics, [multiMissingRangeDiagnostic])
+const multiMissingRangeAtomicBefore = opAtomic.length
+let multiMissingRangeError = ''
+try { await opDef.execute({ spec: multiMissingRangeSpec, taskName: 'multi-point-missing-range' }, execFake(work)) } catch (caught) { multiMissingRangeError = String(caught.message) }
+checkTrue('G3-I 同文件第二点缺范围不级联且零正式提交', multiMissingRangeError.startsWith('save_plan: spec 结构规范失败：\n- ' + multiMissingRangeDiagnostic)
+  && !/points\[0\]|锚点反查失败|锚点未找到|源文件核实失败/u.test(multiMissingRangeError) && opAtomic.length === multiMissingRangeAtomicBefore)
 // 文本层源核实用例：手改/编辑后的正文只能由校验器 + 源核实判定，这条路径必须继续被锁住（不经工厂）。
 function g3TextSourceFailure(pair, planText = pair.plan) {
   const contract = validateSavePlanContract(planText, pair.checklist)
@@ -1372,8 +1383,8 @@ const ambiguousRecord = g3OperationRecord(ambiguousPath, '修改', { anchor: 'DU
 ambiguousRecord.points[0].location = 'L1-2'
 ambiguousRecord.points[0].range = 'L1-2'
 const ambiguousPair = g3OperationPair(ambiguousRecord)
-const ambiguousOutcome = g3TextSourceFailure(ambiguousPair, ambiguousPair.plan.replace(/^- 修改位置：.*$/m, '- 修改位置：L1-2'))
-check('G3-K 反查首行命中重复锚点即成功回填范围两端', [ambiguousPair.diagnostics, ambiguousOutcome.stage, ambiguousOutcome.error, ambiguousPair.plan.includes('- 修改位置：L1-2')], [[], 'ok', '', true])
+const ambiguousOutcome = g3TextSourceFailure(ambiguousPair)
+check('G3-K 反查首行命中重复锚点即成功回填范围两端', [ambiguousPair.diagnostics, ambiguousOutcome.stage, ambiguousOutcome.error, g3ModificationRows(ambiguousPair.plan)], [[], 'ok', '', ['- 修改位置：L1-2']])
 const g3LineHitPath = 'fixtures/line-hits.txt'
 g3EnsureSource(g3LineHitPath, 'repeat title\nababa ababa\nrepeat title\nunique heading\n')
 const g3LineCache = createG3SourceResolver(pathContextForDir(work))
@@ -1414,7 +1425,7 @@ for (const [label, anchor, range, wantLine, message] of [
   ['宽松裸数字两端归一化', 'aba', '2-2', 'L2-2', ''],
   ['宽松右端带L归一化为两端', 'ababa', 'L2-L3', 'L2-3', ''],
   ['同一行重复锚点首行命中', 'aba', 'L2-2', 'L2-2', ''],
-  ['首行无锚点但后续行有原文', 'unique heading', 'L1-1', '', '锚点未找到：' + g3LineLookupLabel + '（修改范围首行 L1 行无该原文）'],
+  ['首行无锚点但范围内后续行有原文', 'unique heading', 'L1-4', '', '锚点未找到：' + g3LineLookupLabel + '（修改范围首行 L1 行无该原文）'],
   ['修改范围缺失', 'repeat title', undefined, '', '修改范围缺失：' + g3LineLookupLabel],
   ['修改范围语法非法', 'repeat title', 'L3-2', '', '修改范围无效：' + g3LineLookupLabel + '（L3-2，文件共 4 行）'],
   ['修改范围越界', 'repeat title', 'L3-5', '', '修改范围无效：' + g3LineLookupLabel + '（L3-5，文件共 4 行）'],
@@ -1450,6 +1461,21 @@ g3LineInvalidRangeSpec.tasks[0].files[0].points[0].range = 'L3-2'
 const g3LineInvalidRangeDiagnostics = normalizeG3Spec(g3LineInvalidRangeSpec).diagnostics
 check('G3-K spec 前置倒序诊断使用新文案且不回显原文', g3LineInvalidRangeDiagnostics, ['spec.tasks[0].files[0].points[0].range：行号范围必须写成起止两端，如 L41-43 或 L41-41'])
 checkTrue('G3-K spec 前置倒序诊断不含「收到」与原值', g3LineInvalidRangeDiagnostics.every((text) => !text.includes('收到') && !text.includes('L3-2')))
+const g3SpanPath = 'fixtures/range-span.txt'
+g3EnsureSource(g3SpanPath, 'range span anchor\n' + 'body\n'.repeat(120))
+const g3SpanSpec = g3OperationSpec(g3OperationRecord(g3SpanPath, '修改', { anchor: 'range span anchor' }))
+g3SpanSpec.tasks[0].files[0].points[0].range = 'L1-120'
+const g3SpanPair = g3SpecRender(g3SpanSpec)
+check('G3-K 单点恰 120 行保留两端并通过真实源核实', [g3SpanPair.diagnostics, g3ModificationRows(g3SpanPair.plan), g3TextSourceFailure(g3SpanPair)], [[], ['- 修改位置：L1-120'], { stage: 'ok', error: '' }])
+const g3OverSpanSpec = structuredClone(g3SpanSpec)
+g3OverSpanSpec.tasks[0].files[0].points[0].range = 'L1-121'
+const g3OverSpanDiagnostic = 'spec.tasks[0].files[0].points[0].range：单个修改点跨度不得超过 120 行，请拆成多个 M 点'
+check('G3-K 单点 121 行只报跨度诊断', normalizeG3Spec(g3OverSpanSpec).diagnostics, [g3OverSpanDiagnostic])
+const g3SpanAtomicBefore = opAtomic.length
+let g3OverSpanError = ''
+try { await opDef.execute({ spec: g3OverSpanSpec, taskName: 'range-span-over' }, execFake(work)) } catch (caught) { g3OverSpanError = String(caught.message) }
+checkTrue('G3-K 121 行因跨度拒绝并且零正式提交', g3OverSpanError.startsWith('save_plan: spec 结构规范失败：\n- ' + g3OverSpanDiagnostic)
+  && !g3OverSpanError.includes('越界') && opAtomic.length === g3SpanAtomicBefore)
 for (const [label, rawValue, mutate, expected] of [
   ['operation', 'RAW-operation-echo', (spec, value) => { spec.tasks[0].files[0].operation = value; delete spec.tasks[0].files[0].encoding }, 'spec.tasks[0].files[0].operation：文件操作只能是 modify/create/delete/generate 之一'],
   ['reviewGroup', 'RAW-reviewGroup-echo', (spec, value) => { spec.checks[0].reviewGroup = value }, 'spec.checks[0].reviewGroup：验收组必须匹配 R1、R2 等正整数组名'],
@@ -1468,7 +1494,7 @@ let g3LineSaveError = ''
 try { await opDef.execute({ spec: g3LineSpec }, execFake(work)) } catch (error) { g3LineSaveError = String(error.message) }
 check('G3-K 首行命中真实工厂保存通过', g3LineSaveError, '')
 const g3LinePair = g3SpecRender(g3LineSpec)
-checkTrue('G3-K 同行重复锚点首行命中回填位置两端', g3LinePair.plan.includes('- 修改位置：L2-2'))
+check('G3-K 同行重复锚点首行命中回填位置两端', g3ModificationRows(g3LinePair.plan), ['- 修改位置：L2-2'])
 const g3LineSummary = validateSavePlanContract(g3LinePair.plan, g3LinePair.checklist).summary
 let g3LineSameSnapshot = false
 try { g3LineSameSnapshot = g3LineCache.verify(g3LineSummary).cache.values().next().value === g3LineEntry } catch {}

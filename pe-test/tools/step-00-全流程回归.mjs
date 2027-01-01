@@ -4657,6 +4657,7 @@ try {
   const g2MinimalRendered = g2RenderOf(g2MinimalSpec)
   const g2MinimalRenderedAgain = g2RenderOf(g2MinimalSpec)
   check('G2-H 修改spec渲染输出规范源编码行且验收卷无源编码', g2MinimalRendered.diagnostics.length === 0 && g2MinimalRendered.plan.includes('- 文件操作：修改\n- 源编码：utf-8\n- 修改点：M1') && !g2MinimalRendered.checklist.includes('源编码') && normalizeSavePlanSpec(g2MinimalSpec).tasks[0].files[0].encoding === 'utf-8', true)
+  check('G2-H 单行修改渲染唯一完整位置', g2MinimalRendered.plan.split('\n').filter((line) => line.startsWith('- 修改位置：')), ['- 修改位置：L1-1'])
   const g2AliasRenderSpec = structuredClone(g2MinimalSpec)
   g2AliasRenderSpec.tasks[0].files[0].encoding = 'GB2312'
   const g2AliasRendered = g2RenderOf(g2AliasRenderSpec)
@@ -4711,6 +4712,36 @@ try {
     getPathContext: () => createPathContext({ workspaceRoot: g2FactoryCwd }),
   })
   const g2SavePlanDefinition = g2Factories.defineSavePlan()
+  const g2PointSchema = g2SavePlanDefinition.parameters.properties.spec.properties.tasks.items.properties.files.items.properties.points.items
+  const g2DescribesEmptyException = (description) => description.includes('非空文件') && /空文件[^；。]*省略 range/u.test(description)
+  checkTrue('G2-H 总说明和修改点说明区分非空必填与真空免填', [g2SavePlanDefinition.description, g2PointSchema.description].every(g2DescribesEmptyException)
+    && ['L41-43', 'L41-41', '120 行', '拆成多个 M 点'].every((text) => g2SavePlanDefinition.description.includes(text))
+    && g2PointSchema.properties.anchor.description.includes('范围首行') && g2PointSchema.properties.range.description.includes('空文件不填'))
+  const g2RangeFile = (ranges, path = g2MinimalSpec.tasks[0].files[0].path) => {
+    const file = g2MinimalSpec.tasks[0].files[0]
+    return { ...file, path, points: ranges.map((range) => range === null ? null : { ...file.points[0], range }) }
+  }
+  const g2RangeSpec = (files) => ({ ...g2MinimalSpec, tasks: [{ ...g2MinimalSpec.tasks[0], files }] })
+  check('G2-H 区间重叠指向原始点下标', normalizeSavePlanSpec(g2RangeSpec([g2RangeFile([null, 'L20-22', 'L22-25'])])).diagnostics, [
+    'spec.tasks[0].files[0].points[0]：值类型必须是 object',
+    'spec.tasks[0].files[0].points[0]：必须是对象',
+    'spec.tasks[0].files[0].points[2].range：同一文件内修改点区间不得重叠：M2 与 M3 都覆盖 L22',
+  ])
+  check('G2-H 相邻区间不算重叠', normalizeSavePlanSpec(g2RangeSpec([g2RangeFile(['L41-43', 'L44-45'])])).diagnostics, [])
+  const g2TenPairs = normalizeSavePlanSpec(g2RangeSpec([g2RangeFile(Array(5).fill('L1-1'))])).diagnostics
+  checkTrue('G2-H 每文件恰十对重叠只列明细', g2TenPairs.length === 10 && g2TenPairs.every((line) => line.includes('区间不得重叠')))
+  const g2CappedRanges = g2RangeSpec([g2RangeFile(Array(6).fill('L1-1')), g2RangeFile(['L1-1', 'L1-1'], 'g2-fixture/overlap-related.js')])
+  g2CappedRanges.groups = [{ id: 'G1', reason: '同组核对主文件与关联文件各自的重叠诊断' }]
+  g2CappedRanges.closure = {
+    files: [g2RangeFile(['L1-1', 'L1-1'], 'g2-fixture/overlap-closure.js')],
+    actions: ['完成收尾'], selfChecks: ['检查收尾'], expectations: ['收尾可复核'], prohibitions: ['禁止越界'], formalAcceptance: ['check-1'],
+  }
+  check('G2-H 第十一对重叠限量但继续诊断关联文件及收尾', normalizeSavePlanSpec(g2CappedRanges).diagnostics, [
+    ...g2TenPairs,
+    'spec.tasks[0].files[0].points：同一文件内修改点区间的其余重叠已省略（仅列前 10 对）',
+    'spec.tasks[0].files[1].points[1].range：同一文件内修改点区间不得重叠：M1 与 M2 都覆盖 L1',
+    'spec.closure.files[0].points[1].range：同一文件内修改点区间不得重叠：M1 与 M2 都覆盖 L1',
+  ])
   const g2FactoryExec = { agent: { session: { header: { cwd: g2FactoryCwd, id: 'g2-factory' } } } }
   // ② 缺 spec / 非对象：报错含「spec 参数缺失」且不落草稿、零 atomic（旧字符串入参形状同样必须拒绝）。
   const g2SpecGuardCases = [
@@ -7069,7 +7100,8 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     { jsonPath: 'tasks[0].files[0].points[0].anchor', value: '唯一闭环锚点' },
     { jsonPath: 'checks[1].checks', value: closedLoopFixedSpec.checks[1].checks },
   ] }, draftExecOf(closedLoopRoot))
-  checkTrue('DRAFT-CLOSED jsonPath 编辑修完即转正，正式工件取本轮渲染产物、草稿清理', closedLoopDone.status === 'promoted' && closedLoopDone.paths.length === 2 && draftRenderOf(closedLoopFixedSpec).diagnostics.length === 0 && readFileSync(closedLoopDone.paths[0], 'utf8').includes('唯一闭环锚点') && readFileSync(closedLoopDone.paths[0], 'utf8').includes('- 修改位置：L1-1') && existsSync(closedLoopDone.paths[1]) && closedLoopState.commits === 1 && closedLoopState.replacements === 2 && draftNamesOf(closedLoopDir).length === 0 && !existsSync(closedLoopPlanPath))
+  const closedLoopPromotedPlan = closedLoopDone.status === 'promoted' && closedLoopDone.paths.length === 2 ? readFileSync(closedLoopDone.paths[0], 'utf8') : ''
+  checkTrue('DRAFT-CLOSED jsonPath 编辑修完即转正，正式工件取本轮渲染产物、草稿清理', closedLoopDone.status === 'promoted' && closedLoopDone.paths.length === 2 && draftRenderOf(closedLoopFixedSpec).diagnostics.length === 0 && closedLoopPromotedPlan.includes('唯一闭环锚点') && isDeepStrictEqual(closedLoopPromotedPlan.split('\n').filter((line) => line.startsWith('- 修改位置：')), ['- 修改位置：L1-1']) && existsSync(closedLoopDone.paths[1]) && closedLoopState.commits === 1 && closedLoopState.replacements === 2 && draftNamesOf(closedLoopDir).length === 0 && !existsSync(closedLoopPlanPath))
   const policyRoot = join(draftEditRoot, 'policy-tail')
   const policySibling = join(draftEditRoot, 'policy-tail-sibling')
   mkdirSync(policyRoot)
