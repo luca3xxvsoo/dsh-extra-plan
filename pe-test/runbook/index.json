@@ -4,15 +4,7 @@
   "generatedFrom": "pe-test/runbook/migration-map.json（schemaVersion 1.0.0）与 T2-T6 已验收结构化产物汇总；静态版本 structured-runbook-v1。",
   "updatedAtPolicy": "静态版本标识 structured-runbook-v1；不写入运行时间；内容一致性以校验器 --check 与产物哈希为准。",
   "sourceOfTruth": {
-    "statement": "pe-test/runbook/ 是实机闸门流程的唯一真源；逐字期望与附录变体原文只存于 cases/cases.jsonl（含 probeExpectations），模板只存负载与指针，refs 只存规则/取证/收尾。",
-    "legacyBaseline": {
-      "path": "pe-test/docs/ai-实机闸门测试流程.md",
-      "role": "只读迁移基线（旧单文件 runbook）",
-      "status": "保留待最终对拍与用户确认后下线；本轮不改写、不删除"
-    },
-    "notMigratedInThisRevision": [
-      "任务9/10 本轮未执行：仓库根 README.md、历史归档与旧单文件 runbook 均保持原样。"
-    ]
+    "statement": "pe-test/runbook/ 是实机闸门流程的唯一真源；逐字期望与附录变体原文只存于 cases/cases.jsonl（含 probeExpectations），模板只存负载与指针，refs 只存规则/取证/收尾。"
   },
   "readOrder": [
     { "step": 1, "read": "pe-test/runbook/README.md", "purpose": "先选轮次，再按指针定位" },
@@ -162,6 +154,7 @@
     "path": "pe-test/tools/实机流程清单校验.mjs",
     "readOnly": true,
     "runtime": "Node 内置模块；无第三方依赖；不写盘、不建缓存/报告、不访问网络、不读取真实 profile/会话。",
+    "scope": "只校验 pe-test/runbook/ 内清单自身的自洽性；不读取旧文档、不做迁移基线或新旧内容比对；不检查插件行为。",
     "pointerCheck": "migration-map.sections 的 target/targets 中 pe-test/runbook/rounds/*.json#/... 的 JSON Pointer 为错误级校验：文件不存在、对象键或数组数字下标不存在、解析失败均计入错误并使 --check 退出非 0。",
     "usage": [
       "node pe-test/tools/实机流程清单校验.mjs --check",
@@ -170,21 +163,12 @@
     ],
     "exitCodes": {
       "0": "校验通过，或 --show 命中并输出单条 case JSON",
-      "1": "校验发现错误（含 JSON 解析、schema、ID/计数、引用闭环、migration-map.sections 的 rounds JSON Pointer 解析失败、基线或 index 交叉检查失败）",
+      "1": "校验发现错误（含 JSON 解析、schema、ID/计数、引用闭环、migration-map.sections 的 rounds JSON Pointer 解析失败、index 交叉检查失败）",
       "2": "未知/不完整参数，或 --show 的 id 不存在"
     },
     "notWiredTo": "未接入一键 AUTO、step-00 或任何 runner；不执行真实闸门测试。"
   },
-  "migrationBaseline": {
-    "path": "pe-test/docs/ai-实机闸门测试流程.md",
-    "bytes": 246936,
-    "lines": 1178,
-    "sha256": "9fd130d186d417d1805592c3c96f159eff7acf115881c66e523c0c938ba5a026",
-    "status": "只读迁移基线，保留待最终对拍与用户确认后下线",
-    "retention": "任务9/10 本轮未执行；旧文档不修改、不删除。"
-  },
   "knownBoundaries": [
-    "任务9/10 本轮未执行：仓库根 README.md、历史归档与旧单文件 runbook 均保持原样；旧文档保留待最终对拍与用户确认后下线。",
     "校验器只读：不写盘、不建缓存/报告、不访问网络、不读取真实 profile/会话；未接入一键 AUTO、step-00 或任何 runner。",
     "期望/变体逐字原文的唯一真源是 cases/cases.jsonl；templates 只存负载与指针，refs 只存规则/取证/收尾，index.json 与 README.md 只做导航与计数。",
     "现场配置值（含 toolPresentationMode、runcodeCatchGate、gateWords 等）以实测时的 preflight 现场探测与 round.config 快照为准，不在本索引中写死为规则。"

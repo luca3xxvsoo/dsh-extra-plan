@@ -6,7 +6,7 @@
 //   node pe-test/tools/实机流程清单校验.mjs --help
 //
 // 约束：
-//   - 仅使用 Node 内置模块；只读 pe-test/runbook/ 下的结构化产物与旧文档迁移基线；
+//   - 仅使用 Node 内置模块；只读 pe-test/runbook/ 下的结构化产物；不读取旧文档、不做迁移基线指纹比对；
 //   - 不写盘、不建缓存/报告、不访问网络、不读取真实 profile / 会话；
 //   - 仓库根按脚本自身位置解析（pe-test/tools/ → ../..），不依赖当前目录；
 //   - 退出码：0=通过 / --show 命中；1=校验发现错误；2=参数错误或 --show 未知 id。
@@ -97,7 +97,7 @@ function printUsage(stream = process.stdout) {
     '用法：',
     '  node pe-test/tools/实机流程清单校验.mjs --check',
     '      全量校验 pe-test/runbook/ 结构化清单、schema 基本约束、ID 唯一与完整、',
-    '      引用闭环、声明计数与迁移基线、index.json 交叉一致性，输出计数与错误摘要。',
+    '      引用闭环、声明计数与 index.json 交叉一致性，输出计数与错误摘要。',
     '  node pe-test/tools/实机流程清单校验.mjs --show <A-ID>',
     '      直接输出 cases/cases.jsonl 中该 id 的单条 case JSON（pretty print），',
     '      含其 expectation 与 probeExpectations。例：--show A02、--show A57。',
@@ -401,7 +401,6 @@ function runCheck() {
     jsonOk: 0,
     jsonExpected: EXPECTED_JSON_FILE_COUNT,
     schemaErrors: { case: 0, round: 0, template: 0, sequence: 0 },
-    baseline: null,
     readme: null,
   };
   const jsonByRel = new Map();
@@ -534,31 +533,6 @@ function runCheck() {
 
   function countRepoPathCheck(repoRel, category, context, opts) {
     return checkPath(repoRel, category, context, opts);
-  }
-
-  // ---- 2. 迁移基线（只读旧文档） ------------------------------------------
-  {
-    const b = map.baseline || {};
-    if (typeof b.path !== 'string' || b.path === '') {
-      err('baseline', mapRel, 'baseline.path 缺失');
-    } else if (checkPath(b.path, 'baseline', 'migration-map.baseline.path')) {
-      try {
-        const abs = absOf(b.path);
-        const buf = fs.readFileSync(abs);
-        const sha = crypto.createHash('sha256').update(buf).digest('hex');
-        const text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
-        const lines = countLines(text);
-        stats.baseline = { path: b.path, bytes: buf.length, lines, sha256: sha };
-        if (buf.length !== b.bytes) err('baseline', b.path, `字节数不符：声明 ${b.bytes}，实际 ${buf.length}`);
-        if (lines !== b.lines) err('baseline', b.path, `行数不符：声明 ${b.lines}，实际 ${lines}`);
-        if (String(sha) !== String(b.sha256).toLowerCase()) {
-          err('baseline', b.path, `sha256 不符：声明 ${b.sha256}，实际 ${sha}`);
-        }
-        if (b.readOnly !== true) err('baseline', mapRel, 'baseline.readOnly 应为 true');
-      } catch (e) {
-        err('baseline', b.path, `基线读取失败: ${e.message}`);
-      }
-    }
   }
 
   // ---- 3. migration-map 计数 / 内部长度 / 原始编号清单 --------------------
@@ -1554,9 +1528,6 @@ function runCheck() {
     if (!ix.sourceOfTruth || typeof ix.sourceOfTruth.statement !== 'string' || !ix.sourceOfTruth.statement.includes('唯一真源')) {
       bad('sourceOfTruth.statement 应声明本目录为唯一真源');
     }
-    if (!ix.sourceOfTruth || !ix.sourceOfTruth.legacyBaseline || ix.sourceOfTruth.legacyBaseline.path !== (map.baseline && map.baseline.path)) {
-      bad('sourceOfTruth.legacyBaseline.path 应与 migration-map.baseline.path 一致');
-    }
     if (ix.readme && ix.readme.path !== README_REL) bad(`readme.path 应为 ${README_REL}`);
     if (!Array.isArray(ix.readOrder) || ix.readOrder.length < 3) {
       bad('readOrder 应为至少 3 步的数组');
@@ -1719,24 +1690,10 @@ function runCheck() {
         bad('validator.exitCodes 应声明 0/1/2');
       }
     }
-    // migrationBaseline
-    if (!ix.migrationBaseline) {
-      bad('migrationBaseline 缺失');
-    } else {
-      const b = map.baseline || {};
-      const ib = ix.migrationBaseline;
-      if (ib.path !== b.path) bad('migrationBaseline.path 与 migration-map 不一致');
-      if (ib.bytes !== b.bytes) bad('migrationBaseline.bytes 与 migration-map 不一致');
-      if (ib.lines !== b.lines) bad('migrationBaseline.lines 与 migration-map 不一致');
-      if (String(ib.sha256).toLowerCase() !== String(b.sha256).toLowerCase()) bad('migrationBaseline.sha256 与 migration-map 不一致');
-      if (typeof ib.status !== 'string' || ib.status.length === 0) bad('migrationBaseline.status 应为非空说明');
-    }
     // knownBoundaries
     if (!Array.isArray(ix.knownBoundaries) || ix.knownBoundaries.length === 0 ||
         ix.knownBoundaries.some((s) => typeof s !== 'string' || s.length === 0)) {
       bad('knownBoundaries 应为非空字符串数组');
-    } else if (!/任务\s*9\/10/.test(ix.knownBoundaries.join(' '))) {
-      bad('knownBoundaries 应声明任务9/10 本轮未执行');
     }
   }
 
@@ -1763,11 +1720,6 @@ function runCheck() {
       const uniqueFailed = [...pointerStats.unique.values()].filter((ok) => ok === false).length;
       out.push(`migration-map.sections rounds JSON Pointer: 检查 ${pointerStats.refs} 处（去重 ${uniqueTotal} 个），失败 ${pointerStats.failedRefs} 处（去重 ${uniqueFailed} 个；错误级，失败即计入退出码）`);
       out.push(`entryCaseId（rounds/sequences 递归遍历）: 检查 ${refStats.entryCaseIdChecked} 处，通过 ${refStats.entryCaseIdPassed} 处，失败 ${refStats.entryCaseIdChecked - refStats.entryCaseIdPassed} 处`);
-    }
-    if (stats.baseline) {
-      const b = map && map.baseline ? map.baseline : {};
-      const ok = stats.baseline.bytes === b.bytes && stats.baseline.lines === b.lines && stats.baseline.sha256 === String(b.sha256).toLowerCase();
-      out.push(`迁移基线: ${stats.baseline.path}（${stats.baseline.bytes} 字节 / ${stats.baseline.lines} 行 / sha256 ${stats.baseline.sha256.slice(0, 16)}…；与声明${ok ? '一致' : '不一致'}）`);
     }
     if (stats.readme) out.push(`README: ${README_REL}（${stats.readme.lines} 行 / ${stats.readme.bytes} 字节）`);
     out.push(line);

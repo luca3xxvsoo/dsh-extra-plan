@@ -1,6 +1,6 @@
 # 实机闸门流程 Runbook（AI / 人共用入口）
 
-> 本目录 `pe-test/runbook/` 是实机闸门流程的**唯一真源**。旧单文件 runbook（[ai-实机闸门测试流程.md](../docs/ai-实机闸门测试流程.md)）仍作为只读迁移基线保留，待最终对拍与用户确认后下线；任务9/10 本轮未执行，[仓库根 README](../../README.md) 与历史归档保持原样。
+> 本目录 `pe-test/runbook/` 是实机闸门流程的**唯一真源**；按轮次选读，不整目录通读。
 
 ## 1. 先选轮次
 
@@ -26,7 +26,7 @@
 
 | 路径 | 职责 |
 |---|---|
-| [index.json](index.json) | 总索引：schemas / rounds / sequences / userOps / cases / templates / refs / fixtures / validator / 迁移基线与边界 |
+| [index.json](index.json) | 总索引：schemas / rounds / sequences / userOps / cases / templates / refs / fixtures / validator / 边界 |
 | `README.md` | 本入口：选区、读取顺序、现场快照与清理导航 |
 | [cases/cases.jsonl](cases/cases.jsonl) | 69 条 A 表完整记录；`expectation` 与 `probeExpectations` 的逐字原文唯一真源（13 条变体 / 9 条 case） |
 | [cases/index.json](cases/index.json) | 轻量索引：69 项 id→line/标题/roles/可达性/tags；不含逐字期望正文 |
@@ -38,7 +38,6 @@
 | `refs/*` | 11 文件：规则、取证、结果/陷阱/域、协议、收尾；不存期望原文 |
 | [fixtures/probe-anchor-target.md](fixtures/probe-anchor-target.md) | DC-001 的 modify 探针目标夹具（两个真实标题各恰一次） |
 | [../tools/实机流程清单校验.mjs](../tools/实机流程清单校验.mjs) | 只读校验器（见 §5）；不写盘、不联网、不读真实 profile/会话 |
-| [../docs/ai-实机闸门测试流程.md](../docs/ai-实机闸门测试流程.md) | 旧单文件 runbook：只读迁移基线，待最终对拍与用户确认后下线 |
 
 ## 4. 用户操作、现场配置快照与清理
 
@@ -58,12 +57,12 @@ node pe-test/tools/实机流程清单校验.mjs --show A57
 node pe-test/tools/实机流程清单校验.mjs --help
 ```
 
-- `--check`：解析 JSON/JSONL、校验 schema 基本约束与模板语义约束、ID 唯一与完整、引用闭环（含 `migration-map.sections` 的 `target`/`targets` 指向 `rounds/*.json#/...` 的 JSON Pointer：文件、对象键或数组数字下标缺失/解析失败即错误）、声明计数与迁移基线、`index.json` 交叉一致性；通过 exit `0`，发现错误 exit `1`。
+- `--check`：解析 JSON/JSONL、校验 schema 基本约束与模板语义约束、ID 唯一与完整、引用闭环（含 `migration-map.sections` 的 `target`/`targets` 指向 `rounds/*.json#/...` 的 JSON Pointer：文件、对象键或数组数字下标缺失/解析失败即错误）、声明计数与 `index.json` 交叉一致性；通过 exit `0`，发现错误 exit `1`。
 - `--show <A-ID>`：按 id 输出单条 case；未知 id exit `2`。未知/不完整参数 exit `2`。
-- 只读：不写业务文件、不建缓存/报告、不读真实 profile/会话、不联网；不接入一键 AUTO、step-00 或任何 runner。
+- 只读：不写业务文件、不建缓存/报告、不读真实 profile/会话、不联网；不接入一键 AUTO、step-00 或任何 runner；只校验 `pe-test/runbook/` 内清单自身的自洽性，不读取旧文档、不做新旧内容对比，也不检查插件行为。
 
 ## 6. 期望唯一真源与边界
 
 - **期望只在这里**：A 表期望与附录变体的逐字原文只在 [cases/cases.jsonl](cases/cases.jsonl)（含 `probeExpectations`）。`templates/*.json` 只存负载与指针；`refs/*` 只存规则/取证/收尾；`index.json` 与 README 只做导航与计数，不复述期望。
-- 旧单文件 runbook 是只读迁移基线：保留待最终对拍与用户确认后下线；任务9/10 本轮未执行，[仓库根 README](../../README.md) 与历史归档不改。
-- 校验器的迁移基线摘要（路径/字节/行数/sha256）见 [index.json](index.json) 的 `migrationBaseline`；校验器每次 `--check` 都会只读复算。
+- **与旧文档无关**：校验器只校验 `pe-test/runbook/` 内清单自身的自洽性；不读取旧单文件 runbook、不做迁移基线指纹比对，其存在与否不影响 `--check`。
+- **校验器范围**：`--check` 不检查插件行为、不替代实机闸门测试或一键回归；`--show` 只是按 ID 输出单条 case 的查询快捷方式。
