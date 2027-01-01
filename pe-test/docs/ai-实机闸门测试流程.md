@@ -1,6 +1,6 @@
 # 实机闸门测试流程（AI 给脚本 · 用户照做 · 当场取证判定）
 
-> 适用对象：`dsh-extra-plan`（仓库内根入口 `index.js`，save 合同/方案校验/探查校验/共享核实/持久化/工具工厂与草稿修复工具工厂分别位于 `lib/save-contract.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js`、`lib/plan-draft-tool.js`；当前插件包契约 1.9.2，当前宿主版本见宿主耦合台账）。**宿主 DSH 精确声明 `0.4.0-rc.2 || 0.4.0-rc.1`**（最新版在前，不包含其它 RC、正式版或更旧版本；分别按声明版本的只读依赖前缀独立取证，版本真源见[核心插件 package.json](<../../package.json>)；会话日志 `session.v4.jsonl.zstd`，SESSION_FORMAT_VERSION=4；取证工具三代候选名并存：v4 / `session.v3.jsonl.zstd`（旧日志回放）/ `session.jsonl.zstd`（更早旧日志回放））；版本、日期、证据等级与 HUMAN/NOT-RUN 状态以[宿主耦合台账](ai-宿主耦合台账.md)的当前验证状态与开放项为准，缺失的 OS、profile/mode、SESSION_ID、部署 commit 与原始报告路径继续如实标记。**真机取证由用户部署后自测（AI 不执行部署）**。
+> 适用对象：`dsh-extra-plan`（仓库内根入口 `index.js`，save 合同/方案校验/探查校验/共享核实/持久化/工具工厂与草稿修复工具工厂分别位于 `lib/save-contract.js`、`lib/save-plan-validation.js`、`lib/save-probe-validation.js`、`lib/save-source-verification.js`、`lib/save-persistence.js`、`lib/save-tool-factories.js`、`lib/plan-draft-tool.js`；当前插件包契约 1.9.3，当前宿主版本见宿主耦合台账）。**宿主 DSH 精确声明 `0.4.0-rc.2 || 0.4.0-rc.1`**（最新版在前，不包含其它 RC、正式版或更旧版本；分别按声明版本的只读依赖前缀独立取证，版本真源见[核心插件 package.json](<../../package.json>)；会话日志 `session.v4.jsonl.zstd`，SESSION_FORMAT_VERSION=4；取证工具三代候选名并存：v4 / `session.v3.jsonl.zstd`（旧日志回放）/ `session.jsonl.zstd`（更早旧日志回放））；版本、日期、证据等级与 HUMAN/NOT-RUN 状态以[宿主耦合台账](ai-宿主耦合台账.md)的当前验证状态与开放项为准，缺失的 OS、profile/mode、SESSION_ID、部署 commit 与原始报告路径继续如实标记。**真机取证由用户部署后自测（AI 不执行部署）**。
 > 用途：**发版前跑全量**；**改闸门后按域增量跑**（域分组 D1-D11 见第七部分，按域映射到 U 序号）。
 > 被测时序：按 A/C/M 分层；**呈现模式二值化为 native 与 ptc，故机械闸门按 native 轮与 ptc 轮两轮执行**——native 轮的观察面是 request/header 的 `tools`（直呼面，无 run_code），ptc 轮的观察面是 `system/message` 事件（`source.kind=system-prompt`）的文本与 run_code 聚合面。PTC 专项分别用 C=0/C=1 的干净 A=1 顶层会话取 F→首个 tool/call→L→第二调用，native 做独立 HN 回归。**动手前先做第 0 节前置检查**。
 > 行号纪律：本文不写行号。排查缺陷需要行号时查 pe-test/docs/ai-代码地图.md：先看头部「意图速查」按意图词找函数名，再到「函数索引」取行号区间。
@@ -864,7 +864,7 @@ node --input-type=module -e $js $dir
 
 ### 2. modify 版 spec 与 backupFolder 四变体（A12-1/A12-2）
 
-两处真实 anchor 取正文对应小节标题行（收尾节、独立验收节；逐字从正文复制，勿在本附录回抄原文字面量）；两个修改点同属一个文件。附录 2 模板与附录 6 的 edits 以 JSON 转义给出（JSON 解码后即正文标题行），避免自引用导致锚点命中多行。
+两处真实 anchor 分别取正文对应小节标题行（收尾节、独立验收节；逐字从正文复制，勿在本附录回抄原文字面量），并各自声明两端 range（模板 pe-test/runbook/templates/save-plan.modify.json 含 L5-5 与 L9-9）；两个修改点同属一个文件。附录 2 模板与附录 6 的 edits 仍以 JSON 转义给出（JSON 解码后即正文标题行）。
 
 ```json
 {

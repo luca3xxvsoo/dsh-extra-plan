@@ -4612,7 +4612,7 @@ try {
   writeFileSync(join(g2FactoryCwd, 'g2-fixture', 'minimal.js'), 'fixture\n', 'utf8')
   // spec 是唯一入参真源；下面这份手写文本降级为「渲染对照常量」，只用于字段前缀比对与解析诊断对照。
   const g2MinimalPair = {
-    plan: '- 派遣说明：x\n[备份文件]\n- 备份目录：.extra-plan/g2-bk-20261213233049\n- 备份文件：g2-fixture/minimal.js\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 源编码：utf-8\n- 修改点：M1\n- 修改位置：L1\n- 定位锚点：fixture\n- 修改：x\n- 执行组：G1\n- 依赖：无\n- 依赖理由：无\n- 分组理由：无\n- 自检：x',
+    plan: '- 派遣说明：x\n[备份文件]\n- 备份目录：.extra-plan/g2-bk-20261213233049\n- 备份文件：g2-fixture/minimal.js\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 源编码：utf-8\n- 修改点：M1\n- 修改位置：L1-1\n- 定位锚点：fixture\n- 修改：x\n- 执行组：G1\n- 依赖：无\n- 依赖理由：无\n- 分组理由：无\n- 自检：x',
     checklist: '- 验收说明：x\n[备份文件]\n- 备份目录：.extra-plan/g2-bk-20261213233049\n- 备份文件：g2-fixture/minimal.js\n[任务1] x\n- 主文件：g2-fixture/minimal.js\n- 文件操作：修改\n- 对应修改点：M1\n- 验收定位：minimal.js exists\n- 期望：x\n- 禁止：x\n- 正式验收：[检查1]\n[检查1] x\n- 验收组：R1\n- 取证方式：只读复核\n- 工作目录：.\n- 检查：x\n- 验收证据：x',
   }
   // g2MinimalSpec：plan.dispatch 一句话、1 任务、g2-fixture/minimal.js 修改、1 点 anchor='fixture'、checklist.note、1 验收任务、1 检查 id='check-1'。
@@ -4633,6 +4633,7 @@ try {
         encoding: 'utf-8',
         points: [{
           action: '完成 g2-fixture/minimal.js 的最小结构与行为修改',
+          range: 'L1-1',
           anchor: 'fixture',
           acceptance: { location: 'g2-fixture/minimal.js 结构与行为成立', expectations: ['修改后结构成立'] },
         }],
@@ -4666,6 +4667,7 @@ try {
   g2CreateRenderFile.operation = 'create'
   delete g2CreateRenderFile.encoding
   delete g2CreateRenderFile.points[0].anchor
+  delete g2CreateRenderFile.points[0].range
   const g2CreateRendered = g2RenderOf(g2CreateRenderSpec)
   check('G2-H 非modify spec无需encoding且方案与验收均不渲染源编码行', g2CreateRendered.diagnostics.length === 0 && normalizeSavePlanSpec(g2CreateRenderSpec).tasks[0].files[0].encoding === '' && g2CreateRendered.plan.includes('- 文件操作：新建\n- 修改点：M1') && !g2CreateRendered.plan.includes('源编码') && !g2CreateRendered.checklist.includes('源编码'), true)
   const g2MissingEncodingSpec = structuredClone(g2MinimalSpec)
@@ -4736,6 +4738,7 @@ try {
   g2GenerateFile.operation = 'generate'
   delete g2GenerateFile.encoding
   delete g2GenerateFile.points[0].anchor
+  delete g2GenerateFile.points[0].range
   g2GenerateFile.points[0].generationSources = ['g2-fixture/source.js']
   g2GenerateFile.points[0].generationCommand = 'node generate.mjs' + String.fromCharCode(10) + 'node check.mjs'
   let g2MultiCommandError = ''
@@ -4807,7 +4810,7 @@ try {
   const g2ContractSpecPair = g2ContractDrafts === null ? null : g2ContractDrafts.pair
   check('G2-H 合同失败含「可用 edit_plan_draft 修改草稿」且草稿正文=spec-draft 封装', g2DuplicateRendered.diagnostics.some((text) => String(text).includes('不同检查 ID 不得重复定义相同的取证方式')) && g2ContractError.includes('spec 结构规范失败') && g2ContractError.includes('不同检查 ID 不得重复定义相同的取证方式') && g2ContractError.includes('可用 edit_plan_draft 修改草稿') && g2FactoryIo.atomic === g2ContractBefore + 1 && g2ContractPlanDraft !== undefined && g2ContractCheckDraft !== undefined && String(g2ContractPlanDraft.name).endsWith('.md_mid') && String(g2ContractCheckDraft.name).endsWith('.md_mid') && String(g2ContractPlanDraft.content).startsWith('<!-- extra-plan:spec-draft:plan:') && String(g2ContractCheckDraft.content).startsWith('<!-- extra-plan:spec-draft:checklist:') && String(g2ContractPlanDraft.content) !== g2DuplicateRendered.plan && g2ContractSpecPair !== null && typeof g2ContractSpecPair.json === 'string' && JSON.stringify(JSON.parse(g2ContractSpecPair.json)) === JSON.stringify(g2DuplicateCheckSpec), true)
   // ⑧c L191 空值按链去影：直调合同校验验证 skipEmptyLocation 两方向；execute 级锁定锚点空值由 spec 层拦截的现状（save_plan 反查链上 L191 空值当前不可达，本选项为三类聚合的前置防御）。
-  const g2L191PlanWithEmpty = g2MinimalRendered.plan.replace('- 修改位置：L1', '- 修改位置：')
+  const g2L191PlanWithEmpty = g2MinimalRendered.plan.replace('- 修改位置：L1-1', '- 修改位置：')
   checkTrue('G2-L191 直调合同校验：默认对修改位置空值报「修改位置必须是」', !validateRealSavePlanContract(g2L191PlanWithEmpty, g2MinimalRendered.checklist).ok && validateRealSavePlanContract(g2L191PlanWithEmpty, g2MinimalRendered.checklist).error.includes('修改位置必须是'))
   checkTrue('G2-L191 直调合同校验：skipEmptyLocation=true 时空值不再阻止通过', validateRealSavePlanContract(g2L191PlanWithEmpty, g2MinimalRendered.checklist, { skipEmptyLocation: true }).ok === true)
   const g2NoAnchorSpec = structuredClone(g2MinimalSpec)
@@ -6452,6 +6455,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   draftModifyFile.operation = 'modify'
   draftModifyFile.encoding = 'utf-8'
   draftModifyFile.points[0].anchor = '已有文档标题'
+  draftModifyFile.points[0].range = 'L1-1'
   let draftNullModifyError = ''
   try { await draftNullTools.savePlan.execute({ spec: draftNullModify }, draftExecOf('')) } catch (error) { draftNullModifyError = String(error.message) }
   checkTrue('DRAFT13b 修改任务缺 cwd 仍报上下文原错，不要求补手写位置', draftNullModifyError.includes('缺少工作区路径') && !draftNullModifyError.includes('修改位置') && draftNullTools.io.length === 0)
@@ -6625,7 +6629,8 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     if (kind === 'anchor') {
       spec.tasks[0].files[0].operation = 'modify'
       spec.tasks[0].files[0].encoding = 'utf-8'
-      spec.tasks[0].files[0].points[0].anchor = '重复锚点'
+      spec.tasks[0].files[0].points[0].anchor = '唯一锚点'
+      spec.tasks[0].files[0].points[0].range = 'L2-2'
     }
     if (kind === 'evidence' || kind === 'replace-fail') spec.dispatchNote += ' 【探查者已核实】证据来源：missing.md'
     if (kind === 'marker') spec.dispatchNote += ' 【未探查】'
@@ -6663,10 +6668,10 @@ for (const [name, got, expected] of AS) check(name, got, expected)
       const message = kind === 'replace-fail' ? thrownError : String(result === null ? '' : result.error)
       checkTrue('DRAFT-S ' + kind + ' 不转正，两卷原字节保留，无临时残留', message.includes(expected) && (kind === 'replace-fail' ? thrownError.startsWith('edit_plan_draft: 草稿写回失败：') : result.status === 'not-saved') && pair.state.commits === 0 && pair.plan() === initial[0] && pair.checklist() === initial[1] && pair.sameNames() && pair.formal().length === 0)
     } else {
-      const expected = { anchor: '锚点命中多行', source: '源核实失败', evidence: '证据文件不存在', summary: '派遣摘要' }[kind]
+      const expected = { anchor: '修改范围首行 L2 行无该原文', source: '源核实失败', evidence: '证据文件不存在', summary: '派遣摘要' }[kind]
       checkTrue('DRAFT-S ' + kind + ' 结构修完仍复验，保留 spec-draft JSON 并返回新行号', result.status === 'saved-with-errors' && Array.isArray(result.diagnostics) && result.diagnostics.length === 0 && !result.error.includes('edit_plan_draft: edit_plan_draft') && !result.error.includes('edit_plan_draft: save_plan') && result.error.includes(expected) && result.error.includes('按 jsonPath 修复') && result.lineCount === draftLinesOf(pair.plan()).length - 1 && draftSamePath(result.paths[0], pair.planPath) && pair.envelope() !== null && JSON.parse(pair.envelope().json).tasks[0].expectations.length === 1 && pair.sameNames() && pair.state.commits === 0 && pair.formal().length === 0)
       let edits = []
-      if (kind === 'anchor') edits = [{ jsonPath: 'tasks[0].files[0].points[0].anchor', value: '唯一锚点' }]
+      if (kind === 'anchor') edits = [{ jsonPath: 'tasks[0].files[0].points[0].range', value: 'L1-1' }]
       if (summaryTitles !== null) edits = [{ jsonPath: 'tasks[0].title', value: summaryTitles.exact }]
       if (kind === 'source') unlinkSync(source)
       if (kind === 'evidence') writeFileSync(join(pair.root, 'missing.md'), '# 探查证据报告（夹具）\n', 'utf8')
@@ -7035,7 +7040,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
   mkdirSync(join(closedLoopRoot, 'g2-synthetic'), { recursive: true })
   writeFileSync(join(closedLoopRoot, closedLoopAnchorFile), '唯一闭环锚点\n其他内容\n', 'utf8')
   const closedLoopSpec = validDraftSpec()
-  closedLoopSpec.tasks[0].files = [{ path: closedLoopAnchorFile, operation: 'modify', encoding: 'utf-8', points: [{ action: '闭环修复目标文件', anchor: '不存在的闭环锚点', acceptance: { location: '锚点被替换', expectations: ['目标文件存在'] } }] }]
+  closedLoopSpec.tasks[0].files = [{ path: closedLoopAnchorFile, operation: 'modify', encoding: 'utf-8', points: [{ action: '闭环修复目标文件', range: 'L1-1', anchor: '不存在的闭环锚点', acceptance: { location: '锚点被替换', expectations: ['目标文件存在'] } }] }]
   closedLoopSpec.checks = [draftCheckSpec('check-1', '闭环'), draftCheckSpec('check-2', '闭环')]
   closedLoopSpec.tasks[0].formalAcceptance = ['check-1', 'check-2']
   const closedLoopState = { commits: 0, replacements: 0 }
@@ -7064,7 +7069,7 @@ for (const [name, got, expected] of AS) check(name, got, expected)
     { jsonPath: 'tasks[0].files[0].points[0].anchor', value: '唯一闭环锚点' },
     { jsonPath: 'checks[1].checks', value: closedLoopFixedSpec.checks[1].checks },
   ] }, draftExecOf(closedLoopRoot))
-  checkTrue('DRAFT-CLOSED jsonPath 编辑修完即转正，正式工件取本轮渲染产物、草稿清理', closedLoopDone.status === 'promoted' && closedLoopDone.paths.length === 2 && draftRenderOf(closedLoopFixedSpec).diagnostics.length === 0 && readFileSync(closedLoopDone.paths[0], 'utf8').includes('唯一闭环锚点') && readFileSync(closedLoopDone.paths[0], 'utf8').includes('- 修改位置：L1') && existsSync(closedLoopDone.paths[1]) && closedLoopState.commits === 1 && closedLoopState.replacements === 2 && draftNamesOf(closedLoopDir).length === 0 && !existsSync(closedLoopPlanPath))
+  checkTrue('DRAFT-CLOSED jsonPath 编辑修完即转正，正式工件取本轮渲染产物、草稿清理', closedLoopDone.status === 'promoted' && closedLoopDone.paths.length === 2 && draftRenderOf(closedLoopFixedSpec).diagnostics.length === 0 && readFileSync(closedLoopDone.paths[0], 'utf8').includes('唯一闭环锚点') && readFileSync(closedLoopDone.paths[0], 'utf8').includes('- 修改位置：L1-1') && existsSync(closedLoopDone.paths[1]) && closedLoopState.commits === 1 && closedLoopState.replacements === 2 && draftNamesOf(closedLoopDir).length === 0 && !existsSync(closedLoopPlanPath))
   const policyRoot = join(draftEditRoot, 'policy-tail')
   const policySibling = join(draftEditRoot, 'policy-tail-sibling')
   mkdirSync(policyRoot)

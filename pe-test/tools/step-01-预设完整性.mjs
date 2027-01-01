@@ -270,7 +270,7 @@ check('M4 核心包 LICENSE 存在于包根且为 MIT 文本', rootLicenseText !
 check('M4 核心包 package.json license=MIT', packageJson.license === 'MIT')
 check('B2 package 保留生成器文件与手动生成命令', packageFiles.includes('scripts/generate-runtime-defaults.mjs') && packageJson.scripts['generate:runtime-defaults'] === 'node scripts/generate-runtime-defaults.mjs')
 check('M1 核心 manifest name/version/repository/client/deps/patch/private 契约', packageJson.name === 'dsh-extra-plan' && packageJson.repository === 'git+https://github.com/luca3xxvsoo/dsh-extra-plan.git' && packageJson.dsh?.bundle?.patch === './cordis.patch.yml' && packageJson.dsh?.client?.platform === 'web' && Array.isArray(packageJson.dsh?.client?.inject) && packageJson.dependencies?.['js-yaml'] === '^4.2.0' && !Object.prototype.hasOwnProperty.call(packageJson, 'private') && !JSON.stringify(packageJson).includes('@local/dsh-extra-plan'))
-check('M2 插件包版本为 1.9.2', packageJson.version === '1.9.2')
+check('M2 插件包版本为 1.9.3', packageJson.version === '1.9.3')
 check('M2 核心包 engines.dsh 与三项 @deepseek-ai peer 同为双精确声明（新版本在前）',
   packageJson.engines?.dsh === TARGET_PEER_RANGE
   && packageJson.peerDependencies?.['@deepseek-ai/dsh'] === TARGET_PEER_RANGE

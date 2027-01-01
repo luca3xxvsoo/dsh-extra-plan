@@ -15,7 +15,7 @@
 - 续跑先沿用对应任务的既有增量备份目录；原始镜像及 manifest 不覆盖。失败修复另建独立 checkpoint，不能把失败版本写回原镜像，也不能用回滚删除此前已存在的 validator 或保留的未提交实现。
 - `SAVE_PLAN_LIMITS` 的唯一限制真源是 [save-contract.js](../../lib/save-contract.js)；本文只引用真源，不复制运行时限值。方案/验收工件自身携带模式、任务/组、检查与交接约定，某次任务的任务、检查、文件数量不作为未来模板。
 - 正文格式和字段关系以 [save-plan-validation.js](../../lib/save-plan-validation.js) 为真源，保存与草稿修复共用的源文件和证据核实以 [save-source-verification.js](../../lib/save-source-verification.js) 为准；这里不复制另一张硬限制数值表。
-- **save_plan 调用**：见 [save_plan 工具规格](../../lib/save-plan-spec.js)。现有文件的锚点须逐字复制自源文件现有行；同一原文出现多处时用 range 缩小到唯一。同一行重复不妨碍定位，具体改哪处写入动作。
+- **save_plan 调用**：见 [save_plan 工具规格](../../lib/save-plan-spec.js)。modify 的每个修改点必填起止两端的 `range`（段写 `L41-43`，单行写 `L41-41`），锚点须逐字复制自修改范围首行原文；重复文本不再靠 `range` 缩小查找，同一行内的重复不妨碍定位。反查只核对修改范围首行，命中即回填该范围（归一化为修改前 L起-止 行号），首行不匹配、范围缺失或无效只报路径与点位且不回填。单点跨度上限与同任务同文件区间不得相交，上限只读 [save-contract.js](../../lib/save-contract.js)；验收定位仍写修改后的符号、结构或行为。空文件以“空文件”为锚点，免填 `range`，填写合法 `range` 时被忽略、不写入方案；新建、删除、生成仍不填 `range`。具体改哪处写入动作。
 - **备份目录与备份范围**：备份目录统一放 `.extra-plan/` 下，目录名由 `spec.backupFolder` 加转正落盘时追加的 14 位时间戳构成；方案含 operation 为 `modify` 或 `delete` 的文件时该字段必填，名称净化与字符集复用 `sanitizeTaskName`、长度上限只读 [save-contract.js](../../lib/save-contract.js)；备份范围是该方案内所有 operation 为 `modify` 或 `delete` 的文件按 pathKey 去重后按首次出现顺序（任务文件顺序再接收尾文件顺序）；备份是本批开工前状态，不是 git 提交内容。
 - 验收按同文件、同操作、对应 `M` 点、修改后新定位和客观期望核对，不要求改后行号等于改前；取证写当前真实行号，原方案不回写追坐标。
 - **工件字段（不是工具输入）**：以下 `M` 编号与修改位置为正式卷的输出；草稿修复只对本次方案卷的 `spec` 待修区使用 `jsonPath` + `value`，不按行编辑。
