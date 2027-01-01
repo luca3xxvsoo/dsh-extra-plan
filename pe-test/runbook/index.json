@@ -38,8 +38,8 @@
     {
       "roundId": "PTC-CLEAN",
       "path": "pe-test/runbook/rounds/ptc-clean.json",
-      "title": "PTC 干净会话专项（C=0/C=1 各一条干净 A=1/M=ptc 顶层会话的 F→首个 durable tool/call→L→第二调用、HP0/HP1 与 A39/A44/A63）＋ native HN 独立记录支",
-      "purpose": "PTC 干净会话专项：C=0/C=1 各一条干净 A=1/M=ptc 顶层会话的 F→首个 durable tool/call→L→第二调用；HP0/HP1 名义沿用，native HN 独立记录支只留槽位、不混记。",
+      "title": "PTC 干净会话专项（C=0/C=1 各一条首帧归属对应 C 的合格 A=1/M=ptc 顶层会话——合格既有可复用、仅无合格会话时新开——的 F→实际首个 durable tool/call→首个 L→后续实际调用观察、HP0/HP1 与 A39/A44/A63）＋ native HN 独立记录支",
+      "purpose": "PTC 干净会话专项：C=0/C=1 各取一条首帧归属对应 C 的合格 A=1/M=ptc 顶层会话（合格既有可复用，仅无合格会话时新开），只读取证 F→实际首个 durable tool/call→首个 L→后续实际调用观察；HP0/HP1 名义沿用，native HN 独立记录支只留槽位、不混记。",
       "config": { "toolPresentationMode": "ptc", "runcodeCatchGate": false, "anchoredBootstrap": true }
     }
   ],

@@ -1,11 +1,11 @@
 # 七、执行协议（按需参考）
 
-> 本文件迁移旧 runbook §7.1、§7.3、§7.5、§7.6，供按需读取；原文编号、数值、例外与口径不变。§7.2 陷阱见 [traps.json](traps.json)，§7.4 域分组见 [domains.json](domains.json)，HUMAN 专项见 [human-job-notice.md](human-job-notice.md)。
+> 本文件迁移旧 runbook §7.1、§7.3、§7.5、§7.6，保留章节编号与来源，供按需读取；已按实机取证校准，不再宣称与旧文逐字同口径，校准记录见 [README §7](../README.md#7-实机取证校准相对-b073cfb)（尤其 §7.3 正文提示、§7.5 自动层分层）。§7.2 陷阱见 [traps.json](traps.json)，§7.4 域分组见 [domains.json](domains.json)，HUMAN 专项见 [human-job-notice.md](human-job-notice.md)。
 
 <a id="/preflight-setup"></a>
 
 ### 7.1 前置状态搭建
-- 从当前工作目录确认仓库根后，记录会话目录名 / SESSION_ID（见 C5）。PTC 专项 C=0/C=1 各必须是干净 A=1/M=ptc 顶层会话；native 轮机械闸门回归可复用重启后的既有会话，但 F/L 证据要按本节口径分列。
+- 从当前工作目录确认仓库根后，记录会话目录名 / SESSION_ID（见 C5）。PTC 专项 C=0/C=1 各须取得首帧在 A=1/M=ptc/对应 C 合格的顶层会话证据，合格既有会话可直接取证，仅无合格会话时新开；native 轮机械闸门回归可复用重启后的既有会话，但 F/L 证据要按本节口径分列。
 - **先执行第 0 节四步前置检查**：从唯一全局行 `dsh-extra-plan-settings.config` 读取 A=`anchoredBootstrap`、C=`creativeMode`、M=`toolPresentationMode` 与 `runcodeCatchGate`；再把 M 与内存 definition 内 executor 行 id 对拍，并记录 `config.gateWords` 现场 6 词。**现状快照对照**（以部署实况为准）：
 
 | 来源 | A=anchoredBootstrap（settings 权威行） | C=creativeMode（settings 权威行） | M=toolPresentationMode（settings 权威值→声明行投影对拍） | runcodeCatchGate（settings 行） |
@@ -28,21 +28,22 @@
   PLANNER_PROMPT_SUFFIX='' \
     node pe-test/tools/step-07-子代理模型与引导取证.mjs --session '顶层会话ID' --sessions-dir '含空格的绝对会话根' --discover-children --full
   ```
-  实际会话在 H 时，两种终端都追加 `--host-root` 与带引号的绝对数据根路径。无 `--session`/`--sessions-dir` 记 `NOT-RUN`（exit 0）；会话选择非法/不完整、或选择后缺 `PLANNER_PROMPT_SUFFIX` 必须报输入错误（exit 1）；`SESSION_ID` 只作报告/输出字段，不作选择参数。该命令为只读日志、直接 `node`，不自动猜会话、不发请求，无需 Host 代码 preload。plannerModel / otherAgentModel / plannerReasoningEffort / otherAgentReasoningEffort / reviewerUsesPlannerModel / crossProviderPlannerModel / modelProbeTimeoutSeconds 由报告人只读部署侧 settings 行 `dsh-extra-plan-settings` 的 config.* 取得（step-07 脚本不输出），与 PLANNER_PROMPT_SUFFIX 一并作为同一部署快照记录。同一部署快照还须一并登记 llm provider 集合与登录态（rc2 起含 `deepseek-account`，未登录时其模型目录为空）与 `crossProviderPlannerModel` 开关值。
+  实际会话在 H 时，两种终端都追加 `--host-root` 与带引号的绝对数据根路径。无 `--session`/`--sessions-dir` 记 `NOT-RUN`（exit 0）；会话选择非法/不完整、或选择后缺 `PLANNER_PROMPT_SUFFIX` 必须报输入错误（exit 1）；`SESSION_ID` 只作报告/输出字段，不作选择参数。该命令只读取会话日志、不改日志/配置、不自动猜会话、不发请求，直接 `node`，无需 Host 代码 preload；取证包装器会在 `pe-test/reports/` 自动生成报告目录（gitignored、不入库），并非零写盘。plannerModel / otherAgentModel / plannerReasoningEffort / otherAgentReasoningEffort / reviewerUsesPlannerModel / crossProviderPlannerModel / modelProbeTimeoutSeconds 由报告人只读部署侧 settings 行 `dsh-extra-plan-settings` 的 config.* 取得（step-07 脚本不输出），与 PLANNER_PROMPT_SUFFIX 一并作为同一部署快照记录。同一部署快照还须一并登记 llm provider 集合与登录态（rc2 起含 `deepseek-account`，未登录时其模型目录为空）与 `crossProviderPlannerModel` 开关值。
 - A42 推理强度与续聊对照（HUMAN，未执行记 NOT-RUN）：开启跨提供商，新建子代理 A，用目标模型不支持的子代理档位（如 xhigh）验证候选；候选全败且允许回退时应整组继承顶层主会话当前提供商、模型和推理档位（包括默认），不得带入用于候选验证的档位，不发兜底探针。候选支持相同档位作为正向对照。继续 A 或恢复已有会话，应由宿主沿用原模型，不再选路。区分 model/selection（已选择）、request/header（尝试路由与请求配置）和 assistant/message（实际响应来源）；只选中、没有正式请求不能算模型验证通过。 另以跨提供商关闭新建子代理做对照：主会话 B 须用其实际选择作为回退，子配置 A+可用档位应保持原组合；A 不在主 provider 目录或档位不受支持时须看到 B+主档位，主会话具体档和默认档都记录，默认档按宿主语义保留。仅指定子档位时也要校验组合；真实生成请求失败不作为自动换模型的触发。
 
 <a id="/user-cooperation-protocol"></a>
 
 ### 7.3 用户配合协议
-- AI 逐条给出精确操作脚本（点哪个选项、跳过（点跳过按钮）、连续调某个工具 N 次、带哪个参数）；用户照做；AI **当场**照录工具卡片文案并判定「通过（文案与期望关键句一致）/ 不通过（给出实际文案）」。
+- AI 逐条给出精确操作脚本（点哪个选项、跳过（点跳过按钮）、连续调某个工具 N 次、带哪个参数）；用户照做；AI **当场**照录工具卡片文案并判定「通过（文案与期望关键句一致）/ 不通过（给出实际文案）」。**实机闸门正文提示硬要求**：凡需用户点选的 extra_plan_gate，AI 必须把闸门序号与应点选项原文（或跳过/取消）写在对话正文，并指明卡片；不得只写 run_code description/工具参数备注（界面不可见）。误点：原样记录实际 outcome 与偏差；skipped 不改字段，按需重发同一 gate；answered 到非预期路线须先向用户确认再重发对应闸门，以最后一次用户答复为准，不将中间误选记为通过。
 - 每完成一域由用户在清单勾选；支持「发版前跑全量、改闸门后按域增量」。
 - 两轮之间 AI 只发 3.3 的**转告语**，等用户把 `toolPresentationMode` 切到 ptc 并重启 Harness（mode 为装载期快照）后**再继续第二轮**；`runcodeCatchGate` 的 true→false 由 U9 在 2A 段结束后单独热读切换（权威行更新即生效、**无需重启**），随后进入 2B 段（3.4.8）。
 
 <a id="/special-evidence/sdk-text-reuse"></a>
 
-### 7.5 P2-2 SDK 文本复用取证
-- **F→L→L**：另开干净 PTC、C=0 顶层会话；首轮 F 只核对 `tool:read` 的手写文案（变量② `cfg.bootstrapReadHint`；含 tools.read/file_path，且不含官方骨架），不把完整 L 段文本当作 F 证据。进入 L 后连续两次保持有效输入不变，记录最新 `system/message`（`source.kind=system-prompt`）全文并逐字对拍；F 核对对象即 F 段中的手写 tool:read 文案。
-- **硬判据**：受控 renderer 计数为「完整 L 首次 1、第二次仍 1」，文本逐字相等；调用计数是通过/失败门槛，耗时只报告、不得设置毫秒阈值。step-04 同时机械覆盖不同 agent、嵌套 parameters/output、language、renderer 引用、并发、reject 重试、dispose、迟到 Promise、F/native 与 F/ptc 不完整渲染及 C=0 runtime deny 对拍。
+### 7.5 P2-2 SDK 文本复用取证（step-04 自动层，非实机 PTC-CLEAN 判据）
+- **自动层 F→L→L（step-04 本地 mock renderer）**：受控 F→L→L 只在 `step-04` 的本地 mock renderer 执行；F 输入仅 `read`，完整 L 输入完整 schema，同一 agent 同一 key 再调用；不要求真实会话或人工发第二次调用。F 仍核对 `tool:read` 的手写文案（变量② `cfg.bootstrapReadHint`；含 tools.read/file_path，且不含官方骨架），不把完整 L 段文本当作 F 证据。
+- **自动层硬判据**：renderer 计数首次 1、第二次仍 1，且两次 L 文本逐字相等，仅属自动层硬判据；调用计数是通过/失败门槛、耗时只报告不得设置毫秒阈值，也仅属自动层。step-04 同时机械覆盖不同 agent、嵌套 parameters/output、language、renderer 引用、并发、reject 重试、dispose、迟到 Promise、F/native 与 F/ptc 不完整渲染及 C=0 runtime deny 对拍。
+- **实机边界（PTC-CLEAN）**：PTC-CLEAN 只记录真实 F 首帧全文、实际首个 durable tool/call、首个 L 全文与后续调用。宿主仅在系统提示变化时落新 `system/message`，后续无新事件记「无第二次 L 事件（正常，文本未变）」而非失败；出现新文本照录，不要求非受控实机会话逐字不变。不得把受控计数/逐字对拍当实机通过或失败判据。
 - **边界记录**：这是 agent-only（仅 Agent）缓存，只在同一 plugin apply 的同一 agent 对象内命中，不按 sessionId 跨 agent 共享；完整 key 为保序保字段的 renderer 输入指纹+原始 language+active renderer 身份。schema/language/renderer 变化失效；无法无损指纹、失败降级空文本、过期 Promise 均不缓存。agent/disposed、new agent、new apply、部署/重启后必须重新生成。
 - **取证命令**：按[取证输出与依赖前缀设置](../../docs/ai-维护手册.md#mjs-测试输出合同与-human-取证分层)中的平台写法设置只读依赖前缀后，在工作区内执行 `node --import ./pe-test/_shared/host-preload.mjs pe-test/tools/step-04-路由与写闸门.mjs`（必要 preload 保留）；查看器直接 `node pe-test/tools/step-04-工具清单查看.mjs <新建实机会话目录的明确路径>`（会话在宿主数据根时加 `--host-root <H 数据根>`，不传裸短名）；后者只接受新会话目录，报告逐字文本/精确目录/计数，不用历史 `textLength`、`textHits` 证明命中。固定排除边界：生产部署、预设声明行下发、`.agent-presets` 状态目录同步与 P2-3 不在该命令取证范围。
 

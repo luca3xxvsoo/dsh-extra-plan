@@ -9,7 +9,7 @@
 | **R1** Native | `native` + `runcodeCatchGate=true` | 直呼面全量：U1→U6 各路线、A45 重置、A02/A39 复验、四角色 native 委派与通知、step-07 与收尾 | U0 常数项：重启装载 native 快照＋一条新 user/message 回 `route=none`；起步 mode/catchGate 不合规先走 U7 | [rounds/native.json](rounds/native.json)、[preflight.md](refs/preflight.md)、[presentation-rules.md](refs/presentation-rules.md)、[evidence.md](refs/evidence.md) |
 | **R2A** PTC 拦截面 | `ptc` + `runcodeCatchGate=true` | U1b→U6b 拦截面；run_code 成员/聚合取证、A21 拦截面、A29/A31/A33、A38 弱证据、四序列 PTC 形态 | R1 完成；U8 只切 `toolPresentationMode` 为 ptc 并重启装载（catchGate 保持 true）；U0 锚点前移 | [rounds/ptc-2a.json](rounds/ptc-2a.json)、[preflight.md](refs/preflight.md)、[presentation-rules.md](refs/presentation-rules.md)、[output-layers.md](refs/output-layers.md)、[evidence.md](refs/evidence.md) |
 | **R2B** PTC 放行面 | `ptc` + `runcodeCatchGate=false` | 仅 U9 热读切换后的续测：A21 放行面、开关局部性、planner 续测 A21、A54-1；不重启、不新开会话、不重跑 2A | 2A 全部跑完；U9 只把 `runcodeCatchGate` 切 false（mode 保持 ptc）；U0 一条新 user/message 回 `route=none` | [rounds/ptc-2b.json](rounds/ptc-2b.json)、[preflight.md](refs/preflight.md)、[presentation-rules.md](refs/presentation-rules.md)、[evidence.md](refs/evidence.md) |
-| **PTC-CLEAN** 干净会话 | `ptc` + 现场 C | C=0/C=1 各开一条干净 A=1/M=ptc 顶层会话：F→首个 durable tool/call→L→第二调用；HP0/HP1 沿用旧名义；native HN 独立记录支仅留槽位、不混记 | 每个 C 值各用全新会话；旧会话只能证 L；不跨 C 复用；HN 须在独立 native 配置/会话/报告执行 | [rounds/ptc-clean.json](rounds/ptc-clean.json)、[preflight.md](refs/preflight.md)、[presentation-rules.md](refs/presentation-rules.md)、[context-gate.md](refs/context-gate.md)、[output-layers.md](refs/output-layers.md) |
+| **PTC-CLEAN** 干净会话 | `ptc` + 现场 C | 定义为 C=0/C=1 各取一条首帧归属对应 C 的 A=1/M=ptc 顶层会话，可为既有（合格既有会话可复用；仅无合格会话时才新开）；流程：F→实际首个 durable tool/call（任意形态）→首个 L→后续调用观察（不要求第二 L 事件）；HP0/HP1 沿用旧名义；native HN 独立记录支仅留槽位、不混记 | 首帧判据（A=1/M=ptc/首帧归属对应 C）；不跨 C；HN 须在独立 native 配置/会话/报告执行 | [rounds/ptc-clean.json](rounds/ptc-clean.json)、[preflight.md](refs/preflight.md)、[presentation-rules.md](refs/presentation-rules.md)、[context-gate.md](refs/context-gate.md)、[output-layers.md](refs/output-layers.md) |
 
 - 各轮固定配置快照与状态推进见 round 的 `config` / `stateBefore` / `stateAfter`；不得用 2A 结果填 2B，不得把 `coverage.notRun` 记成通过。
 - 轮次之间是固定快照切换，不并列、不互相顶替；轮间用户动作（U7/U8/U9）见 [rounds/user-ops.json](rounds/user-ops.json) 与各 round 的前置说明。
@@ -66,3 +66,14 @@ node pe-test/tools/实机流程清单校验.mjs --help
 - **期望只在这里**：A 表期望与附录变体的逐字原文只在 [cases/cases.jsonl](cases/cases.jsonl)（含 `probeExpectations`）。`templates/*.json` 只存负载与指针；`refs/*` 只存规则/取证/收尾；`index.json` 与 README 只做导航与计数，不复述期望。
 - **与旧文档无关**：校验器只校验 `pe-test/runbook/` 内清单自身的自洽性；不读取旧单文件 runbook、不做迁移基线指纹比对，其存在与否不影响 `--check`。
 - **校验器范围**：`--check` 不检查插件行为、不替代实机闸门测试或一键回归；`--show` 只是按 ID 输出单条 case 的查询快捷方式。
+
+## 7. 实机取证校准（相对 b073cfb）
+
+- ① **闸门正文提示与误点**：凡需用户点选的 `extra_plan_gate`，AI 必须把闸门序号与应点选项原文（或跳过/取消）写在对话正文并指明卡片，不得只写 run_code description/工具参数备注（界面不可见）。误点须保留证据并原样记录实际 outcome 与偏差；`skipped` 不改字段，按需重发同一 gate；`answered` 到非预期路线须先向用户确认再重发对应闸门，以最后一次用户答复为准，不将中间误选记为通过。
+- ② **写后停手与回读**：executor 写后停手→主会话 `read` 回读→授权执行者删除。
+- ③ **save_probe 校验拒绝**：校验拒绝是成员 throw/e.message，无顶层聚合行。
+- ④ **PTC-CLEAN 按首帧归属判定**：C=0/C=1 各取一条首帧归属对应 C 的 A=1/M=ptc 顶层会话；合格既有会话可直接取证、可复用，仅无合格会话时新开，不跨 C。
+- ⑤ **实机 clean 口径与自动层分界**：实机 clean 首个 durable tool/call 为任意形态，不要求首调用为单成员 tools.read、后续同有效输入、第二 L 全文或 renderer 1/1；P2-2 受控输入/计数归 step-04 自动层本地 mock，实机无新 system/message 为正常（记「无第二次 L 事件（正常，文本未变）」，出现新文本照录，不要求非受控实机会话逐字不变），不得把受控计数/逐字对拍当实机通过或失败判据。
+- ⑥ **generated preset 的 executor 行**：盘上 generated preset 的 executor 行可仍为 native；运行时由 settings 派生内存 definition，属预期。
+- ⑦ **报告写盘**：取证包装器会自动在 `pe-test/reports/` 落报告目录（gitignored、不入库），属预期非零写盘；它只读取会话日志、不改日志/配置、不发请求。
+- ⑧ **校验器边界**：清单校验器只证 `pe-test/runbook/` 清单自洽，不等价旧文或实测；migration-map 仅作历史溯源（不代表当前口径与旧文等价），旧 baseline 已移除；PTC-CLEAN 为结构化新增整合轮次（非旧文原有轮次）。

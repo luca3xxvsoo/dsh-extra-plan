@@ -71,7 +71,7 @@
           "caseRefs": ["A39", "A63"],
           "evidenceHint": [
             "权威行：同一 dsh-extra-plan-settings 行，toolPresentationMode=ptc、runcodeCatchGate 未改动仍为 true；装载后 executor definition 行身份对应 ptc。",
-            "会话日志可见 U0 新 user/message；普通 2A 可复用重启后的同一会话，但此时已是 L/既有会话，只能提供 L 证据，不得宣称重新取得 F。",
+            "会话日志可见 U0 新 user/message；普通 2A 可复用重启后的同一会话，但此时已是 L/既有会话，只能提供 L 证据，不得宣称重新取得 F。该限定仅指 2A 段本身不复取 F，也不把 U0 后的 L 片段冒充首帧；但该会话若首帧在 A=1/M=ptc/对应 C 合格，其历史 F 可由 PTC-CLEAN 另行只读取证，不叫 2A 重新取得 F，也不要求会话停回 F。",
             "U8 为 1 次后端权威行更新＋1 次重启；U0 为常数项；二者不计入 U1b-U6b 的 6 次操作槽。"
           ],
           "notes": [

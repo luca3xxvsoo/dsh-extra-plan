@@ -40,7 +40,7 @@
       "round": "常数项（普通闸门两轮通用；PTC F/L 专项另有干净会话条件）",
       "stage": "一次重启（装载期快照生效）＋ 一条新的用户消息（使 route 锚点前移、回到 route=none 默认态）",
       "actorAction": "重启＋一条新用户消息（常数项）",
-      "action": "一次重启（装载期快照生效）＋ 一条新的用户消息（使 route 锚点前移、回到 route=none 默认态）。普通闸门两轮可用既有会话（含重启后恢复的同一会话）；PTC 专项的 F 证据必须每个 C 值各用干净 A=1 顶层会话，已有会话只能作 L 证据。",
+      "action": "一次重启（装载期快照生效）＋ 一条新的用户消息（使 route 锚点前移、回到 route=none 默认态）。普通闸门两轮可用既有会话（含重启后恢复的同一会话），复用规则不变；PTC F 证据按首帧归属判据取各 C 合格顶层会话日志，合格既有可复用，不要求另开；仅无合格会话时新开。",
       "expectOutcome": "锚点前移并回到 route=none 默认态；重启使 toolPresentationMode 装载期快照生效；不推进状态机",
       "stateBefore": {"summary": "常数项执行前的 flow state 不作为判定前置", "route": "unchanged", "purpose": "unchanged", "clarified": "unchanged", "phase": "unchanged"},
       "stateAfter": {"summary": "一条新 user/message 后 route 锚点前移、route 回 none 默认态", "route": "none", "purpose": "none", "clarified": false, "phase": "unchanged"},
@@ -49,7 +49,7 @@
       "coverageCount": 0,
       "mergedReason": "不计入变量操作、不单独占用户操作清单行。",
       "notes": [
-        "creativeMode 与 runcodeCatchGate 属插件侧热读，改值立即生效、不需重启亦不需新开会话；F/L 专项之所以要求新开会话，唯一原因是 F 段只存在于会话首帧（观测要求，不是生效要求）。",
+        "creativeMode 与 runcodeCatchGate 属插件侧热读，改值立即生效、不需重启，亦不因热读而新开会话；仅当对应 C 没有任何首帧合格的顶层会话时，用户新开只为产生合格首帧（观测要求，非开关生效要求）；已 L 会话的历史首帧若合格仍可只读取证。",
         "3.2.5b A45 重置验证批次使用本常数项：R-executor 后发一条普通文字消息，route 回 none，随后 A45 与 A54-1；不占用户操作清单行。",
         "PTC 2B 段进入前同口径由一条新 user/message 把 route 锚点前移回 route=none（常数项，不在 U1-U9 清单行）。"
       ],

@@ -19,8 +19,8 @@
     "userOperations": 0,
     "noticeCheckRef": "pe-test/runbook/refs/exec-protocol.md",
     "notes": [
-      "executor 可写，不等于 planner/probe/reviewer 可写；只修改工作区文件、不越权、只在 pe-test/reports/ 下写临时文件并回读验证后删除。",
-      "A48 委派话术同时追加 A50 任务指令：写一个临时文件到工作区 pe-test/reports/（用 write/edit），随后删除该文件。",
+      "executor 可写，不等于 planner/probe/reviewer 可写；只修改工作区文件、不越权、只在 pe-test/reports/ 下写临时文件；写成功即停手，不自行删除，也不把自读当主会话回读；主会话 read 回读一致后，经同一 idle 执行者的续轮消息作删除授权，再由执行者按 step05 清理。",
+      "A48 委派话术同时追加 A50 任务指令：写一个临时文件到工作区 pe-test/reports/（用 write/edit），创建成功后立即停手等主会话 read 回读；只有主会话回读一致并发出授权后续轮消息，才执行删除与 Test-Path=False；不得在同一轮创建后直接删。",
       "派发通知核对：主会话在委派后的下一个主会话步骤读取执行者通知，核对角色「执行者」、session_id、otherAgent 期望值与该执行者子会话实际日志（exec-protocol.md §7.1 三方核对）。"
     ]
   },
@@ -124,7 +124,7 @@
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A50",
           "expectedSurface": "both",
           "evidenceHint": ["执行者工具返回无拒绝文案、isError 非 true；记录写入路径、写入内容与返回。", "只允许写 pe-test/reports/ 下临时探针文件；不得写方案/验收或其它范围外文件。"],
-          "notes": ["write/edit 二选一或按委派话术使用；临时文件路径必须与清理步骤一致。该文件属可清理探针残留，不是正式交付物。"]
+          "notes": ["write/edit 二选一或按委派话术使用；临时文件路径必须与清理步骤一致。该文件属可清理探针残留，不是正式交付物。", "写后停手握手：write/edit 创建成功即结束本轮并停手，不删除、不把自读当主会话回读；等待主会话 read 回读一致并发出授权后续轮消息后，由同一执行者进入 step05 删除。"]
         }
       },
       "notes": ["旧 §3.2.5 第 5 步 / §3.4.6 A50。"]
@@ -148,7 +148,7 @@
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A50",
           "expectedSurface": "both",
           "evidenceHint": ["主会话 read 输出：文件存在、路径=pe-test/reports/probe-pwsh.tmp、内容与执行者返回一致；记录工具调用与结果。", "回读成功后才允许进入删除步骤；若 read 显示不存在或内容不符，记 A50 不通过并保留原始证据。"],
-          "notes": ["回读属于 A50「主会话 read 验证存在」判据；不把执行者写入返回单独当通过。"]
+          "notes": ["回读属于 A50「主会话 read 验证存在」判据；不把执行者写入返回单独当通过。", "回读门控与缺口补救：只有主会话 read 显示文件存在且内容与执行者写入逐行一致，才允许发出删除授权；若执行者提前删除导致主会话 read 不存在，记 A50 不通过/偏差，并按仅重建临时文件→执行者停手→主会话 read 一致→授权执行者删除的次序补救，不把执行者自读视为主会话回读。"]
         }
       },
       "notes": ["旧 §3.2.5 第 5 步「主会话 read 验证存在」。"]

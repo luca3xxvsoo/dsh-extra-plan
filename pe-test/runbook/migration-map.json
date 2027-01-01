@@ -1,15 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "purpose": "冻结旧实机闸门流程基线，并把旧 runbook 的全部章节、A/U/C 条目、14 条陷阱、D1-D11 域与附录 1-10 映射到结构化 runbook 的计划目标文件/键。",
-  "baseline": {
-    "path": "pe-test/docs/ai-实机闸门测试流程.md",
-    "title": "实机闸门测试流程（AI 给脚本 · 用户照做 · 当场取证判定）",
-    "sha256": "9fd130d186d417d1805592c3c96f159eff7acf115881c66e523c0c938ba5a026",
-    "bytes": 246936,
-    "lines": 1178,
-    "readOnly": true,
-    "lineEndingPolicy": "哈希、字节数与行数按原文件核验；迁移不得改写旧文档。"
-  },
+  "purpose": "本文件记录旧实机闸门流程（已由 b073cfb 删除）到结构化 runbook 的历史映射，仅作溯源；不参与校验器的内容一致性核验，不代表当前口径与旧文等价，当前真源为 pe-test/runbook/。",
   "counts": {
     "sectionHeadings": 62,
     "headingsIncludingDocumentTitle": 63,
@@ -59,7 +50,7 @@
       {
         "roundId": "PTC-CLEAN",
         "path": "pe-test/runbook/rounds/ptc-clean.json",
-        "basis": "PTC 干净会话专项与 native HN 记录：C=0/C=1、A=1、干净 F→首个 durable tool/call→L→第二调用、HP0/HP1 与 HN 独立登记。"
+        "basis": "历史出处：PTC 干净会话专项与 native HN 记录：C=0/C=1、A=1、干净 F→首个 durable tool/call→L→第二调用、HP0/HP1 与 HN 独立登记。PTC-CLEAN 是结构化整理后新增的整合轮次（旧单文件无该轮实体），现行口径以 runbook 的 ptc-clean.json 与 README §7 校准记录为准。"
       }
     ],
     "userOperations": {

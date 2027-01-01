@@ -216,7 +216,7 @@
       {"id": "A36", "reason": "证据引用核实探针归 2A planner 序列；2B 不重跑，记 NOT-RUN。"},
       {"id": "A37", "reason": "save_probe 字段/路径/1000-1001 边界归 2A probe 序列；2B 不重跑，记 NOT-RUN。"},
       {"id": "A38", "reason": "工具面弱证据/目录观察归 2A 及 clean 专项，不在 2B 四项必做，记 NOT-RUN。"},
-      {"id": "A39", "reason": "F/L 与 bootstrap 对照归 2A 可得面及 PTC-CLEAN 干净会话；2B 既有 L 会话不证 F，不纳入本段 coverage。"},
+      {"id": "A39", "reason": "2B 本段不做 F 观察、不纳入 A39；PTC-CLEAN 按首帧归属判据另行取证，2B 不把既有 L 片段当 F，也不因已有 L 而抹去合格的历史首帧。"},
       {"id": "A44", "reason": "模型可见投影/C=0-C=1 cordis/catalog 观察归 PTC-CLEAN；2B 不做，记 NOT-RUN。"},
       {"id": "A45", "reason": "新 user/message 后 write 拒绝的原生重置验证只归 native 第一轮；2B 的 U0 仅前移 route 锚点，不是 A45，也不重做。"},
       {"id": "A47", "reason": "U1b 可选加测（不同意后 write 仍被 A02 拒）不在 2B；不另占操作，记 NOT-RUN。"},

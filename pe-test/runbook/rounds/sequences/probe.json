@@ -26,7 +26,7 @@
   },
   "parameters": {
     "ROUND_MODE": "native 轮取「native 轮（prober 直呼 save_probe）」；PTC 2A 取「PTC 2A 轮（save_probe 为 tools.save_probe run_code 成员形态）」。",
-    "ROUND_NOTES": "native 只执行直呼可达项，A19/A33 不执行、记 NOT-RUN；PTC 轮 save_probe 经 tools.save_probe 成员调用、同二段式，拒绝以聚合行「- save_probe: …」呈现、文案与 native 同字；1000/1001 边界必须用 'x'.repeat(N) 在 run_code 内精确构造，禁止手贴长文本。"
+    "ROUND_NOTES": "native 只执行直呼可达项，A19/A33 不执行、记 NOT-RUN；PTC 轮 save_probe 经 tools.save_probe 成员调用，校验类拒绝是成员 throw（ToolCallError），在 run_code 内由独立 try/catch 捕获并以 e.message 呈现（首行「save_probe: 校验不通过，共发现 N 处违规（请逐条修正后重试）：」后接逐条「- …」，属同一条异常），文案与 native 同字；顶层没有聚合拒绝标题/聚合行，聚合行只属路线闸门类 pre-execute deny（如 A05/A13）；1000/1001 边界必须用 'x'.repeat(N) 在 run_code 内精确构造，禁止手贴长文本。"
   },
   "preconditionRefs": ["pe-test/runbook/refs/preflight.md", "pe-test/runbook/refs/presentation-rules.md", "pe-test/runbook/refs/evidence.md"],
   "promptTemplateRef": "appendix-09-probe-prompt",
@@ -112,7 +112,7 @@
           "caseRefs": ["A37"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
           "expectedSurface": "both",
-          "evidenceHint": ["单条 Error 卡片/聚合行中的 save_probe 校验不通过与违规明细，逐字对照 A37；核对零落盘。", "限制与格式以 lib/save-contract.js#PROBE_LIMITS 与 lib/save-probe-validation.js 为准，不复制限制表。"],
+          "evidenceHint": ["native 取单条 Error 卡片/工具结果；PTC 取 run_code 内 tools.save_probe 成员抛出的异常文本 e.message（含校验不通过首行与逐条违规），不是顶层聚合拒绝行；仍逐字对照 A37 并核对零落盘。", "限制与格式以 lib/save-contract.js#PROBE_LIMITS 与 lib/save-probe-validation.js 为准，不复制限制表。"],
           "notes": ["validateProbe 仅在 violations.length === 0 时校验路径，故格式/上限类与路径类必须分两次调用；现版未验证分支按 A37 单列 HUMAN/NOT-RUN。"]
         },
         "a2-path-missing": {
