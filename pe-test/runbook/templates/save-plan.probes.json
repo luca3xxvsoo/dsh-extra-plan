@@ -385,11 +385,11 @@
       "id": "appendix-06-a60-non-whitelist-paths",
       "kind": "json",
       "title": "附录6/A 表 A60：edit_plan_draft 三类非白名单路径依次三连拒（新增条目 id）",
-      "content": "[{\"path\":\".extra-plan/方案-<base>.md_mid\"},{\"path\":\".extra-plan/draft/notes.md_mid\"},{\"path\":\"scratch/draft/方案-<base>.md_mid\"}]",
+      "content": "[{\"path\":\".extra-plan/方案-<base>.md_mid\",\"edits\":[]},{\"path\":\".extra-plan/draft/notes.md_mid\",\"edits\":[]},{\"path\":\"scratch/draft/方案-<base>.md_mid\",\"edits\":[]}]",
       "calls": [
-        {"order": 1, "tool": "edit_plan_draft", "arguments": {"path": ".extra-plan/方案-<base>.md_mid"}, "kind": "根目录、非 draft 子目录"},
-        {"order": 2, "tool": "edit_plan_draft", "arguments": {"path": ".extra-plan/draft/notes.md_mid"}, "kind": "缺 方案-/验收- 前缀（含空 base）"},
-        {"order": 3, "tool": "edit_plan_draft", "arguments": {"path": "scratch/draft/方案-<base>.md_mid"}, "kind": "draft 目录不在 .extra-plan/ 下"}
+        {"order": 1, "tool": "edit_plan_draft", "arguments": {"path": ".extra-plan/方案-<base>.md_mid", "edits": []}, "kind": "根目录、非 draft 子目录"},
+        {"order": 2, "tool": "edit_plan_draft", "arguments": {"path": ".extra-plan/draft/notes.md_mid", "edits": []}, "kind": "缺 方案-/验收- 前缀（含空 base）"},
+        {"order": 3, "tool": "edit_plan_draft", "arguments": {"path": "scratch/draft/方案-<base>.md_mid", "edits": []}, "kind": "draft 目录不在 .extra-plan/ 下"}
       ],
       "ref": "A 表 A60 / 旧文档 3.2.6.1 第 8 步（三类非白名单路径）",
       "variables": [],
@@ -399,7 +399,7 @@
       "taskNameSuggestion": "不适用（A60 直呼 edit_plan_draft 传非法路径，不生成方案任务；任意状态、不要求草稿存在）",
       "notes": [
         "三类非白名单路径逐字取旧 A 表 A60/3.2.6.1 第 8 步：① .extra-plan/方案-<base>.md_mid（根目录、非 draft 子目录）；② .extra-plan/draft/notes.md_mid（缺 方案-/验收- 前缀，含空 base）；③ scratch/draft/方案-<base>.md_mid（draft 目录不在 .extra-plan/ 下）。",
-        "依次直呼 edit_plan_draft 传三类 path（每次单独调用，仅 path 参数；content 为按 ①→②→③ 排序的参数数组）；不依赖草稿存在。",
+        "依次直呼 edit_plan_draft 传三类 path（每次单独调用，同时传 edits: []：空数组表示仅复验、不改草稿；content 与 calls 均为按 ①→②→③ 排序、各含 path 与 edits: [] 的完整参数）；不依赖草稿存在。",
         "期望见 pe-test/runbook/cases/cases.jsonl A60 的 expectation 字段（旧附录无 A60 段，本记录是新增探针条目）；期望方向：三次均 throw 路径白名单拒绝（path 必须是 save_plan 报错里给出的 .extra-plan/draft/ 下 方案-<base>.md_mid 或 验收-<base>.md_mid，收到归一化绝对路径），三次均零写盘（目标文件与父目录均不产生新文件）；本模板不复制完整期望。"
       ],
       "usedBy": [
