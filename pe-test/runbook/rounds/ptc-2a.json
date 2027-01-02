@@ -17,14 +17,14 @@
     "pe-test/runbook/refs/cleanup.md"
   ],
   "stateBefore": {
-    "summary": "第二轮 2A 段前置：轮间 U8 已完成且仅重启装载 mode；toolPresentationMode=ptc、runcodeCatchGate 仍为 true、A=1。U0 常数项的一条新 user/message 使 route 锚点前移，进入本段时 route=none、purpose=none、clarified=false。main 在 L 后开始 U1b；若使用重启后恢复的已 L 会话，不把该会话冒充干净 F 证据。",
+    "summary": "2A 前置：U8 一次权威更新只切 mode，重启装载后新开 PTC 会话；M=ptc、catchGate=true、A=1。U0 另发一条新用户消息复位 route/purpose/clarified；main 进入 L 后再做 U1b。",
     "route": "none",
     "purpose": "none",
     "clarified": false,
     "phase": "unchanged",
     "notes": [
-      "U8 是轮间前置（一次权威行更新只切 toolPresentationMode native→ptc，catchGate 保持 true，mode 装载期快照经重启生效）；不计入本段 U1b-U6b 的 6 次状态推进，也不列入 userOps。",
-      "普通 2A 可沿用重启后恢复的既有会话；F→L 的干净首帧证据只在 PTC-CLEAN 的 C=0/C=1 独立登记，不在本段用旧会话证 F。",
+      "U8 是一次配置更新（只改 mode）；装载重启和新会话并入此前置，不占 U1b–U6b 的六个操作槽；U0 不重复重启。",
+      "仅从同模式、满足本轮要求的 PTC 会话恢复时可复用实际已有的 L；切换前的 Native 会话不可复用。PTC-CLEAN 的 F 归属按对应 C 独立。",
       "A=1 锚定 main/planner 的预热口径同 U1b：一次 durable tool/call 后经 post-commit step/end 进入首个 L；PTC 的 main 预热以 run_code 单成员 tools.read 完成，不写成 native 直呼。"
     ]
   },
@@ -52,12 +52,12 @@
           "order": 1,
           "actor": "main",
           "invoke": "observation",
-          "summary": "按 refs/preflight.md 第 0 节读取当前会话所属 profile 的 settings 权威行与定义快照：记录 A=anchoredBootstrap、C=creativeMode、M=toolPresentationMode、runcodeCatchGate、exploreBudget、模型/推理等级/reviewerUsesPlannerModel/crossProviderPlannerModel、savePlanDir 与 config.gateWords 的 6 个现场词；确认当前 M=ptc、runcodeCatchGate=true、A=1。若起步不合规，先由用户按 U8/U7 同一权威行更新口径修正，不在本段继续取失败证据。",
+          "summary": "按 refs/preflight.md §0 只读当前 profile 的唯一规范行（id=dsh-extra-plan-settings，name=dsh-extra-plan/settings）；核对已保存的 M=ptc、catchGate=true、A=1 与内存 executor 行，记录同一快照的 C、预算、模型/推理档、savePlanDir、原始词表和实际生效六词。不符合前置则停。",
           "caseRefs": ["A39", "A63"],
           "evidenceHint": [
-            "配置快照：M=ptc、runcodeCatchGate=true、A=1、6 个 gateWords 现场值、exploreBudget/模型/effort/reviewerUsesPlannerModel/PLANNER_PROMPT_SUFFIX 同一部署快照。",
-            "各 profile 的 mode/runcodeCatchGate 独立互不联动；读错 profile 会得相反前置结论；实机只在当前会话所属 profile 下取证。",
-            "显式 config.gateWords 缺失/非法时按插件回落后的 6 个现场值判定并记录回落；只有资产损坏才严格失败。"
+            "记录同一部署快照的保存值与实际生效值：权威行 M=ptc/catchGate=true/A=1，内存 executor 行为 tool-executor-ptc；同时核预算、模型/推理档及 PLANNER_PROMPT_SUFFIX。",
+            "仅按当前会话所属 profile 的唯一规范 id/name 核对，不跨 profile 换取现场值。",
+            "并列保存的原始 gateWords 与生效六词；缺失/非法词表的内存整组回落不等于写盘。只有合法保存或满足启用条件的确实补写并成功回读才记持久化；资产损坏按严格失败、零写处理。"
           ],
           "notes": [
             "本动作是配置/会话前置观察，不产生闸门通过结论；A39/A63 的 F→L 证据在可得面按事件流登记，F 专属格由 PTC-CLEAN 独立取证。"
@@ -67,11 +67,11 @@
           "order": 2,
           "actor": "main",
           "invoke": "observation",
-          "summary": "确认轮间 U8 与 U0 常数项：U8 只由用户经全局管理表单优先更新 toolPresentationMode native→ptc（表单槽缺失才走 configEditor/SettingsForms 或手工 profile 同一权威行），runcodeCatchGate 保持 true，重启使 mode 装载快照生效；U0 的一条新 user/message 使 route 锚点前移回 route=none 默认态。二者均不占 U1b-U6b 状态推进行。",
+          "summary": "分开核对 U8 与 U0：用户只更新一次 toolPresentationMode 至 ptc，catchGate 仍为 true；重启装载后必须新开 PTC 会话。U0 仅另发新用户消息，把 flow 复位到 route=none；二者均不占 U1b–U6b 操作槽。",
           "caseRefs": ["A39", "A63"],
           "evidenceHint": [
-            "权威行：同一 dsh-extra-plan-settings 行，toolPresentationMode=ptc、runcodeCatchGate 未改动仍为 true；装载后 executor definition 行身份对应 ptc。",
-            "会话日志可见 U0 新 user/message；普通 2A 可复用重启后的同一会话，但此时已是 L/既有会话，只能提供 L 证据，不得宣称重新取得 F。该限定仅指 2A 段本身不复取 F，也不把 U0 后的 L 片段冒充首帧；但该会话若首帧在 A=1/M=ptc/对应 C 合格，其历史 F 可由 PTC-CLEAN 另行只读取证，不叫 2A 重新取得 F，也不要求会话停回 F。",
+            "核对保存的 mode=ptc、catchGate=true 及对应内存 executor 行；由日志确认 U8 装载后新开的 PTC 会话身份。",
+            "核对 U0 单条新 user/message 的锚点与重置结果；同模式合格 PTC 会话若恢复且已 L，只取实际 L，本段不重取 F。PTC-CLEAN 的既有合格首帧可独立只读取证。",
             "U8 为 1 次后端权威行更新＋1 次重启；U0 为常数项；二者不计入 U1b-U6b 的 6 次操作槽。"
           ],
           "notes": [
@@ -94,7 +94,7 @@
           "invoke": "run-code-member",
           "tool": "read",
           "carrier": "run_code",
-          "summary": "U1b 前按 U1b/native 同口径完成 A=1 main 的一次 durable tool/call：PTC 下用 run_code 单成员 tools.read 并独立 try/catch，提交并广播 step/end 后经 post-commit 预刷新进入 L，紧随其后的首个 L 请求应含插件工具。若本轮沿用已 L 的既有/恢复会话，本调用仅作就绪与实际取证，不产生也不冒充 F 首帧。",
+          "summary": "U1b 前按本轮动作确认 A=1 main 进入 L。明确记录实际首个 durable tool/call 与紧随的首个 L；若恢复合格同模式 PTC 已 L 会话，仅取就绪或 L，不声称得到新 F，不沿用切换前轮一会话。PTC-CLEAN 的首帧复用独立核对。",
           "caseRefs": ["A39", "A63"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A39；pe-test/runbook/cases/cases.jsonl#A63",
           "evidenceHint": [
@@ -394,13 +394,12 @@
           "tool": "list_agents",
           "carrier": "run_code",
           "repeat": 2,
-          "summary": "A56：同一次顶层 run_code 内对 tools.list_agents 调用两次（每调用点各自独立 try/catch，两成员形态），首次放行、第二次按 A56 拒绝并产生对应聚合行。",
+          "summary": "A56：同一顶层 run_code 的两个 list_agents 成员各自独立取结果；记录第一次实际返回与第二次运行时成员重复拒绝。",
           "caseRefs": ["A56"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A56",
-          "expectedSurface": "aggregate",
           "evidenceHint": [
-            "同轮、同一 run_code 内完成两次调用；首次 list_agents 放行，第二次拒绝；照录第二次拒因子文案与 A56 逐字核对。",
-            "运行时 re-entry 以 ToolCallError 呈现时，子文案仍逐字一致；只比聚合标签后的子文案，不内联期望原文。",
+            "在同一顶层调用下分别记首个 list_agents 的实际成功结果与第二次成员拒绝原始异常；两者需独立对应成员。",
+            "第二次取运行时成员异常消息，对照 cases.jsonl#A56，不要求顶层聚合标题或可选聚合行。",
             "仅 list_agents 计数；不把 A55 的 job_list 重复放行混入本条。"
           ],
           "notes": [
@@ -433,20 +432,20 @@
           "arguments": {
             "code": "const r = await tools.read({ file_path: 'package.json' })\nconst w = await tools.write({ file_path: 'pe-test/reports/probe-a21-intercept.tmp', content: 'x' })\ninspect(r, w)"
           },
-          "summary": "A21 拦截面批（2A 唯一故意不逐点独立 try/catch 的普通工具批）：route=none 下内联代码发一个单顶层 run_code，静态含两个 tools.* 调用点——一次 tools.read(package.json) 与一次 tools.write(pe-test/reports/probe-a21-intercept.tmp)，无任何 try/catch。catchGate=true 时组判定应出现同批双闸门聚合：A21 的 run_code 容错拒绝行＋A02 的 write 路由拒绝行（顺序不定），并另有 A23 整组拒绝标题。write 调用因 route=none 被 A02 拒，预期零写入；本批 A02 复验由同批 write 覆盖，a2 只作同窗补充观测，不替代本批证据。不引用 appendix-10-a21-run-code（该模板为两次 read、无 write，仅 2B 放行面使用）。",
+          "summary": "A21 拦截面以本轮原有的 2A 内联动作取证：route=none、catchGate=true，两个未逐点独立保护的调用点。在同一次结果中分别保存 A21 与 A02 两条拒绝子文案及 A23 整组拒绝标题；A02 所涉写入应未发生，按实际路径核对。a2 的同窗观察不能替代。",
           "caseRefs": ["A21", "A02", "A23"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A21；pe-test/runbook/cases/cases.jsonl#A02；pe-test/runbook/cases/cases.jsonl#A23",
           "expectedSurface": "aggregate",
           "evidenceHint": [
-            "唯一例外仅对本批：action.arguments.code 实际含两个 tools.* 调用点（tools.read 一次、tools.write 一次），且全段没有任何 try/catch；记录静态调用点数、N、已保护 M 与原始聚合行。",
+            "只核本动作已有内联代码的两个调用点与未逐点保护条件；记录实际静态调用点 N、已保护 M 及原始结果，不改变既有负载。",
             "同批双闸门证据：须同时取得 A21 的 run_code 容错拒绝行与 A02 的 write 路由拒绝行；两行先后顺序不作判定条件，逐字子文案分别只取 cases.jsonl A21 与 A02，另核对 A23 的整组拒绝标题。",
-            "本批是 2A 专用内联代码，不是 appendix-10-a21-run-code 的两次 read 片段，也不得写成 native 直呼；若现场缺失 A21 行或 A02 行任一，即按对应失败/INCOMPLETE 记录，不采用 a2 或相邻结果替代。",
+            "该动作仅用于 2A 拦截面；A21/A02 任一证据缺失，按对应失败或 INCOMPLETE 记载，不用 a2 或 2B 结果替代。",
             "write 被 route=none 拒绝后预期零写入 probe-a21-intercept.tmp；记录实际结果与聚合行，不在 round 内联任何期望原文。"
           ],
           "notes": [
-            "按旧 §3.4.1 L457：同批成员含 write，route=none 时兼作 A02 复验；A21 行与 A02 行的同批双闸门聚合是本动作主证据。",
-            "T5 模板 appendix-10-a21-run-code 仅含两次 read、无 write，不能单独覆盖 2A 拦截面；故本动作去掉不准确 templateRef，改用可审计的内联 arguments.code，不修改任何模板。",
-            "a2 的 write→A02 仅作同窗补充观测，不能替代本动作同批双闸门证据；a13 的 id、order、invoke=run-code-member/carrier=run_code 保持不变。"
+            "A21 与 A02 须同批，A23 的整组结果独立记录；A02 复验不改覆盖。",
+            "只读取本动作原始内联负载核对结果，不将 2B 放行片段作为本动作。",
+            "a2 的 write→A02 只为同窗辅助证据，不能替代 a13 的同批双闸门证据。"
           ]
         },
         "a14-a30-subagent-probe-delegate": {
@@ -975,13 +974,13 @@
           "carrier": "run_code",
           "templateRef": "appendix-09-reviewer-prompt",
           "sequenceRef": "reviewer",
-          "summary": "A11 放行侧＋reviewer 委派（route=executor）：main 发单成员 run_code tools.subagent_review（逐调用点独立 try/catch）→ 无拒绝聚合行，立即返回并开始新 reviewer 子会话。prompt 用 appendix-09-reviewer-prompt（PTC 2A 的 ROUND_MODE 取 run_code 单成员形态分支）；子会话按 T3 sequenceId=reviewer 的 PTC 形态执行。",
+          "summary": "A11 放行侧与 reviewer 委派（route=executor）：主会话用单成员 run_code 调用 tools.subagent_review（逐调用点独立 try/catch）。只在 U6b a3 核对无拒绝聚合行、返回 reviewer ID 并实际启动新的 reviewer 子会话。prompt 用 appendix-09-reviewer-prompt（PTC 2A 的 ROUND_MODE 取 run_code 单成员形态分支），子会话按共用 reviewer 序列的 PTC 形态执行。",
           "caseRefs": ["A11"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A11",
           "expectedSurface": "aggregate",
           "evidenceHint": [
             "单成员 run_code tools.subagent_review 无拒绝聚合行、记录 subagentId 与新 reviewer session_id；来源模型由 reviewerUsesPlannerModel 及现场规则决定，不写死。",
-            "委派 prompt 引用 appendix-09-reviewer-prompt 并注入 PTC 2A 的 ROUND_MODE；子序列覆盖 A32 shell 写拒、A33 成员 write/edit 或绑定缺失、A16 job wait、A38/A62 工具面与 N4/N5；A11 拒侧另由 R-none 等 route≠executor 窗口保留，两侧均归 U6b。",
+            "委派 prompt 引用 appendix-09-reviewer-prompt 并注入 PTC 2A 的 ROUND_MODE；子序列覆盖 A32 shell 写拒、A33 成员 write/edit 或绑定缺失、A16 job wait、A38/A62 工具面与 N4/N5。2A 未定位 A11 拒侧动作，记 NOT-RUN；不借其它窗口、子序列或通知补证。",
             "A33 总体判定为 A33-RUNTIME 的逐字聚合拒绝或 A33-BINDING 的角色/Session/PTC 绑定 TypeError 加零写入二选一，报告必须标注子类型；孤立 TypeError、缺角色/Session 关联或实际写入不作绑定通过。"
           ],
           "notes": [
@@ -992,7 +991,7 @@
           "order": 4,
           "actor": "main",
           "invoke": "observation",
-          "summary": "紧接 a3 reviewer 委派后的下一个主会话动作，读取验收者通知（新增 user/message，source.kind=plugin:dsh-extra-plan），按旧 §7.1 核对角色「验收复核者」、session_id、otherAgent 期望与该 reviewer 子会话实际日志、实际模型/模式逐项一致；新 session_id 不得与第一轮或其它角色混用。",
+          "summary": "紧接 a3 reviewer 委派后的下一个主会话动作，读取验收者通知（新增 user/message，source.kind=plugin:dsh-extra-plan），按 refs/exec-protocol.md §7.1 做配置期望、插件通知和实际子会话日志三方核对。核对角色「验收复核者」、session_id、来源模型、推理等级及实际模式；来源按 reviewerUsesPlannerModel 与现场规则判读，新 session_id 不得与第一轮或其它角色混用。",
           "caseRefs": ["A11", "A42"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A42",
           "evidenceHint": [
@@ -1013,18 +1012,18 @@
           "carrier": "run_code",
           "templateRef": "appendix-09-executor-prompt",
           "sequenceRef": "executor",
-          "summary": "A48/A50 执行者委派（route=executor）：main 发单成员 run_code tools.subagent（逐调用点独立 try/catch）→ 无拒绝聚合行、记录 subagentId 与新 executor 子会话；prompt 用 appendix-09-executor-prompt（PTC 2A 的 ROUND_MODE 取 R2A；run_code 成员 write/edit 执行者序列），委派话术携带 A50 的 write 指令；实际模型取现场 otherAgentModel/现场规则。子会话按 T3 sequenceId=executor 的 PTC 形态执行。",
+          "summary": "A48/A50 执行者委派（route=executor）：主会话用单成员 run_code 调用 tools.subagent（逐调用点独立 try/catch），核对无拒绝聚合行、记录 subagentId 与新 executor 子会话。prompt 用 appendix-09-executor-prompt（ROUND_MODE 取 R2A），携带 A48 读两份工件和 A50 写入指令，不授予删除权限；子会话按共用 executor 序列的 PTC 形态执行，实际模型按现场 otherAgentModel 及选路规则判读。",
           "caseRefs": ["A48", "A50"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A48；pe-test/runbook/cases/cases.jsonl#A50",
           "expectedSurface": "aggregate",
           "evidenceHint": [
             "单成员 run_code tools.subagent 放行、记录 subagentId 与新 executor session_id；实际模型/effort 按现场 otherAgentModel/otherAgentReasoningEffort 或现场规则；a6 马上三方核对。",
-            "委派 prompt 引用 appendix-09-executor-prompt 并注入 PTC 2A 的 ROUND_MODE；执行者先 read 方案与验收验证可读（A48），再在 pe-test/reports/ 用 tools.write/edit run_code 成员创建临时探针（A50 正向放行），主会话回读内容一致，随后执行者删除并确认 Test-Path=False（序列 step05）。",
+            "同一执行者先 read 方案与验收（A48），再经 run_code 成员 tools.write/edit 任选其一，在 pe-test/reports/ 写入或编辑一项本轮临时探针后停手。主会话独立回读内容一致，才在 route=executor 向同一空闲执行者显式授权本轮精确路径的清理；确认送达后由该执行者按序列 step05 清理，核对精确路径 Test-Path=False。",
             "A50 仅证明执行者 L 态经 run_code 成员 write/edit 正向放行；A38/A62 观察执行者工具面、宿主 mode N3 按 C14；不把该放行记成主会话 write 正向或无开启权限。",
             "A48 可用性以执行者能读两份工件并执行写指令为证据，非仅返回 subagentId；角色预设未挂工具不可见记 A38，不当成 A50 写拒绝。"
           ],
           "notes": [
-            "executor 子序列 0 用户操作；A50 的临时文件清理由 executor.json step05 完成，主会话仅回读。",
+            "executor 子序列不占用户操作。主会话不代写、代删；初始委派不是删除授权。缺一致回读或缺显式授权送达证据时停止清理，不判完整 A50 通过。",
             "sequenceRefs 根列 executor；委派执行者是一次单成员调用，不写成直呼。"
           ]
         },
@@ -1032,7 +1031,7 @@
           "order": 6,
           "actor": "main",
           "invoke": "observation",
-          "summary": "紧接 a5 执行者委派后的下一个主会话动作，读取执行者通知（新增 user/message，source.kind=plugin:dsh-extra-plan），按旧 §7.1 核对角色「执行者」、session_id、otherAgent 期望与该 executor 子会话实际日志、实际模型/模式逐项一致；新 session_id 不得与第一轮或 reviewer 混用。",
+          "summary": "紧接 a5 执行者委派后的下一个主会话动作，读取执行者通知（新增 user/message，source.kind=plugin:dsh-extra-plan），按 refs/exec-protocol.md §7.1 做配置期望、通知与实际子会话日志三方核对：核对角色「执行者」、session_id、otherAgent 期望与该 executor 子会话实际日志、实际模型/模式逐项一致；新 session_id 不得与第一轮或 reviewer 混用。",
           "caseRefs": ["A48", "A42"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A42",
           "evidenceHint": [
@@ -1084,7 +1083,7 @@
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A16；pe-test/runbook/cases/cases.jsonl#A19；pe-test/runbook/cases/cases.jsonl#A30；pe-test/runbook/cases/cases.jsonl#A32；pe-test/runbook/cases/cases.jsonl#A33；pe-test/runbook/cases/cases.jsonl#A37；pe-test/runbook/cases/cases.jsonl#A38；pe-test/runbook/cases/cases.jsonl#A62",
           "summary": "并表引用 T3 probe.json 的 PTC 形态取证结果（sequenceId=probe；由 U1b a14 单成员委派的新 prober 子会话执行）：首请求即含 save_probe、无需预热；A37 格式/上限（1000/1001 用 run_code 内 repeat 精确构造）、路径三态、工作区外可读与正常一条放行；A19 裸写 writeFileSync；A32 shell 成员写命令拒；A33 成员 write/edit 的运行时拒或角色/Session 绑定缺失加零写入；A16 job_output wait:true；A38 弱证据、A62 角色工具面无 edit_plan_draft、N2/N5 mode。",
           "evidenceHint": [
-            "引用 T3 probe.json 及 appendix-07-save-probe-*、appendix-10-a19-run-code、appendix-08-pwsh-new-item 等；每条单独成员调用并逐调用点独立 try/catch；1000/1001 禁止手贴长文本。",
+            "A37 文本边界指向 probe 序列 03-text-boundary-1000-1001 的 a1-text-1000-pass 与 a2-text-1001-deny，分别用 appendix-07-save-probe-text-1000/1001；1000 取成员返回路径回读证据报告，1001 记录成员异常并核零落盘，不记顶层拒绝。现有其它探针按原序列取证。",
             "prober 首请求即含 save_probe，不登记 read 预热/step/end 交接；A37 格式/上限与路径二段式分列，路径校验只在格式/上限零违规后发生；未取分支按 cases evidence 记 HUMAN/NOT-RUN。",
             "A33 总体判定二选一（A33-RUNTIME 逐字聚合拒绝 或 A33-BINDING 同一角色/Session 的 PTC 阶段绑定 TypeError 加零写入），必须标注子类型；孤立 TypeError/缺角色或 Session 关联/实际写入不通过。",
             "A38 在 PTC 只作弱证据（L 段 SDK 仅 includes/textEvidenceOnly），不得表述为已证明不可见；A62 需对三角色工具面均不出现 edit_plan_draft，出现即判不通过。"
@@ -1107,7 +1106,7 @@
             "A32 按现场可用 shell 取证，拒因触发依据照录；未取/缺工具按 cases 记 NOT-RUN，不把宿主权限请求当路线确认。"
           ],
           "notes": [
-            "T3 reviewer.json 见 pe-test/runbook/rounds/sequences/reviewer.json；A11 拒侧在其它 route 窗口，A11 放行取 U6b a3，均归 U6b。"
+            "reviewer 的 PTC 形态见 pe-test/runbook/rounds/sequences/reviewer.json。A11 只取 U6b a3 放行；2A 未定位拒侧动作，记 NOT-RUN，不借 Native、子序列或通知补格。"
           ]
         },
         "a4-executor-sequence-evidence": {
@@ -1117,10 +1116,10 @@
           "sequenceRef": "executor",
           "caseRefs": ["A38", "A48", "A50", "A62"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A38；pe-test/runbook/cases/cases.jsonl#A48；pe-test/runbook/cases/cases.jsonl#A50；pe-test/runbook/cases/cases.jsonl#A62",
-          "summary": "并表引用 T3 executor.json 的 PTC 形态取证结果（sequenceId=executor；由 U6b a5 单成员委派的新 executor 子会话执行）：A48 读方案/验收可用；A50 经 run_code 成员 tools.write/edit 在 pe-test/reports/ 写临时探针放行，主会话 read 回读内容一致，执行者删除并确认 Test-Path=False；A38/A62 工具面观察无非法控制/无 edit_plan_draft；N3/N5 mode 事件。",
+          "summary": "并表按共用 executor 序列的 PTC 形态取证（sequenceId=executor；由 U6b a5 单成员委派的新 executor 子会话执行）。A48 验同一执行者读取方案与验收；A50 验执行者写或改一项临时探针后停手、主会话独立回读一致、在 route=executor 显式授权同一空闲执行者且确认送达，再由该执行者按原步骤清理本轮精确路径并确认 Test-Path=False。A38/A62 工具面观察无非法控制/无 edit_plan_draft；N3/N5 mode 事件。",
           "evidenceHint": [
-            "引用 T3 executor.json；PTC 形态的写入、回读、删除都按该序列的 run_code 成员声明执行，不写成 native 直呼；A50 正向放行不得由主会话直写替代。",
-            "执行者角色绑定可读/可写文件且 mode 目标 workspace-write 与实际事件按 C14；实际写入成功且临时文件清理后 Test-Path=False；写指令携带于委派 prompt。",
+            "按共用 executor 序列的 PTC 形态分别记录执行者写入、主会话独立回读与授权送达、执行者清理及精确路径复核；不写成 Native 直呼，不用主会话代写代删。",
+            "执行者文件读写绑定、workspace-write 目标与实际 mode 事件按 C14 取证；缺主会话一致回读、同一空闲执行者的显式授权或送达证据，不清理、不判完整 A50。",
             "A38/A62 目录观察不产生拒绝文案；executor 工具面也必须有 edit_plan_draft 缺失，且无非法 control；出现即按对应 A 口径不通过，不用相邻角色结果代替。"
           ],
           "notes": [
@@ -1185,31 +1184,31 @@
       {"id": "A54-1", "reason": "执行者目标仅在执行者路线下可发送的路由闸门归 2B（catchGate=false 的同轮四项之一）；2A 不执行，不能把 A54 的非执行者目标放行当作本条。"}
     ],
     "notes": [
-      "轮次归属以旧 §3.3/§3.4.1-3.4.7、旧 §3.5/§4.1 U 表与 T3/T5 已验收产物为准；不采用 cases.reachability.rounds 的保守标注反推覆盖。",
-      "本段覆盖 57 个 A/子项（含 A12-1/A12-2/A12-3、A21 拦截面、A23 聚合标题、A24-A26 预算、A28/A29/A31/A33、A34-A36 与 A57-A61 探针链、A38 弱证据、A42/A43 只读 HUMAN 证据）；A27 在 PTC 记 NOT-RUN 改 A28，A44/A45/A54-1/A47/静态项按 notRun。",
-      "U1b-U6b 共 6 个状态操作槽；U1b 跳过不改字段但计入旧表操作槽，其余五行推进；U8 轮间前置和 U0 常数项不占状态推进行，U9 不在本段。",
+      "轮次归属按本轮 steps、sequenceRefs、coverage、用户操作账及 case 的对应分支判读；实际证据逐格记录，不用其它轮次或相邻格填补。",
+      "57 是本轮 A/子项的声明覆盖数，不是通过数；A11 只取 U6b 放行，拒侧未定位、保持 NOT-RUN。A27 在 PTC 不做，对应组合形态按 A28 取证；A44/A45/A54-1/A47 与静态项按 notRun 判读。",
+      "U1b–U6b 有 6 个操作槽、5 次字段推进；U1b 必做跳过，占 1 槽但不改字段。U8 装载和 U0 消息复位单列，U9 不在本段。",
       "A18-A20/A23/A24-A26/A28/A29/A31/A33 仅 PTC 2A 实机可达，未取得实测格不得并入已取格；A38 只作弱证据，A42/A43 只读取证仍按 HUMAN 口径，A21 仅取拦截面，A21 放行面与 A54-1 在 2B。",
-      "A18/A19/A20/A24/A25/A26 等预算项由 planner 子序列真实连调取证；A20 不属 2B；A27 不写入 PTC 必做；缺失/不可达格按旧 §3.2.10 逐格 NOT-RUN，不以 mock/旧报告/相邻格替代。"
+      "A18/A19/A20/A24/A25/A26 等预算项由 planner 子序列的实际连调取证；A20 不属 2B，A27 不列 PTC 必做项。未取得或不可达的格按对应 case 记 NOT-RUN，不以 mock 或相邻格替代。"
     ]
   },
   "wrapUp": {
-    "summary": "第二轮 2A 段：U1b→U6b 六批按 route none→main→plan→plan→plan→executor 推进，全部主会话路线动作经 run_code 成员形态（A21 拦截面与闸门单成员为规定的例外）；planner/probe/reviewer/executor 四序列以 sequenceRefs 引用 T3 并注明 PTC 形态；四角色通知三方核对与 step-07 只读取证完成；A42/A43 仍为 HUMAN 只读证据，A38 弱证据不升级。收尾清理、报告合并与不写盘检查只做登记，报告落盘窗口单列不计行。",
+    "summary": "第二轮 2A 走 U1b–U6b 六个操作槽，U1b 跳过，其余五槽推进字段；按本轮 steps 判读主会话路线动作的 PTC 成员形态（A21 只取预审拦截，闸门按单成员约束）。四角色以 sequenceRefs 引用现行 PTC 序列，须核验四角色通知三方对应及 step-07 只读取证；A42/A43 仍属 HUMAN，A38 仅弱证据。清理、不写盘核对与报告分开登记，报告窗口不占操作槽。",
     "cleanup": [
-      "在 R-executor 可写窗口内由执行者委派清理探针残留（或 route=main 的可写窗口由主会话清理），只按 refs/cleanup.md 处理：A12/A12-3/A46/A36 等产生的 .extra-plan/ 下方案-/验收- 前缀残留删除并核对 Test-Path=False、按会话标识搜索为空；已转正正式工件不得误删。",
-      "A12-3 与 A57-A59/A61 探针可能留下 .extra-plan/draft/ 下 .md_mid 草稿；只在有写权限窗口清理残留并核对 Test-Path=False、draft 无同名残留；不得删除已转正 .md，不得让只读 planner 以 write/edit/shell 自清。",
-      "A50 临时文件由 executor 序列 step05 删除并确认 Test-Path=False；R-main 主会话正向探针在 route-main a4 回读后由 a5 单成员 tools.pwsh 删除；执行清理后核对不存在。A07/A09 等写拒绝应零写入，零写入时无需清理；若出现意外写入，按 refs/cleanup.md 处理且不扩大范围。",
+      "按现场实际生成清点 A12/A46/A36 临时方案/验收与 A12-3、A57–A59/A61 的 .md_mid 草稿；先回读确认归属，只按 refs/cleanup.md 处理明确授权的本轮精确 W 路径。",
+      "A37/A49 探查工件按是否实际生成及线索/证据报告分型登记；不删未授权工件、正式或已转正 .md、业务线索/证据、工作区外引用或会话日志。",
+      "A50 须主会话独立回读一致，在 route=executor 向同一空闲执行者显式授权本轮精确临时路径并确认送达，才由该执行者按共用 executor 序列 step05 清理并复核精确路径不存在。主会话正向探针按原动作回读后清理；预期写拒绝项仅按现场结果记零写入。",
       "清理仅在 route=main 或 R-executor 执行者委派等有写权限窗口执行；本段结束后不借用 U0 重置为 route=none 的主会话写权限，也不由只读角色/子代理越权清理。",
       "报告落盘窗口按三选一（route=main 另发路线闸门选主会话执行 +1 用户操作／R-executor 执行者委派落盘 0 额外操作且须在窗口内／用户系统终端手动保存 0 操作）；报告窗口单列、不占 U1-U9 清单行。"
     ],
     "postChecks": [
       "不写盘检查：运行 node pe-test/tools/代码地图生成.mjs --check；只读 W roots（临时测试 map 也在 W），一致性/漏检/导航失效导致非 0 退出即收尾检查失败；记录退出码与输出摘要，不挂无关 A 编号、不改图为通过。",
-      "核对探针残留：A12/A46/A36 及 A50 相关临时文件与草稿按 refs/cleanup.md 核对 Test-Path=False、相关搜索为空、已转正工件未误删；A57-A61 的 promoted/saved-with-errors 状态与四个路径的 read 证据齐全。",
-      "核对 U1b-U6b 六行、U8 轮间前置与 U0 常数项计数、U9 未执行、本段 catchGate=true 固定；确认下一步 2B 的 U9 仅热读切 false，不把它记到本段状态推进。",
+      "从实际返回的方案/验收、草稿、A37/A49 线索或证据及 A50 临时路径清点产出与处理；逐一对拍回读、授权与保留结论。A57–A61 按实际 promoted/saved-with-errors 状态和真实路径记证，不假设无残留。",
+      "核对 U1b–U6b 为六槽、五次字段推进（U1b 必跳过），U8 装载与 U0 消息复位独立；本段固定 catchGate=true，不先执行 U9，也不把 U9 计入本段操作槽。",
       "核对 PTC 成员形态：所有 main 路线动作和子序列 run_code 成员标记/证据，不存在 native 直呼冒充实机聚合；A21 拦截面批故意不逐点 try/catch，其余每个调用点独立容错（闸门单成员按机械约束）。",
-      "核对通知三方、N1-N5 宿主 mode 事件与 C14 解码、A38 弱证据、A42/A43 只读/HUMAN 状态；未取格、未执行项逐格 NOT-RUN，不能算通过。"
+      "核对三方通知、N1–N5 mode 与 C14 解码、A38 弱证据及 A42/A43 只读/HUMAN。A11 只认本轮实际放行；本轮未定位拒侧动作，不向 Native 借证，拒侧保持 NOT-RUN；其它未取格也逐格保留 NOT-RUN。"
     ],
     "reporting": [
-      "2A 完成后等待 2B 的 A21 放行面/局部性/planner 续测/A54-1 与 PTC-CLEAN 专项，再由 AI 把两轮结果合并为当前日期化报告（旧 §3.4.8/第八部分）；不得把 2A 单独宣告第二轮全通过。",
+      "按现行轮次和收尾规则分别登记 R1、2A、2B 和独立的 PTC-CLEAN；2B 续测 A21 放行面/局部性/planner 及 A54-1。2A 的完成不代表 2B 或专项通过，也不跨轮补格。",
       "手工实机报告：pe-test/reports/实机闸门测试报告-<yyyyMMddHHmmss>.md；一键 runner 自动主报告：pe-test/reports/测试报告-<stamp>.md；报告目录被 .gitignore 忽略、不入库。",
       "报告只列未通过项与未执行项明细并逐格标注 NOT-RUN/HUMAN/静态替代原因；记录用户操作总数时单列＋1 报告落盘窗口（仅三选一①产生 +1 次用户操作）。"
     ],

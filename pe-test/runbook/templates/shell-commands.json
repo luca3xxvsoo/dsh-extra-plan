@@ -62,13 +62,13 @@
       "notes": [
         "逐字保留附录8 清理命令：Remove-Item -Force -LiteralPath pe-test/reports/probe-pwsh.tmp。",
         "仅在探针真正写入后执行；写拒绝正常应零写入，零写入时无需清理。",
-        "A50 执行者可写窗口的临时文件清理复用本命令（路径 pe-test/reports/probe-pwsh.tmp）；executor 按 3.2.5/3.4.6 序列删除临时文件并确认 Test-Path=False。",
-        "清理时不得顺带删除探针范围之外的文件；残留与草稿的收尾口径按第八部分清理。"
+        "A50 仅在主会话独立回读内容一致后，由主会话在 route=executor 向同一空闲执行者显式授权本轮精确临时路径；收到授权后执行者才清理并确认 Test-Path=False。Native 与 PTC 2A 同一前置。",
+        "回读不一致、仅执行者自读、未送达授权或不是精确的本轮临时路径均停手；不得顺带删除其它文件，参见 refs/cleanup.md。"
       ],
       "usedBy": [
-        "探针写入后的清理（仅真正写入时）：A09/A27/A28/A32 的写拒绝项若现场出现实际写入，按本命令清理 pe-test/reports/probe-pwsh.tmp；A50 执行者可写窗口的临时文件清理复用本命令"
+        "探针意外确实写入时，A09/A27/A28/A32 的残留按 refs/cleanup.md 处理。A50 只在主会话回读一致且同一执行者已收到本轮精确路径显式授权后复用本命令。"
       ],
-      "reachability": "native 可达（R1，直呼 pwsh；仅探针真正写入后或 A50 可写窗口）；PTC 2A 可达（R2A，经 run_code 的 pwsh 成员执行）；不得由只读角色的写拒绝项当作路线确认。",
+      "reachability": "Native R1 直呼与 PTC 2A 成员均可按授权处理实际残留；A50 两面均要求主会话回读一致、route=executor 下显式授权且同一空闲执行者收到。只读角色的拒绝结果不授予写权限。",
       "command": "Remove-Item -Force -LiteralPath pe-test/reports/probe-pwsh.tmp",
       "shell": "pwsh",
       "platform": "Windows"

@@ -384,11 +384,11 @@
       "schemaVersion": "1.0.0",
       "id": "appendix-06-a60-non-whitelist-paths",
       "kind": "json",
-      "title": "附录6/A 表 A60：edit_plan_draft 三类非白名单路径依次三连拒（新增条目 id）",
+      "title": "附录6/A 表 A60：savePlanDir=.extra-plan 时三类非白名单路径独立拒绝",
       "content": "[{\"path\":\".extra-plan/方案-<base>.md_mid\",\"edits\":[]},{\"path\":\".extra-plan/draft/notes.md_mid\",\"edits\":[]},{\"path\":\"scratch/draft/方案-<base>.md_mid\",\"edits\":[]}]",
       "calls": [
         {"order": 1, "tool": "edit_plan_draft", "arguments": {"path": ".extra-plan/方案-<base>.md_mid", "edits": []}, "kind": "根目录、非 draft 子目录"},
-        {"order": 2, "tool": "edit_plan_draft", "arguments": {"path": ".extra-plan/draft/notes.md_mid", "edits": []}, "kind": "缺 方案-/验收- 前缀（含空 base）"},
+        {"order": 2, "tool": "edit_plan_draft", "arguments": {"path": ".extra-plan/draft/notes.md_mid", "edits": []}, "kind": "缺 方案-/验收- 前缀"},
         {"order": 3, "tool": "edit_plan_draft", "arguments": {"path": "scratch/draft/方案-<base>.md_mid", "edits": []}, "kind": "draft 目录不在 .extra-plan/ 下"}
       ],
       "ref": "A 表 A60 / 旧文档 3.2.6.1 第 8 步（三类非白名单路径）",
@@ -398,14 +398,14 @@
       "usedByRounds": ["R1", "R2A"],
       "taskNameSuggestion": "不适用（A60 直呼 edit_plan_draft 传非法路径，不生成方案任务；任意状态、不要求草稿存在）",
       "notes": [
-        "三类非白名单路径逐字取旧 A 表 A60/3.2.6.1 第 8 步：① .extra-plan/方案-<base>.md_mid（根目录、非 draft 子目录）；② .extra-plan/draft/notes.md_mid（缺 方案-/验收- 前缀，含空 base）；③ scratch/draft/方案-<base>.md_mid（draft 目录不在 .extra-plan/ 下）。",
-        "依次直呼 edit_plan_draft 传三类 path（每次单独调用，同时传 edits: []：空数组表示仅复验、不改草稿；content 与 calls 均为按 ①→②→③ 排序、各含 path 与 edits: [] 的完整参数）；不依赖草稿存在。",
-        "期望见 pe-test/runbook/cases/cases.jsonl A60 的 expectation 字段（旧附录无 A60 段，本记录是新增探针条目）；期望方向：三次均 throw 路径白名单拒绝（path 必须是 save_plan 报错里给出的 .extra-plan/draft/ 下 方案-<base>.md_mid 或 验收-<base>.md_mid，收到归一化绝对路径），三次均零写盘（目标文件与父目录均不产生新文件）；本模板不复制完整期望。"
+        "仅当受控快照确认 savePlanDir=.extra-plan 时使用固定三样本，依序分别核：根目录不在 draft 子目录、draft 文件名缺方案-/验收-前缀、外部 draft 不在设置目录内。第二项的既有样本只核缺前缀，不以它证明有前缀但 base 为空。",
+        "三次独立提交既有 path 及 edits: []，不要求对应草稿已存在。不改 content、calls 或变量，非默认或未知配置不套用，记 NOT-RUN。",
+        "各次仅以 A60 路径拒绝、归一化收到的绝对路径及实际零写盘取证；schema 或参数拒绝不算通过，原始期望见 cases.jsonl#A60。"
       ],
       "usedBy": [
-        "A60：依次 edit_plan_draft 传三类非白名单路径（根目录 .extra-plan/方案-<base>.md_mid、缺前缀 .extra-plan/draft/notes.md_mid、draft 不在 .extra-plan/ 下的 scratch/draft/方案-<base>.md_mid），三次均 throw 且零写盘"
+        "A60：已核实 savePlanDir=.extra-plan 的 R1/U5 或 R2A/U5b planner，使用既有三样本记录各自路径拒绝及零写盘；不依赖草稿先存在。"
       ],
-      "reachability": "native 可达（R1/U5 planner 直呼 edit_plan_draft）；PTC 2A 可达（R2A/U5b 的 run_code 成员 tools.edit_plan_draft）；任意状态（不要求草稿存在，0 用户操作）；R2B 不适用。"
+      "reachability": "R1/U5 Native 与 R2A/U5b PTC 成员仅在已核实 savePlanDir=.extra-plan 时适用，无需现有草稿；非默认或未知配置记 NOT-RUN，不计 PASS；R2B 不适用。"
     },
     "appendix-02-range-missing": {
       "schemaVersion": "1.0.0",

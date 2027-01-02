@@ -10,17 +10,17 @@
   "outcomes": [
     {
       "outcome": "answered",
-      "stateEffect": "推进状态：route 闸门清 `purpose='none'`/`clarified=false` 后覆盖写 route；purpose 闸门只在 route=plan 时写 purpose 并清 clarified；clarify 闸门置 clarified=true",
-      "resultFields": "`route`/`routeLabel`、`purpose`/`purposeLabel`、`answers`、`note`、`choiceNote`/`choiceNoteLabel`",
-      "nextAction": "按回填值继续：routeLabel 直接读，写/委派/规划按新路线判定，不另发闸门",
+      "stateEffect": "route：合法作答覆盖 route，并置 purpose=none、clarified=false。purpose：仅 route=plan 且合法 refine/redo 时写入 purpose，并置 clarified=false。clarify：只在 route=plan 且已有合法 purpose 时置 clarified=true；有非空答复不代表必然推进状态。",
+      "resultFields": "route：route、routeLabel、purpose=null、两问各自原文 note/choiceNote 和各自标签；purpose：purpose、purposeLabel；clarify：原样 answers（有选中标签或非空自定义文本即 answered）。各分支均有 gate/outcome。",
+      "nextAction": "按对应 gate 的合法回填值和实际状态继续；route 使用返回词表标签，purpose/clarify 先核对前置，不把卡片显示等同状态推进。",
       "cardContent": "返回值 JSON：`{\"gate\":\"route\",\"outcome\":\"answered\",\"route\":\"main\",\"routeLabel\":\"主会话执行\"}` 等"
     },
     {
       "outcome": "skipped",
-      "stateEffect": "不改动既有字段（route 仍停在原值；结果里 `route='none'`、`routeLabel=''`，但状态推导只认 answered）",
-      "resultFields": "`route='none'`、`routeLabel=''`、`purpose=null`、`choiceNote`/`choiceNoteLabel`（保留已填原文，不回退空串）",
-      "nextAction": "保持原路线继续；需要路线确认时重发 `gate='route'`；不得据该结果记状态推进",
-      "cardContent": "返回值 JSON：`{\"gate\":\"route\",\"outcome\":\"skipped\",\"route\":\"none\",\"routeLabel\":\"\"}`"
+      "stateEffect": "route、purpose、clarify 的 skipped 一律不改 route、purpose、clarified；结果里的空、null 或 none 不覆盖既有状态。",
+      "resultFields": "route 第一问未选：route=none、routeLabel 空串、purpose=null，note/choiceNote 及两问标签各自保留。purpose 用户未选：purpose=null、purposeLabel 空串；前置不成立未弹卡：两者为 null，带 reason=route-not-plan 或 state-unavailable。clarify：只有所有答复都无选中标签、无自定义文本（包括空数组）才 skipped，并回传原样 answers；任一项有内容即 answered。",
+      "nextAction": "保持原状态；按需重发同一 gate。purpose 无卡先核对 route 和状态可用性；取消与通道错误另按实际 outcome 判读。",
+      "cardContent": "route 示例节选：{\"gate\":\"route\",\"outcome\":\"skipped\",\"route\":\"none\",\"routeLabel\":\"\",\"purpose\":null}；两问原文与标签仍按实际结果独立记录。"
     },
     {
       "outcome": "cancelled",
@@ -37,5 +37,5 @@
       "cardContent": "返回值 JSON：`{\"gate\":\"route\",\"outcome\":\"channel-error\",\"error\":{\"code\":\"<code>\"}}`"
     }
   ],
-  "evidenceNote": "取证件：`tool/result` 首个 text 块的 JSON 含 `gate`/`outcome`/`route`/`routeLabel`/`purpose`/`purposeLabel`/`note`/`choiceNote`/`choiceNoteLabel`/`answers`/`error`；`note`（及 `noteLabel`）专指第二问其他说明，`choiceNote`/`choiceNoteLabel` 专指第一问自由输入（标签固定为「路线自由输入」），两处独立、不合并；render 就是这块 JSON（单个 text ContentBlock）——宿主按数组消费 content，状态机只解析它，不得返回裸字符串或人类摘要。参数非法（`gate` 非三值、clarify 缺 questions）同样以 `channel-error` 返回、绝不向外抛错。"
+  "evidenceNote": "取证件：tool/result 唯一 text ContentBlock（也是首个 text 块）的正文为完整返回值 JSON，不能用卡片显示或人工摘要替代。gate/outcome 必有；route 分支按结果带 route/routeLabel、purpose 与 note/noteLabel（第二问其他说明）、choiceNote/choiceNoteLabel（第一问路线自由输入），两问原文独立不合并；purpose 分支看 purpose/purposeLabel，无卡 skipped 另有 reason；clarify 分支看原样 answers；channel-error 查 error.code。工具 execute 的非法参数兜底返回 channel-error，不保证非法输入先通过宿主 schema。"
 }

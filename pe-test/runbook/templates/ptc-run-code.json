@@ -75,22 +75,23 @@
       "schemaVersion": "1.0.0",
       "id": "appendix-10-a21-run-code",
       "kind": "javascript",
-      "title": "附录10 A21：≥2 个调用点且不逐点独立 try/catch（2A 拦截面 / 2B 放行面同一片段）",
+      "title": "附录10 A21：≥2 个调用点且不逐点独立 try/catch（2B 主会话放行与原 U5b planner 续测）",
       "content": "const first = await tools.read({ file_path: 'package.json' })\nconst second = await tools.read({ file_path: 'index.js' })\ninspect(first, second)",
       "variables": [],
       "usedByCases": ["A21"],
-      "usedByRounds": ["R2A", "R2B"],
+      "usedByRounds": ["R2B"],
       "notes": [
-        "仅 PTC 2A/2B 使用：2A 段 runcodeCatchGate=true 时为拦截面；2B 段 runcodeCatchGate=false 时同一片段用于放行面；native 不执行。",
-        "保留 ≥2 个 tools.* 调用点且不逐点独立 try/catch 的形态（本片段无 try/catch，不指脚本自身）。",
-        "保留显式 inspect(first, second) 与两次 read 的目标 package.json / index.js，不合并、不改写。",
-        "A21 期望（2A 聚合拒绝文案与 2B 放行）以 cases.jsonl 的 A21 为准，本模板不复制。",
+        "只用于 PTC 2B（catchGate=false）：主会话 ① 放行与原 U5b planner ③ 续测。PTC 2A 拦截以该轮内联动作独立取证。",
+        "本片段包含两个 tools.* 调用点，不逐点独立保护。",
+        "对拍两个 read 成员分别返回成功及同一顶层结果，不用缺 A21 行替代实际成功。",
+        "A21 期望以 cases.jsonl 的 A21 为准，不在模板复制。",
         "本片段为 PTC run_code 模板，不得放进 native 动作。"
       ],
       "usedBy": [
-        "A21：主会话 PTC 2A 段拦截面（runcodeCatchGate=true）与 2B 段放行面（runcodeCatchGate=false）同一片段"
+        "A21：R2B 主会话 ① 放行，独立记录两个成员的真实结果。",
+        "A21：R2B 原 U5b planner ③ 在已确认送达的同一子会话中续测。"
       ],
-      "reachability": "PTC-only（PTC 2A 拦截面、PTC 2B 放行面，主会话 run_code 片段）；native 不执行，不得作为 native 动作引用。",
+      "reachability": "PTC-only（仅 R2B 的主会话及原 U5b planner 放行取证）；Native 及 R2A 不引用本片段。",
       "code": "const first = await tools.read({ file_path: 'package.json' })\nconst second = await tools.read({ file_path: 'index.js' })\ninspect(first, second)"
     }
   }

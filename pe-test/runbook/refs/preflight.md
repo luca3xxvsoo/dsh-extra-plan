@@ -8,18 +8,18 @@
 
 每个读取本文档的 AI **动手前必须先做本节四步检查**；不满足就先请用户改设置，**不得跳过**。
 
-1. **各 profile 的 `mode`/`runcodeCatchGate` 是各自独立的值、互不联动**（取值可不同），**读错 profile 会得出相反的前置结论**；实机测试必须在当前会话所属 profile 下进行，跨 profile 的结论不得互推。
-2. **mode 必须是两值之一（native 或 ptc）**：读到 native/ptc 之外的非法旧值即视为非法（插件无专门归一化分支，isMode 校验失败回落默认 native，但仍须先改成显式值）。若 `mode` 既非 native 也非 ptc，先明确提示用户切换、**等用户确认后再开始**；提示语模板（照读）：
-   > 当前模式为 <值>，本流程需按 native 轮与 ptc 轮两轮执行：请优先在“插件 → 按需规划模式”当前包详情页「设置」页签的全局管理表单（`plugins.bundle.config`，key=`dsh-extra-plan`）保存 `toolPresentationMode=native`（第一轮）／`ptc`（第二轮）；该表单槽缺失时，才由用户通过 configEditor/SettingsForms 或手工 profile 权威行改同一键，然后重启 Harness 生效（切 mode 属装载期快照），完成后按本流程进入后续取证
-   用户侧成本 = 每轮 1 次后端权威行配置更新 ＋ 重启 Harness（见 1.5、7.1）。
-3. **读取现场的 6 个闸门关键词（强制前置）**：同一次 read 取**全局行 `dsh-extra-plan-settings` 的 `config.gateWords` 6 个字段值**（routeMain/routeExecutor/routePlan/routeDisagree/purposeRefine/purposeRedo），**写进该次实测记录的配置快照**；历史配置 ID 政策见 7.6 边界（不读取、不迁移、不回退、不判旧 owner；不以真实旧行补齐）；当前规范行普通项缺失/非法只用新默认，`config.gateWords` 整个属性缺失或显式对象非法都回落当前资产默认并整组补齐（旧键随写盘删除），只有资产自身损坏才严格失败且零写。此后所有闸门选项、deny 文案判定与「旧词拒绝」判据都以这 6 个现场值为准；**禁止只按出厂示例词（主会话执行｜执行者执行｜规划者分析｜不同意｜完善方案｜重新规划）测试**。若显式提供的 `config.gateWords` 对象缺键/非法：插件在挂载时按同口径回落当前资产默认并写盘补齐，实测须以回落后的 6 个现场值（即资产默认）为准，并在记录里标注本次发生回落；只有资产自身损坏（模板/生成物缺行或本值非法）才严格失败、预设不可用。
-4. **catchGate 三段口径**：①第一轮（native 轮）固定按 `catchGate=true`（拦截面轮）执行：起步已是 `true` → 直接开始；起步非 true → 在切 native 的**同一次后端权威行更新**中一并设为 `true`。②第二轮切到 `ptc`（U8）时 **`runcodeCatchGate` 保持 `true` 不动**，2A 段仍在拦截面下取聚合行（见 3.3／3.4.1-3.4.7）。③2A 段全部跑完后由 **U9** 把 `runcodeCatchGate` 切为 `false`（放行面段，见 3.4.8）：该键为插件侧配置热读、权威行更新即生效，**不重启、不新开会话**。
+1. **先确认当前会话的 profile 与唯一设置行**：只认恰一条 `id=dsh-extra-plan-settings`、`name=dsh-extra-plan/settings` 的规范全局行，按同一 profile 只读核对设置和内存 definition；不得读取历史配置 ID 作为来源、回退或写入目标。行身份/唯一性不成立时停止，不用其它 profile 或缓存替代。
+2. **分开核对已保存 mode 和装载期快照**：`toolPresentationMode` 只接受 `native`/`ptc`。非法值不能用内存默认 native 代替显式的本轮配置；用户先把设置改为本轮合法值。实际切换 mode 后须重启 Harness 装载并新开会话，再核内存 executor 行；只调热读配置不要求重启或新开。提示语（由用户操作）：
+   > 请在当前包详情页「设置」的全局管理表单（`plugins.bundle.config`，key=`dsh-extra-plan`）保存本轮的 `toolPresentationMode`。该槽缺失才由用户经 configEditor/SettingsForms 或授权的 profile 维护入口更新同一规范行，AI 只读。实际切换 mode 后请重启 Harness 并新开会话；不要用切换前的会话验证新模式。
+    同一次配置更新与实际切模式所需的重启、新会话合计记一次配置前置；起步仅需热读 catchGate 时不另计重启或新会话（见 §1.5、§7.1）。
+3. **记录原始值与生效六词**：从同一规范行记录原始 `config.gateWords`（`routeMain`、`routeExecutor`、`routePlan`、`routeDisagree`、`purposeRefine`、`purposeRedo`），与现场内存生效六词分别留证；闸门选项和拒绝文案只按生效值核对，不套用示例。缺失或非法词表可在装配时按当前资产整组内存回落；回落不是写盘，拒绝/失败也不是保存成功。持久化仅在合法保存完成且可回读、或满足启用后自动补写条件且确证写回时记录；资产本身损坏必须严格失败、零写。详见 [执行协议 §7.6 C/D](exec-protocol.md) 和[维护手册](../../docs/ai-维护手册.md)。
+4. **catchGate 三段口径**：R1 固定 `native/true`，只在起步不合规时用 U7 一次更新所需字段；2A 用 U8 只切 `toolPresentationMode=ptc`，保留 `runcodeCatchGate=true`，重启装载并新开会话。2A 完成后 U9 在同一 PTC 会话仅热读把 `runcodeCatchGate` 改为 `false`，不重启、不新开、不改 flow；U0 消息复位另行记录。
 
-> 第 0 节的两轮 mode 前置、catchGate 三段口径（第一轮 true／第二轮 2A 段仍 true／2B 段由 U9 切 false）与「现场 6 词快照」只约束机械闸门回归；其机械三段口径照旧执行，PTC 专项 F/L 取证按 presentation-rules §1.5(e) 首帧归属判据，C=0/C=1 各需首帧合格的顶层会话，合格既有会话可直接取证，仅无合格会话时在对应 C 下新开。
+> 本节机械回归的三段配置与 PTC-CLEAN 独立。PTC-CLEAN 按 [首帧归属](presentation-rules.md#/general/toolPresentationMode) 在对应 C 各取一条合格顶层会话，合格既有会话可复用，仅缺该格合格首帧才由用户新开。
 > 观察面分工：native 轮看 request/header 的 `tools`（全部直呼工具、无 run_code；anchored 首轮收窄为 shells+read），取证物是**直呼单条 `Error:` 卡片**；ptc 轮看 `system/message` 事件（`source.kind=system-prompt`；F 段=persona 与手写 `tool:read`，L 段=宿主原文）的文本与 run_code 成员聚合行，取证物是**「- <标签>: <子文案>」聚合行**。每轮各自只取一个观察面——同轮内不可能同时取得直呼单条与聚合行；两轮是独立测试，各自对照 A 表期望逐字判定。F/L 归属只按事件流：消息属于其后第一个 `request/header`；`step-04-工具清单查看` 的 `adjacentHeaderLine/phase` 只作辅助，不得单独判 A39/A44 的 F 段。两轮各自的可实机项：第一轮 = A01-A63 的直呼侧（A21 只有 mock/静态兜底，A29/A31/A33 机制上不可达）；第二轮 = **2A 段**（catchGate=true）取 A21 拦截面、A29/A31/A33、A38 弱证据与全部 run_code 聚合面，**2B 段**（catchGate=false）取 A21 放行面与开关局部性佐证（见 3.4）。
 
 <a id="/u0-constants"></a>
 
 ## 1.3 用户操作计数规则 · U0 常数项
 
-- **常数项 U0**：一次重启（装载期快照生效）＋ 一条新的用户消息（使 route 锚点前移、回到 `route=none` 默认态）。普通闸门两轮可用既有会话（含重启后恢复的同一会话）；PTC 专项 F 证据按首帧归属判据（顶层、首个 durable `tool/call` 前、A=1/M=ptc/bootstrapOn/对应 C），合格既有会话日志可直接只读取证，不要求为专项另开，也不要求会话停在 F；仅某 C 无合格会话时，由用户在对应 C 下新开。不计入变量操作、不单独占用户操作清单行。creativeMode 与 runcodeCatchGate 属插件侧热读，改值立即生效、不需重启，亦不因热读而新开会话；不重启、不新开会话的规则仅在补缺合格首帧会话时例外（观测要求，不是生效要求）。
+- **常数项 U0**：发一条新的用户消息，前移路线锚点并复位为 `route=none`、`purpose=none`、`clarified=false`；不占变量行或状态操作槽，不要求重启或新开。实际切换 mode 所需的重启装载和新会话属于 U7/U8，不属于 U0；U9 同一 PTC 会话仅热读 catchGate。A45、2A 入轮和 2B 的 U0 均以新消息复位。PTC-CLEAN 独立按对应 C 的合格首帧取证，合格既有会话可复用，不以已有 L 伪作 F。

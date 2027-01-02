@@ -17,8 +17,8 @@
     {
       "roundId": "R1",
       "path": "pe-test/runbook/rounds/native.json",
-      "title": "第一轮 Native：native + runcodeCatchGate=true（U1→U6 各路线直呼批、A45 重置、A02/A39 复验、三序列委派与通知核对、step-07 与收尾）",
-      "purpose": "Native 第一轮（native + runcodeCatchGate=true）：U0/U1→U6 各路线直呼面、A45 重置、A02/A39 复验、四角色委派与通知核对、step-07 与收尾。",
+      "title": "第一轮 Native：native + runcodeCatchGate=true（U1→U6 各路线直呼批、A45 重置、A02/A39 复验、探查者／规划者／验收者／执行者委派与通知核对、step-07 与收尾）",
+      "purpose": "Native 第一轮（native + runcodeCatchGate=true）：U0/U1→U6 各路线直呼面、A45 重置、A02/A39 复验、探查者／规划者／验收者／执行者委派与通知核对、step-07 与收尾。",
       "config": { "toolPresentationMode": "native", "runcodeCatchGate": true, "anchoredBootstrap": true }
     },
     {
@@ -77,7 +77,7 @@
       "U0", "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9",
       "U1b", "U2b", "U3b", "U4b", "U5b", "U6b", "REPORT-WINDOW"
     ],
-    "note": "U1-U9 与 U1b-U6b 为 15 个变量行；U0 为常数项，REPORT-WINDOW 为报告落盘窗口；计数与合并理由以该文件 rows/accounting 为准。"
+    "note": "共 17 条登记；U1–U9 与 U1b–U6b 为 15 个变量行（含条件项 U7），U0 常数项与 REPORT-WINDOW 不计为变量行；操作及字段推进计数以 rows/accounting 为准。"
   },
   "cases": {
     "path": "pe-test/runbook/cases/cases.jsonl",

@@ -86,7 +86,7 @@
     "probeExpectations": {
       "type": "array",
       "minItems": 1,
-      "description": "来自旧文档附录2-6的探针变体特有逐字期望；与 A 表单元格期望同属本条 case 的唯一真源。",
+      "description": "登记本用例的探针变体逐字期望；variantId 定位该用例内变体，templateIds 登记关联模板记录或 pure spec，二者不是同一 ID 集。",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -95,12 +95,12 @@
           "appendix": {
             "type": "string",
             "minLength": 1,
-            "description": "来源附录编号，如 3、4、5、6"
+            "description": "现行探针变体的附录分组编号，如 3、4、5、6。"
           },
           "variantId": {
             "type": "string",
             "minLength": 1,
-            "description": "变体标识，优先使用 templates 记录 id"
+            "description": "本用例内定位探针变体的标识，供 expectedRef 关联；不要求来自模板记录 ID 集。"
           },
           "templateIds": {
             "type": "array",
@@ -108,12 +108,12 @@
               "type": "string"
             },
             "uniqueItems": true,
-            "description": "与该变体相关的模板记录 id"
+            "description": "关联的已登记模板记录 ID 或 pure spec ID。记录 ID 指 records 中的一条记录；pure spec ID 指整个文件。"
           },
           "text": {
             "type": "string",
             "minLength": 1,
-            "description": "旧附录该变体期望段原文（含条件/尾句/落盘口径）；仅允许 DC-001 登记的路径与真实标题校正，以及因实现合同演进而同步的逐字期望（如 save_plan 修改范围合同）"
+            "description": "当前变体的逐字期望正文，含适用条件、尾句与落盘口径。"
           },
           "messages": {
             "type": "array",
@@ -589,6 +589,7 @@
           }
         },
         "rounds": {
+          "description": "只登记普通轮 R1、R2A、R2B 或 not-applicable；PTC-CLEAN 不写入此枚举，专项以 rounds/ptc-clean.json 的 coverage.caseIds 为准，可按现有 tag 导航。",
           "type": "array",
           "uniqueItems": true,
           "items": {

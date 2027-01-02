@@ -64,9 +64,9 @@
     "TRAP-07": {
       "id": "TRAP-07",
       "marker": "⑦",
-      "title": "跳过与取消按 outcome 区分，channel-error 不改既有字段",
-      "text": "跳过与取消按 outcome 区分：跳过 = `outcome='skipped'`（selected 为空，answersLen 不保证为 0：补充要求可带自定义文本），**不改动既有字段**（route 停在原值）；取消/中断 = `outcome='cancelled'`，`route='none'`、`purpose='none'`、`clarified=false` 全复位；提问通道故障 = `outcome='channel-error'`（附 `error.code`），**不改动既有字段**、也不得据此判闸门异常。→ U1 用**跳过（点跳过按钮）**、不用 Esc；跳过由 UI 跳过按钮触发，不存在键盘回车入口（该 ask 只能点按钮）；若用户按 Esc 导致取消，属预期（cancelled 全复位）；Esc 行为列为**可选加测**；最近一条 user/message 仍切断旧事件窗并回三字段默认态。",
-      "appliesTo": "U1 跳过/取消与 outcome 判读",
+      "title": "按 gate/outcome 分辨跳过、取消和通道错误",
+      "text": "route 第一问未选即 skipped，两问可各有自由文本；purpose 区分用户未选与前置不成立未弹卡（见 reason）；clarify 的所有答复都未选且无自定义文本才 skipped，非空文本为 answered。所有 skipped 与 channel-error 都不改三字段；cancelled 将 route/purpose/clarified 全复位至 none/none/false。U1/U1b 必测点跳过按钮，不要求 Esc；取消仅可选，不能代替跳过。新的人类 USER 消息切开旧事件窗。",
+      "appliesTo": "U1/U1b 的必测跳过与可选取消；route、purpose、clarify 的 outcome 判读",
       "caseRefs": []
     },
     "TRAP-08": {
@@ -91,9 +91,9 @@
     "TRAP-10": {
       "id": "TRAP-10",
       "marker": "⑩",
-      "title": "A26 取证必须逐次调用、一次一个 step",
-      "text": "A26 取证必须逐次调用：一次只发一个调用、一个 step 一个调用；禁止把多次调用挤进同一个 step。该提醒由插件在 step 边界以 `user/message`（`source.kind=plugin:dsh-extra-plan`）注入、**不在工具结果里**；该注入机制与呈现模式无关，**native 与 ptc 两轮同理**。逐步记录实际调用次数与剩余预算；旧数值见[历史取证样例](../../docs/ai-历史故障与机制归档.md#旧实机取证样例与预算观察)。",
-      "appliesTo": "A26 逐次调用取证",
+      "title": "A26 仅 R2A 实机逐次取证",
+      "text": "仅 R2A U5b 的 planner 序列：每个 step 一次调用，逐步照录实际次数、剩余值与真实新增的插件消息；R1/R2B 为 NOT-RUN，PTC-CLEAN 不测。Native/PTC 共用 planner agent/pre-step 注入机制；满足条件时新增 user/message，source.kind=plugin:dsh-extra-plan，不在工具结果里。共用机制不扩实机覆盖。",
+      "appliesTo": "R2A U5b planner 的 A26 逐次消息取证",
       "caseRefs": [
         "A26"
       ]

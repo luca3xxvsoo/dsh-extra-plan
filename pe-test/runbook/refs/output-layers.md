@@ -1,16 +1,16 @@
 # 输出判据分层、组判定与覆盖面声明
 
-> 本文件迁移旧 runbook §1.6、§1.7、§3.1 与 §3.2.10，供按需读取；原文编号、数值、例外与口径不变。
+> 按 §1.6、§1.7、§3.1 与 §3.2.10 核对保存输出、闸门观察面与证据等级。
 
 <a id="/save-output-boundaries"></a>
 
 ### 1.6 save_plan/save_probe 输出判据分层（实机可证边界）
 
-- **渲染层（实机唯一判据）**：`save_plan` 成功内容恰为 1 个 `text` ContentBlock，正文 = `String(paths[0])` + 单个换行 + `String(paths[1])`（`renderSavePlan`：`paths.map(String).join('\n')`）；`save_probe` 成功内容为单个 `text` 块（「探查证据报告已落盘：」或「探查线索已落盘：」+ 路径）。A12/A46/A49 的实机判定只取这一层，外加 `read` 验证落盘文件存在可读。
-- **structured 层（实机不计判据）**：`save_plan` 的 structured output 恒为 `{ paths: [方案文件, 验收文件] }`（`output.schema` 仅声明 `paths`、`additionalProperties:false`）；宿主 v4 会话日志的 `tool/result` 只持久化渲染后的 `message.content`，实测 `data` 键仅 `turn`/`step`/`message`，**不记录 structured 值**，故实机记 `NOT-RUN`，不得以「卡片两行」冒充 structured 验证。
-- **自动断言层（唯一销账入口）**：`step-00` SCHEMA1/G2-H、`step-06` G3-H/S21b/T3 断言 `output.schema` 仅 `paths`、`execute` 返回键集仅 `['paths']`、render 文本等于 paths 逐项 String 化后以换行拼接。
-- **落盘层**：`read` 验证 `方案-*`／`验收-*`／`线索-*` 文件存在且内容非空；目录与命名形态见 save 合同源码，不在正文复述。
-- **PTC 层（run_code 成员路径）**：`save_plan`/`save_probe` 在 run_code 内被调用时，structured 值只在程序内部可见，必须由程序显式 `inspect(...)` 才出现在外层（P2-3；持久 REPL 下顶层 `return` 被拒）；外层 run_code 结果 JSON、审计 `arguments`、沙箱提示都不是 save 判据。PTC 轮的成功判定走「聚合面无拒绝行 ＋ 落盘文件 `read` 验证」，**不比对工具单条卡片**；「宿主 v4 日志不持久化 structured 值」的结论两轮一致。
+- **直呼渲染层（实机）**：`save_plan` 成功恰返回一个 `text` ContentBlock，正文为 `String(paths[0])` + 单个 LF + `String(paths[1])`（先方案、后验收；`renderSavePlan`）。`save_probe` 成功也恰为一个 `text` 块，非空 `evidence` 时为「探查证据报告已落盘：」，未传或空 `evidence` 时为「探查线索已落盘：」；标题后紧跟一个 LF、`- ` 和路径。仅证据报告中符合 `renderSaveProbe` 安全条件且含普通空格的路径预览包一对单反引号，不改原路径值。两者的直呼实机判定均结合本次落盘文件回读。
+- **structured 层（不以实机销账）**：`save_plan` 的 structured value 仅含 `{ paths: [方案文件, 验收文件] }`（schema 仅 `paths`，`additionalProperties: false`）；`save_probe` 为 `{ path }`，路径原值不带预览包装。宿主 v4 成功 `tool/result` 只持久化渲染的 `message.content`（`data` 为 `turn`、`step`、`message`），不持久化原 structured 值。本层实机记 `NOT-RUN`，卡片的行数或路径展示不证明 structured。
+- **自动断言层**：`step-00` SCHEMA1/G2-H、`step-06` G3-H/S21b/T3 核对 `save_plan` 的 schema、`execute` 返回键集仅 `['paths']`、路径 String 化及单 LF 渲染；`step-06` RENDER4–6/14–18、G5 核对 `save_probe` 的渲染和 structured 合同。受控层结论不销账实机格。
+- **落盘层（实机 read 复核）**：确认本次 `方案-*`／`验收-*`／`线索-*` 工件存在、可读且非空。`save_probe` 两种输出均落盘为 `线索-*`；非空 `evidence` 才核对证据报告标题及证据节，无或空 `evidence` 则核对线索（A49）。目录与命名形态以 save 合同源码为准。
+- **PTC 层（run_code 成员路径）**：原 structured 值只在程序内部可见，显式 `inspect(...)` 才是外层展示（P2-3；持久 REPL 顶层 `return` 被拒），不是宿主 v4 持久化原 structured 值的证据。成功须无预审拒绝并经 `read` 核对本次工件，不比单条卡片，不凭无聚合行即判通过；外层结果 JSON、审计 `arguments`、沙箱提示不作 save 判据。A37 校验负例取成员抛出的 `e.message` 和零落盘证据，不当作 A05/A13 一类的闸门预审聚合行。
 
 <a id="/edit-draft-output-boundaries"></a>
 
@@ -31,7 +31,7 @@
 - `aggregateRunCodeDenyReason` 输出 header「run_code 拆解预审未通过：工具组共 ${members.length} 项（去重后），${denies.length} 项触发闸门，任一触发即整体拒绝：」+ 逐行「- <标签>: <子文案>」；标签规则：普通成员 = 工具名、裸写 = `write（裸写特征：…）`、参数不可解析 = `<工具名>（参数不可解析）`、catch/cap/budget = 成员 name。**两侧子文案逐字一致**（同一条闸门返回值）。
 - **组拒零副作用**：denies≥1 时 `if (denies.length === 0) return null` 不成立 → 返回聚合文案、run_code 整体不执行、成员全部不落地。
 - 放行侧（denies=0 才真执行）成员默认**只设计为只读工具**：read / glob / grep / job_output / job_list（job_output 无同 ID 重复限制，planner 非等待仍需额度；job_list 同轮重复调用直接放行）/ `cordis_inspect`；`save_plan`／`edit_plan_draft` 是预算耗尽后仅有的两项组内写例外；确需其它副作用的放行侧一律由 main 按路线限定单成员（如 subagent_probe、send_message 仅 main 且目标非 running 场景（A54）），child 不得 send/interrupt。委派工具立即返回 `subagentId`，随后由完成通知交付结果。
-- **两轮同口径、两个观察面**：同一条闸门既可经 run_code 成员取聚合行（ptc 轮）、也可经直呼取单条 `Error:` 卡片（native 轮）；native 轮全部直呼工具可见、无 run_code，ptc 轮顶层仅 run_code、直呼面不可达。两轮只在 `toolPresentationMode`（native↔ptc）与 `runcodeCatchGate`（true→false）两个开关上分叉（见 3.5 轮次总表）。**每轮各自只取一个观察面**（native 取直呼单条卡片、ptc 取 run_code 聚合行），同轮内不可能同时取得两者；两轮是独立测试，各自对照 A 表期望逐字判定，不做跨轮比对。
+- **机械闸门三段、两种观察面**：固定顺序为 Native (`native/true`) → PTC 2A (`ptc/true`) → PTC 2B (`ptc/false`)。Native 只取直呼单条 `Error:` 卡片，无 `run_code`；PTC 顶层仅 `run_code`，拒绝取成员预审聚合行，不取直呼卡片。U8 只切 mode 到 ptc、保持 `runcodeCatchGate=true`，重启装载并新开会话，2A 按 A21 拦截侧取证；2A 完成后 U9 只热读切为 `false`，同一 PTC 会话顺接 2B，不重启、不新开、不重跑 2A，按 A21 放行侧及开关局部性取证。各段只用所属观察面，拒绝子文案逐字对照 A 表，不跨轮互证；成员抛错不是预审聚合（见 §1.6）。PTC-CLEAN 不属于机械三段。
 - 各节「期望文案」列只给**关键句**，逐字模板以 A 表为准（两处一致）。
 
 <a id="operation-batch-overview"></a>
@@ -42,21 +42,21 @@
 
 | 搭载分组 | 挂靠的用户操作 | 用户动作 | 覆盖用例（该组覆盖/升级） | 命令 | 判据 | 是否需重启/切开关 |
 |:--|:--|:--|:--|:--|:--|:--|
-| B0（R-none 批） | U1 | 跳过（路线闸门） | A12（route=none 放行侧） | 直呼 save_plan（结构化 spec 合法、无方括号未探查/待确认标记、无证据引用）→ read 验证（方案正文不含检查块/全局验收，检查块只属验收清单） | 无拒绝文案；content 为唯一 text ContentBlock（文本为 paths 两项经 String 转换后以单个换行符连接）；structured output value 仍仅含 paths 数组 | 否（U1 已有） |
+| B0（R-none 批） | U1 | 跳过（路线闸门） | A12（route=none 放行侧） | 直呼 save_plan（结构化 spec 合法、无方括号未探查/待确认标记、无证据引用）→ read 验证（方案正文不含检查块/全局验收，检查块只属验收清单） | 无拒绝文案；按 §1.6 核唯一 text 块的两条路径及单一 LF，read 本次成对工件；不以卡片验证 structured | 否（U1 已有） |
 | B1（R-main 批） | U2 | 选「主会话执行」 | A46（route=main） | 直呼 save_plan（同上）→ read 验证 | 同 A12 | 否（U2 已有） |
-| B2（R-plan·已澄清批） | U5 | 澄清答复 | A12（route=plan 放行侧）+ A49（save_probe 放行侧） | 直呼 save_plan（同上）；直呼 save_probe（四字段合法，限制见 `lib/save-contract.js#PROBE_LIMITS`）→ read 验证 `.extra-plan/` 新增「线索-」文件 | 无拒绝文案；save_plan paths 两个 .md；save_probe 落盘可读 | 否（U5 已有） |
+| B2（R-plan·已澄清批） | U5 | 澄清答复 | A12（route=plan 放行侧）+ A49（save_probe 放行侧） | 直呼 save_plan（同 A12）；直呼 save_probe（四字段合法、不传 evidence，限制见 `lib/save-contract.js#PROBE_LIMITS`）→ read 验证本次成对工件及 `.extra-plan/` 新增「线索-」文件 | 无拒绝文案；按 §1.6 核 save_plan 唯一 text 双路径、save_probe 唯一 text 的线索标题/换行/路径，回读本次产物，不凭输出销账 structured | 否（U5 已有） |
 | B3（R-executor 批） | U6 | 选「执行者执行」 | A50（执行者写放行对照）+ A48 | A48 委派话术携带 write 指令 → 执行者写 `pe-test/reports/` 临时文件并删除 | A50 无拒绝文案且文件创建成功（主会话 read 验证） | 否（U6 已有） |
 | B4（子代理三序列内） | U2/U5/U6 委派 | （0 用户操作） | A38（planner/probe/reviewer 序列步骤 9/8/5） | `node pe-test/tools/step-04-工具清单查看.mjs <子会话目录>` → AI 比对角色预设 tools 行 | 角色 tools 行未挂的工具均不可见（native 轮强证据 / ptc 轮弱证据；按 A38 分级记录） | 否 |
 
 > 表注：作业和控制工具对照（A51-A56）不挂 B 类搭车批次——A53 需 running 子代理目标、A55/A56 需同轮两次调用，0 用户操作搭车不可行，六条全部落实机直测、归属 U1/U2/U5 行内批次（见 4.1）。
 
-**必须重启或切开关的唯一操作（重启类仅 U7、U8 两个 `toolPresentationMode` 操作；U9 为热读切换）**：U7（起步既非 native 也非 ptc、或 catchGate 非 true 时，切到本轮 native 并搭车把 catchGate 置 true，须重启 Harness 生效——mode 是装载期快照，见 1.5(b)）；U8（轮间只把 `toolPresentationMode` 切为 ptc，`runcodeCatchGate` **保持 true 不动**；mode 需重启 Harness 生效）；U9（2A 段全部跑完后把 `runcodeCatchGate` 切为 false，插件侧配置热读、权威行更新即生效，**不重启、不新开会话**）；7.6 A/B 类（改现场 gateWords 后必须重启）。`web_fetch` 恒可见、不涉及开关切换，不计入重启类用户操作。设置入口选择不新增操作：由当前包详情页「设置」页签的全局管理表单（`plugins.bundle.config`，key=`dsh-extra-plan`）呈现唯一设置配置（自绘标题）；UI 与用户侧后备路径仍按唯一全局权威行配置更新计数。B0-B4 全部不需要任何重启/切换。
+**配置切换边界（U7/U8 为 mode 装载前置，U9 为热读）**：起步 mode 非 native 或 catchGate 非 true 时，U7 在同一次权威行更新中按需改到 native/true；实际变更 mode 才重启 Harness、装载并新开会话，仅修改 catchGate 则热读，不重启、不新开。U8 只切 mode 到 ptc，保持 `runcodeCatchGate=true`，重启装载并新开会话，不沿用切换前会话。2A 全部完成后 U9 只热读切 `runcodeCatchGate=false`，不重启、不新开；之后的 U0 消息复位另记，不计入 U9。7.6 A/B 类改现场 gateWords 后须重启；`web_fetch` 恒可见，不涉及开关切换。配置入口为当前包详情页「设置」页签的全局管理表单（`plugins.bundle.config`，key=`dsh-extra-plan`，自绘标题）；UI 与用户侧后备路径都按唯一全局权威行更新计数，不因入口不同另算操作。B0–B4 不需要任何重启或切换。
 
 <a id="/orchestration/coverage-declaration"></a>
 
 #### 3.2.10 实机覆盖面声明
 
-- **取证粒度**：实机按**每个 A 用例 1 格**取证——一次实机观测即计该编号的实机格，同一编号的多达分支（如 A37 的格式/上限、路径存在性、路径授权；A21 的拦截面/放行面）按 3.2.6.2 第 2 步与 3.4.1／3.4.8 分列，未取的格不得并入已取格。
+- **取证粒度**：实机按 A 用例逐号记格；同一编号的多分支（如 A37 的格式/上限、路径存在性与授权，A21 的拦截侧/放行侧）按 3.2.6.2 第 2 步与 3.4.1／3.4.8 分列，未取不并入已取。PTC-CLEAN 的 A39/A44/A63 按实际 C=0/C=1 独立记旁证，不增实机 A 项；仅有同一有效证据能关联时才标 HP 名义，不固定映射。HN 仅用独立 native 配置、会话及报告另列，不能与 PTC 两支互证。
 - **write/edit 四路线四态**：write/edit 覆盖 `route=none`（A02 拒）、`route=main`（主会话 write 正向放行，见 3.2.2 第 3 步与 3.4.2）、`route=executor`（执行者态拒、改走 subagent 委派，见 3.2.5）、`route=plan`（A01 拒）四态，四态缺任一即该项不得记全通过。
-- **其余格由 mock 兜底**：未进入实机格的组合由 `step-04-路由与写闸门` 的 80 格 mock 矩阵兜底（A/C/M/F-L × 五角色 = 2×2×2×2×5=80 格，另含 C7、catalog、HP 与 HN/HB 逐格断言），mock 结果只能记「自动层通过」，不得冒充实机格。
-- **未覆盖格处置**：实机未覆盖的格必须逐格记 `NOT-RUN` 并写明原因（含静态断言替代项），不得以 mock、旧报告或相邻格结果替代；报告按第八部分收尾口径只列未通过项与未执行项明细。
+- **自动与现场分列**：`step-04-路由与写闸门` 的 80 格 mock（A/C/M/F-L × 五角色 = 2×2×2×2×5=80 格，另含 C7、catalog、HP、HN/HB 的逐格断言）只属自动层，受控 context-gate 另记集成证据，两者不补实机格。P2-2 的 renderer 计数和两次 L 全文逐字相等只在本地 mock 判定；耗时只报告，不设阈值。实机后续未观察就记未观察、不推断文本；观察到后续调用才核对新 system/message，无新事件正常，有新事件照录，不据此给首个 L 加硬门（见 §7.5）。
+- **未覆盖格处置**：未执行或未取证逐格记 `NOT-RUN`，已取但证据不全记 `INCOMPLETE`，待人验记 `HUMAN`，说明原因和替代证据的实际层级；均不计 PASS，不用 mock、不相符报告或相邻格补齐。报告按第八部分只列未通过及未执行项的明细。

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dsh-extra-plan.local/runbook/schema/round.schema.json",
   "title": "实机闸门 Runbook 单轮记录（schemaVersion 1.0.0）",
-  "description": "校验一个固定配置快照下的可执行轮次（或第二轮的一个段）。第二轮 2A/2B 配置不同，分别成文件；不得据此改写旧 A/U/C/D 编号。steps 与 actions 用按键索引的对象保存，键为稳定 ID，order 声明执行次序。",
+  "description": "适用 R1、R2A、R2B 三个固定配置快照的机械轮，以及独立 PTC-CLEAN 专项。PTC-CLEAN 固定 A=1、M=ptc，分别记录 C=0/C=1 分支；catchGate 只照录现场快照，不作为此专项判据，Native HN 独立、不计专项覆盖。A/U/C/D 使用稳定编号；steps/actions 对象按稳定 ID 索引，由 order 声明执行次序。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -395,7 +395,7 @@
         "templateRef": {
           "type": "string",
           "minLength": 1,
-          "description": "模板/变体 ID；须存在于 pe-test/runbook/templates/ 下相应模板/变体集合文件的记录 id 集合（save-plan.base.json 与 save-plan.modify.json 是纯 spec 对象，不作为模板记录查找）。"
+          "description": "非空单字符串，指已登记的模板记录 ID 或 pure spec ID。模板记录取 records.<id>；appendix-01-base 和 appendix-02-modify 分别指 save-plan.base.json 和 save-plan.modify.json 整个文件，不是模板记录。"
         },
         "caseRefs": {
           "type": "array",
@@ -407,7 +407,7 @@
         "expectedRef": {
           "type": "string",
           "minLength": 1,
-          "description": "对应 pe-test/runbook/cases/cases.jsonl 中对应 id 记录的 expectation 的引用；不得指向不存在的编号。"
+          "description": "非空单字符串，指已登记用例的 expectation，或由该用例 probeExpectations[].variantId 明确定位变体。按用例与变体 ID 核对，不表示完整路径或 JSON Pointer 验证。"
         },
         "expectedSurface": {
           "enum": ["direct", "aggregate", "both", "static", "host", "not-applicable"]

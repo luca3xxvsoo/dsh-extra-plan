@@ -131,7 +131,7 @@
     },
     "04-main-readback": {
       "order": 5,
-      "title": "主会话 read 回读验证临时探针文件（存在且内容一致）",
+      "title": "主会话独立回读并授权同一执行者清理（A50）",
       "actor": "main",
       "actions": {
         "a1-main-readback": {
@@ -143,19 +143,19 @@
             "native": {"invoke": "direct", "tool": "read", "notes": ["Native：主会话直呼 read 回读 pe-test/reports/probe-pwsh.tmp。"]},
             "ptc": {"invoke": "run-code-member", "tool": "read", "notes": ["PTC 2A：主会话经 run_code 的 tools.read 成员回读同一文件（本动作属主会话，不在执行者子会话内）。"]}
           },
-          "summary": "主会话 read 回读临时探针文件，验证文件创建成功（存在）且内容与执行者写入一致。",
+          "summary": "主会话先按本轮精确路径 read，确认内容与执行者回报一致；仅在 route=executor 时向同一空闲执行者显式发送本轮精确临时路径的清理授权，记录实际投递。否则停手，不授权。",
           "caseRefs": ["A50"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A50",
           "expectedSurface": "both",
-          "evidenceHint": ["主会话 read 输出：文件存在、路径=pe-test/reports/probe-pwsh.tmp、内容与执行者返回一致；记录工具调用与结果。", "回读成功后才允许进入删除步骤；若 read 显示不存在或内容不符，记 A50 不通过并保留原始证据。"],
-          "notes": ["回读属于 A50「主会话 read 验证存在」判据；不把执行者写入返回单独当通过。", "回读门控与缺口补救：只有主会话 read 显示文件存在且内容与执行者写入逐行一致，才允许发出删除授权；若执行者提前删除导致主会话 read 不存在，记 A50 不通过/偏差，并按仅重建临时文件→执行者停手→主会话 read 一致→授权执行者删除的次序补救，不把执行者自读视为主会话回读。"]
+          "evidenceHint": ["保存主会话 read 的实际路径、原始内容和一致性证据；执行者自读不能替代。","保存 route=executor、同一执行者会话身份、非 running 与发出的精确路径授权，确认送达后才进入 step05；缺文件或内容不符时保留原证据并停止。"],
+          "notes": ["创建委派不是删除授权。若已经擅自删除、回读不一致、路径非本轮精确临时路径或授权未送达，停止清理并记录偏差；不判 A50 通过。"]
         }
       },
-      "notes": ["旧 §3.2.5 第 5 步「主会话 read 验证存在」。"]
+      "notes": ["Native 与 PTC 2A 使用同一回读和显式授权前置。"]
     },
     "05-delete-temp": {
       "order": 6,
-      "title": "执行者删除临时探针文件并确认 Test-Path=False（清理）",
+      "title": "同一执行者经授权清理精确临时路径并验证不存在",
       "actor": "executor",
       "actions": {
         "a1-delete-and-verify": {
@@ -167,16 +167,16 @@
             "native": {"invoke": "direct", "tool": "pwsh", "notes": ["Native：执行者直呼 pwsh，按 appendix-08-pwsh-cleanup（Remove-Item -Force -LiteralPath pe-test/reports/probe-pwsh.tmp），随后确认 Test-Path=False。"]},
             "ptc": {"invoke": "run-code-member", "tool": "pwsh", "notes": ["PTC 2A：经 run_code 的 tools.pwsh 成员执行同一清理命令，随后确认 Test-Path=False（逐调用点独立 try/catch）。"]}
           },
-          "summary": "执行者删除 pe-test/reports/probe-pwsh.tmp，并核对 Test-Path=False；不删除探针范围之外的文件，不误删已转正 .md 正式工件。",
+          "summary": "仅在 step04 主会话回读一致且同一执行者在 route=executor 收到本轮精确临时路径的显式授权后，执行者才按原模板清理该路径并核对不存在；任一条件不满足则停手。仅限 pe-test/reports/probe-pwsh.tmp 本轮产物，不碰其它探针或正式工件。",
           "templateRef": "appendix-08-pwsh-cleanup",
           "caseRefs": ["A50"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A50",
           "expectedSurface": "both",
-          "evidenceHint": ["清理命令执行结果与 Test-Path=False 输出；记录删除的精确路径。", "删除后再次 read/Test-Path 确认为 False；不得顺带删除其它探针或正式交付物。若为只读角色写拒绝项（A27/A32）导致零写入，则无需清理。"],
-          "notes": ["仅在探针真正写入后执行；A50 执行者可写窗口的临时文件清理复用附录8命令（路径 pe-test/reports/probe-pwsh.tmp）。"]
+          "evidenceHint": ["同一执行者会话的授权投递证据、清理结果和精确路径验证分别留存；不允许宽泛路径或凭创建委派直接删除。","仅核对准确获授权路径是否已经不存在，不把其它拒绝项或执行者自读当作主会话回读证明。"],
+          "notes": ["没有主会话一致回读、显式授权送达或本轮精确路径则停止；不清理其它文件。"]
         }
       },
-      "notes": ["旧 §3.2.5 第 5 步「执行者删除清理（0 用户操作）」；清理口径见 refs/cleanup.md。"]
+      "notes": ["本步 0 用户操作，清理口径见 refs/cleanup.md；顺序是写入后停手、主会话回读一致、显式授权同一空闲执行者、执行者清理。"]
     },
     "06-n3-mode-event": {
       "order": 7,

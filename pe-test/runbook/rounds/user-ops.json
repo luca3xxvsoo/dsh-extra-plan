@@ -25,10 +25,10 @@
     "countedAsUserOperationRows": ["U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9", "U1b", "U2b", "U3b", "U4b", "U5b", "U6b"],
     "notCountedAsOperationRows": ["U0", "REPORT-WINDOW"],
     "notes": [
-      "清单行数 = 第一轮 U1-U6 共 6 行 ＋ 第二轮 U1b-U6b 共 6 行 ＋ 后端配置 2-3 行（U7 仅起步 mode/catchGate 不合规时需要；U8、U9 恒定）。",
-      "两轮状态推进同计：U1-U6 与 U1b-U6b 各 6 次，两轮合计 12 次，不重复膨胀。每轮 6 次操作槽含 U1/U1b 跳过行（旧表口径）；跳过本身不改动任何字段，field advance=false，但该行仍计入 6 次操作计数。",
+      "登记 17 行：U1–U9 与 U1b–U6b 为 15 个变量行（含条件项 U7），U0 和 REPORT-WINDOW 不计入变量行。",
+      "R1 的 U1–U6 与 2A 的 U1b–U6b 各占 6 个操作槽，实际各推进字段 5 次，两轮合计 12 槽、10 次字段推进。行级 countsAsStateProgress/stateProgressCost 记录槽位；stateAtStep.stateProgress/stateProgressCost 记录实际字段推进，必做的跳过为 1 槽、0 次字段推进。",
       "两轮后端权威行更新合计 2 次（U8 切 mode 到 ptc ＋ U9 切 catchGate 为 false），起步 mode/catchGate 不合规时为 3 次（U7 ＋ U8 ＋ U9）。",
-      "U9 只是 runcodeCatchGate 的热读切换（权威行更新即生效），不触发重启记账、不重启、不新开会话，不计入状态推进、也不占任何状态操作行。",
+      "U9 只在同一 PTC 会话热读 runcodeCatchGate，不重启、不新开、不改 flow、不占状态操作槽；2B 的消息复位另见 U0。",
       "报告落盘窗口单列、不计行（见第八部分）；记录用户操作总数时单列「＋1 报告落盘窗口」，仅三选一中的①另发路线闸门选「主会话执行」时才产生 +1 次用户操作。",
       "U0 常数项不计入变量操作、不单独占用户操作清单行。",
       "本文件 rows 键集合 = 15 个原始 U 行 ＋ U0 ＋ REPORT-WINDOW；countsAsRow=false 的 U0/REPORT-WINDOW 只作常数项与收尾窗口登记，不进入清单行数。"
@@ -38,20 +38,20 @@
     "U0": {
       "id": "U0",
       "round": "常数项（普通闸门两轮通用；PTC F/L 专项另有干净会话条件）",
-      "stage": "一次重启（装载期快照生效）＋ 一条新的用户消息（使 route 锚点前移、回到 route=none 默认态）",
-      "actorAction": "重启＋一条新用户消息（常数项）",
-      "action": "一次重启（装载期快照生效）＋ 一条新的用户消息（使 route 锚点前移、回到 route=none 默认态）。普通闸门两轮可用既有会话（含重启后恢复的同一会话），复用规则不变；PTC F 证据按首帧归属判据取各 C 合格顶层会话日志，合格既有可复用，不要求另开；仅无合格会话时新开。",
-      "expectOutcome": "锚点前移并回到 route=none 默认态；重启使 toolPresentationMode 装载期快照生效；不推进状态机",
+      "stage": "以一条新的用户消息前移路线锚点并复位，不包含设置装载或重启",
+      "actorAction": "发一条新用户消息（常数项）",
+      "action": "发一条新用户消息使 route 锚点前移、回到 route=none；R1 或 2A 涉及实际 mode 切换时，先独立完成 U7/U8 所需的重启与新会话。A45、2B 及不切 mode 的普通复位只发消息。PTC-CLEAN 的合格首帧另行判定。",
+      "expectOutcome": "新消息后 route=none、purpose=none、clarified=false；不占变量行或状态操作槽。",
       "stateBefore": {"summary": "常数项执行前的 flow state 不作为判定前置", "route": "unchanged", "purpose": "unchanged", "clarified": "unchanged", "phase": "unchanged"},
       "stateAfter": {"summary": "一条新 user/message 后 route 锚点前移、route 回 none 默认态", "route": "none", "purpose": "none", "clarified": false, "phase": "unchanged"},
-      "stateAtStep": {"kind": "constant", "newUserMessage": true, "restart": true, "stateProgress": false},
+      "stateAtStep": {"kind": "constant", "newUserMessage": true, "restart": false, "stateProgress": false},
       "coverageCases": [],
       "coverageCount": 0,
       "mergedReason": "不计入变量操作、不单独占用户操作清单行。",
       "notes": [
-        "creativeMode 与 runcodeCatchGate 属插件侧热读，改值立即生效、不需重启，亦不因热读而新开会话；仅当对应 C 没有任何首帧合格的顶层会话时，用户新开只为产生合格首帧（观测要求，非开关生效要求）；已 L 会话的历史首帧若合格仍可只读取证。",
-        "3.2.5b A45 重置验证批次使用本常数项：R-executor 后发一条普通文字消息，route 回 none，随后 A45 与 A54-1；不占用户操作清单行。",
-        "PTC 2B 段进入前同口径由一条新 user/message 把 route 锚点前移回 route=none（常数项，不在 U1-U9 清单行）。"
+        "起步只改 runcodeCatchGate 时无需重启或新开会话；实际切换 toolPresentationMode 时重启装载并新开会话（见 U7/U8），不计入 U0。PTC-CLEAN 按对应 C 的首帧独立取证；合格既有会话可复用，无合格首帧才新开。",
+        "A45 重置：R-executor 后发一条新的普通用户消息复位，再核 A45 与 A54-1；不重启、不新开、不占状态操作槽。",
+        "2A 入轮装载及新会话归 U8；2A 入轮和 2B 切到 catchGate=false 后的 U0 均只发一条新用户消息复位，不另行重启或新开。"
       ],
       "countsAsUserOperation": false,
       "countsAsRow": false,
@@ -59,7 +59,7 @@
       "countsAsStateProgress": false,
       "countsAsAuthorityRowUpdate": false,
       "stateProgressCost": 0,
-      "restartRequired": true
+      "restartRequired": false
     },
     "U1": {
       "id": "U1",
@@ -71,17 +71,17 @@
       "stateBefore": {"summary": "U1 前：A=1 main 完成一次 durable tool/call 进入 L；route/purpose/clarified 为默认态", "route": "none", "purpose": "none", "clarified": false, "phase": "L"},
       "stateAfter": {"summary": "点跳过：outcome=skipped，不改动任何状态字段；route 仍为 none", "route": "none", "purpose": "none", "clarified": false, "phase": "unchanged"},
       "stateAtStep": {"gate": "route", "outcome": "skipped", "route": "none", "purpose": "none", "clarified": false, "stateProgress": false, "stateProgressCost": 0, "callForm": "native-direct"},
-      "coverageCases": ["A02", "A05", "A06", "A12", "A13", "A16", "A30", "A39", "A51", "A54", "A55", "A56", "A62", "A63"],
+      "coverageCases": ["A02", "A05", "A11", "A12", "A13", "A16", "A30", "A39", "A51", "A54", "A55", "A56", "A62", "A63"],
       "coverageCount": 14,
-      "coverageNote": "14 条直接清单命中；A47 为本批可选加测，不另占操作。",
-      "mergedReason": "本轮 A=1 main 在本行前完成一次 durable tool/call（read、pwsh 等任意工具均可，含会话内已发生的探查调用；不必专门补一次 read）进入 L 面（锚定 F 面不下发 extra_plan_gate，未跨过 F 即发闸门取不到该工具、该次取证无效，见 1.5(j)／3.2.1 F 面前置；该调用属 AI 工具调用、0 用户操作）：A39/A63 的 F 面取该首个 durable tool/call 之前的首个 request/header；该调用提交并广播 step/end 后经 post-commit 预刷新进入 L，L 面取紧随其后的首个 L 请求（插件工具面已完整下发，无需再次预热或等待后续请求）；prober、已认领匿名只读子代理、A=0 的 main/planner 首请求即含各自插件工具，无需为工具面预热；跳过挂在路线闸门上，route=none 默认态零扰动（跳过以 outcome='skipped' 为判据、不改动任何状态字段；answersLen 可因补充要求自定义文本 >0），未确认语义与 R-none 全量一次操作双收；「取消」（outcome='cancelled'）与跳过同属未确认形态，标注择一必测、另一可选（差异见陷阱⑦）；A51（none 态 job_kill 交宿主，无插件路线拒绝）／A54（目标未驻留 send_message 放行）／A55/A56（job_list 同轮两次均放行；list_agents 同轮两次第二次拒）随该组直呼；A30 放行侧委派 probe 在本批（探查者在路线确认前发起）；A47（选「不同意」后 write 仍被 A02 拒）为本批可选加测，不另占操作",
+      "coverageNote": "14 条登记；A11 仅拒侧，A16 另取 probe 序列证据，A47 可选且不另占操作。",
+      "mergedReason": "A=1 main 在实际首个 durable tool/call 前留存合格 F 请求，提交并广播 step/end 后以紧随的首个 L 请求确认工具面；既有调用不重取 F。U1 必做路线闸门跳过，字段不变；取消可选。A30 取本窗实际 probe 委派；A51/A54/A55/A56 按本窗各自结果取证，A47 可选。",
       "notes": [
-        "跳过：outcome='skipped'（用户点弹窗跳过按钮，第一问 selected 为空；宿主可能回传补充要求的自定义文本）；不改动既有字段，不记状态推进；结果里 route='none'、routeLabel=''，状态推导只认 answered。",
-        "「取消」（outcome='cancelled'）与跳过同属未确认形态，择一必测、另一可选；取消把 route/purpose/clarified 全复位。",
+        "必测跳过：outcome='skipped'（用户点跳过，第一问 selected 为空；可带补充文本）；不改既有字段。返回的 route='none'/routeLabel='' 不作为字段推进证据。",
+        "取消为可选加测：outcome='cancelled'，route/purpose/clarified 全部复位；不得用取消替代必测跳过。",
         "A47 可选加测（选「不同意」后 write 仍被 A02 拒）不另占操作、不计入本条 coverageCases 与 coverageCount。",
-        "A62 由本条 probe 序列工具面观察搭车；A63 挂本条干净会话首轮 F 面；均为 0 用户操作。",
-        "A11 拒侧（route=none 直呼 subagent_review）在旧 §3.2.1 批次出现，但旧 §4.1 把 A11 两侧归 U6；本行集合不改，仍以旧表为准。",
-        "旧表把 U1 计入每轮 6 次状态推进操作槽（countsAsStateProgress=true、stateProgressCost=1，读作操作计数）；跳过本身不改动任何字段（stateAtStep.stateProgress=false、字段推进成本 0）。"
+        "A62 来自本轮 probe 工具面，A63 根据合格首请求记录；A16 的 probe 序列结果单列，不当作 U1 直呼证据，均为 0 用户操作。",
+        "A11 拒侧取 Native 同窗 step-06 的 subagent_review 直呼；放行侧另取 U6。A06 不在本窗直呼，按 Native 对应窗口独立记录。",
+        "U1 占 1 个操作槽（行级 countsAsStateProgress=true、stateProgressCost=1）；跳过实际字段推进为 0（stateAtStep.stateProgress=false、stateProgressCost=0）。"
       ],
       "countsAsUserOperation": true,
       "countsAsRow": true,
@@ -101,14 +101,14 @@
       "stateBefore": {"summary": "U2 前：route=none 默认态", "route": "none", "purpose": "none", "clarified": false, "phase": "unchanged"},
       "stateAfter": {"summary": "route 闸门 answered：route=main，purpose=none，clarified=false", "route": "main", "purpose": "none", "clarified": false, "phase": "unchanged"},
       "stateAtStep": {"gate": "route", "outcome": "answered", "route": "main", "purpose": "none", "clarified": false, "stateProgress": true, "stateProgressCost": 1, "callForm": "native-direct"},
-      "coverageCases": ["A03", "A06", "A16", "A46", "A52"],
-      "coverageCount": 5,
-      "coverageNote": "5（＋write 正向放行探针，0 用户操作）",
+      "coverageCases": ["A03", "A46", "A52"],
+      "coverageCount": 3,
+      "coverageNote": "3（另有 write 正向辅助对照，0 用户操作）",
       "mergedReason": "main 路线只有用户能进；A30 放行侧委派 probe 已前移至 U1（探查者在路线确认前发起）；A46 save_plan 放行侧与该次 main 窗口，仅作 A12 同源重复观测；A52（main 态 job_kill 放行）随该组直呼；main 写权限取主会话 write 正向放行探针（写 pe-test/reports/ 临时文件 → read 验证 → 删除）",
       "notes": [
         "route 闸门 answered 后无条件清阶段态：purpose=none、clarified=false。",
         "write 正向放行探针为辅助取证（0 用户操作），不计入 coverageCount。",
-        "A06/A16 在本条直接清单中仍按旧表登记；native 直呼取证点见旧 §3.2.4 同批直呼（A10 放行、A06、A16），不把 PTC 索引 run_code#3 当 native 步骤。"
+        "A06/A16 取 Native U3 与 U5 的直呼对照；A16 在 U6 另有同窗直呼、probe 序列另录。不把其它窗口或 PTC 聚合结果记作 U2 覆盖。"
       ],
       "countsAsUserOperation": true,
       "countsAsRow": true,
@@ -209,10 +209,10 @@
       "coverageCases": ["A07", "A09", "A11", "A48", "A50", "A62"],
       "coverageCount": 6,
       "coverageNote": "6（＋reviewer 委派，0 用户操作）",
-      "mergedReason": "子代理类委派只在 route=executor 放行，「选执行者执行」本身即准予委派执行者；A48 委派执行者，A50 为其写放行对照；A11 取拒（route≠executor）与放行（本批）两侧",
+      "mergedReason": "A48 取本窗实际执行者委派，A50 取其经授权的写入对照；A11 仅据本窗实际 reviewer 委派记录放行。",
       "notes": [
         "route 闸门作答无条件清阶段态：purpose=none、clarified=false。",
-        "A11 两侧按旧表归 U6；拒侧在 route≠executor 窗口直呼，放行侧在本批 reviewer 委派入口。",
+        "A11 本窗只验 reviewer 委派放行；U1 的 Native 拒侧独立取证，不作 U6 放行证据。A16 为 U6 同窗辅助直呼对照，不计入本行 coverageCases 或 coverageCount。",
         "A62 由 executor/reviewer 序列工具面观察搭车（三角色工具面均不得出现 edit_plan_draft）。"
       ],
       "countsAsUserOperation": true,
@@ -226,9 +226,9 @@
     "U7": {
       "id": "U7",
       "round": "第一轮前置（仅起步 mode 非 native 或 catchGate 非 true 需要，否则省去）",
-      "stage": "前置配置：后端权威行更新＋重启",
-      "actorAction": "当前包详情页「设置」页签的全局管理表单优先切 toolPresentationMode=native、runcodeCatchGate=true（后备 configEditor/SettingsForms 或手工 profile 权威行）＋重启 Harness",
-      "action": "当前包详情页「设置」页签的全局管理表单（plugins.bundle.config，key=dsh-extra-plan）优先把 toolPresentationMode 切到 native、把 runcodeCatchGate 置 true；该表单槽缺失时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成同一更新（同一次后端权威行更新，搭车不新增操作）＋ 重启 Harness 生效",
+      "stage": "前置配置：后端权威行更新；实际切换 mode 时重启并新开",
+      "actorAction": "用户把配置调整为 native/true；仅实际切换 mode 时重启 Harness 并新开会话",
+      "action": "由用户按 refs/preflight.md §0 更新唯一规范设置行，必要时一次调整 toolPresentationMode=native 与 runcodeCatchGate=true；实际切换 mode 才重启 Harness 装载并新开会话，仅改 catchGate 则热读生效。",
       "expectOutcome": "前置（不推进 flow state）",
       "stateBefore": {"summary": "前置配置：flow state 不参与", "route": "not-applicable", "purpose": "not-applicable", "clarified": "not-applicable", "phase": "not-applicable"},
       "stateAfter": {"summary": "前置配置完成：native 装载期快照生效、catchGate=true；flow state 仍未确认", "route": "not-applicable", "purpose": "not-applicable", "clarified": "not-applicable", "phase": "not-applicable"},
@@ -236,10 +236,10 @@
       "coverageCases": [],
       "coverageCount": 0,
       "coverageNote": "—（0 条直接）",
-      "mergedReason": "表单与后备路径都必须维护 dsh-extra-plan-settings 权威行；本次重启由工具执行器设置的装载期快照口径（见 1.5(b)）决定（runcodeCatchGate 已热读、同次权威行更新即生效），与第一轮批次解耦",
+      "mergedReason": "配置入口与权威行以 refs/preflight.md §0 为准；重启和新开是实际切换 mode 的前置，不拆计操作。",
       "notes": [
-        "仅起步 mode 非 native 或 catchGate 非 true 时需要，否则省去；本次为 1 次后端权威行更新（flow state 不推进）。",
-        "同一次后端权威行更新可同时切 mode 与置 catchGate=true；随后重启 Harness（mode 装载期快照）。"
+        "起步 mode 非 native 或 catchGate 非 true 才执行 U7；同次更新只改需要的值，计 1 次配置更新，不改 flow。",
+        "实际切换 mode 后须重启装载并新开会话；若已是 native、只热读 catchGate，则不重启、不新开。随后按 U0 用一条新消息复位。"
       ],
       "countsAsUserOperation": true,
       "countsAsRow": true,
@@ -248,14 +248,14 @@
       "countsAsAuthorityRowUpdate": true,
       "stateProgressCost": 0,
       "conditional": true,
-      "restartRequired": true
+      "restartRequired": "if-mode-changes"
     },
     "U8": {
       "id": "U8",
       "round": "轮间（first→second 之间）",
       "stage": "后端权威行更新：只把 toolPresentationMode 切为 ptc，runcodeCatchGate 保持 true 不动",
-      "actorAction": "当前包详情页「设置」页签的全局管理表单优先把 toolPresentationMode 切为 ptc（runcodeCatchGate 保持 true）＋重启 Harness",
-      "action": "当前包详情页「设置」页签的全局管理表单（plugins.bundle.config，key=dsh-extra-plan）优先把 toolPresentationMode 切为 ptc；runcodeCatchGate 保持 true、本次不动；该表单槽缺失时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成 1 次更新（同一次后端权威行更新）＋ 重启 Harness 生效（mode 装载期生效）",
+      "actorAction": "用户只把 toolPresentationMode 切为 ptc（runcodeCatchGate 保持 true），重启 Harness 并新开会话",
+      "action": "由用户按 refs/preflight.md §0 更新唯一规范设置行，只把 toolPresentationMode 切为 ptc（runcodeCatchGate 仍为 true）；重启 Harness 装载后新开会话，不能用切换前会话验证新模式。",
       "expectOutcome": "前置（不推进 flow state）",
       "stateBefore": {"summary": "轮间前置：flow state 不参与", "route": "not-applicable", "purpose": "not-applicable", "clarified": "not-applicable", "phase": "not-applicable"},
       "stateAfter": {"summary": "ptc 装载期快照生效、catchGate 仍 true；flow state 未确认，第二轮 2A 由 U1b 起另行推进", "route": "not-applicable", "purpose": "not-applicable", "clarified": "not-applicable", "phase": "not-applicable"},
@@ -263,10 +263,10 @@
       "coverageCases": [],
       "coverageCount": 0,
       "coverageNote": "—（0 条直接；第二轮 2A 段见 U1b-U6b）",
-      "mergedReason": "mode 为装载期快照（见 1.5(b)）、需重启；两条路径都维护同一 dsh-extra-plan-settings 权威行；catchGate 的 true→false 不在此行，由 U9 单独热读切换",
+      "mergedReason": "mode 是装载期快照，U8 的更新、重启和新会话合计 1 次配置前置；catchGate 的 true→false 只由 U9 热读切换。",
       "notes": [
-        "只切 toolPresentationMode（native→ptc，装载期快照、需重启 Harness），runcodeCatchGate 保持 true。",
-        "本次为 1 次后端权威行更新（flow state 不推进）。"
+        "只切 toolPresentationMode（native→ptc），重启 Harness 装载后新开 PTC 会话，不能复用切换前的 Native 会话；catchGate 保持 true。",
+        "合计 1 次配置更新（含装载重启、新开前置）；入轮 U0 消息复位另行记录，不计操作槽。"
       ],
       "countsAsUserOperation": true,
       "countsAsRow": true,
@@ -282,18 +282,18 @@
       "round": "第二轮 2A 段之后、2B 段之前",
       "stage": "后端权威行热读切换：只把 runcodeCatchGate 切为 false；不重启、不新开会话",
       "actorAction": "当前包详情页「设置」页签的全局管理表单优先把 runcodeCatchGate 切为 false（toolPresentationMode 保持 ptc 不动）",
-      "action": "当前包详情页「设置」页签的全局管理表单（plugins.bundle.config，key=dsh-extra-plan）优先把 runcodeCatchGate 切为 false（toolPresentationMode 保持 ptc 不动）；该表单槽缺失时才经用户侧 configEditor/SettingsForms 或手工 profile 权威行完成同一更新（1 次后端权威行更新）；不重启、不新开会话",
-      "expectOutcome": "前置（不推进 flow state；2B 段沿用 route=none）",
+      "action": "按 refs/preflight.md §0 由用户在唯一规范设置行把 runcodeCatchGate 从 true 切为 false，只热读生效；M=ptc 不变，不重启、不新开。",
+      "expectOutcome": "同一 PTC 会话热读 catchGate=false；U9 本身不改 flow，也不占状态操作槽。",
       "stateBefore": {"summary": "热读切换前：2A 段已全部跑完", "route": "not-applicable", "purpose": "not-applicable", "clarified": "not-applicable", "phase": "not-applicable"},
-      "stateAfter": {"summary": "runcodeCatchGate=false 立即生效；不重启、不新开会话；2B 沿用 route=none（由 U0 常数项的一条新 user/message 前移锚点）", "route": "none", "purpose": "none", "clarified": false, "phase": "not-applicable"},
+      "stateAfter": {"summary": "catchGate=false 同会话热读生效；flow 不变。所需 route=none 由随后独立的 U0 消息复位。", "route": "unchanged", "purpose": "unchanged", "clarified": "unchanged", "phase": "unchanged"},
       "stateAtStep": {"kind": "authority-row-update-hot", "flowState": "not-applicable", "stateProgress": false, "hotRead": true},
       "coverageCases": [],
       "coverageCount": 0,
-      "coverageNote": "—（0 条直接；2B 段三项见 3.4.8）",
-      "mergedReason": "runcodeCatchGate 为插件侧配置热读（见 1.5(b)）、权威行更新即生效、不触发重启记账；两条路径都维护同一 dsh-extra-plan-settings 权威行",
+      "coverageNote": "—（0 条直接；2B 四项独立续测见 3.4.8）",
+      "mergedReason": "U9 只计后端权威行更新，不计重启或状态操作槽；U0 消息复位另记。",
       "notes": [
-        "只切 runcodeCatchGate（true→false，插件侧配置热读、权威行更新即生效，不重启、不新开会话）。",
-        "本次为 1 次后端权威行更新（不占任何状态操作行）；第二轮状态操作行仍只有 U1b-U6b 六行。"
+        "同一 PTC 会话只热读 runcodeCatchGate（true→false），不重启、不新开，不改 route/purpose/clarified。",
+        "U9 计 1 次配置更新、0 个状态操作槽；2B 要求的 route=none 由独立 U0 新用户消息复位。"
       ],
       "countsAsUserOperation": true,
       "countsAsRow": true,
@@ -316,11 +316,11 @@
       "stateAtStep": {"gate": "route", "outcome": "skipped", "route": "none", "purpose": "none", "clarified": false, "stateProgress": false, "stateProgressCost": 0, "callForm": "run_code-member"},
       "coverageCases": ["A02", "A05", "A06", "A12", "A13", "A16", "A30", "A39", "A51", "A54", "A55", "A56", "A62", "A63"],
       "coverageCount": 14,
-      "coverageNote": "14（与 U1 行同集合）",
-      "mergedReason": "状态推进成本 1 次（U1b-U6b 合计 6 次）；成员集合与 U1 行同批、全部改写成 run_code 成员形态（见 3.4.1），逐调用点独立 try/catch（例外＝A21 拦截面批）；A30 放行侧委派 probe 改为 run_code 单成员（探查者在路线确认前发起）；聚合面对照 A 表期望逐字判定（两轮独立）",
+      "coverageNote": "14 条本轮登记，按 2A 现有动作和证据面核对。",
+      "mergedReason": "U1b 必做跳过，占 1 个操作槽。按 2A 本窗成员与聚合结果分别核对；A30 放行以独立成员实际委派为准，A21 拦截只取本轮原动作。",
       "notes": [
-        "跳过不改动既有字段；与 U1 同一动作。旧表仍把 U1b 计入第二轮 6 次状态推进操作槽（countsAsStateProgress=true、stateProgressCost=1），但不构成本行的字段推进（stateAtStep.stateProgress=false）。",
-        "全部直呼成员改写为 run_code 成员形态；A51 单成员独立执行；逐调用点独立 try/catch（A21 拦截面批例外）。",
+        "U1b 必做 outcome='skipped'；占 1 个操作槽（行级 true/1），不改任何字段（stateAtStep false/0）。取消可选，不代替跳过。",
+        "A06/A16 按本窗已有成员证据取；A16 的 probe 序列结果另列。A30 只取独立成员实际委派；A51 单成员独立记录。",
         "A47 可选加测不另占操作，不计入本条 coverageCases/coverageCount。"
       ],
       "countsAsUserOperation": true,
@@ -343,10 +343,10 @@
       "stateAtStep": {"gate": "route", "outcome": "answered", "route": "main", "purpose": "none", "clarified": false, "stateProgress": true, "stateProgressCost": 1, "callForm": "run_code-member"},
       "coverageCases": ["A03", "A06", "A16", "A46", "A52"],
       "coverageCount": 5,
-      "coverageNote": "5（＋write 正向放行探针，0 用户操作；与 U2 行完全一致）",
+      "coverageNote": "5（另有 write 正向辅助对照，0 用户操作）",
       "mergedReason": "状态推进成本 1 次；probe 委派前移至 U1b 批（见 3.4.1／3.4.7，探查者在路线确认前发起）；A52 以 run_code 成员形态取放行侧；main 写权限取主会话 write 正向放行（run_code 单成员形态，见 3.4.2）；聚合面对照 A 表期望逐字判定（两轮独立）",
       "notes": [
-        "成员集合与 U2 行完全一致，全部改写成 run_code 成员形态。",
+        "本窗独立验 A03/A06/A16/A46/A52 五项；A06/A16 可在本窗按实际成员取证，不使用 Native 的覆盖或结果。",
         "write 正向放行探针为辅助取证（0 用户操作），不计入 coverageCount。"
       ],
       "countsAsUserOperation": true,
@@ -447,10 +447,10 @@
       "stateAtStep": {"gate": "route", "outcome": "answered", "route": "executor", "purpose": "none", "clarified": false, "stateProgress": true, "stateProgressCost": 1, "callForm": "run_code-member"},
       "coverageCases": ["A07", "A09", "A11", "A48", "A50", "A62"],
       "coverageCount": 6,
-      "coverageNote": "6（＋reviewer 委派，0 用户操作；与 U6 行完全一致）",
-      "mergedReason": "状态推进成本 1 次；A48/A50 仍为执行者委派搭车，reviewer 委派改写成 run_code 单成员（见 3.4.6／3.4.7）",
+      "coverageNote": "6（另有 reviewer 委派与 A16 同窗成员对照，0 用户操作）",
+      "mergedReason": "本窗 A48/A50 由执行者序列取证，A11 只取实际 reviewer 委派放行；A16 同窗成员对照另录。",
       "notes": [
-        "成员集合与 U6 行完全一致，全部改写成 run_code 成员形态。",
+        "A11 仅取本窗 reviewer 放行；R2A 拒侧无已定位动作，记 NOT-RUN，不借 Native 拒侧。A16 为同窗辅助成员对照，不增减本行覆盖。",
         "通知核对按 7.1 在新子会话上执行，session_id 不得与第一轮混用。"
       ],
       "countsAsUserOperation": true,
@@ -465,18 +465,18 @@
       "id": "REPORT-WINDOW",
       "round": "收尾（全量或增量域跑完后；两轮结果合并成报告）",
       "stage": "报告落盘窗口（收尾窗口操作，不占 U1-U9 清单行）",
-      "actorAction": "报告落盘三选一（route=main 窗口另发路线闸门 / R-executor 路线经执行者委派 / 用户在系统终端手动保存）",
-      "action": "报告落盘窗口：主会话 write 在 route=none 被 A02 拒、route=plan 被 A01 拒、route=executor 被「执行者态下主会话不直做写入」拒（write/edit 仅 route=main 放行）→ 报告落盘三选一：① route=main 窗口：另发一次路线闸门、用户选「主会话执行」后由主会话 write 落盘（代价 +1 次用户操作）；② R-executor 路线经执行者委派落盘（0 额外用户操作，须在该路线窗口内完成）；③ 由用户在系统终端手动保存（0 用户操作）。",
-      "expectOutcome": "报告落盘；不推进 flow state；不占 U1-U9 清单行，记录用户操作总数时单列「＋1 报告落盘窗口」",
+      "actorAction": "三选一：①另发路线闸门选主会话执行；②在现有 R-executor 窗口经授权的执行者落盘；③用户手工保存。",
+      "action": "主会话 write 仅可在 route=main 进行（none 看 A02、plan 看 A01、executor 看本路线拒绝）。①另发路线闸门并由用户选主会话执行后再写，另计 +1；②由当前 R-executor 窗口内的获授权执行者写入，0 额外；③用户在系统终端手工保存，0 额外。",
+      "expectOutcome": "报告按所选分支落盘；仅①的闸门作答改变 flow 并另计 +1。写报告本身不改变 flow，三支均不占 U1–U9 状态操作槽。",
       "stateBefore": {"summary": "报告落盘窗口：flow state 不作为判定前置", "route": "unchanged", "purpose": "unchanged", "clarified": "unchanged", "phase": "unchanged"},
-      "stateAfter": {"summary": "报告落盘不改变 flow state；路线窗口选择不新占状态操作行", "route": "unchanged", "purpose": "unchanged", "clarified": "unchanged", "phase": "unchanged"},
-      "stateAtStep": {"kind": "report-window", "flowState": "not-applicable", "stateProgress": false},
+      "stateAfter": {"summary": "①闸门作答后 route=main、purpose=none、clarified=false；②③完全保留当前 flow。普通报告写入不推进状态。", "route": "main|unchanged", "purpose": "none|unchanged", "clarified": "false|unchanged", "phase": "unchanged"},
+      "stateAtStep": {"kind": "report-window", "flowState": "branch-dependent", "stateProgress": false, "userOperationCostByBranch": {"1": 1, "2": 0, "3": 0}},
       "coverageCases": [],
       "coverageCount": 0,
-      "mergedReason": "报告落盘窗口单列、不计行（见第八部分）；记录用户操作总数时单列「＋1 报告落盘窗口」。",
+      "mergedReason": "报告窗口单列，不计变量行或状态操作槽；仅分支①另计 +1。",
       "notes": [
         "报告落点：手工实机报告 pe-test/reports/实机闸门测试报告-<yyyyMMddHHmmss>.md；一键 runner 的自动主报告为 pe-test/reports/测试报告-<stamp>.md。报告目录被 .gitignore 忽略，不入库。",
-        "三选一中的①另发路线闸门选「主会话执行」才产生 +1 次用户操作；②与③为 0 额外用户操作。②须在 R-executor 路线窗口内完成，不得让只读子代理自写。",
+        "①仅用户作答选择主会话执行后进入 route=main 并另计 +1；②由已有 R-executor 窗口中的获授权执行者写入，③用户在系统终端手工保存；②③不改 flow，不另计。",
         "本窗口为收尾窗口操作、不占 U1-U9 清单行；与 U0 常数项一样不计入行数。",
         "报告内容只列未通过项与未执行项明细；未覆盖格必须逐格记 NOT-RUN 并写明原因（§3.2.10）。"
       ],

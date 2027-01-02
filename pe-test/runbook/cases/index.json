@@ -13,63 +13,77 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
       "id": "A02",
       "line": 2,
-      "title": "未确认路线时直呼 write/edit 被拒",
+      "title": "未确认路线时 write/edit 被拒",
       "roles": [
         "main"
       ],
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A",
+          "R2B"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A",
+        "R2B"
       ]
     },
     {
       "id": "A47",
       "line": 3,
-      "title": "路线选「不同意」后直呼 write 被拒",
+      "title": "路线选「不同意」后 write 被拒（可选）",
       "roles": [
         "main"
       ],
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -82,17 +96,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -105,17 +123,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -128,17 +150,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -151,17 +177,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -174,17 +204,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -197,17 +231,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -220,17 +258,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "allow",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -243,40 +285,48 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
       "id": "A12",
       "line": 12,
-      "title": "任意路线直呼 save_plan 放行",
+      "title": "任意路线 save_plan 放行",
       "roles": [
         "main"
       ],
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "allow",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -370,17 +420,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -432,22 +486,28 @@
       "line": 19,
       "title": "job_output 带 wait:true 被拒",
       "roles": [
-        "any"
+        "main",
+        "planner",
+        "readonly-child"
       ],
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -460,17 +520,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "allow",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -561,7 +625,8 @@
           "R2B"
         ],
         "catchGate": [
-          true
+          true,
+          false
         ]
       },
       "tags": [
@@ -655,16 +720,14 @@
           "ptc"
         ],
         "rounds": [
-          "R2A",
-          "R2B"
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-ptc-only",
         "ptc",
-        "R2A",
-        "R2B"
+        "R2A"
       ]
     },
     {
@@ -680,16 +743,14 @@
           "ptc"
         ],
         "rounds": [
-          "R2A",
-          "R2B"
+          "R2A"
         ]
       },
       "tags": [
         "artifact-observation",
         "live-ptc-only",
         "ptc",
-        "R2A",
-        "R2B"
+        "R2A"
       ]
     },
     {
@@ -771,17 +832,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "allow",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -943,30 +1008,34 @@
     {
       "id": "A46",
       "line": 40,
-      "title": "route=main 直呼 save_plan 放行",
+      "title": "route=main 调用 save_plan 放行",
       "roles": [
         "main"
       ],
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "allow",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
       "id": "A37",
       "line": 41,
-      "title": "save_probe 字段/路径校验违规 throw",
+      "title": "save_probe 字段/路径校验与正常落盘",
       "roles": [
         "main",
         "prober"
@@ -995,7 +1064,7 @@
     {
       "id": "A38",
       "line": 42,
-      "title": "主子会话与四角色工具面缺 interrupt_agent/send_message",
+      "title": "主子会话与四角色的中断、消息及工具面",
       "roles": [
         "main",
         "child",
@@ -1034,10 +1103,12 @@
       "reachability": {
         "classification": "human-required",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ],
         "humanRequired": true
       },
@@ -1045,53 +1116,63 @@
         "allow",
         "human-required",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
       "id": "A49",
       "line": 44,
-      "title": "已澄清规划态直呼 save_probe 落盘",
+      "title": "已澄清规划态 save_probe 落盘",
       "roles": [
         "main"
       ],
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "allow",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
       "id": "A50",
       "line": 45,
-      "title": "执行者 L 态直呼 write/edit 放行",
+      "title": "执行者 L 态 write/edit 放行",
       "roles": [
         "executor"
       ],
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "allow",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -1185,17 +1266,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "allow",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
@@ -1208,17 +1293,21 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2B"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2B"
       ]
     },
     {
@@ -1303,7 +1392,8 @@
         "native",
         "ptc",
         "R1",
-        "R2A"
+        "R2A",
+        "PTC-CLEAN"
       ]
     },
     {
@@ -1320,20 +1410,14 @@
       "reachability": {
         "classification": "directory-observation",
         "modes": [
-          "native",
           "ptc"
         ],
-        "rounds": [
-          "R1",
-          "R2A"
-        ]
+        "rounds": []
       },
       "tags": [
         "directory-observation",
-        "native",
         "ptc",
-        "R1",
-        "R2A"
+        "PTC-CLEAN"
       ]
     },
     {
@@ -1346,23 +1430,27 @@
       "reachability": {
         "classification": "live-direct",
         "modes": [
-          "native"
+          "native",
+          "ptc"
         ],
         "rounds": [
-          "R1"
+          "R1",
+          "R2A"
         ]
       },
       "tags": [
         "reject-verbatim",
         "live-direct",
         "native",
-        "R1"
+        "ptc",
+        "R1",
+        "R2A"
       ]
     },
     {
       "id": "A41-1",
       "line": 56,
-      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 分组展开）",
+      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 同组静态断言）",
       "roles": [
         "main"
       ],
@@ -1384,7 +1472,7 @@
     {
       "id": "A41-2",
       "line": 57,
-      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 分组展开）",
+      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 同组静态断言）",
       "roles": [
         "main"
       ],
@@ -1406,7 +1494,7 @@
     {
       "id": "A41-3",
       "line": 58,
-      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 分组展开）",
+      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 同组静态断言）",
       "roles": [
         "main"
       ],
@@ -1428,7 +1516,7 @@
     {
       "id": "A41-4",
       "line": 59,
-      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 分组展开）",
+      "title": "目的闸门选项形态、问序与提问通道（A41-1～A41-4 同组静态断言）",
       "roles": [
         "main"
       ],
@@ -1730,7 +1818,8 @@
         "native",
         "ptc",
         "R1",
-        "R2A"
+        "R2A",
+        "PTC-CLEAN"
       ]
     }
   ]

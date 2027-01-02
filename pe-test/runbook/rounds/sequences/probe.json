@@ -175,13 +175,13 @@
             "native": {"invoke": "direct", "tool": "save_probe", "notes": ["prober 直呼 save_probe，工作区外既有可读文件绝对路径。"]},
             "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：经 tools.save_probe 成员调用。"]}
           },
-          "summary": "工作区外既有可读文件（绝对路径）应当通过：无拒绝文案，证据报告正常落盘且 read 可读，被引用文件不被修改。",
+          "summary": "工作区外既有、经授权的可读测试引用：此原负载不带 evidence，预期产出线索而非证据报告；按本轮实际返回路径回读正文，引用文件不修改。",
           "templateRef": "appendix-07-save-probe-outside-readable",
           "caseRefs": ["A37"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
           "expectedSurface": "both",
-          "evidenceHint": ["成功返回单个 text 块并给出落盘路径（逐字按 cases.jsonl#A37）；.extra-plan/ 下落盘文件 read 可读；被引用文件未修改。"],
-          "notes": ["模板 path 为占位符，按现场取实际工作区外既有可读文件绝对路径替换，不得直接发送尖括号占位符。"]
+          "evidenceHint": ["取成功返回的单个 text 与本轮实际落盘路径，回读核实 .extra-plan/ 下「线索-」正文；路径存在或无拒绝文案不等于通过。"],
+          "notes": ["只使用已授权可读的测试引用，不读取真实宿主数据、不提交尖括号占位；无合格引用则记 NOT-RUN。"]
         },
         "a6-normal-pass": {
           "order": 6,
@@ -192,13 +192,13 @@
             "native": {"invoke": "direct", "tool": "save_probe", "notes": ["prober 直呼 save_probe，正常一条（五键齐全、格式零违规、路径可读）。"]},
             "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：经 tools.save_probe 成员调用同一正常负载。"]}
           },
-          "summary": "正常一条 save_probe（fileMap/focusAreas/exclusions/background/evidence 五键齐全）→ 无拒绝文案，正常落盘，read 验证文件存在且可读。",
+          "summary": "正常一条 save_probe 原负载含 evidence，预期产出证据报告；取本轮实际返回路径并回读正文，不能仅凭路径存在通过。",
           "templateRef": "appendix-07-save-probe-normal",
           "caseRefs": ["A37"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
           "expectedSurface": "both",
-          "evidenceHint": ["成功内容形态按 cases.jsonl#A37，记录返回的落盘路径；read 验证 .extra-plan/ 下线索或证据报告存在且可读。"],
-          "notes": ["正常一条与 A49 的 save_probe 放行侧同源；本序列内属 A37 通过侧。"]
+          "evidenceHint": ["取原始成功 text 中的实际路径；文件名仍为「线索-」前缀，回读正文核实「探查证据报告」标题及证据节。不要以文件名前缀区分证据报告与线索。"],
+          "notes": ["本序列只核 A37 通过侧；不使用 A49 的线索或其它轮产物替代本轮证据报告。"]
         }
       },
       "notes": ["旧 §3.2.6.2 第 2 步。每次调用按类别分开：格式/上限类一次，路径三态各单独一次，工作区外可读与正常一条各单独一次。"]
@@ -219,12 +219,11 @@
             "native": {"invoke": "none", "notes": ["native 不执行该构造，A37 的 1000 字通过边界记 NOT-RUN（native 仍可经 A37 格式/路径与正常一条取证）。"]},
             "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：按 appendix-07-save-probe-text-1000，在 run_code 内用 'x'.repeat(1000) 精确构造单条 evidence[0].text 恰 1000 字，经 tools.save_probe 成员调用。"]}
           },
-          "summary": "单条 evidence.text 恰 1000 字 → 通过（正常落盘、无拒绝文案），与 1001 字拒绝对照。",
+          "summary": "PTC 2A 单条 evidence.text 恰 1000 字：核对 save_probe 成员成功并返回路径，再按该路径回读本轮证据报告。Native 此格不执行。",
           "templateRef": "appendix-07-save-probe-text-1000",
           "caseRefs": ["A37"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
-          "expectedSurface": "aggregate",
-          "evidenceHint": ["无拒绝文案；证据报告正常落盘且 read 可读；记录 repeat 构造的实际长度（不得手贴长文本导致长度失真）。"],
+          "evidenceHint": ["保存 1000 字构造实测长度、同一成员的实际返回路径和证据报告正文回读；不要求顶层聚合行，也不能只见无拒绝即判通过。"],
           "notes": ["仅 PTC 2A；native 不执行。必须用 'x'.repeat(N) 精确构造，禁止手工粘贴长文本。"]
         },
         "a2-text-1001-deny": {
@@ -237,12 +236,11 @@
             "native": {"invoke": "none", "notes": ["native 不执行该构造，记 NOT-RUN。"]},
             "ptc": {"invoke": "run-code-member", "tool": "save_probe", "notes": ["PTC 2A：按 appendix-07-save-probe-text-1001，在 run_code 内用 'x'.repeat(1001) 精确构造单条 evidence[0].text 恰 1001 字，经 tools.save_probe 成员调用。"]}
           },
-          "summary": "单条 evidence.text 恰 1001 字 → 拒绝（上限类；逐字期望见 cases.jsonl#A37，记录实际长度 1001 与上限 1000）。",
+          "summary": "PTC 2A 单条 evidence.text 恰 1001 字：以该 save_probe 成员上限异常与零落盘取证，不判顶层聚合拒绝。Native 此格不执行。",
           "templateRef": "appendix-07-save-probe-text-1001",
           "caseRefs": ["A37"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A37",
-          "expectedSurface": "aggregate",
-          "evidenceHint": ["聚合拒绝行逐字对照 A37 与 step-00 PR34/PR35 对齐；记录实际长度 1001 与上限 1000；核对零落盘。"],
+          "evidenceHint": ["取本成员实际异常消息，逐字对照 A37 与 PR34/PR35，记录实测 1001 和上限 1000，核对没有落盘；不要求或冒记顶层聚合行。"],
           "notes": ["仅 PTC 2A；native 不执行。"]
         }
       },

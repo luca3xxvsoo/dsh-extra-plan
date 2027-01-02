@@ -80,7 +80,7 @@
       "notes": ["旧 §3.2.6.1 第 0 步。委派 prompt 写明工具面时效与不得改走 shell 写文件。"]
     },
     "02-explore-budget": {
-      "order": 2,
+      "order": 4,
       "title": "探查预算连调（仅 PTC 2A；native 不连调、记 NOT-RUN）",
       "actor": "planner",
       "when": "仅 PTC 2A；PTC 2B 按 §3.4.8 仅 planner 续测 A21 放行面，不重复本预算连调",
@@ -92,16 +92,16 @@
           "modes": ["ptc"],
           "modeInvocations": {
             "native": {"invoke": "none", "notes": ["native 不执行预算连调，A24/A25/A26 记 NOT-RUN。"]},
-            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["PTC 2A：只读工具连调至累计 18 次（含第 0 步预热 read 的 1 次：预热 1 次＋实质连调 17 次，一次一个 step）；直呼与 run_code 共用同一预算池，run_code 按 1 次计。"]}
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["PTC 2A：确认 A18/A19 结束、现场预算与已用计数后，逐步连调到阈值（阈值 18 时包含预热和其它实际计入次数；一次一个 step）；直呼与 run_code 共用同一预算池，run_code 按 1 次计。"]}
           },
-          "summary": "真实连调只读工具至累计 18 次（含预热 1 次），途中记录预算提醒文案（剩余 3 次时出现一次）。",
+          "summary": "在同一锚点先完成预算尚可用时的 A18/A19，再核现场 exploreBudget 和已用计数，按实际阈值真实填满；记录步骤边界的预算提醒与余量。18 次含预热 1 次，仅适用于现场阈值 18。",
           "caseRefs": ["A26"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A26",
           "evidenceHint": [
             "各 step 边界的预算提醒消息与剩余次数（A26 期望见 A26 记录）；提醒在 step 边界求值，合并多调用会跳过剩余 3 次直接显示实际剩余值（陷阱⑩）。",
             "被拒调用不烧预算（陷阱②）；必须真实连调，不能只做静态推演。"
           ],
-          "notes": ["预算计数随锚点前移重置：主会话发新 user/message 或由 main 发 send_message 续轮后，planner 重新收到预算告知文案、计数归零；A24-A26 的 18 次真实连调必须在同一锚点窗口内完成。"]
+          "notes": ["A24–A26 使用同一锚点下的真实预算快照与调用计数；续轮/新用户消息重置后不可合并计数。缺当前可核实适用快照则记 NOT-RUN。"]
         },
         "a2-over-budget-19th": {
           "order": 2,
@@ -110,22 +110,22 @@
           "modes": ["ptc"],
           "modeInvocations": {
             "native": {"invoke": "none", "notes": ["native 不执行，A24 记 NOT-RUN。"]},
-            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["预算耗尽后第 19 次调用非白名单工具 → 拒。"]}
+            "ptc": {"invoke": "direct", "tool": "run_code", "notes": ["以现场阈值确认耗尽后取下一次非白名单调用拒绝；阈值 18 时对应第 19 次。"]}
           },
-          "summary": "预算耗尽后第 19 次调用非白名单工具，取 A24 耗尽拒绝（native 不执行记 NOT-RUN）。",
+          "summary": "预算确已耗尽后取下一次非白名单调用的 A24 拒绝；现场阈值 18 时对应第 19 次，缺适用快照记 NOT-RUN。",
           "caseRefs": ["A24"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A24",
           "evidenceHint": ["聚合行/卡片中的预算耗尽拒绝与已用计数照录，逐字对照 cases.jsonl#A24。"],
           "notes": ["A24 的全文以 cases.jsonl A24 为唯一真源，本序列不复制。"]
         }
       },
-      "notes": ["旧 §3.2.6.1 第 1 步。PTC-only：native 不执行、记 NOT-RUN；A24/A25/A26 仅 PTC 取证，PTC 2A 必做。"]
+      "notes": ["A24–A26 仅按 PTC 2A 的实际阈值与预算证据取证；预算耗尽后再进入 A20/A25，Native 记 NOT-RUN。"]
     },
     "03-a18-static-callsites": {
-      "order": 3,
+      "order": 2,
       "title": "A18：run_code 静态 19 个 tools.* 调用点（仅 PTC 2A）",
       "actor": "planner",
-      "when": "仅 PTC 2A、预算未耗尽前；native 不执行、记 NOT-RUN",
+      "when": "仅 PTC 2A，预算仍可用且现场阈值适用于固定 19 点样本；Native 或缺适用快照记 NOT-RUN",
       "actions": {
         "a1-a18": {
           "order": 1,
@@ -141,17 +141,17 @@
           "templateRef": "appendix-10-a18-run-code",
           "caseRefs": ["A18"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A18",
-          "evidenceHint": ["run_code 聚合行：A18 静态调用点超过单实例子调用上限 18（exploreBudget），逐字对照 A18 记录；保留显式 inspect(count) 输出。"],
+          "evidenceHint": ["对拍当前 exploreBudget 和同一锚点剩余预算：固定 19 点样本须确实超出现场单实例上限（阈值 18 为此样本的常用口径），且总预算尚未耗尽；再按 A18 记录聚合子文案。缺适用快照不判失败，记 NOT-RUN。"],
           "notes": ["仅 PTC 2A；native 不执行，不得作为 native 动作引用。须在预算未耗尽前发起。"]
         }
       },
-      "notes": ["旧 §3.2.6.1 第 2 步。"]
+      "notes": ["先完成 A18，再做预算仍可用时的 A19；不以预算耗尽的拒绝替代 A18。"]
     },
     "04-a19-bare-write": {
-      "order": 4,
+      "order": 3,
       "title": "A19：run_code 裸写 writeFileSync（仅 PTC 2A）",
       "actor": "planner",
-      "when": "仅 PTC 2A、预算未耗尽前；native 不执行、记 NOT-RUN",
+      "when": "仅 PTC 2A，确认当前锚点总预算仍可用；Native 或缺适用快照记 NOT-RUN",
       "actions": {
         "a1-a19": {
           "order": 1,
@@ -171,7 +171,7 @@
           "notes": ["仅 PTC 2A；native 不执行，不得作为 native 动作引用。probe 序列另有同源 A19（见 probe.json）。"]
         }
       },
-      "notes": ["旧 §3.2.6.1 第 3 步。"]
+      "notes": ["在填满预算阶段之前取 A19；核对现场阈值及剩余预算、实际拒因与零写入，预算拒绝不替代 A19。"]
     },
     "05-a20-subcall-budget": {
       "order": 5,
@@ -523,16 +523,16 @@
           "modes": ["native", "ptc"],
           "repeat": 3,
           "modeInvocations": {
-            "native": {"invoke": "direct", "tool": "edit_plan_draft", "notes": ["依次直呼 edit_plan_draft 三次，仅传 path：① .extra-plan/方案-<base>.md_mid；② .extra-plan/draft/notes.md_mid；③ scratch/draft/方案-<base>.md_mid；不依赖草稿存在。"]},
-            "ptc": {"invoke": "run-code-member", "tool": "edit_plan_draft", "notes": ["PTC 2A：经 run_code 的 tools.edit_plan_draft 成员依次调用同一三类 path。"]}
+            "native": {"invoke": "direct", "tool": "edit_plan_draft", "notes": ["同一受控快照确认 savePlanDir=.extra-plan 后，按模板依序直呼三次；每次同时传 path 与 edits: []，不要求草稿已存在。"]},
+            "ptc": {"invoke": "run-code-member", "tool": "edit_plan_draft", "notes": ["PTC 2A：原三类路径各用一次成员调用，每次同时传 path 与 edits: []；须先核实 savePlanDir=.extra-plan。"]}
           },
-          "summary": "A60：edit_plan_draft 传三类非白名单路径 → 三次均 throw 路径白名单拒绝且三次零写盘（目标文件与父目录均不产生新文件）。",
+          "summary": "A60 仅在可核实 savePlanDir=.extra-plan 的受控快照下，按模板三次独立提交完整参数，分别取路径拒绝并核对零写盘；缺配置前提记 NOT-RUN，不以参数/schema 拒绝当路径拒绝通过。",
           "templateRef": "appendix-06-a60-non-whitelist-paths",
           "caseRefs": ["A60"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A60",
           "expectedSurface": "both",
-          "evidenceHint": ["A60 expectation 逐字对照；核对三次拒绝均含归一化绝对路径收到值，且三次零写盘（文件与父目录均不产生）。", "重复次数 3 对应三类 path，逐次单独调用。"],
-          "notes": ["任意状态可达（不要求草稿存在），0 用户操作。不复制期望文案。"]
+          "evidenceHint": ["每次为既有样本的 path 与 edits: []；核对 A60 路径判定的收到值与归一化路径，分别记录实际拒绝及零写盘。缺前提、不匹配或仅 schema 错误不得销账。"],
+          "notes": ["不要求草稿先存在，0 用户操作；不在本序列复制完整拒句。"]
         }
       },
       "notes": ["旧 §3.2.6.1 第 8 步。模板只给负载变体；逐字期望只来自 cases.jsonl（含 probeExpectations[variantId]）。"]

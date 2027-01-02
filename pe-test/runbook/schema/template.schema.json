@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dsh-extra-plan.local/runbook/schema/template.schema.json",
   "title": "实机闸门 Runbook 模板记录（schemaVersion 1.0.0）",
-  "description": "本 schema 校验 pe-test/runbook/templates/*.json 的 records 映射中的单条记录，不校验外层 {schemaVersion,collection,description,source,records} 集合包装。save-plan.base.json 与 save-plan.modify.json 是 pure-spec 对象，不使用本 record schema；纯集合/记录内的辅助元数据键（baseRef、baseRefPath、calls、code、command、construction、edits、expectedCaseIds、mutations、pathRule、payload、platform、reachability、ref、role、runtimeSubstitution、shell、taskNameSuggestion、tool、usedBy、variants 等）允许存在且不改变核心必填与语义约束。每条记录仍必须具备核心必填字段、满足变量/引用类型与 content|contentRef 恰有其一；模板是否可解析、占位符是否均在声明集合内、引用方是否存在等跨字段/跨文件约束由 x-semanticConstraints 声明，runbook 验证器必须逐条实施并在失败时退出非零。",
+  "description": "本 schema 只校验 pe-test/runbook/templates/*.json 的 records 映射中的单条记录；不适用于集合外壳，也不适用于两个整文件 pure spec（save-plan.base.json、save-plan.modify.json）。辅助元数据可存在，但不改变核心必填、变量/引用结构与 content、contentRef 恰一的约束。清单校验器使用轻量结构校验子集并实现 x-semanticConstraints 描述的附加静态检查；不是通用 schema 引擎执行自定义关键字，不代表实机结果。",
   "type": "object",
   "additionalProperties": true,
   "required": [
@@ -40,7 +40,7 @@
         "text",
         "other"
       ],
-      "description": "决定物理语法与解析器：json=完整 JSON；json-fragment=可逐个解析的 JSON 片段；javascript=JS/ES 片段或脚本；powershell/bash=对应 shell；prompt/markdown/text=按 UTF-8 文本及占位符规则检查；other 必须由验证器显式登记解析器。"
+      "description": "json 由 JSON.parse 校验；javascript 由 vm.Script 在 async 包裹中做静态语法检查，不执行。powershell/bash 仅轻量扫描引号与括号配对，不调用完整 shell 解析器。prompt/markdown/text 不做额外语法解析。json-fragment/other 保留枚举值，但现行校验器未登记对应解析器，有正文时报未登记。"
     },
     "title": {
       "type": "string",
@@ -103,7 +103,7 @@
       "type": "string",
       "minLength": 1,
       "pattern": "^\\S+$",
-      "description": "模板内容的外置引用（相对 pe-test/runbook/templates/ 解析的路径，可带 JSON Pointer/片段）；引用必须可读且解析后正文非空。"
+      "description": "相对于 pe-test/runbook/templates/ 解析的外置正文；在该目录范围内读取可读的 UTF-8 普通文件，按整文件检查且去除空白后非空。如有片段后缀，不解引用片段。"
     },
     "variable": {
       "type": "object",
@@ -132,38 +132,38 @@
   "x-semanticConstraints": [
     {
       "id": "T-CONTENT-SOURCE",
-      "rule": "content 与 contentRef 必须恰有其一且非空。contentRef 相对 pe-test/runbook/templates/ 解析并可读；其目标 UTF-8 解码成功且非空。",
-      "onFailure": "拒绝该模板并记校验错误；验证器退出非零。"
+      "rule": "content 与 contentRef 必须恰有其一。内联为非空文本；外置指 pe-test/runbook/templates/ 范围内的可读 UTF-8 普通文件，取整文件，去空白后正文须非空；不解引用文件片段。",
+      "onFailure": "记录内容来源、读取或空正文的清单错误；校验器退出 1。"
     },
     {
       "id": "T-PARSEABLE",
-      "rule": "按 kind 对应的解析器验证模板可解析。json 用 JSON.parse；json-fragment 按顶层完整值逐个 JSON.parse 且不残留非空文本；javascript/powershell/bash 用各自语法解析器；prompt/markdown/text 仅要求合法 UTF-8 并可做占位符词法扫描；other 必须显式登记解析器。含占位符的代码/JSON 模板，先以声明抽样值按语法上下文物化再解析；无法物化或解析失败即校验失败。",
-      "onFailure": "报告解析器、行列与首个错误；验证器退出非零。"
+      "rule": "先将占位符按声明的 sample 作文本替换；未给 sample 用 SAMPLE_<变量名>，非字符串样本作 JSON 序列化，不按语法上下文物化。json 由 JSON.parse 校验；javascript 由 vm.Script 在 async 包裹中做静态语法检查，不执行。powershell/bash 仅轻量扫描引号与括号配对，不调用完整 shell 解析器。prompt/markdown/text 不做额外语法解析。json-fragment/other 保留枚举值，但现行校验器未登记对应解析器，有正文时报未登记。",
+      "onFailure": "按记录报告解析失败、轻量扫描失败或未登记解析器的清单错误；不保证精确行列；校验器退出 1。"
     },
     {
       "id": "T-PLACEHOLDER-DECLARED",
-      "rule": "用占位符词法 ${NAME}（NAME 匹配 ^[A-Za-z_][A-Za-z0-9_]*$）扫描解析后的正文；变量声明 name 不得重复；所有出现的占位符名必须属于 variables[].name，出现任何未声明占位符即失败。",
-      "onFailure": "列出未声明名称与出现位置；验证器退出非零。"
+      "rule": "替换样本前，在取得的正文按 ${NAME} 词法扫描（NAME 匹配 ^[A-Za-z_][A-Za-z0-9_]*$）；变量声明 name 须唯一，扫描命中的名称均须在 variables 中声明。",
+      "onFailure": "报告重复声明或未声明的变量名；作为清单错误退出 1，不承诺源位置。"
     },
     {
       "id": "T-PLACEHOLDER-REQUIRED",
-      "rule": "variables 中每个 required=true 的变量必须在正文中至少出现一次；required=false 的变量可以未使用。",
-      "onFailure": "列出缺失的必填变量；验证器退出非零。"
+      "rule": "样本替换前按相同词法扫描，variables 中每个 required=true 的变量至少出现一次；其他变量可不出现。",
+      "onFailure": "报告未使用的必填变量名；作为清单错误退出 1。"
     },
     {
       "id": "T-USED-BY-CASES",
-      "rule": "usedByCases 每个 ID 必须真实存在于 pe-test/runbook/cases/cases.jsonl 的记录 id 集合；不得把未迁移编号或扩造编号写入引用。",
-      "onFailure": "列出不存在的 CASE 引用；验证器退出非零。"
+      "rule": "usedByCases 中的 ID 须存在于 pe-test/runbook/cases/cases.jsonl；若提供 expectedCaseIds 数组，也核其中的用例 ID。",
+      "onFailure": "报告不存在的用例引用；作为清单错误退出 1。"
     },
     {
       "id": "T-USED-BY-ROUNDS",
-      "rule": "usedByRounds 中每个 roundId 必须能在 pe-test/runbook/rounds/*.json（native.json、ptc-2a.json、ptc-2b.json、ptc-clean.json）的 roundId 找到；每个 round 的 steps.*.actions.*.templateRef 必须解析到 pe-test/runbook/templates/ 下模板/变体集合中的某条记录 id；声明了 usedByRounds 时其集合须覆盖实际引用该模板的轮次。",
-      "onFailure": "列出悬空 round/template 引用；验证器退出非零。"
+      "rule": "usedByRounds 仅属模板记录，轮次 ID 须在 native.json、ptc-2a.json、ptc-2b.json、ptc-clean.json 的登记中。声明时反查轮次顶层 steps.*.actions.*.templateRef 对该记录的直接引用；不反查子序列或嵌套引用。正向 ID 校验覆盖轮次及子序列的 templateRef，允许模板记录 ID 或已登记 whole-file pure spec ID；pure spec 不要求 usedByRounds。",
+      "onFailure": "报告未知轮次、缺失的直接引用反向登记，或悬空的正向模板引用；作为清单错误退出 1。"
     },
     {
       "id": "T-UNIQUE-IDS",
-      "rule": "同一模板/变体集合文件内各记录 id 必须唯一，且记录 id 必须等于其集合键（当该文件按键索引时）；跨模板文件不得出现相互歧义的同名 id。不再要求单一根注册表；每条记录在其所属集合文件内校验。",
-      "onFailure": "列出缺 id、重 id 或键值不一致的条目；验证器退出非零。"
+      "rule": "模板记录 id 须与所属 records 键一致，跨集合的记录 ID 不得重复。两个 pure spec ID 单独登记，引用校验时与模板记录 ID 合成查找集合。",
+      "onFailure": "报告缺失、重复或与集合键不符的记录 ID；作为清单错误退出 1。"
     }
   ]
 }

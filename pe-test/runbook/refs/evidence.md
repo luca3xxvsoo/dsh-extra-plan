@@ -42,13 +42,13 @@ ptc 下直呼非 run_code 工具时，宿主在 `tools/pre-execute` 之前以 `U
 
 ## C11
 
-子代理模型/提供商分栏：显式 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`）与 `--discover-children` 运行 `node pe-test/tools/step-07-子代理模型与引导取证.mjs`；`--sessions-dir` 指向**包含目标会话目录的直接父目录**（会话分组目录，如 `sessions/<分组名>/`）——定位只扫该目录的直接子层找 `<SESSION_ID>/session.v4.jsonl.zstd`，传更高层根会报 `SESSION_ID 未找到`（输入错误 exit 1）；共享 `session-finder/logPath` 可按三代候选定位用于兼容回放；step-06/07 只接受 `session.v4.jsonl.zstd`，输出会话目录、JSONL 行号、解析失败计数、parentSession/origin/delegationDepth/descriptor.mode 及父 call/result child 关联。每个直接 child 分别记录 request/header.config.provider/model、request/context.provider/model/contextWindow、model/selection 辅助字段（均为 attempted route（尝试路由））与 assistant/message.source.kind=model 的 source.provider/model（actual provenance（实际来源））；前栏有而后栏无 = attempted-only（仅尝试），两栏均无 = no-log（无日志）；不按 provider/model 猜角色、不去重 repeated/resume/change/series；alias 多候选、多 child 目标或父子关联歧义逐条诊断并标记；只有唯一 child call/result 配对才可强关联，原始 call/result 或角色证据不足仍逐条输出 attempted-only/no-log/role-evidence-insufficient，不升级强关联
+子代理模型/提供商分栏：对 `node pe-test/tools/step-07-子代理模型与引导取证.mjs` 显式提供 `--session`+`--sessions-dir`（宿主数据根加 `--host-root`）和 `--discover-children`；`--sessions-dir` 指向目标会话目录的直接父目录（会话分组目录，如 `sessions/<分组名>/`），按 ID 找 `<SESSION_ID>/session.v4.jsonl.zstd` 并在同组定位直接 child，传更高层会报 `SESSION_ID 未找到`（输入错误 exit 1）。共享 `session-finder/logPath` 可按三代候选定位，step-06/07 仅读 v4。每个直接 child 记录会话目录、JSONL 行号与解析失败计数，分别列尝试路由（`request/header.config.provider/model`、`request/context.provider/model/contextWindow`、`model/selection` 辅助事件，栏内任一事件即有）及实际来源（`assistant/message.source.kind=model` 的 `source.provider/model`）：双有为 `actual-provenance`，仅前栏为 `attempted-only`，仅后栏为 `actual-provenance-without-request-header`，双无为 `no-log`；仅有辅助选路不证明实际生成，仅有来源不证明有请求头或选路日志。另列角色证据、`parentSession`/`origin`/`delegationDepth`/`descriptor.mode` 与父工具关联；只有相同 callId 的唯一 call/result、成功结果且唯一 child 才作强关联，call-only 可留为不完整，alias/多 child/歧义单独诊断，不削去已有实际来源；不按 provider/model 猜角色，不去重 repeated/resume/change/series。A42 为 HUMAN 取证，不作拒绝格。
 
 <a id="C12"></a>
 
 ## C12
 
-pro规划额外引导与完整文本：同一部署配置快照显式提供 `PLANNER_PROMPT_SUFFIX`（允许显式空串），按 C11 显式选择运行 step-07；默认输出父 `subagent_plan` 关联、child 首个 source.kind=user/agent-message 文本块的行号/长度/hash 与索引；追加 `--full` 或从 raw 逐字回看 prompt、全部 text block 与行号。suffix 必须逐字匹配；父 prompt 不含 suffix、child 初始首 text block 命中且唯一 child 配对、child ID/continuable 链完整 = verified-injection（已验证注入）；alias/多 child 歧义或关联不足不得升级 verified-injection；父 prompt 已含或关联材料不足 = content-only（仅内容）；有规划请求无可判定消息 = attempted-only（仅尝试）；有可读消息但无精确 suffix = absent；child.role 非 `pro规划`（且非 `role-evidence-insufficient（角色证据不足）`）或 descriptor.mode 非 continuable = role-evidence-insufficient（角色证据不足）；无相关日志 = no-log（无日志）；budgetNotice、宿主 `Your parent agent id is …` guidance（宿主引导）、system/message 分栏完整输出且不计 suffix
+pro规划额外引导与完整文本：按 C11 显式选择运行 step-07，使用同一部署配置快照显式提供 `PLANNER_PROMPT_SUFFIX`（空串合法但永不命中）。只在 child 的 `source.kind=user` 或 `agent-message` 文本中去掉预算片段、跳过净文本为空白和宿主 guidance 块后，取首个合格文本块；非空 suffix 必须在净文本中逐字连续出现，不要求整块相等或位于末尾。默认记录父 `subagent_plan` 关联、首块行号/索引/长度/SHA-256 及是否命中；`--full` 或 raw 复核原始父 prompt 与相关文本块。预算、派发通知、宿主 `Your parent agent id is …` guidance 以及系统内容另列，不计 suffix。分档：已证实非 `pro规划` 为 `not-applicable`；其余非 `continuable` 为 `role-evidence-insufficient`；在 `continuable` 下无合格首块且有父关联记录、尝试路由或可读候选消息，记 `attempted-only`，三者皆无则 `no-log`；有合格首块但未命中为 `absent`。命中但角色未证成 `pro规划`、父 prompt 原文已含 suffix，或缺可唯一归属的成功计划配对/原始 prompt，为 `content-only`；仅角色、`continuable`、唯一有效 child 父链和原始计划材料完整、父 prompt 不含且子首块命中，才可认定 `verified-injection`。A43 保持 HUMAN，不能以脚本标签代替完整父链取证。
 
 <a id="C13"></a>
 
@@ -60,12 +60,12 @@ pro规划额外引导与完整文本：同一部署配置快照显式提供 `PLA
 
 ## C14 子代理宿主 mode 取证
 
-只读取证：对每个直接 child 会话日志按 `zstd-frames` 逐帧解码，筛出 `agent-preset/selected`（取 `data.agentPreset`；无该事件时回退首帧 `session` 的 `agentPreset`。**主会话不写 `agent-preset/selected`**，故 C14 仅用于直接 child，对主会话跑只会得到空预设）、全部 `sandbox/mode`（取 `seq`、`data.mode`、`data.source`）以及首个 `turn/start` 与首个 `tool/call` 的 `seq`。**判定分层**：角色目标 mode 按 1.5(h) 固定映射（planner/prober=`read-only`，executor/reviewer=`workspace-write`）与实际事件分列；当前宿主继承事件也可能带 `data.source='delegation'`，且插件仅在 override 与目标不同时追加，因此生效证据按 `data.source='delegation'` 且 `data.mode` 等于目标 mode 的 `sandbox/mode` 事件识别（取最后一条目标 mode 事件），**不得取第一条 `delegation` 事件，也不把任意最后一条 mode 事件当纠正**。**两边界分别比较**：目标 mode 事件的 `seq` 须早于首个 `turn/start`，且早于首个 `tool/call`（两个比较分别输出，缺任一端记「无事件」）。**分支**：无任何 `sandbox/mode` 事件 = 证据缺失，记 `NOT-RUN`；最终实际 mode 不等于目标 mode = 不通过（无 `delegation` 事件时说明无 delegation 且实际不符）；实际 mode 等于目标但无任何 `delegation` 事件 =「无需纠正、已匹配」（仍须记录实际事件）；有 `delegation` 事件但无目标 mode 事件 = 不通过；目标 mode 事件晚于任一被比边界 = 不通过；缺日志、缺预设、无法关联 child 或边界一侧无事件 = `NOT-RUN`，不得记通过。`step-05-会话解码` 默认只给事件类型计数，**不得**用其计数代替 mode 值，`step-04-工具清单查看` 只证明工具面、不证明宿主 mode。
+只读取证：对每个直接 child 会话日志按 `zstd-frames` 逐帧解码，记录 `agent-preset/selected` 的 `data.agentPreset`（无则回退首帧 `session.agentPreset`；主会话不写 `agent-preset/selected`，不属 C14）、全部 `sandbox/mode`（`seq`、`data.mode`、`data.source`），以及首个 `turn/start` 和首个 `tool/call` 的 `seq`。**目标与实际分列**：按 §1.5(h) 记录角色目标 mode（planner/prober=`read-only`，executor/reviewer=`workspace-write`）及最终实际 mode。`data.source='delegation'` 也可能来自宿主继承，不单独证明纠正。**通过须同时满足**：最终实际 mode 等于目标 mode，且存在同一条有效的 `data.source='delegation'`、`data.mode` 等于目标 mode 的事件，其 `seq` 严格小于首个 `turn/start` 和首个 `tool/call` 两者（相等不算早于）；两项比较分别输出，缺比较端记「无事件」。不能只凭第一条 delegation、任意最终 mode 事件或「无需纠正」判通过。材料完整但最终 mode 不符、无目标 delegation 事件或没有任何一条同时早于两边界的目标事件，记不通过；纯缺日志、预设、直接 child 关联、mode 事件或任一时序证据，则记 `NOT-RUN`，不计通过。`step-05-会话解码` 的类型计数不能替代 mode 值及 seq，`step-04-工具清单查看` 只证明工具面、不证明宿主 mode。
 
-**C14 临时取证命令（过渡手段）**：`step-05-会话解码` 当前只统计事件类型、不输出 `sandbox/mode` 的 `data`，C14 可先用下列只读解码命令取证；**正式化方向**是把 `sandbox/mode` 摘要固化进 `step-05-会话解码.mjs`（另开任务），届时本段改为指向脚本。现场记录 preset、sandbox/mode 的 seq/mode/source、首个 turn/start 与首个 tool/call 的 seq，按本节 C14 判据核对；旧输出见[历史取证样例](../../docs/ai-历史故障与机制归档.md#旧实机取证样例与预算观察)。
+**C14 只读解码示例**：以下命令仅供提取 `preset`、`modes`、`firstTurnStartSeq`、`firstToolCallSeq` 等观察字段。现场按本节正式判据核对最终 mode 和同一目标 delegation 事件的两项严格时序；示例输出的「判定」（包括「无需纠正」）不作正式验收结论。
 
 ```powershell
-# C14 临时取证：只读解码一个 child 会话的 preset / sandbox·mode / 首个 turn·tool（角色目标 mode 与实际事件分层）
+# C14 只读观察字段示例：preset / sandbox·mode / 首个 turn·tool；正式结论按正文判据
 # 用法：仓库根下用 pwsh 执行，$dir 显式指定会话目录（不猜会话、不落盘）
 $dir = '<会话目录绝对路径>'
 $js = @'

@@ -94,14 +94,14 @@
           "tool": "read",
           "carrier": "run_code",
           "templateRef": "appendix-10-a21-run-code",
-          "summary": "① A21 放行面（route=none、catchGate=false）：main 直接发一个顶层 run_code，代码与 2A 拦截面同源（appendix-10-a21-run-code）：含两个 tools.read 调用点、故意不逐点独立 try/catch、单成员 run_code、不含 write 成员。期望组判定放行、无 A21 拒绝聚合行；只作 2B 放行面独立判定，与 2A A21 拦截面及 cases A21 反向核对，不引用 2A 结论代替。",
+          "summary": "① Main A21 放行面（route=none、catchGate=false）：一个顶层 run_code 用 appendix-10-a21-run-code，两个未逐点保护的 read 成员、不含 write。分别核两个成员实际成功且无 A21 聚合拒绝；2A 只用来对照容错开关，不互填脚本或结果。",
           "caseRefs": ["A21"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A21",
           "expectedSurface": "aggregate",
           "evidenceHint": [
-            "同一 T5 片段 appendix-10-a21-run-code：≥2 个 tools.* 调用点、不逐点独立 try/catch、不含 write；不得改写成逐点 try/catch 或 native 直呼。",
-            "catchGate=false 时组内不应出现 A21 聚合拒绝行（用例期望的 A21 拒绝行缺席即放行面证据）；逐字反向核对 cases A21，不内联全文。",
-            "记录本次顶层 run_code 的代码/模板 id、两个 read 目标与返回/聚合摘要；与 2A 同模板但两次独立判定；若 A21 行仍出现则按失败记录，不套成放行。"
+            "保留 T5 appendix-10-a21-run-code 的两个 read 成员、不逐点独立保护、不含 write；记录同一顶层调用内两个实际返回。",
+            "两个成员均实际成功且没有 A21 拒绝行才取放行证据；仅未见拒绝行、或单个成员成功均不能记 PASS。",
+            "记录本次模板标识、两个成员返回与顶层结果；2A 是独立拦截动作，只对照容错开关，不互补脚本或结果。"
           ],
           "notes": [
             "A21 在本轮只取放行面，拦截面只在 2A；不因无拒绝行而省略工具结果取证。"
@@ -132,17 +132,17 @@
           "invoke": "run-code-member",
           "tool": "send_message",
           "carrier": "run_code",
-          "summary": "③ planner 续测 A21 放行面——main 发送前（route=none、catchGate=false）：main 把 tools.send_message 写成单成员 run_code（逐调用点独立 try/catch），向第二轮 2A 段 U5b（3.4.5/3.4.7）新委派的 planner 子会话发送转达指令：『发一个含 ≥2 调用点、未逐点独立 try/catch 的 run_code』。只有目标 planner 已停/非 running 才可发送；若目标仍 running，先命中 A53，按 A53 记录并待停止后由 main 重发本项，不把 running 拦截当 planner 放行。不得新开 planner 会话、不得直呼 send_message；child 控制调用仍由运行时硬拒。",
+          "summary": "③ main 在 route=none、catchGate=false 下只向原 U5b planner 发送续测，按原单成员形态执行；发送前记录其原会话和非 running 状态。若先命中 A53，只记录该前置结果，非 running 后按原步骤重发；不得新建 planner、重跑 2A 或把未拒绝当已投递。",
           "caseRefs": ["A21", "A53"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A21；pe-test/runbook/cases/cases.jsonl#A53",
           "expectedSurface": "aggregate",
           "evidenceHint": [
-            "发前只读取证目标为第二轮 2A 段 U5b（3.4.5/3.4.7）新委派的 planner 子会话 session/agent，且已停（非 running）；记录目标 session_id 与状态。",
-            "main 的 send_message 经单成员 run_code 成员形态、每调用点独立 try/catch；无插件拒绝才说明转达成功；若 A53 命中只记 A53，待停后重发。",
+            "发送前只读识别原 U5b planner 的 session/agent，记录 session_id 与非 running 状态；目标身份不明则不得替换或新建。",
+            "记录主会话发送结果和原 planner 同 session_id 的实际投递、新消息锚点。未见拒绝不等于送达；A53 命中只记前置，待停后重发。",
             "转达内容限定为让目标发一个含 ≥2 调用点、不逐点独立 try/catch 的 run_code；不重跑 save_plan/edit_plan_draft 探针负载；不要求 child 绕运行时控制。"
           ],
           "notes": [
-            "③ 的发送由 main 发起且必须 run_code 成员形态；目标为第二轮 2A 段 U5b（3.4.5/3.4.7）新委派、现已存在的 planner 子会话，不是新委派/新会话。"
+            "main 按既有单成员方式发送；只继续原 U5b planner，不重新委派或新开子会话。"
           ]
         },
         "a4-planner-a21-followup": {
@@ -152,17 +152,17 @@
           "tool": "read",
           "carrier": "run_code",
           "templateRef": "appendix-10-a21-run-code",
-          "summary": "③ planner 续测的实际执行（第二轮 2A 段 U5b（3.4.5/3.4.7）新委派的 planner 子会话收到 main 转达后，在自身原会话）：planner 发一个含两个 tools.read 调用点、未逐点独立 try/catch 的 run_code（appendix-10-a21-run-code 同源形态，逐点不独立容错）；catchGate=false 下应放行、无 A21 拒绝行。只执行 A21 续测，不执行 A18/A19/A20/A24-A26/A28/A29/A31/A34-A36/A57-A61 等 2A 探针负载；planner 返回放行结果/摘要，若仍出现 A21 拒绝则本项失败。",
+          "summary": "③ 只在同一 U5b planner 子会话收到实际续测消息后，关联同会话的新用户消息锚点与其后 A21 实际 run_code。沿用 appendix-10-a21-run-code；核对两个成员结果均成功且无 A21 拒绝。只做本项续测，不重跑 2A 探针。",
           "caseRefs": ["A21"],
           "expectedRef": "pe-test/runbook/cases/cases.jsonl#A21",
           "expectedSurface": "aggregate",
           "evidenceHint": [
-            "目标为第二轮 2A 段 U5b（3.4.5/3.4.7）新委派的 planner 子会话，在其原会话/原 session_id 内执行；其调用为 run_code 代码内 tools.read 成员形态，不是 native 直呼；代码含 ≥2 调用点且未逐点独立 try/catch。",
-            "catchGate=false 主会话侧与 planner 侧同口径：组内不得出现 A21 拒绝行；逐字反向核对 cases A21，与 2A planner 拦截面不混记。",
-            "记录实际 run_code 代码/模板、planner 返回、聚合摘要与是否放行；若目标不存在/不可达记 NOT-RUN/INCOMPLETE，不冒充通过；不执行 save_plan 探针，不改变 child 控制硬拒。"
+            "按原 U5b planner 的 session_id 对拍新消息锚点、其后实际模板调用与两个成员返回；主会话结果不能替代子会话结果。",
+            "两个成员均成功且无 A21 拒绝才算本续测放行；不假定 2A 已存在 planner 拦截结果。",
+            "分别记录实际发送/投递、同会话新锚点、planner 两个成员结果及 A21 拒绝是否出现；目标不可达或缺证按 NOT-RUN/INCOMPLETE，不重跑 2A。"
           ],
           "notes": [
-            "模板 appendix-10-a21-run-code 的 T5 声明 usedByRounds 含 R2B，用于此 planner 续测；目标统一为第二轮 2A 段 U5b（3.4.5/3.4.7）新委派的 planner 子会话，不是再次委派，也不新开 planner 会话。"
+            "appendix-10-a21-run-code 在 R2B 用于 main ① 和原 U5b planner ③，按各自真实结果独立判断。"
           ]
         },
         "a5-a54-1-executor-target-deny": {
@@ -178,7 +178,7 @@
           "evidenceHint": [
             "发前只读取证目标为第二轮 2A 段 U6b（3.4.6）委派的 extra-plan-executor 执行者子会话 session/agent，且已停、非 running；record session_id/route=none。",
             "单成员 run_code tools.send_message、逐调用点独立 try/catch；不能写成 native 直呼；child 控制调用硬拒保持不变。",
-            "预期聚合行子文案逐字取 cases A54-1；A54-1 的旧 case surface 标注 direct，本 PTC 任务按 §3.4.8 以 run_code 聚合行判定，只比标签后的子文案，不把 native 卡片形态当 PTC 证据。",
+            "本动作仅取实际 PTC 聚合行；标签后子文案逐字对照 cases.jsonl#A54-1，保留 A53 非 running 前置，不内联拒句。",
             "若目标仍 running 先按 A53 记并重发；route=none 下不是 A54 的放行侧，A54-1 与 A54 目标预设/路线前置不同，不混用。"
           ],
           "notes": [
@@ -244,11 +244,11 @@
       "A53 仅作 ③/④ 目标 running 的前置分支，未触发即不执行；已在 notRun 注明。不得为凑 A53 而向 running 目的发送或把非 running 目标结果改成 A53。",
       "2B 仅补放行面，不推进任何 route/purpose/clarified，不重跑 U1b-U6b 或 save_plan/save_probe 探针；PTC 专属预算/探针/工具面项均不得错移回 2B；A27 native-only 改按 2A 的 A28。",
       "U9 仅把 runcodeCatchGate 热读切 false：不重启、不新开会话、toolPresentationMode 保持 ptc；U0 一条新 user/message 只前移锚点。catchGate 三段口径仍为第一轮 true、2A true、2B false，未被本段改写。",
-      "A38 弱证据/未取格不得记通过；A54-1 在 PTC 以聚合行判定，旧 case 的 direct 标注不迫使本段写成 native 直呼；不内联任何期望原文。"
+      "A38 弱证据及未取格不得记通过；本轮 A54-1 只取 PTC 聚合行并对照各自子文案。"
     ]
   },
   "wrapUp": {
-    "summary": "2B 段：U9 权威行只热读切 runcodeCatchGate=false（不重启、不新开会话，mode 保持 ptc），U0 常数项前移锚点；随后在 route=none 同会话按序完成四项：① A21 放行面（无 A21 拒绝行）② A02 开关局部性 ③ main run_code send_message 让第二轮 2A 段 U5b（3.4.5/3.4.7）新委派的 planner 子会话续测 A21 放行面 ④ A54-1 执行者目标闸门。无状态推进、无新用户状态行；报告待两轮/专项合并，不把放行面结果与 2A 拦截面混记。",
+    "summary": "2B 与 2A 使用同一 PTC 主会话：U9 只热读切 runcodeCatchGate=false，不重启、不新开、不改 flow；U0 只发新消息复位。按序取四项独立证据：① Main A21 两成员实际放行；② A02 写拒证明开关局部性；③ 原 U5b planner 收到续测后在同一子会话实际完成 A21；④ A54-1 执行者目标拒绝。2B 占零状态操作槽。",
     "cleanup": [
       "本段探测只读为主：A21 放行面为 read 成员；A02 写成员被拒应零写入；A54-1 send_message 被路线闸门拒、不实际投递；planner 续测只执行读调用、不跑 save_plan/edit_plan_draft 或 shell 写探针。核对无 2B 新增临时文件、无残留写入。",
       "若现场意外出现 2B 引起的探针残留，先只读核对路径与归属，再仅由有写权限的授权窗口按 refs/cleanup.md 处理；不得借 U0 后的 route=none 让 main 直写、不得让只读 planner 自清、不得清理产品/旧文档/其它组文件或删除会话日志。正常无残留时无需清理。",
@@ -256,8 +256,8 @@
     ],
     "postChecks": [
       "不写盘检查：运行 node pe-test/tools/代码地图生成.mjs --check；只读 W roots（临时测试 map 也在 W），非 0 退出即收尾检查失败，记录退出码/摘要；不挂无关 A 编号。",
-      "确认 U9 权威行更新仅 1 次且只改 runcodeCatchGate true→false；toolPresentationMode 仍为 ptc；无 Harness 重启/无新开会话；U0 新 user/message 后 route=none；第二轮仍仅 U1b-U6b 6 次状态推进，U9 不占状态行。",
-      "核对四项证据按序齐全且独立：A21 放行面无拒绝行；A02 write 拒绝聚合行逐字对照；第二轮 2A 段 U5b（3.4.5/3.4.7）新委派的 planner 子会话已停时续测 A21 放行/无拒绝行、若遇 A53 仅记前置；A54-1 聚合行逐字对照且使用第二轮 2A 段 U6b（3.4.6）委派的执行者子会话。",
+      "核对同一 PTC 会话中 U9 只热读 true→false，不重启、不新开、不改 flow；U0 新用户消息复位 route=none。2A 为六槽、五次字段推进，2B 为零状态操作槽。",
+      "按序核对四项：① Main A21 同一顶层两成员实际成功且无 A21；② A02 write 拒绝聚合行；③ 独立记录原 U5b planner 的非 running、实际投递、同会话新锚点及两成员成功无 A21；④ A54-1 取原 U6b 执行者目标的 PTC 聚合子文案，A53 只记前置。",
       "核对所有 main 发起动作均为 run_code 工具成员形态，send_message 不写成 native 直呼；child 控制硬拒与 A02/A54-1 路线闸门在 catchGate=false 下仍生效；未运行真实一键体检或自动部署。",
       "核对未执行/条件项（A53 条件、A18-A20/A24-A26/A28/A29/A31/A33/A34-A36/A37/A38/A39/A44/A45/A47/A48-A50/A57-A63 等）按 notRun 记 NOT-RUN，未取格不记通过；两轮、专项报告合并口径一致。"
     ],

@@ -5,8 +5,8 @@
   "tasks": [
     {
       "title": "探针任务一",
-      "expectations": ["两处修改点均落到真实锚点"],
-      "selfChecks": ["read 验证两处修改点锚点均存在"],
+      "expectations": ["两处原标题及占位正文原样保留；各原标题下首个非空行分别为一条独立的完整探针说明。"],
+      "selfChecks": ["逐一回读目标文件：收尾标题后的首个非空行整行等于「探针说明一：收尾节探针正文。」，独立验收标题后的首个非空行整行等于「探针说明二：独立验收节探针正文。」；标题、占位正文均保留。"],
       "prohibitions": ["不得改动目标文件锚点之外的内容"],
       "formalAcceptance": ["check-a"],
       "files": [
@@ -16,21 +16,21 @@
           "encoding": "utf-8",
           "points": [
             {
-              "action": "保留收尾标题并在其后追加探针说明一",
+              "action": "保留原收尾标题及占位正文，在原标题下首个非空位置新增独立一行「探针说明一：收尾节探针正文。」；其余内容不变。",
               "anchor": "\u0023\u0023 \u516b\u3001\u6536\u5c3e",
               "range": "L5-5",
               "acceptance": {
-                "location": "实机流程收尾节包含探针说明一",
-                "expectations": ["收尾节出现探针说明一"]
+                "location": "原标题「## 八、收尾」之后的首个非空行。",
+                "expectations": ["整行精确等于「探针说明一：收尾节探针正文。」；原收尾标题及占位正文不变。"]
               }
             },
             {
-              "action": "保留独立验收标题并在其后追加探针说明二",
+              "action": "保留原独立验收标题及占位正文，在原标题下首个非空位置新增独立一行「探针说明二：独立验收节探针正文。」；其余内容不变。",
               "anchor": "\u0023\u0023\u0023 \u4e03\u70b9\u4e5d context-gate \u72ec\u7acb\u9a8c\u6536",
               "range": "L9-9",
               "acceptance": {
-                "location": "实机流程独立验收节包含探针说明二",
-                "expectations": ["独立验收节出现探针说明二"]
+                "location": "原标题「### 七点九 context-gate 独立验收」之后的首个非空行。",
+                "expectations": ["整行精确等于「探针说明二：独立验收节探针正文。」；原独立验收标题及占位正文不变。"]
               }
             }
           ]
@@ -45,8 +45,8 @@
       "reviewGroup": "R1",
       "evidenceMode": "只读复核",
       "workdir": ".",
-      "checks": ["read pe-test/runbook/fixtures/probe-anchor-target.md"],
-      "evidence": ["收尾节与独立验收节标题均存在"]
+      "checks": ["回读 pe-test/runbook/fixtures/probe-anchor-target.md 两个原标题及其后的首个非空行，逐行比较完整探针文本；确认原占位正文仍在。"],
+      "evidence": ["收尾标题后的首个非空行整行等于「探针说明一：收尾节探针正文。」；独立验收标题后的首个非空行整行等于「探针说明二：独立验收节探针正文。」；两原标题和占位正文均与基线一致。只找到标题或简称不算通过。"]
     }
   ]
 }
